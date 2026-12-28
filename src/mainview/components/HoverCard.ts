@@ -35,6 +35,8 @@ export interface HoverCardParts {
 		onFocus: () => void;
 		onBlur: (event: FocusEvent<HTMLElement>) => void;
 	};
+	/** Show a row's card after a rest, as for a row picked by the keys of a search box that keeps the keyboard. */
+	rest(key: string): void;
 	/** Show a row's card now. */
 	open(key: string, by: CardRestBy): void;
 	/** Close the card now, as a click on a commit's row does. */
@@ -59,18 +61,28 @@ function leaveCard(): boolean {
 	return true;
 }
 
+/** Whether an Escape is for a search box with something in it: it clears the box, and the card goes with it. */
+function clearsSearch(target: EventTarget | null): boolean {
+	return target instanceof HTMLInputElement && target.type === "search" && target.value !== "";
+}
+
+/** Whether an Escape pressed there only closes the card, and is kept from the side panel. */
+function onlyClosesCard(target: EventTarget | null): boolean {
+	return target instanceof Element && target.closest(`#${CHOPS_PANEL_ID}`) !== null && !clearsSearch(target);
+}
+
 /**
  * While a card shows: Escape closes it, as do a resize of the window and the
  * window losing the focus. Escape is kept from the side panel, which would
  * hide with it, only when pressed in the panel, so a terminal or a dialog
- * still gets its Escape.
+ * still gets its Escape, and not from a search box it clears.
  */
 function useCardClosing(open: boolean, close: () => void): void {
 	useEffect(() => {
 		if (!open) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
-			if (event.target instanceof Element && event.target.closest(`#${CHOPS_PANEL_ID}`)) {
+			if (onlyClosesCard(event.target)) {
 				event.preventDefault();
 				event.stopPropagation();
 			}
@@ -158,6 +170,7 @@ export function useHoverCard({ enabled = true, key, rows, delays }: { enabled?: 
 				if (event.relatedTarget !== event.currentTarget.previousElementSibling) timing.leave();
 			},
 		},
+		rest: key => timing.rest(key, "keys"),
 		open: timing.open,
 		close,
 		focusQuietly: element => {

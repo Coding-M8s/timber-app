@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chopListed, describeChopFrom, describeChopSound, describeNoMatch, listFailure, onlyKindLabel, panelChops, rowAfterArrow, searchPlaceholder } from "../src/mainview/chops-panel-format";
+import { chopListed, describeChopFrom, describeChopSound, describeNoMatch, listFailure, newNamedChopLabel, onlyKindLabel, panelChops, rowAfterArrow, searchFooterReason, searchPlaceholder } from "../src/mainview/chops-panel-format";
 
 describe("panelChops", () => {
 	const offered = { repository: "/work/app", list: null };
@@ -33,13 +33,21 @@ describe("the search box's words", () => {
 	});
 
 	test("say what did not match", () => {
-		expect(describeNoMatch(null, " lint ")).toBe('No chops match "lint".');
-		expect(describeNoMatch("command", "lint")).toBe('No commands match "lint".');
-		expect(describeNoMatch("prompt", "x")).toBe('No prompts match "x".');
+		expect(describeNoMatch(null)).toBe("No chop matches");
+		expect(describeNoMatch("command")).toBe("No command matches");
+		expect(describeNoMatch("prompt")).toBe("No prompt matches");
+		expect(newNamedChopLabel(" lint ")).toBe("New chop “lint”");
+	});
+
+	test("say why the picked result cannot run, and nothing when it can", () => {
+		const rows = [{ chop: { name: "A" }, blocked: null }, { chop: { name: "B" }, blocked: "Select a worktree first." }];
+		expect(searchFooterReason(rows, "A")).toBeNull();
+		expect(searchFooterReason(rows, "B")).toBe("Select a worktree first.");
+		expect(searchFooterReason([], null)).toBeNull();
 	});
 
 	test("a chop shows when it is of the kind chosen and matches the text typed", () => {
-		const chop = { name: "Test", kind: "command" as const, text: "bun test" };
+		const chop = { name: "Test", kind: "command" as const, text: "bun test", description: "" };
 		expect(chopListed(chop, { kind: null, query: "" })).toBe(true);
 		expect(chopListed(chop, { kind: "command", query: "BUN" })).toBe(true);
 		expect(chopListed(chop, { kind: "prompt", query: "" })).toBe(false);

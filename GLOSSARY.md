@@ -31,6 +31,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.
+- **Picked chop.** While the chops panel is searched, the result Enter runs: the
+  first, until Up or Down picks another (issue 1452). The keyboard stays in the
+  search box. `picked` in src/mainview/components/ChopsPanel.tsx.
 - **Clip.** A short recording given to speech to text: up to a minute of 16 kHz
   mono samples. It is in memory only and gone once its words are answered.
   `transcribeClip` in src/shared/engine.ts; a phone's comes in parts,

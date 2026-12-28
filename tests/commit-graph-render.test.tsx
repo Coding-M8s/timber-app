@@ -78,6 +78,7 @@ const cardOn = (shown: string | null): RowParts["card"] => ({
 	shown,
 	by: "pointer",
 	describedBy: "commit-message",
+	rest: () => {},
 	open: () => {},
 	focusQuietly: () => {},
 	row: () => ({ onPointerMove: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {} }),

@@ -3494,12 +3494,24 @@ cancels the event it used and is left alone.
   and a panel shown from the saved layout at start takes nothing. The
   store knows nothing of focus. Its Close button only hides it. What it
   shows is `chopsPanelModel` in `chops-panel-format.ts`, pure: the counts
-  of each kind, the rows of both kinds or of the one chosen that match the
-  search box (`chopMatches`, name or text, ignoring case), whether there is a
+  of each kind, the rows of both kinds or of the one chosen that the
+  search box finds (`searchChops` in `chop-search.ts`, below), whether there is a
   search box at all (more than `CHOPS_WITHOUT_SEARCH` chops; without one
   nothing left in it counts), what it says when nothing matches, and the
   footer. A row is `ChopRow.tsx`; the rows are one tab stop, and
-  `rowAfterArrow` moves between them. Its chops are the selected worktree's repository's, or, with
+  `rowAfterArrow` moves between them. `searchChops` gives each chop a tier
+  by where it matched and sorts by the tier only, so equals keep the order
+  of `arranged`, favorites first; it is not the chop search dialog's
+  `findChops`, which ranks the chop last chosen first and finds scattered
+  letters. While searching (`searching` in the model) the rows are one list,
+  and the tab stop is also the picked result (`picked`), which every change
+  of the query or the kind sets back to the first. The keyboard stays in
+  the box, which names the picked row with `aria-activedescendant`; its keys
+  are `searchBoxKey`, and `startsSearch` says which key on a row starts a
+  search. The picked row's card comes by the card's `rest`, as a focused
+  row's does, so the scroll that brings the row into view leaves it be.
+  `useCardClosing` in `HoverCard.ts` lets Escape through from a search box
+  with something in it, so one press clears the box and closes the card. Its chops are the selected worktree's repository's, or, with
   none selected, the ones last read, as in the palette. Whether a row can
   run is `chopBlockedReason` in `palette.ts`, the palette's own rule, so the
   two agree: no worktree selected, the folder missing, being removed, or,

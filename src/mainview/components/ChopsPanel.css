@@ -141,14 +141,35 @@
 	gap: 0;
 }
 
-.chops-view .chops-panel-none {
-	margin: 0;
-	padding: 6px 8px;
+/* With a long name typed, its button is cut with an ellipsis. */
+.chops-panel-none .button {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-/* No room taken, but still drawn, so a screen reader hears it fill. */
-.chops-view .chops-panel-none:empty {
-	padding: 0;
+/* The keys, while searching; as high as the line it says at other times. */
+.chops-panel-keys {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 32px;
+	padding: 0 12px;
+	color: var(--text-3);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.chops-panel-keys kbd {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--fill-selected);
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	font-weight: 500;
 }
 
 .chops-view .side-panel-search .filter {
@@ -156,13 +177,9 @@
 	border-radius: 8px;
 }
 
-/* Its end holds the button for each kind, and the one that clears it before them. */
+/* Its end holds the button for each kind. */
 .chops-view .side-panel-search .filter.with-kinds {
-	padding-right: 86px;
-}
-
-.chops-view .with-kinds ~ .icon-button.side-panel-search-clear {
-	right: 60px;
+	padding-right: 62px;
 }
 
 .chops-panel-kinds {

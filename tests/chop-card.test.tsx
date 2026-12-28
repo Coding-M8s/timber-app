@@ -8,8 +8,8 @@ import type { ListedChop } from "../src/shared/chops";
 /** A chop's card as drawn (issue 1451). What opens and closes it is in chops-card-browser.test.ts. */
 
 const chop: ListedChop = { name: "Dev", kind: "command", text: "bun run dev\nbun run watch", description: "Serve it", agent: null, source: "personal-every", sound: null };
-const row = (change: Partial<ListedChop> = {}, more: Partial<ChopsPanelRow> = {}): ChopsPanelRow => ({ chop: { ...chop, ...change }, favorite: false, action: "run", word: "Run", label: "Run Dev", blocked: null, ...more });
-const parts = (by: "pointer" | "keys"): HoverCardParts => ({ shown: "Dev", by, describedBy: "card-text", row: () => null!, card: null!, open: () => {}, close: () => {}, focusQuietly: () => {} });
+const row = (change: Partial<ListedChop> = {}, more: Partial<ChopsPanelRow> = {}): ChopsPanelRow => ({ chop: { ...chop, ...change }, favorite: false, match: null, action: "run", word: "Run", label: "Run Dev", blocked: null, ...more });
+const parts = (by: "pointer" | "keys"): HoverCardParts => ({ shown: "Dev", by, describedBy: "card-text", row: () => null!, card: null!, rest: () => {}, open: () => {}, close: () => {}, focusQuietly: () => {} });
 const lines: ChopCardLine[] = [{ term: "Runs in", text: "a new terminal, in main", note: null }, { term: "From", text: "Shared in .timber/chops.json", note: "Asks before its first run" }];
 const draw = (which: ChopsPanelRow, by: "pointer" | "keys" = "pointer", editBlocked: string | null = null) => renderToStaticMarkup(
 	<ChopCard row={which} lines={lines} editBlocked={editBlocked} parts={parts(by)} actions={{ onFavorite: () => {}, onCopy: () => {}, onOpen: () => {}, onRun: () => {} }} />,

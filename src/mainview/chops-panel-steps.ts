@@ -180,6 +180,21 @@ export interface RowKey {
 	shiftKey: boolean;
 }
 
+/** What a key in the search box does: with something typed, the arrows pick another result and Enter runs the picked one, once while it is held; with nothing typed, Down goes into the list. Every other key is the box's own. */
+export function searchBoxKey(event: RowKey, searching: boolean): "run" | "next" | "previous" | "list" | "nothing" {
+	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return "nothing";
+	if (!searching) return event.key === "ArrowDown" ? "list" : "nothing";
+	if (event.key === "ArrowDown") return "next";
+	if (event.key === "ArrowUp") return "previous";
+	return event.key === "Enter" && !event.repeat ? "run" : "nothing";
+}
+
+/** Whether a key on the list types a character, which starts a search: Space is the row's, a shortcut is not text, and AltGr, which Windows reports as Ctrl+Alt, is. Not when something else took the key, such as an input method (`taken`). */
+export function startsSearch(event: Pick<RowKey, "key" | "altKey" | "ctrlKey" | "metaKey">, { taken, altGraph }: { taken: boolean; altGraph: boolean }): boolean {
+	const shortcut = event.metaKey || (!altGraph && (event.ctrlKey || event.altKey));
+	return !taken && !shortcut && event.key !== " " && [...event.key].length === 1;
+}
+
 /** What a key on a row itself does: Space shows its card, Enter runs it, and any other plain key may move to another row. A held Enter runs once, as a double click does. */
 export function plainRowKey(event: RowKey): "card" | "run" | "move" | "nothing" {
 	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return "nothing";

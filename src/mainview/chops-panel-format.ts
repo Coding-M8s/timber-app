@@ -2,6 +2,7 @@ import { type ArrangedChop, type ChopArrangement, type ChopRename, NO_CHOP_ARRAN
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type ChopKind, type ChopList, type ChopSource, type ListedChop, chopAsks, listedChops } from "../shared/chops";
 import { type ChopAction, chopButtonLabel } from "./chop-format";
+import { type FoundPanelChop, chopMatch, searchChops } from "./chop-search";
 import { chopActionNow, promptAgentWords, whyCopied } from "./chop-target";
 import { worktreeLabel } from "./format";
 import { soundName } from "./notifications-format";
@@ -110,18 +111,20 @@ export function describeChopSound(name: string, playChopSounds: boolean): string
 	return playChopSounds ? name : `${name}. Chop sounds are off in Settings, Chops.`;
 }
 
-/** Whether a chop's name or text has the query, ignoring case. An empty query has every chop. */
-export function chopMatches(chop: Pick<ListedChop, "name" | "text">, query: string): boolean {
-	const wanted = query.trim().toLowerCase();
-	return wanted === "" || chop.name.toLowerCase().includes(wanted) || chop.text.toLowerCase().includes(wanted);
+/** What the list says when no chop, or none of the kind chosen in the search box, matches what is typed in it. */
+export function describeNoMatch(kind: ChopKind | null): string {
+	return `No ${kind ?? "chop"} matches`;
 }
 
-/** What the list says when no chop matches the search box and the kind chosen in it. */
-export function describeNoMatch(kind: ChopKind | null, query: string): string {
-	const wanted = query.trim();
-	const chops = kind === null ? "chops" : PLURALS[kind];
-	return wanted === "" ? `No ${chops}.` : `No ${chops} match "${wanted}".`;
+/** The button that makes a chop with the name typed, when none matches it. */
+export function newNamedChopLabel(query: string): string {
+	return `New chop “${query.trim()}”`;
 }
+
+/** The keys the footer shows while searching. */
+export const CHOPS_SEARCH_KEYS = [{ keys: "↵", words: "Run" }, { keys: "↑↓", words: "Move" }, { keys: "Esc", words: "Clear" }] as const;
+/** What a screen reader hears for Alt+Up and Alt+Down while searching: the results are in the order they match. */
+export const CHOPS_NO_MOVE_SEARCHING = "Clear the search to move a chop.";
 
 /** The visible word of a row's button. Its accessible name is `chopButtonLabel`, which names the chop. */
 export function chopRunWord(action: ChopAction): string {
@@ -135,7 +138,7 @@ export function chopRunWord(action: ChopAction): string {
 	}
 }
 
-export interface ChopsPanelRow extends ArrangedChop {
+export interface ChopsPanelRow extends FoundPanelChop {
 	chop: ListedChop;
 	action: ChopAction;
 	/** The button's visible word, and its accessible name. */
@@ -165,11 +168,13 @@ export interface ChopsPanelModel {
 	/** The kind and the text the rows are held to: none while the box or its buttons do not show. */
 	kind: ChopKind | null;
 	query: string;
+	/** Whether something is typed, so the rows are results, best first, and not the person's order. */
+	searching: boolean;
 	/** The repository's order and favorites, as shown now. Empty when no repository's chops are listed. */
 	arrangement: ChopArrangement;
 	/** Every chop listed, both kinds, favorites first, in the person's order (`arrangeChops`). */
 	arranged: ArrangedChop[];
-	/** The chops the search box finds, in the person's order: favorites first. */
+	/** The chops the search box finds, best first (`searchChops`), or with nothing typed every one in the person's order: favorites first. */
 	rows: ChopsPanelRow[];
 	/** What the list says when `rows` is empty, or null. */
 	noMatch: string | null;
@@ -199,17 +204,17 @@ function chopCounts(chops: readonly ListedChop[]): Record<ChopKind, number> {
 }
 
 /** One row of the panel: the chop, its button for what choosing it does now, and why it cannot be chosen. */
-function chopsPanelRow(state: AppState, { chop, favorite }: ArrangedChop): ChopsPanelRow {
+function chopsPanelRow(state: AppState, { chop, favorite, match }: FoundPanelChop): ChopsPanelRow {
 	const { action } = chopActionNow(state, chop);
-	return { chop, favorite, action, word: chopRunWord(action), label: chopButtonLabel(chop.name, action), blocked: chopBlockedReason(action, chopPlace(state)) };
+	return { chop, favorite, match, action, word: chopRunWord(action), label: chopButtonLabel(chop.name, action), blocked: chopBlockedReason(action, chopPlace(state)) };
 }
 
 /** What the search box offers and holds the rows to: with few chops there is no box, and with one kind no button for it, so neither hides a chop. */
-function chopsSearch(counts: Record<ChopKind, number>, kind: ChopKind | null, query: string): Pick<ChopsPanelModel, "total" | "searches" | "kinds" | "kind" | "query"> {
+function chopsSearch(counts: Record<ChopKind, number>, kind: ChopKind | null, query: string): Pick<ChopsPanelModel, "total" | "searches" | "kinds" | "kind" | "query" | "searching"> {
 	const total = counts.command + counts.prompt;
 	const searches = total > CHOPS_WITHOUT_SEARCH;
 	const kinds = searches && counts.command > 0 && counts.prompt > 0;
-	return { total, searches, kinds, kind: kinds ? kind : null, query: searches ? query : "" };
+	return { total, searches, kinds, kind: kinds ? kind : null, query: searches ? query : "", searching: searches && query.trim() !== "" };
 }
 
 /** The first reason a listed chop cannot run, else where the next one runs. */
@@ -239,7 +244,7 @@ export function chopsPanelModel(state: AppState, kind: ChopKind | null, query: s
 	const repository = read?.repository ?? null;
 	const arrangement = repository === null ? NO_CHOP_ARRANGEMENT : listedChopArrangement(state, repository, list);
 	const arranged = arrangeChops(chops, arrangement);
-	const rows = arranged.filter(({ chop }) => chopListed(chop, search)).map(chop => chopsPanelRow(state, chop));
+	const rows = searchChops(arranged.filter(({ chop }) => ofKind(chop, search.kind)), search.query).map(chop => chopsPanelRow(state, chop));
 	return {
 		repository,
 		list,
@@ -251,14 +256,24 @@ export function chopsPanelModel(state: AppState, kind: ChopKind | null, query: s
 		arrangement,
 		arranged,
 		rows,
-		noMatch: chops.length > 0 && rows.length === 0 ? describeNoMatch(search.kind, search.query) : null,
+		noMatch: chops.length > 0 && rows.length === 0 ? describeNoMatch(search.kind) : null,
 		footer: panelFooter(state, rows),
 	};
 }
 
 /** Whether the list shows a chop with this kind chosen and this text typed. */
-export function chopListed(chop: Pick<ListedChop, "kind" | "name" | "text">, search: { kind: ChopKind | null; query: string }): boolean {
-	return (search.kind === null || chop.kind === search.kind) && chopMatches(chop, search.query);
+export function chopListed(chop: Pick<ListedChop, "kind" | "name" | "text" | "description">, search: { kind: ChopKind | null; query: string }): boolean {
+	return ofKind(chop, search.kind) && (search.query.trim() === "" || chopMatch(chop, search.query) !== null);
+}
+
+/** Whether a chop is of the kind chosen, or none is. */
+function ofKind(chop: Pick<ListedChop, "kind">, kind: ChopKind | null): boolean {
+	return kind === null || chop.kind === kind;
+}
+
+/** What the footer says instead of the search's keys: why the picked result cannot run, or null for the keys. */
+export function searchFooterReason(rows: readonly { chop: Pick<ListedChop, "name">; blocked: string | null }[], picked: string | null): string | null {
+	return rows.find(row => row.chop.name === picked)?.blocked ?? null;
 }
 
 /** One line of a chop's card: what it is about, and what it says. */

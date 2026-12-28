@@ -9,7 +9,8 @@ export interface Fuzzy {
 	positions: number[];
 }
 
-const isWordStart = (text: string, index: number) => index === 0 || !/[a-z0-9]/i.test(text[index - 1]!);
+/** Whether a word begins at `index`: nothing, or no letter or digit, is before it. */
+export const isWordStart = (text: string, index: number) => index === 0 || !/[\p{L}\p{N}]/u.test(text[index - 1]!);
 
 /**
  * A case-insensitive subsequence match of `query` in `text`, or null. A run

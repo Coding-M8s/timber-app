@@ -45,11 +45,23 @@ export function ListGroup({ heading, children }: { heading: string | null; child
 	);
 }
 
-/** Text with the letters at `positions` marked, as the palette marks a match. */
-export function Marked({ text, positions }: { text: string; positions: readonly number[] }) {
-	if (positions.length === 0) return <>{text}</>;
+/** Text with the letters at `positions` marked, as the palette marks a match. Letters next to each other share one mark. */
+export function Marked({ text, positions, className = "palette-mark" }: { text: string; positions: readonly number[]; className?: string }) {
+	return <>{markedRuns(text, positions).map((run, index) => run.marked ? <mark key={index} className={className}>{run.text}</mark> : run.text)}</>;
+}
+
+/** `text` in runs, marked and not, from the indexes of its marked letters. */
+export function markedRuns(text: string, positions: readonly number[]): { text: string; marked: boolean }[] {
 	const marked = new Set(positions);
-	return <>{[...text].map((char, index) => marked.has(index) ? <mark key={index} className="palette-mark">{char}</mark> : char)}</>;
+	const runs: { text: string; marked: boolean }[] = [];
+	let at = 0;
+	for (const char of text) {
+		const last = runs.at(-1);
+		if (last !== undefined && last.marked === marked.has(at)) last.text += char;
+		else runs.push({ text: char, marked: marked.has(at) });
+		at += char.length;
+	}
+	return runs;
 }
 
 /** The keys a footer names, as in the mock: each key, then what it does. */
