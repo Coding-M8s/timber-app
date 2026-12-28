@@ -332,6 +332,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("editing a
 			return spent;
 		})()`);
 		expect(await page.evaluate<string[]>(TEXTS)).toContain(`${words}abcdefghij`);
+		// The pause after typing gives the store the text, and the whole file is laid out again.
+		const pause = await page.evaluate<number>(`(async () => {
+			await new Promise(done => setTimeout(done, 400));
+			document.execCommand("insertText", false, "k");
+			const frames = [];
+			for (let last = performance.now(), end = last + 500; last < end;) {
+				const now = await new Promise(done => requestAnimationFrame(done));
+				frames.push(now - last);
+				last = now;
+			}
+			return Math.max(...frames);
+		})()`);
+		await page.until(`${DRAFT}.includes("abcdefghijk")`, "the store has the text");
+		if (process.env.SHOTS) console.log("longest frame after a pause, in milliseconds:", Math.round(pause));
+		expect(pause).toBeLessThan(400);
 		const median = spent.toSorted((a, b) => a - b)[5]!;
 		if (process.env.SHOTS) console.log("milliseconds a key:", spent.map(Math.round).join(" "));
 		expect(median).toBeLessThan(150);
@@ -370,5 +385,40 @@ describe.skipIf(browserPath === null || process.platform === "win32")("editing a
 		await page.press("Home", "shift");
 		await page.press("F", "ctrlShift");
 		await page.until(`${STORE}.getState().dialog?.kind === "search-files" && document.activeElement?.value === ${JSON.stringify(line(11))}`, "search in files opened with the line");
+	}, 30_000);
+
+	test("a file that leaves the list while it is edited keeps its tab with the edits, and the tab closes once they are saved", async () => {
+		await show();
+		await clickEndOf("rate11 ");
+		await typeText(" // kept");
+		await page.evaluate(`(async () => {
+			const repository = ${STORE}.getState().repositories[0];
+			${ENGINE}.setFileChanges(repository.worktrees[1].path, ${JSON.stringify([change(OTHER, "unstaged", "a\n", "b\n")])});
+			await ${STORE}.readChanges(repository.path, repository.worktrees[1].id);
+		})()`);
+		await page.until(`document.querySelector(".changes-diff .diff-layout-note p")?.textContent === "This file is no longer listed as changed. Your edits are kept here."`, "the tab said so");
+		expect(await page.evaluate<string[]>(TEXTS)).toContain(`${line(11)} // kept`);
+		await typeText("!");
+		await shoot("unlisted");
+		await page.evaluate(`${button("Discard")}.click()`);
+		await page.until(`document.querySelector(".changes-diff") === null`, "the tab closed");
+	}, 30_000);
+
+	test("Close and Compare with ask while there are unsaved edits, and Keep editing leaves them", async () => {
+		await show();
+		await clickEndOf("rate11 ");
+		await typeText(" // asked");
+		const asks = (words: string) => page.until(`document.querySelector("dialog .dialog-note")?.textContent === ${JSON.stringify(`${PATH} has edits that are not saved. ${words} drops them unless you save first.`)}`, `${words}: it asked`);
+		const answer = (words: string) => page.evaluate(`[...document.querySelectorAll("dialog button")].find(button => button.textContent === ${JSON.stringify(words)}).click()`);
+		await page.evaluate(`${button("Close")}.click()`);
+		await asks("Closing it");
+		await answer("Keep editing");
+		await page.until(`document.querySelector("dialog[open]") === null`, "the question closed");
+		expect(await page.evaluate<string[]>(TEXTS)).toContain(`${line(11)} // asked`);
+		await page.evaluate(`void ${STORE}.compareChanges("base")`);
+		await asks("Switching Compare with");
+		await answer("Discard");
+		await page.until(`document.querySelector(".changes-diff") === null`, "the diff closed with the switch");
+		expect(await page.evaluate<string>(onDisk())).toBe(text(AFTER));
 	}, 30_000);
 });

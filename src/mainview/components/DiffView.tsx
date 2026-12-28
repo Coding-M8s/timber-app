@@ -743,7 +743,7 @@ function diffTitle({ store, repository, worktree, file, area, save, steps, revie
 			<span className="diff-actions">
 				{save}
 				{onDisk && (
-					<button type="button" className="button quiet diff-editor" title={`Show ${file.path} as it is now, read-only`} onClick={() => store.openFile(worktree.id, file.path)}>
+					<button type="button" className="button quiet diff-editor" title={`Show ${file.path} as it is now, in a tab of its own`} onClick={() => store.openFile(worktree.id, file.path)}>
 						View file
 					</button>
 				)}
