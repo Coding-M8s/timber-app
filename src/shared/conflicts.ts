@@ -163,7 +163,7 @@ export function planFinish(request: FinishOperationRequest, state: OperationStat
 export function settleFinish(action: FinishAction, ran: Exclude<GitWriteResult, { outcome: "refused" }>, after: OperationState): FinishOperationResult {
 	const { command } = ran;
 	// Git can fail and still leave no operation, as a cherry-pick of several commits does when it cannot start the next one.
-	if (after.operation === null) return ran.outcome === "failed" ? { ...ran, message: `${ran.message}\nGit stopped with this error, and nothing is in progress now. Look at the branch on the desktop.` } : { outcome: "finished", command };
+	if (after.operation === null) return ran.outcome === "failed" ? { ...ran, message: `${ran.message}\nGit stopped with this error, and nothing is in progress now. Look at the branch.` } : { outcome: "finished", command };
 	if (action === "abort" && ran.outcome === "failed") return ran;
 	if (ran.outcome === "written" || after.conflicts > 0) return { outcome: "stopped", command, conflicts: after.conflicts, message: ran.outcome === "failed" ? ran.message : "" };
 	return ran;

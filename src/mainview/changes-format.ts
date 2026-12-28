@@ -1,4 +1,5 @@
 import { describeCommandLine } from "../shared/command-line";
+import type { ConflictSheet } from "../shared/conflict-sheets";
 import { type GitCommand, type IndexAction, describeGitCommand, indexActionOf } from "../shared/index-writes";
 import {
 	type BaseComparison, type ChangeArea, type ChangeKind, type Comparison, type FileChange, type FileChangeTarget, type FileDiff, isCommitHash, MAX_DIFF_BYTES, MAX_DIFF_LINES, MAX_LISTED_FILES, sameFileChange, shortCommit,
@@ -328,3 +329,18 @@ export const INDEX_WRITE_FAILED: Record<IndexAction, string> = {
 	stage: "Could not stage",
 	unstage: "Could not unstage",
 };
+
+/** A conflict action button's tooltip: the commands it runs, in order, or why it cannot run. */
+export const describeConflictCommands = ({ blocker, commands }: Pick<ConflictSheet, "blocker" | "commands">) => blocker ?? `Runs ${commands.join(", then ")}`;
+
+/** What the conflict dialog says while its action runs, and over a failure. */
+export function describeConflictRun({ action }: Pick<ConflictSheet, "action">): { running: string; failed: string } {
+	if (action.kind === "resolve") return { running: `Keeping ${action.request.side}`, failed: `Could not keep ${action.request.side}` };
+	const { operation, action: finish } = action.request;
+	return finish === "continue"
+		? { running: `Continuing the ${operation}`, failed: `Could not continue the ${operation}` }
+		: { running: `Aborting the ${operation}`, failed: `Could not abort the ${operation}` };
+}
+
+/** Said when a confirmed conflict action was not sent at all. */
+export const CONFLICT_NOT_SENT = "Nothing was run. The Changes view is writing something else, or no longer lists this worktree.";

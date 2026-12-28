@@ -60,12 +60,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 
 	test("a file's button shows on hover and keyboard focus only, and its tooltip is the command", async () => {
 		expect(await page.evaluate<boolean>(ACTION_SHOWN("src/total.ts"))).toBe(false);
-		await page.hover(`.change-row:nth-of-type(1) .change-file`);
-		await page.until(`[...document.querySelectorAll(".change-file-action")].filter(button => getComputedStyle(button).visibility === "visible").length === 1`, "one button showed on hover");
+		await page.hover(`.change-group[aria-label="Unstaged"] .change-row:nth-of-type(1) .change-file`);
+		// A conflicted file's buttons show without it (issue 1416); elsewhere only the hovered row's Stage and Discard.
+		await page.until(`[...document.querySelectorAll(".change-row:not(:has([data-side])) .change-file-action")].filter(button => getComputedStyle(button).visibility === "visible").length === 2`, "one row's buttons showed on hover");
 		await page.evaluate(`${ROW("src/total.ts")}.querySelector(".change-file").focus()`);
 		await page.until(ACTION_SHOWN("src/total.ts"), "the focused file's button showed");
 		expect(await page.evaluate<string>(`${ROW("src/total.ts")}.querySelector(".change-file-action").title`)).toBe("Runs git add -- src/total.ts");
-		expect(await page.evaluate<string>(`${ROW("src/rates.ts")}.querySelector(".change-file-action").textContent`)).toBe("Mark resolved");
+		expect(await page.evaluate<string[]>(`[...${ROW("src/rates.ts")}.querySelectorAll(".change-file-action")].map(button => button.textContent)`)).toEqual(["Ours", "Theirs", "Mark resolved"]);
 		// The button stays inside its row, and the row does not scroll sideways.
 		const fits = await page.evaluate<boolean>(`(() => {
 			const row = ${ROW("src/total.ts")}.getBoundingClientRect();
@@ -90,7 +91,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 
 	test("Mark resolved by Tab and Enter moves the file out of Merge conflicts, with the keyboard on it", async () => {
 		await page.evaluate(`${ROW("src/rates.ts")}.querySelector(".change-file").focus()`);
-		await page.press("Tab");
+		// Past Ours and Theirs.
+		for (let presses = 0; presses < 3; presses += 1) await page.press("Tab");
 		expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe("Mark resolved");
 		await page.press("Enter");
 		await page.until(`${FOCUSED} === "Staged src/rates.ts"`, "the keyboard followed the file into Staged");

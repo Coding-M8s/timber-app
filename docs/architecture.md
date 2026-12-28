@@ -807,7 +807,7 @@ Timber's safety logic must exist once. The app follows two rules:
    [watching for changes](#watching-for-changes)). Git is invoked as an
    executable plus an argument array.
 
-Five things are not read-only and do not go through Timber, because Timber
+Six things are not read-only and do not go through Timber, because Timber
 has no command for them:
 
 - **Fetching** (see [fetching](#fetching)). It writes only remote-tracking
@@ -835,6 +835,11 @@ has no command for them:
   runs on a detached HEAD or during a merge, rebase, cherry-pick, or revert.
   Amending is left out because it rewrites a commit, as the sync actions
   never do.
+- **Conflict actions** (see [issue 817](phone.md#issue-817-merge-conflicts)),
+  from the Changes view and from a phone, each after a confirmation: keeping
+  one side of a conflicted file (`git checkout --ours` or `--theirs`, or `git
+  rm`), and Continue and Abort of the merge, rebase, cherry-pick, or revert in
+  progress.
 
 An agent that writes a commit message or a pull request's text (see
 [generating text](#generating-text)) is none of these: it starts an outside
@@ -8807,11 +8812,11 @@ time. Base is review only and offers neither.
 ### Discarding
 
 In Uncommitted, each file of Unstaged, Staged, and Untracked has Discard,
-and each of those groups Discard all. Merge conflicts has none: finish or
-abort the merge in a terminal. Nor does a staged file before the first
-commit, as there is no HEAD to put it back to (unstage it, then discard it
-as untracked), or a folder entry such as an untracked nested repository
-(`nested/`). Base is review only.
+and each of those groups Discard all. Merge conflicts has none: it has
+Ours and Theirs, and the merge can be aborted once no file is in conflict.
+Nor does a staged file before the first commit, as there is no HEAD to put it
+back to (unstage it, then discard it as untracked), or a folder entry such as
+an untracked nested repository (`nested/`). Base is review only.
 
 - **The capability.** `discardFiles({ repository, worktree, files, shown })`
   on the `Engine` contract, as `stageFiles` (`DiscardRequest` in
@@ -8909,7 +8914,7 @@ Uncommitted with the box focused.
   committed, and the files on disk, staged again or not, stay as they are.
 - **When it may not run.** `commitBlocker` in `src/shared/commit-staged.ts`,
   which both sides call, gives the reason, in this order: a merge, rebase,
-  cherry-pick, or revert in progress ("Finish it in the terminal"); a
+  cherry-pick, or revert in progress ("Finish it, then commit"); a
   detached HEAD, where there is no branch to commit on; nothing staged; an
   empty message (only spaces and line ends). The window disables Commit and
   shows the reason beside it. Each read of the list says the operation and
@@ -15906,11 +15911,14 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   (`fitsOneMessage`, from `MAX_MESSAGE_BYTES`).
 - **Merge conflicts (issue 817).** `Engine.resolveConflict` keeps one side of
   a conflicted file, and `Engine.finishOperation` continues or aborts the
-  merge, rebase, cherry-pick, or revert in progress. Only the phone's Changes
-  tab calls them. `src/shared/conflicts.ts` holds the commands and the
-  decisions (`planResolve`, `planFinish`, `settleFinish`), which the main
-  process, the mock engine, and the phone's sheets
-  (`src/phone/conflict-plan.ts`) share. A conflicted `FileChange` carries
+  merge, rebase, cherry-pick, or revert in progress. The window's Changes view
+  and the phone's Changes tab call them (issue 1416).
+  `src/shared/conflicts.ts` holds the commands and the decisions
+  (`planResolve`, `planFinish`, `settleFinish`), which the main process and the
+  mock engine share. `src/shared/conflict-sheets.ts` holds what each question
+  says, shows, and sends, for the window's dialog (`ConflictDialog`) and the
+  phone's sheets alike. The window sends them through the Changes view's
+  write-then-read path, so other writes wait, and reads the repository again. A conflicted `FileChange` carries
   `conflict`: which sides have the file, from the stages' modes in `git
   status`, and whether it is a submodule. Both run through
   `src/bun/git-writes.ts`. Keeping a side is two commands in one turn of the

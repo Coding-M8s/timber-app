@@ -16,6 +16,7 @@ import { RunChopDialog } from "./RunChopDialog";
 import { QuickOpenDialog } from "./QuickOpenDialog";
 import { SearchFilesDialog } from "./SearchFilesDialog";
 import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from "./BackupDialogs";
+import { ConflictDialog } from "./ConflictDialog";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { DoneDialog } from "./DoneDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
@@ -108,7 +109,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -146,6 +147,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 		case "discard-files":
 			// A key per worktree and files, so another discard starts from nothing.
 			return <DiscardFilesDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.files)}`} request={dialog} />;
+		case "conflict-action":
+			// A key per worktree and action, so another question starts from nothing.
+			return <ConflictDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.sheet.action)}`} sheet={dialog.sheet} />;
 		case "send-review":
 			// A key per worktree, so another review starts from nothing.
 			return <SendReviewDialog key={dialog.worktree} worktree={dialog.worktree} />;

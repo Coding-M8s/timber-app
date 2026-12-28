@@ -343,8 +343,8 @@ const finishCommand = (operation: GitOperation, action: "continue" | "abort") =>
 
 /**
  * What to say about files in conflict, and what to do next. The words hold on
- * the desktop, which finishes an operation in a terminal, and on the phone,
- * which has buttons for the same commands, so they name the commands.
+ * the desktop and on the phone, whose Changes lists have buttons for the same
+ * commands, and name the commands for a terminal too.
  */
 function describeConflicts({ files, operation }: WorktreeConflicts): string {
 	const resolve = `Resolve ${files === 1 ? "it" : "them"} in Changes`;

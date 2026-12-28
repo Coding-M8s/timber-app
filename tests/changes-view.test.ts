@@ -3,6 +3,7 @@ import { emptyChanges } from "../src/mainview/store/changes-read";
 import { type ChangesHost, createChangesView, discardFilesPlan, indexWritePlan, shownDiscardPlan, shownIndexCommand } from "../src/mainview/store/changes-view";
 import type { ChangesView, DiffTab } from "../src/mainview/store/state";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitResult, type CommitRequest } from "../src/shared/commit-staged";
+import type { FinishOperationRequest, ResolveConflictRequest } from "../src/shared/conflicts";
 import type { DiscardRequest } from "../src/shared/discard-files";
 import type { FileChange, FileChangesRequest, FileChangesResult, FileChangeTarget, FileDiffRequest, FileDiffResult } from "../src/shared/file-changes";
 import type { IndexWriteRequest, IndexWriteResult } from "../src/shared/index-writes";
@@ -39,6 +40,8 @@ const listedAs = (files: readonly FileChange[], hasCommit = true): FileChangesRe
 	({ outcome: "read", files: [...files], more: false, compared: "uncommitted", base: { usable: false, reason: "No base." }, hasCommit, operation: null, detached: false });
 const BINARY: FileDiffResult = { outcome: "read", file: null, diff: { kind: "binary" } };
 
+type WriteRequest = IndexWriteRequest | DiscardRequest | CommitRequest | ResolveConflictRequest | FinishOperationRequest;
+
 type HostState = ReturnType<ChangesHost["state"]>;
 
 /** A fake engine and store around the module: writes wait for the test; list and diff reads answer at once unless held. */
@@ -55,9 +58,9 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 		viewed: {},
 		reviews: {},
 	};
-	const sent: { kind: string; request: IndexWriteRequest | DiscardRequest | CommitRequest }[] = [];
+	const sent: { kind: string; request: WriteRequest }[] = [];
 	const writes: ReturnType<typeof gate<unknown>>[] = [];
-	const write = <R>(kind: string) => (request: IndexWriteRequest | DiscardRequest | CommitRequest): Promise<R> => {
+	const write = <R>(kind: string) => (request: WriteRequest): Promise<R> => {
 		sent.push({ kind, request });
 		const answer = gate<unknown>();
 		writes.push(answer);
@@ -95,6 +98,8 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 			unstageFiles: write("unstage"),
 			discardFiles: write("discard"),
 			commitStaged: write("commit"),
+			resolveConflict: write("resolve"),
+			finishOperation: write("finish"),
 		},
 		state: () => state,
 		update: patch => {
@@ -689,5 +694,63 @@ describe("committing through the same path", () => {
 		expect(await committing).toEqual({ outcome: "failed", command: COMMIT_COMMAND_LINE, message: "No answer about the commit." });
 		expect(reloaded).toBe(1);
 		expect(t.lists).toEqual([]);
+	});
+});
+
+describe("conflict actions", () => {
+	const conflicted = change("conflicted", "c.ts");
+	const resolve: ResolveConflictRequest = { repository: REPO, worktree: "/repo/w", path: "c.ts", side: "ours", version: "", shown: [["checkout", "--ours", "--", "c.ts"], ["add", "--", "c.ts"]] };
+	const finish: FinishOperationRequest = { repository: REPO, worktree: "/repo/w", operation: "rebase", action: "continue", shown: ["rebase", "--continue"] };
+	const run = () => {
+		let reloads = 0;
+		return { reload: async () => void (reloads += 1), reloads: () => reloads };
+	};
+
+	test("a kept side is sent, then the list and the repository are read, and the keyboard follows the file", async () => {
+		const t = setup([conflicted]);
+		const r = run();
+		const writing = t.module.resolveConflict(resolve, r.reload);
+		expect(t.state.changes!.writing).toBe(true);
+		const staged = change("staged", "c.ts");
+		t.setDisk([staged]);
+		t.answerWrite({ outcome: "written", command: "git add -- c.ts" });
+		expect((await writing)?.outcome).toBe("written");
+		expect(t.sent).toEqual([{ kind: "resolve", request: resolve }]);
+		expect([t.lists.length, r.reloads(), t.state.changes!.writing]).toEqual([1, 1, false]);
+		expect(t.module.takeKeyboard()).toEqual(target(staged));
+	});
+
+	test("Continue that stops again is sent and both are read", async () => {
+		const t = setup([change("staged", "c.ts")]);
+		const r = run();
+		const writing = t.module.finishOperation(finish, r.reload);
+		t.answerWrite({ outcome: "stopped", command: "git rebase --continue", conflicts: 1, message: "" });
+		expect((await writing)?.outcome).toBe("stopped");
+		expect([t.lists.length, r.reloads(), t.state.changes!.writing]).toEqual([1, 1, false]);
+	});
+
+	test("nothing is sent for another worktree, for Base, or while another write runs", async () => {
+		const t = setup([conflicted, change("unstaged", "a.ts")]);
+		const r = run();
+		expect(await t.module.resolveConflict({ ...resolve, worktree: "/repo/other" }, r.reload)).toBeNull();
+		expect(await t.module.finishOperation({ ...finish, repository: "/else" }, r.reload)).toBeNull();
+		t.state.changes = { ...t.state.changes!, compared: "base" };
+		expect(await t.module.resolveConflict(resolve, r.reload)).toBeNull();
+		t.state.changes = { ...t.state.changes!, compared: "uncommitted" };
+		void t.module.writeIndex("stage", [change("unstaged", "a.ts")]);
+		expect(await t.module.finishOperation(finish, r.reload)).toBeNull();
+		expect(t.sent.map(sent => sent.kind)).toEqual(["stage"]);
+	});
+
+	test("an engine that does not answer is a failure with the commands shown", async () => {
+		const t = setup([conflicted]);
+		const r = run();
+		const writing = t.module.resolveConflict(resolve, r.reload);
+		t.answerWrite(Promise.reject(new Error("gone")));
+		expect(await writing).toEqual({ outcome: "failed", command: "git checkout --ours -- c.ts, then git add -- c.ts", message: "No answer about the choice." });
+		const finishing = t.module.finishOperation(finish, r.reload);
+		t.answerWrite(Promise.reject(new Error("gone")));
+		expect(await finishing).toEqual({ outcome: "failed", command: "git rebase --continue", message: "No answer about the continue." });
+		expect(t.state.changes!.writing).toBe(false);
 	});
 });

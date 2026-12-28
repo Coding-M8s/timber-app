@@ -90,7 +90,7 @@ describe("committing from the Changes view", () => {
 		engine.setOperation(FEATURE.path, "merge");
 		await store.readChanges(TIMBER, FEATURE.id);
 		store.setCommitMessage(FEATURE.id, "Merge");
-		expect(render(store)).toContain("A merge is in progress. Finish it in the terminal, then commit.");
+		expect(render(store)).toContain("A merge is in progress. Finish it, then commit.");
 		expect(await store.commitStaged()).toBeNull();
 		expect(engine.commits()).toEqual([]);
 	});

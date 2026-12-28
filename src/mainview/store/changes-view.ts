@@ -1,4 +1,5 @@
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitResult } from "../../shared/commit-staged";
+import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "../../shared/conflicts";
 import { type DiscardPlan, type DiscardResult, discardCommand, discardPaths, fileDiscardable } from "../../shared/discard-files";
 import type { Engine } from "../../shared/engine";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, sameFileChange } from "../../shared/file-changes";
@@ -14,7 +15,7 @@ import { type AppState, type ChangesView, type DiffTab, type Operation, type Rea
 
 /*
  * The Changes view's reads and writes, and the order between them: the
- * latest read of the list and of a diff wins; a stage, unstage, or discard
+ * latest read of the list and of a diff wins; a stage, unstage, discard, or kept side of a conflict
  * settles at the first read of the list that began after it ended, which
  * moves a diff tab to the file's new entry and tells the list where the
  * keyboard goes; and every write runs, then reads the list again, through
@@ -27,7 +28,7 @@ import { type AppState, type ChangesView, type DiffTab, type Operation, type Rea
  */
 
 /** What the module asks of the engine. */
-export type ChangesEngine = Pick<Engine, "readFileChanges" | "readFileDiff" | "readWorktreeFile" | "stageFiles" | "unstageFiles" | "discardFiles" | "commitStaged">;
+export type ChangesEngine = Pick<Engine, "readFileChanges" | "readFileDiff" | "readWorktreeFile" | "stageFiles" | "unstageFiles" | "discardFiles" | "commitStaged" | "resolveConflict" | "finishOperation">;
 
 /** What the store gives the module. */
 export interface ChangesHost {
@@ -481,10 +482,67 @@ export function createChangesView(host: ChangesHost) {
 			worktree: worktreeId,
 			paths: null,
 			follow: null,
-			// The list at once while it shows, and the repository for the row's counts. Another worktree's list is read when it shows again.
-			reread: () => Promise.all([host.state().changes?.worktree === worktreeId ? read(repository, worktreeId) : null, reload()]),
+			reread: () => rereadAll(repository, worktreeId, reload),
 		});
 	}
 
-	return { read, readAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, commitStaged };
+	/** The list at once while it shows, and the repository for what its row says. Another worktree's list is read when it shows again. */
+	function rereadAll(repository: string, worktreeId: string, reload: () => Promise<unknown>): Promise<unknown> {
+		return Promise.all([host.state().changes?.worktree === worktreeId ? read(repository, worktreeId) : null, reload()]);
+	}
+
+	/** `writeTarget` for a conflict action: the view must list the request's worktree with Uncommitted. */
+	function conflictTarget(request: Pick<ResolveConflictRequest, "repository" | "worktree">): ReturnType<typeof writeTarget> {
+		const write = writeTarget();
+		if (write === null || write.view.compared !== "uncommitted") return null;
+		return write.view.repository === request.repository && write.path === request.worktree ? write : null;
+	}
+
+	/**
+	 * Keep one side of a conflicted file, then read the list and the repository
+	 * again. Null, with nothing sent, unless the view lists that worktree with
+	 * Uncommitted and nothing else writes it.
+	 */
+	async function resolveConflict(request: ResolveConflictRequest, reload: () => Promise<unknown>): Promise<ResolveConflictResult | null> {
+		const write = conflictTarget(request);
+		if (write === null) return null;
+		const { view } = write;
+		startWriting(view);
+		return writeThenRead(async () => {
+			let result: ResolveConflictResult;
+			try {
+				result = await host.engine.resolveConflict(request);
+			} catch (error) {
+				const command = request.shown.map(args => describeGitCommand({ args, input: null })).join(", then ");
+				result = { outcome: "failed", command, message: host.unheard("the choice", error) };
+			}
+			endWriting(view.worktree, result.outcome === "written" ? { writeProblem: null } : {});
+			return result;
+		}, {
+			worktree: view.worktree,
+			paths: [request.path],
+			follow: followOf(view, { area: "conflicted", path: request.path, previousPath: null }),
+			reread: () => rereadAll(view.repository, view.worktree, reload),
+		});
+	}
+
+	/** Continue or abort the operation in progress, then read the list and the repository again. Null as for `resolveConflict`. */
+	async function finishOperation(request: FinishOperationRequest, reload: () => Promise<unknown>): Promise<FinishOperationResult | null> {
+		const write = conflictTarget(request);
+		if (write === null) return null;
+		const { view } = write;
+		startWriting(view);
+		return writeThenRead(async () => {
+			let result: FinishOperationResult;
+			try {
+				result = await host.engine.finishOperation(request);
+			} catch (error) {
+				result = { outcome: "failed", command: describeGitCommand({ args: request.shown, input: null }), message: host.unheard(`the ${request.action}`, error) };
+			}
+			endWriting(view.worktree, result.outcome === "finished" || result.outcome === "stopped" ? { writeProblem: null } : {});
+			return result;
+		}, { worktree: view.worktree, paths: null, follow: null, reread: () => rereadAll(view.repository, view.worktree, reload) });
+	}
+
+	return { read, readAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, commitStaged, resolveConflict, finishOperation };
 }

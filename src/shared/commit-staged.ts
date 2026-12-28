@@ -66,7 +66,7 @@ export interface CommitState {
 
 /** Why Commit may not run now, as a sentence, or null when it may. The window shows it by the button; the main process refuses with it. */
 export function commitBlocker({ staged, operation, detached, message }: CommitState): string | null {
-	if (operation !== null) return `${OPERATION_WORDS[operation]} is in progress. Finish it in the terminal, then commit.`;
+	if (operation !== null) return `${OPERATION_WORDS[operation]} is in progress. Finish it, then commit.`;
 	if (detached) return "HEAD is detached, so there is no branch to commit on. Commit in the terminal.";
 	if (staged === 0) return "Nothing is staged. Stage the files to commit first.";
 	if (emptyMessage(message)) return "Write a commit message first.";
