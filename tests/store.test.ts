@@ -184,7 +184,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readReviewShot: async () => ({ ok: false, message: "Not read in these tests." }),
 		// Pull requests as the mock acts them out. Their own tests are in pull-requests.test.ts.
 		...createMockPullRequests(() => undefined, () => timber),
-		...createMockPullRequestComments(() => undefined, () => timber, () => null),
+		...createMockPullRequestComments(() => undefined, () => timber, () => null, listsOnly()),
 		...createMockIssues(() => undefined, () => timber),
 		...createMockIssueLists(() => undefined, () => timber),
 		...createMockIssueStatuses(() => undefined, () => timber),
@@ -195,7 +195,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// Arenas as the mock acts them out. Their own tests are in arenas.test.ts and arenas-view.test.tsx.
 		...createMockArenas({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, removeWorktree: () => {}, endSessionsIn: async () => [], runningIn: async () => [], hasBranch: () => false, delay: () => 0 }),
 		// Bots as the mock acts them out, for no listed repository. Their own tests are in bots.test.ts.
-		...createMockBots({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
+		...createMockBots({ listed: () => undefined, listedWorktree: listsOnly(), timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
 		appInfo: async () => ({ version: "1.2.3", rendering: { applies: false } }),
 		uninstallPlan: async () => ({ available: false, reason: "Not installed." }),
 		keyPlaces: async () => ({ folder: "/settings", phone: "none", agents: "none", slack: "none" }),

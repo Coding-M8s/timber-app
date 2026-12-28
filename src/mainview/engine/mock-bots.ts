@@ -12,6 +12,7 @@ import type { CreatePullRequestRequest, CreatePullRequestResult } from "../../sh
 import { type IssueCreateResult, isIssueCreateRequest } from "../../shared/issue-create";
 import type { BotSlack } from "../../shared/slack";
 import type { Engine } from "../../shared/engine";
+import type { ListedIn } from "../../shared/listed-worktree";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { type BotNotice, isBotNotice } from "../../shared/status-notices";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../../shared/terminal";
@@ -68,6 +69,8 @@ export interface BotControls {
 interface MockBotOptions {
 	/** The repository in the list with this primary checkout, there on disk, or undefined. */
 	listed: (path: string) => Repository | undefined;
+	/** The worktree the pretend Timber lists with its folder there, or the main process's refusal, ended by `consequence`. */
+	listedWorktree: (repository: string, worktree: string, consequence: string) => ListedIn;
 	timber: () => TimberStatus;
 	/** Add a taken issue's worktree to the pretend disk, as Timber would. */
 	addWorktree: (repository: string, path: string, branch: string) => void;
@@ -238,7 +241,7 @@ function madeIssue(tracker: BotTracker, number: number): { key: string; url: str
  * written to a tracker.
  */
 export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls & { writeSlack(repository: string, bot: string, change: (slack: BotSlack) => Partial<Pick<BotSlack, "app" | "owner" | "callers">>): void } {
-	const { listed, timber, addWorktree, delay } = options;
+	const { listed, listedWorktree, timber, addWorktree, delay } = options;
 	const lists = new Map<string, BotRecordList>();
 	const issues = new Map<string, BotIssue[] | Extract<BotCheck, { outcome: "failed" }>>();
 	const verifies = new Map<string, BotVerify>();
@@ -475,7 +478,9 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 			if (!found.ok) return { outcome: "failed", message: found.message };
 			const { link, settings } = found;
 			if (link.pullRequest !== undefined) return { outcome: "failed", message: `${link.worktree} already has the pull request ${link.pullRequest}. ${consequence}` };
-			const counts = listed(request.repository)?.worktrees.find(each => each.path === link.worktree)?.baseCounts;
+			const there = listedWorktree(request.repository, link.worktree, consequence);
+			if (!there.ok) return { outcome: "failed", message: there.message };
+			const counts = there.worktree.baseCounts;
 			const commits = ahead.get(link.worktree) ?? (counts?.kind === "counted" ? counts.ahead : null);
 			if (commits === 0) return { outcome: "no-commits", message: `${link.branch} has no commits ahead of its base, so no pull request was opened.` };
 			const opened = await options.openPullRequest(botPullRequestRequest(request.repository, link, settings));

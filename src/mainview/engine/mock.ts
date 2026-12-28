@@ -1761,7 +1761,7 @@ export function createMockEngine(
 	const { workflowNames, ...workflows } = createMockWorkflows(path => current.some(repository => repository.path === path), () => currentTimber(), repository => timberConfig.effectiveWorkflows(repository));
 	const pullRequests = createMockPullRequests(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), () => timberConfig.bitbucketLoginSaved());
 	const issues = createMockIssues(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
-	const pullRequestComments = createMockPullRequestComments(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (repository, worktree) => pullRequests.pullRequestEntryOf(repository, worktree));
+	const pullRequestComments = createMockPullRequestComments(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (repository, worktree) => pullRequests.pullRequestEntryOf(repository, worktree), listedHere);
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviews = createMockReviews(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewArtifacts = createMockReviewArtifacts(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
@@ -1822,6 +1822,7 @@ export function createMockEngine(
 	});
 	const bots = createMockBots({
 		listed: path => current.find(repository => repository.path === path && repository.available),
+		listedWorktree: listedHere,
 		timber: () => currentTimber(),
 		// As Timber's take would: the taken issue's worktree is listed from now on, in Timber's order.
 		addWorktree: (repositoryPath, path, branch) => {

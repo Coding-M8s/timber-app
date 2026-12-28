@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories, sampleStatesRepository } from "../src/mainview/engine/mock";
+import { SAMPLE_BITBUCKET_BOT, sampleBots } from "../src/mainview/engine/mock-bots";
 import { indexCommand } from "../src/shared/index-writes";
 import type { Repository } from "../src/shared/model";
 import { DEFAULT_DONE_OPTIONS } from "../src/shared/timber-done";
@@ -7,7 +8,7 @@ import { DEFAULT_DONE_OPTIONS } from "../src/shared/timber-done";
 /**
  * The mock's refusals of a worktree that is not listed, for the requests the
  * engine contract suite cannot ask (tests/engine-contract/suites/listed-worktrees.ts),
- * each ended as the main process ends it (issue 1405).
+ * each ended as the main process ends it (issues 1405 and 1428).
  */
 const sample = sampleRepositories[0]!;
 const repository = sample.path;
@@ -41,6 +42,7 @@ const requests: [name: string, consequence: string, ask: (engine: Mock, worktree
 	["previewDone", "Nothing was run.", (engine, worktree) => engine.previewDone({ repository, path: worktree, options: DEFAULT_DONE_OPTIONS })],
 	["backupPausedRebase", "Nothing was backed up.", (engine, worktree) => engine.backupPausedRebase({ repository, worktree })],
 	["showInFileManager", "No file manager was opened.", (engine, worktree) => engine.showInFileManager({ repository, worktree })],
+	["readPullRequestComments", "No review comments were read.", (engine, worktree) => engine.readPullRequestComments({ repository, worktree })],
 ];
 
 /** The sample, with `linked`'s folder gone. */
@@ -74,5 +76,50 @@ describe("the mock engine's refusal of a worktree", () => {
 		const engine = createMockEngine();
 		engine.failTimber(repository, "boom");
 		expect(await engine.openTerminal(request)).toEqual({ outcome: "not-listed", message: `Timber could not list the worktrees of ${repository}, so no terminal was started: boom` });
+	});
+});
+
+/** A bot opens a pull request only for a worktree it took, so each case takes one and then loses it (issue 1428). */
+describe("the mock engine's refusal of a bot's pull request", () => {
+	const billing = "/work/billing";
+	const consequence = "No pull request was opened.";
+	/** The sample list with billing in it, as it is before any take. */
+	const withBilling = [...sampleRepositories, sampleStatesRepository];
+
+	/** The sample pr bot's worktree, taken, with no commits ahead of its base. */
+	async function took() {
+		const engine = createMockEngine(withBilling);
+		const list = sampleBots(billing);
+		if (list.state !== "listed") throw new Error("No sample bots.");
+		const bot = list.bots.find(each => each.name === SAMPLE_BITBUCKET_BOT)!;
+		await engine.approveBot(billing, bot.name, bot.digest, bot.workflowDigest);
+		await engine.setBotEnabled(billing, bot.name, true);
+		const take = await engine.takeBot(billing, bot.name, "PAY-7");
+		if (take.outcome !== "taken") throw new Error(`Not taken: ${take.outcome}`);
+		const request = { repository: billing, worktree: take.worktree.path };
+		engine.setBotCommitsAhead(request.worktree, 0);
+		// While it is listed, no commits is the answer the refusals below take the place of.
+		expect((await engine.openBotPullRequest(request)).outcome).toBe("no-commits");
+		return { engine, request };
+	}
+
+	test("not listed", async () => {
+		const { engine, request } = await took();
+		engine.setRepositories(withBilling);
+		expect(await engine.openBotPullRequest(request)).toEqual({ outcome: "failed", message: `Timber lists no worktree at ${request.worktree} in ${billing}. ${consequence} Refresh the list.` });
+	});
+
+	test("its folder is gone", async () => {
+		const { engine, request } = await took();
+		engine.setRepositories((await engine.listRepositories()).map(each => ({
+			...each, worktrees: each.worktrees.map(worktree => worktree.path !== request.worktree ? worktree : { ...worktree, pathExists: false }),
+		})));
+		expect(await engine.openBotPullRequest(request)).toEqual({ outcome: "failed", message: `The folder ${request.worktree} is missing. ${consequence}` });
+	});
+
+	test("Timber could not list the worktrees", async () => {
+		const { engine, request } = await took();
+		engine.failTimber(billing, "boom");
+		expect(await engine.openBotPullRequest(request)).toEqual({ outcome: "failed", message: `Timber could not list the worktrees of ${billing}, so no pull request was opened: boom` });
 	});
 });
