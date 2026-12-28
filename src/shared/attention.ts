@@ -24,11 +24,23 @@ export interface Attention {
 	 */
 	session: string | null;
 	/**
+	 * What covers the selected worktree, as a board or a dashboard does (see
+	 * src/mainview/on-screen.ts), or null or left out when it shows (issue
+	 * 1514). A covered worktree is not on screen for notifications.
+	 */
+	cover?: Cover | null;
+	/**
 	 * The worktrees where an agent's turn runs (issue 559), also checked now
 	 * and then for edits, so the editing mark on their rows keeps up when they
 	 * are not selected. None when left out.
 	 */
 	busy?: readonly AttendedWorktree[];
+}
+
+/** A board or dashboard in the main pane, by its repository. */
+export interface Cover {
+	kind: "board" | "orchestration" | "arena";
+	repository: string;
 }
 
 export interface AttendedWorktree {
@@ -54,8 +66,8 @@ export function sameAttention(left: Attention, right: Attention): boolean {
 /** One string for what the main process hears of an attention: equal for two attentions exactly when `sameAttention` holds. Left-out busy worktrees count as none. */
 export function attentionKey(attention: Attention): string {
 	const place = (worktree: AttendedWorktree) => [worktree.repository, worktree.worktree, worktree.id];
-	const { visible, focused, selected, session, busy } = attention;
-	return JSON.stringify([visible, focused, selected ? place(selected) : null, session, (busy ?? []).map(place)]);
+	const { visible, focused, selected, session, cover, busy } = attention;
+	return JSON.stringify([visible, focused, selected ? place(selected) : null, session, cover ? [cover.kind, cover.repository] : null, (busy ?? []).map(place)]);
 }
 
 /**
@@ -65,8 +77,8 @@ export function attentionKey(attention: Attention): string {
  * the selected worktree under the same chip, is not a session coming forward.
  */
 export function openedSession(before: Attention, next: Attention): string | null {
-	if (!next.visible || !next.focused || next.session === null) return null;
-	return before.visible && before.focused && before.session === next.session ? null : next.session;
+	if (!next.visible || !next.focused || next.cover || next.session === null) return null;
+	return before.visible && before.focused && !before.cover && before.session === next.session ? null : next.session;
 }
 
 /**

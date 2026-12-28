@@ -6,7 +6,8 @@ import type { WorktreeHandoff } from "../../shared/handoff";
 import { type StatusHookControls, createMockStatusHooks } from "./mock-status-hooks";
 import { type AgentSkillControls, createMockAgentSkill } from "./mock-agent-skill";
 import { type Attention, assumedAttention } from "../../shared/attention";
-import { type AlertSettings, type StatusNotice, createAlertRunner } from "../../shared/status-notices";
+import { type AlertSettings, type StatusNotice, crewNoticeRepository } from "../../shared/status-notices";
+import { createCrewAlertRunner } from "../../shared/crew-notices";
 import { type ChooseSoundResult, type SoundChoice, type SoundOutcome, readSoundChoice } from "../../shared/sound-setting";
 import type { SavedDispatches } from "../../shared/dispatch-queue";
 import { createDispatchRecords, memoryDispatchStorage, NO_DISPATCHES } from "../../shared/dispatch-records";
@@ -15,7 +16,7 @@ import { launchOfEditor } from "../../shared/agent-launch";
 import { forgetCrewRepository, roleFor } from "../../shared/crews";
 import { mockPullRequestHistory, sampleScorecard } from "./mock-scorecard";
 import { orchestratorOffer } from "../../shared/orchestrator-start";
-import { createOrchestration } from "../../shared/orchestration-wiring";
+import { type Orchestration, createOrchestration } from "../../shared/orchestration-wiring";
 import { foundNames, readSetupWaitWith } from "../../shared/setup-wait";
 import { sessionStartsOf } from "../../shared/session-starts";
 import { type AgentSetting, agentCommand } from "../../shared/agent";
@@ -1751,9 +1752,15 @@ export function createMockEngine(
 	}
 	// As the main process does, every change is weighed for a desktop notification and a sound, which are only kept here.
 	const alertSettings = (): AlertSettings => ({ notify: preferences.statusNotifications, notifyStates: preferences.notifyStates, sounds: preferences.sounds });
-	const alerts = createAlertRunner({
+	// Built further down, and heard by what is made before it.
+	let madeOrchestration: Orchestration | null = null;
+	const alerts = createCrewAlertRunner({
 		attention: () => attended ?? assumedAttention,
 		settings: alertSettings,
+		muting: {
+			mutes: (session, state) => madeOrchestration?.watch.mutes(session, state) ?? false,
+			leads: repository => madeOrchestration?.watch.leads(repository) ?? true,
+		},
 		act: action => {
 			if (action.kind === "sound") alertSounds.push({ session: action.session, sound: structuredClone(action.sound) });
 			else if (action.kind === "withdraw") {
@@ -1768,7 +1775,10 @@ export function createMockEngine(
 		},
 	});
 	subscriptions.onTerminalChanged(change => alerts.changed(change));
-	const mockCrew = createMockCrew(() => terminals.listTerminals(), questions => emit("crewQuestionsChanged", questions));
+	const mockCrew = createMockCrew(() => terminals.listTerminals(), questions => {
+		emit("crewQuestionsChanged", questions);
+		madeOrchestration?.questionsChanged();
+	});
 	const { sessionChanged: crewSessionChanged, questions: _questions, has: _has, answers: _answers, answer: _answer, retell: retellCrew, ...crew } = mockCrew;
 	subscriptions.onTerminalChanged(crewSessionChanged);
 	const timberConfig = createMockTimberConfig(path => current.some(repository => repository.path === path), () => currentTimber(), saveSetup);
@@ -1993,6 +2003,7 @@ export function createMockEngine(
 			dispatches: state => emit("dispatchesChanged", state),
 			followUps: list => emit("followUpsChanged", list),
 			workerLimits: list => emit("workerLimitsChanged", list),
+			crew: items => alerts.crew(items),
 			reviewLoops: list => emit("reviewLoopsChanged", list),
 			crewPlan: view => {
 				retellCrew();
@@ -2001,6 +2012,7 @@ export function createMockEngine(
 			orchestratorSwitch: view => emit("orchestratorSwitchChanged", view),
 		},
 	});
+	madeOrchestration = orchestration;
 	const { dispatches, followUps, workerLimits, reviewLoops, crewPlans, orchestratorSwitches: switches, scorecard } = orchestration;
 	mockCrew.answers(orchestration.crew);
 	subscriptions.onTerminalChanged(change => orchestration.terminalChanged(change));
@@ -2773,7 +2785,11 @@ export function createMockEngine(
 			previews.push(structuredClone(choice));
 			return { outcome: previewEnding };
 		},
-		clickNotice: session => emit("showSession", session),
+		clickNotice(id) {
+			const repository = crewNoticeRepository(id);
+			if (repository === null) emit("showSession", id);
+			else emit("showOrchestration", repository);
+		},
 		typeTimberNew(path, name, agent, { setup, workflow, session } = {}) {
 			const repository = current.find(candidate => candidate.path === path && candidate.available);
 			// Timber in a terminal works in any repository, listed or not; one not in the list makes a pretend worktree beside it.

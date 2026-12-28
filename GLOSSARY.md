@@ -269,6 +269,16 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Main view.** The React interface in `src/mainview`, which runs in the
   webview. It never touches Git, files, or processes; it asks the `Engine`
   contract. Not the main process (`src/bun`).
+- **Muted worker.** A worker the orchestrator handed out, or one you added to
+  its plan (also one you had dispatched), whose agent's Done and crashed say
+  nothing while that orchestrator leads, and Settings, Notifications, Mute
+  workers' notifications is on (issue 1514). Never a reviewer or a plain
+  terminal. Needs you and Error still notify. src/shared/crew-watch.ts.
+- **Crew notice.** A notification for something in a crew run that waits on
+  you: a plan, a request outside it or to add to it, a message that waits for
+  Send, a question that is yours, a race to pick, or a worker that stopped
+  with no pull request. One per thing, taken back once it is answered or
+  gone. A click opens the Orchestration board. src/shared/crew-notices.ts.
 - **On screen.** What the main pane shows now: a repository's issues board,
   its Orchestration board, an arena's dashboard, or the selected worktree in its chosen tab, and in
   its Workspace tab the shown file tab, diff tab, or chip's session. A board
@@ -276,6 +286,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   only: not the side panel, the other panes of the Workspace tab, dialogs,
   or whether the window itself shows. `onScreen` in src/mainview/on-screen.ts.
   Not the chosen tab, which `state.tab` holds even while a board covers it.
+  For notifications, a covered worktree is not on screen, and a repository's
+  orchestrator is while its Orchestration board is.
 - **Orchestration board.** A repository's workers on one screen (issue 1090),
   opened from the Orchestration row under its Issues row while Settings,
   Orchestration shows it (off at first). Each worker is in one group: Needs

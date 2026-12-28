@@ -32,6 +32,19 @@ export const SIGN_IN_HOLD_MILLISECONDS = 2_000;
 export const ALERT_STATES = ["needs-you", "done", "error", "crashed"] as const;
 export type AlertState = typeof ALERT_STATES[number];
 
+/**
+ * Which alerts are muted: a crew's workers while its orchestrator leads
+ * (issue 1514, see ./crew-watch.ts). Both are asked live.
+ */
+export interface Muting {
+	/** Whether this session's alert for `state` is muted. */
+	mutes(session: TerminalSession, state: AlertState): boolean;
+	/** Whether an orchestrator leads the repository, so no summary of what was muted is due. */
+	leads(repository: string): boolean;
+}
+
+const NOTHING_MUTED: Muting = { mutes: () => false, leads: () => false };
+
 /** What the person chose in Settings, Notifications. */
 export interface AlertSettings {
 	/** The main switch for desktop notifications. */
@@ -74,7 +87,7 @@ function isAlertState(kind: ShownStatus["kind"]): kind is AlertState {
 }
 
 /** The worktree's folder name, such as `feature-login` for `/work/timber-worktrees/feature-login`. */
-function folderName(path: string): string {
+export function folderName(path: string): string {
 	return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
@@ -86,9 +99,19 @@ export function describeBell(session: Pick<TerminalSession, "id" | "name" | "pat
 	return { session: session.id, title: `${session.name} rang its bell`, body: `In ${folderName(session.path)}: Terminal bell` };
 }
 
-/** Whether the session's worktree is on screen in a window that shows and has the focus. */
-export function shownInFocusedWindow(session: Pick<TerminalSession, "repository" | "path">, attention: Attention): boolean {
-	return attention.visible && attention.focused
+/** Whether the repository's Orchestration board is on screen in a window that shows and has the focus. */
+export function boardShown(repository: string, attention: Attention): boolean {
+	return attention.visible && attention.focused && attention.cover?.kind === "orchestration" && attention.cover.repository === repository;
+}
+
+/**
+ * Whether the session is on screen in a window that shows and has the focus:
+ * its worktree is selected with nothing covering it, or it is the
+ * orchestrator and its repository's Orchestration board shows (issue 1514).
+ */
+export function shownInFocusedWindow(session: Pick<TerminalSession, "repository" | "path" | "orchestrator">, attention: Attention): boolean {
+	if (session.orchestrator === true && session.path === session.repository && boardShown(session.repository, attention)) return true;
+	return attention.visible && attention.focused && !attention.cover
 		&& attention.selected?.repository === session.repository && attention.selected.worktree === session.path;
 }
 
@@ -185,13 +208,17 @@ interface Tracked {
 	seen: boolean;
 	/** How many times the status that counts has moved, so an alert held back knows it is an old one. */
 	moves: number;
+	/** The status whose alert was muted and has not been seen, or null. */
+	muted: AlertState | null;
+	/** Whether its repository's summary of muted workers counts it. */
+	summed: boolean;
 }
 
-function wantsNotice(settings: AlertSettings, state: AlertState): boolean {
+export function wantsNotice(settings: AlertSettings, state: AlertState): boolean {
 	return settings.notify && settings.notifyStates.includes(state);
 }
 
-function wantsSound(settings: AlertSettings, state: AlertState): boolean {
+export function wantsSound(settings: AlertSettings, state: AlertState): boolean {
 	return settings.sounds[state] !== null;
 }
 
@@ -199,6 +226,9 @@ function wantsSound(settings: AlertSettings, state: AlertState): boolean {
 interface AlertsState {
 	tracked: Map<string, Tracked>;
 	interval: number;
+	muting: Muting;
+	/** The repositories whose summary of muted workers is on screen. */
+	summaries: Set<string>;
 }
 
 /** What a decision is made against: what is on screen, the settings, and the time. */
@@ -208,9 +238,14 @@ interface AlertMoment {
 	now: number;
 }
 
-/** Tell about the session's current status now, built from what it says now. */
-function alert(id: string, entry: Tracked, state: AlertState, settings: AlertSettings, now: number): AlertAction[] {
+/** Tell about the session's current status now, built from what it says now, unless it is muted. */
+function alert(alerts: AlertsState, id: string, entry: Tracked, state: AlertState, settings: AlertSettings, now: number): AlertAction[] {
 	entry.waiting = null;
+	// Asked before the time is noted, so a muted alert holds back no later one.
+	if (alerts.muting.mutes(entry.session, state)) {
+		entry.muted = state;
+		return withdraw(id, entry);
+	}
 	entry.last.set(state, now);
 	const sound = settings.sounds[state];
 	if (entry.child !== null) entry.toldChildren.set(entry.child, state);
@@ -287,7 +322,7 @@ function tellMove(alerts: AlertsState, id: string, entry: Tracked, marked: boole
 		return actions;
 	}
 	// A new notification replaces the old one, so there is nothing to withdraw first.
-	const told = alert(id, entry, state, moment.settings, moment.now);
+	const told = alert(alerts, id, entry, state, moment.settings, moment.now);
 	return told.some(action => action.kind === "show") ? told : [...actions, ...told];
 }
 
@@ -312,7 +347,7 @@ function changeSession(alerts: AlertsState, change: TerminalChange, moment: Aler
 	const counted = alertStatus(session);
 	if (entry === undefined) {
 		// The first sight of a session is never told about: it may be one that was already there.
-		alerts.tracked.set(change.id, { session, status: counted.status, child: counted.child?.id ?? null, toldChildren: new Map(), shown: null, last: new Map(), waiting: null, seen: false, moves: 0 });
+		alerts.tracked.set(change.id, { session, status: counted.status, child: counted.child?.id ?? null, toldChildren: new Map(), shown: null, last: new Map(), waiting: null, seen: false, moves: 0, muted: null, summed: false });
 		return [];
 	}
 	const { status, child } = countedNow(entry, session, counted);
@@ -327,16 +362,78 @@ function changeSession(alerts: AlertsState, change: TerminalChange, moment: Aler
 	if (!moved) return askedSignIn === asksSignIn(entry) ? [] : retimeWaiting(alerts, change.id, entry, marked, moment);
 	entry.seen = false;
 	entry.moves += 1;
+	forgetMuted(entry);
 	// The notification on screen, and any waiting one, were for the status it just left.
 	entry.waiting = null;
 	return tellMove(alerts, change.id, entry, marked, moment, withdraw(change.id, entry));
 }
 
+function forgetMuted(entry: Tracked): void {
+	entry.muted = null;
+	entry.summed = false;
+}
+
+/** The notification that sums up a repository's muted workers. */
+function mutedNotice(repository: string, count: number): StatusNotice {
+	const workers = count === 1 ? "1 worker" : `${count} workers`;
+	return { session: mutedNoticeId(repository), title: `${workers} stopped while muted`, body: `In ${folderName(repository)}: the orchestrator no longer runs.` };
+}
+
+/** Withdraw each summary that covers no session any more. */
+function withdrawEmptied(alerts: AlertsState): AlertAction[] {
+	const covered = new Set([...alerts.tracked.values()].filter(entry => entry.summed).map(entry => entry.session.repository));
+	const emptied = [...alerts.summaries].filter(repository => !covered.has(repository));
+	for (const repository of emptied) alerts.summaries.delete(repository);
+	return emptied.map(repository => ({ kind: "withdraw", session: mutedNoticeId(repository) }));
+}
+
+/** Whether a muted alert has nothing left to say: seen, on screen, no longer asked for, or an orchestrator leads again. */
+function outdated(entry: Tracked, state: AlertState, leads: boolean, attention: Attention, settings: AlertSettings): boolean {
+	if (entry.seen || (leads && entry.summed) || !wantsNotice(settings, state)) return true;
+	return shownInFocusedWindow(entry.session, attention) || boardShown(entry.session.repository, attention);
+}
+
+/**
+ * Settle one muted alert: forget it once it is outdated, and answer whether it
+ * is one more for its repository's summary, as the orchestrator that muted it
+ * leads no more.
+ */
+function joinsSummary(alerts: AlertsState, entry: Tracked, attention: Attention, settings: AlertSettings): boolean {
+	const state = entry.muted;
+	if (state === null) return false;
+	const leads = alerts.muting.leads(entry.session.repository);
+	if (outdated(entry, state, leads, attention, settings)) {
+		forgetMuted(entry);
+		return false;
+	}
+	if (entry.summed || alerts.muting.mutes(entry.session, state)) return false;
+	// Unmuted under an orchestrator that leads, as by the setting turned off: nothing is told after the fact.
+	if (leads) forgetMuted(entry);
+	return !leads;
+}
+
+/** One notification per repository for what was muted and not seen, once its orchestrator leads no more (issue 1514). */
+function summarize(alerts: AlertsState, attention: Attention, settings: AlertSettings): AlertAction[] {
+	const grown = new Set<string>();
+	for (const entry of alerts.tracked.values()) {
+		if (!joinsSummary(alerts, entry, attention, settings)) continue;
+		entry.summed = true;
+		grown.add(entry.session.repository);
+	}
+	const actions = withdrawEmptied(alerts);
+	for (const repository of grown) {
+		const count = [...alerts.tracked.values()].filter(entry => entry.summed && entry.session.repository === repository).length;
+		alerts.summaries.add(repository);
+		actions.push({ kind: "show", notice: mutedNotice(repository, count), sound: null });
+	}
+	return actions;
+}
+
 /** `StatusAlerts.review`. */
 function reviewSessions(alerts: AlertsState, attention: Attention, settings: AlertSettings, now: number): AlertAction[] {
 	const actions: AlertAction[] = [];
-	for (const [id, entry] of alerts.tracked) actions.push(...reviewEntry(id, entry, attention, settings, now));
-	return actions;
+	for (const [id, entry] of alerts.tracked) actions.push(...reviewEntry(alerts, id, entry, attention, settings, now));
+	return [...actions, ...summarize(alerts, attention, settings)];
 }
 
 /** Whether a waiting alert still holds: its status is still the session's, off screen, and still chosen. */
@@ -345,13 +442,13 @@ function waitingHolds(entry: Tracked, state: AlertState, here: boolean, settings
 }
 
 /** Look again at one session: withdraw its notification, or drop or let out its waiting alert. */
-function reviewEntry(id: string, entry: Tracked, attention: Attention, settings: AlertSettings, now: number): AlertAction[] {
+function reviewEntry(alerts: AlertsState, id: string, entry: Tracked, attention: Attention, settings: AlertSettings, now: number): AlertAction[] {
 	const here = shownInFocusedWindow(entry.session, attention);
 	const actions = entry.shown !== null && (here || !wantsNotice(settings, entry.shown)) ? withdraw(id, entry) : [];
 	const waiting = entry.waiting;
 	if (waiting === null) return actions;
 	if (!waitingHolds(entry, waiting.state, here, settings)) entry.waiting = null;
-	else if (waiting.due <= now) actions.push(...alert(id, entry, waiting.state, settings, now));
+	else if (waiting.due <= now) actions.push(...alert(alerts, id, entry, waiting.state, settings, now));
 	return actions;
 }
 
@@ -361,12 +458,14 @@ function seeSession(alerts: AlertsState, id: string): AlertAction[] {
 	if (entry === undefined) return [];
 	entry.seen = true;
 	entry.waiting = null;
-	return withdraw(id, entry);
+	forgetMuted(entry);
+	return [...withdraw(id, entry), ...withdrawEmptied(alerts)];
 }
 
 /** `StatusAlerts.held`. */
 function heldSessions(alerts: AlertsState): string[] {
-	return [...alerts.tracked].filter(([, entry]) => (entry.status.kind === "needs-you" || entry.shown !== null) && !entry.seen && hasStatusMark(entry.session)).map(([id]) => id);
+	const sessions = [...alerts.tracked].filter(([, entry]) => (entry.status.kind === "needs-you" || entry.shown !== null) && !entry.seen && hasStatusMark(entry.session)).map(([id]) => id);
+	return [...sessions, ...[...alerts.summaries].map(mutedNoticeId)];
 }
 
 /** `StatusAlerts.standing`. */
@@ -390,10 +489,10 @@ function nextDueOf(alerts: AlertsState): number | null {
 	return next;
 }
 
-export function createStatusAlerts(interval: number = NOTICE_INTERVAL_MILLISECONDS): StatusAlerts {
-	const alerts: AlertsState = { tracked: new Map(), interval };
+export function createStatusAlerts(interval: number = NOTICE_INTERVAL_MILLISECONDS, muting: Muting = NOTHING_MUTED): StatusAlerts {
+	const alerts: AlertsState = { tracked: new Map(), interval, muting, summaries: new Set() };
 	return {
-		changed: (change, attention, settings, now) => changeSession(alerts, change, { attention, settings, now }),
+		changed: (change, attention, settings, now) => [...changeSession(alerts, change, { attention, settings, now }), ...summarize(alerts, attention, settings)],
 		review: (attention, settings, now) => reviewSessions(alerts, attention, settings, now),
 		seen: id => seeSession(alerts, id),
 		held: () => heldSessions(alerts),
@@ -403,6 +502,7 @@ export function createStatusAlerts(interval: number = NOTICE_INTERVAL_MILLISECON
 			const actions: AlertAction[] = [];
 			for (const [id, entry] of alerts.tracked) actions.push(...withdraw(id, entry));
 			alerts.tracked.clear();
+			actions.push(...withdrawEmptied(alerts));
 			return actions;
 		},
 	};
@@ -418,6 +518,8 @@ export interface AlertRunnerDependencies {
 	setTimer?: (run: () => void, delay: number) => unknown;
 	clearTimer?: (timer: unknown) => void;
 	interval?: number;
+	/** Nothing is muted when left out, as in the session host. */
+	muting?: Muting;
 }
 
 export interface AlertRunner {
@@ -441,10 +543,10 @@ export interface AlertRunner {
  * process and the mock engine, so both decide the same way.
  */
 export function createAlertRunner(dependencies: AlertRunnerDependencies): AlertRunner {
-	const { attention, settings, act, now = Date.now, interval } = dependencies;
+	const { attention, settings, act, now = Date.now, interval, muting } = dependencies;
 	const setTimer = dependencies.setTimer ?? ((run: () => void, delay: number) => setTimeout(run, delay));
 	const clearTimer = dependencies.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
-	const policy = createStatusAlerts(interval);
+	const policy = createStatusAlerts(interval, muting);
 	let timer: unknown = null;
 	let stopped = false;
 
@@ -526,9 +628,27 @@ export function stuckChecksNotice(worktree: string, pull: number): StatusNotice 
 	return { session: `${CHECKS_NOTICE_PREFIX}${worktree}`, title: `Pull request #${pull} still fails`, body: `In ${folderName(worktree)}: Timber sends its failing checks no more. Look at it, or write in Follow up on its card.` };
 }
 
-/** The session a click on a notice shows: the one it names, for one about a pull request's checks the first in its worktree, and none for a bot's. */
+/** The id of a crew notice (see ./crew-notices.ts) starts with this, and of a repository's summary of muted workers with the other. */
+export const CREW_NOTICE_PREFIX = "crew:";
+const MUTED_NOTICE_PREFIX = "crew-muted:";
+
+export const mutedNoticeId = (repository: string): string => `${MUTED_NOTICE_PREFIX}${repository}`;
+
+/** The repository a crew notice's id is about, or null for any other notification. */
+export function crewNoticeRepository(id: string): string | null {
+	if (id.startsWith(MUTED_NOTICE_PREFIX)) return id.slice(MUTED_NOTICE_PREFIX.length);
+	if (!id.startsWith(CREW_NOTICE_PREFIX)) return null;
+	try {
+		const [repository] = JSON.parse(id.slice(CREW_NOTICE_PREFIX.length)) as unknown[];
+		return typeof repository === "string" ? repository : null;
+	} catch {
+		return null;
+	}
+}
+
+/** The session a click on a notice shows: the one it names, for one about a pull request's checks the first in its worktree, and none for a bot's or a crew's. */
 export function clickedNoticeSession(id: string, sessionsIn: (worktree: string) => readonly { id: string }[]): string | null {
-	if (isBotNoticeId(id)) return null;
+	if (isBotNoticeId(id) || crewNoticeRepository(id) !== null) return null;
 	return id.startsWith(CHECKS_NOTICE_PREFIX) ? sessionsIn(id.slice(CHECKS_NOTICE_PREFIX.length))[0]?.id ?? null : id;
 }
 

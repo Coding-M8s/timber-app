@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { BADGE_REQUEST, OPEN_CACHE, OPEN_REQUEST, badgeStep, pushStep, sessionOf, tapStep, withSession } from "./push-notice";
+import { BADGE_REQUEST, OPEN_CACHE, OPEN_REQUEST, badgeStep, pushStep, tapStep, tappedSession, withSession } from "./push-notice";
 
 /**
  * The phone page's service worker (issue 460, see docs/phone.md): it shows a
@@ -65,7 +65,7 @@ async function updateBadge(text: string | null): Promise<void> {
 
 self.addEventListener("notificationclick", event => {
 	event.notification.close();
-	const session = sessionOf(event.notification.data);
+	const session = tappedSession(event.notification.data);
 	event.waitUntil(tapped(session));
 });
 

@@ -173,6 +173,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	notifications: [
 		{ label: "Status hooks" },
 		...inGroup("Desktop notifications", ["Show desktop notifications"]),
+		...inGroup("Orchestration", ["Mute workers' notifications"]),
 		...inGroup("Per state", ["When an agent"]),
 	],
 	fetch: inGroup("Background fetching", ["Fetch in the background", "Minutes between fetches"]),

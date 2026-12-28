@@ -408,6 +408,11 @@ export interface Preferences {
 	 */
 	sounds: StateSounds;
 	/**
+	 * Whether a worker the orchestrator handed out stays quiet when done or
+	 * crashed while that orchestrator runs (issue 1514). On by default.
+	 */
+	muteWorkerNotifications: boolean;
+	/**
 	 * Whether WebKitGTK uses its DMA-BUF renderer on Linux: Auto decides by the
 	 * graphics found (see `autoDmabuf` in ./rendering.ts). Read once at start,
 	 * so a change takes effect the next time the app starts.
@@ -893,6 +898,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	notifyStates: alertStatesPart(() => [...ALERT_STATES]),
+	muteWorkerNotifications: {
+		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
 	sounds: {
 		fallback: defaultStateSounds,
 		read: readStateSounds,

@@ -1,3 +1,4 @@
+import type { Cover } from "../shared/attention";
 import type { TerminalSession } from "../shared/terminal";
 import { groupArenaRows } from "./arena-format";
 import { type AppState, type DiffTab, type FileView, type MainView, type WorkspaceTab, docById, shownSession } from "./store/state";
@@ -78,6 +79,11 @@ export function boardShown(on: OnScreen): string | null {
 /** The repository whose Orchestration board is on screen, or null. */
 export function orchestrationShown(on: OnScreen): string | null {
 	return on.kind === "orchestration" ? on.repository : null;
+}
+
+/** The board or dashboard that covers the selected worktree, as `attend` reports it, or null. */
+export function coverOf(on: OnScreen): Cover | null {
+	return on.kind === "board" || on.kind === "orchestration" || on.kind === "arena" ? { kind: on.kind, repository: on.repository } : null;
 }
 
 /** The selected worktree, while it shows in any of its tabs: no board or dashboard covers it. */

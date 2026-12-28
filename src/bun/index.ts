@@ -110,7 +110,9 @@ import { createSessionLayout, sessionsFilePath } from "./session-layout";
 import { createSessionsOwner } from "./sessions-owner";
 import { IDLE_CHECK_MILLISECONDS, createSessionSleep } from "./session-sleep";
 import { clickedSession, createDesktopNotices } from "./desktop-notices";
-import { type AlertRunner, type AlertSettings, botNoticeId, createAlertRunner, isBotNotice, stuckChecksNotice, clickedNoticeSession } from "../shared/status-notices";
+import { type AlertSettings, type Muting, botNoticeId, isBotNotice, stuckChecksNotice, clickedNoticeSession, crewNoticeRepository } from "../shared/status-notices";
+import { createCrewAlertRunner } from "../shared/crew-notices";
+import { orchestratorSession } from "../shared/orchestrator";
 import { sessionBusAddress } from "./dbus";
 import { connectNotificationServer } from "./notification-server";
 import { bundledSoundsFolder, chooseSoundFile, createSoundPlayer } from "./sounds";
@@ -342,7 +344,8 @@ const phoneSwitch = createPhoneSwitch({
 			// Read on a phone is read on the desktop and on every other phone (issue 815).
 			terminals.see(session);
 		},
-		held: () => keptSessionsKnown ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
+		// Null until what waits in a crew run is known too, or a phone would close those notifications.
+		held: () => keptSessionsKnown && madeOrchestration?.watch.looked() ? [...new Set([...phoneAlerts.held(), ...phoneBells.held()])] : null,
 		uploads: phoneUploads,
 		reports: phoneReports,
 		fileSaves: phoneFileSaves,
@@ -908,6 +911,8 @@ function showClickedNotice(id: string): void {
 	} catch {
 		// The session is still shown when the window cannot come forward.
 	}
+	const repository = crewNoticeRepository(id);
+	if (repository !== null) return events.tell("showOrchestration", { repository });
 	// A bot's notice brings the window forward only: it has no session to show. One about a pull request's checks shows the agent in its worktree.
 	const session = clickedNoticeSession(id, worktree => terminals.followUpSessions(worktree));
 	if (session !== null) events.tell("showSession", { id: session });
@@ -966,10 +971,16 @@ const deskAlerts = createDeskAlerts({
 	shownOnPhone: session => phoneSwitch.bridge()?.shownByAny(session) ?? null,
 	standing: session => alerts.standing(session),
 });
-const alerts: AlertRunner = createAlertRunner({
+/** A crew's workers are muted while its orchestrator leads (issue 1514). Nothing is before Orchestration is built. */
+const muting: Muting = {
+	mutes: (session, state) => madeOrchestration?.watch.mutes(session, state) ?? false,
+	leads: repository => madeOrchestration?.watch.leads(repository) ?? true,
+};
+const alerts = createCrewAlertRunner({
 	attention: () => core.attention(),
 	settings: () => alertSettings,
 	act: deskAlerts,
+	muting,
 });
 // Phones are pushed the same moments, for Needs you and Done by their own switches, whether or not the window shows that worktree (issue 460):
 // a desktop left focused on it still has nobody watching. A phone is the exception when it shows the session itself
@@ -993,11 +1004,17 @@ function takeBackFromPhones(session: string): void {
 	events.tellPhone("noticeCleared", { session });
 	void phonePush.clear(session).catch(error => console.warn(`Could not take back a phone's notification: ${messageOf(error)}`));
 }
-const phoneAlerts = createAlertRunner({
+/** The session a tap on a crew notification opens: the repository's orchestrator, or the shell one left. */
+function openedByTap(id: string): string | undefined {
+	const repository = crewNoticeRepository(id);
+	return repository === null ? undefined : orchestratorSession(terminals.list(), repository)?.id;
+}
+const phoneAlerts = createCrewAlertRunner({
 	attention: () => ({ ...core.attention(), focused: false }),
 	settings: () => phoneAlertSettings(phonePairing),
+	muting,
 	act: action => {
-		if (action.kind === "show") void phonePush.notify(action.notice).catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
+		if (action.kind === "show") void phonePush.notify(action.notice, undefined, openedByTap(action.notice.session)).catch(error => console.warn(`Could not push the phones: ${messageOf(error)}`));
 		// A notification that no longer holds, seen anywhere or not needing the person, goes from every phone (issue 827).
 		if (action.kind === "withdraw" && !phoneQuitting) takeBackFromPhones(action.session);
 	},
@@ -1124,6 +1141,7 @@ const { fileChanges, terminals, crew, commitHistory, repositoryFacts, textSearch
 		report: async (place, report) => madeOrchestration?.crew.report(place, report),
 		onChange: questions => {
 			events.tellWindow("crewQuestionsChanged", questions);
+			madeOrchestration?.questionsChanged();
 			// As for Dispatch: a phone hears only while Orchestration is on (issue 1236).
 			if (orchestrationShown) events.tellPhone("crewQuestionsChanged", questions);
 		},
@@ -1263,6 +1281,10 @@ const orchestration = createAppOrchestration({ repositories, preferences, termin
 			if (orchestrationShown) events.tellPhone("crewPlanChanged", view);
 		},
 		orchestratorSwitch: view => events.tell("orchestratorSwitchChanged", view),
+		crew(items) {
+			alerts.crew(items);
+			phoneAlerts.crew(items);
+		},
 	},
 });
 madeOrchestration = orchestration;

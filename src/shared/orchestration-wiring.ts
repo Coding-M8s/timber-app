@@ -1,11 +1,13 @@
 import { type AgentLocation, defaultAgent } from "./agent-lookup";
 import type { ChopInput } from "./open-request";
 import type { CrewAnswerer, CrewQuestion } from "./crew";
+import type { CrewNoticeItem } from "./crew-notices";
 import { type CrewPlanParts, type CrewPlanRunner, createCrewPlanRunner } from "./crew-plan-runner";
+import { type CrewWatch, createCrewWatch } from "./crew-watch";
 import { roleFor } from "./crews";
 import { workerAnswer } from "./dispatch";
 import { resumeAfterSave } from "./dispatch-offer";
-import { type DispatchParts, type DispatchRunner, createDispatchRunner } from "./dispatch-runner";
+import { type DispatchParts, type DispatchRunner, SYSTEM_CLOCK, createDispatchRunner } from "./dispatch-runner";
 import type { AgentTurn, FollowUpSession } from "./follow-up";
 import { createKnownPulls } from "./known-pulls";
 import { type FollowUpParts, type FollowUpRunner, createFollowUpRunner } from "./follow-up-runner";
@@ -100,6 +102,8 @@ export type OrchestrationMachine =
 			reviewLoops: ReviewLoopParts["tell"];
 			crewPlan: CrewPlanParts["tell"];
 			orchestratorSwitch: OrchestratorSwitchParts["tell"];
+			/** Everything in a crew run that waits on the person, after each look (issue 1514). */
+			crew(items: CrewNoticeItem[]): void;
 		};
 	};
 
@@ -117,6 +121,10 @@ export interface Orchestration {
 	crewPlans: CrewPlanRunner;
 	orchestratorSwitches: OrchestratorSwitchRunner;
 	scorecard: ScorecardRunner;
+	/** Which alerts are muted, and what waits on the person (issue 1514). */
+	watch: CrewWatch;
+	/** The questions agents ask changed. */
+	questionsChanged(): void;
 	/** A terminal session changed. */
 	terminalChanged(change: TerminalChange): void;
 	/** A session's agent started a turn or ended one. */
@@ -192,6 +200,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void followUps.look(state.repository);
 			void workerLimits.look(state.repository);
 			void reviewLoops.look(state.repository);
+			void watch.look();
 			machine.tell.dispatches(state);
 		},
 		sendBacks: repository => followUps.look(repository),
@@ -214,6 +223,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		...clock && { clock },
 		tell(list) {
 			machine.tell.followUps(list);
+			void watch.look();
 			// A message removed or typed moves a review loop on.
 			void reviewLoops.look(list.repository);
 		},
@@ -253,6 +263,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		tell(list) {
 			// A review that passed or stopped makes a pull request ready or stuck.
 			crewPlans.reviewsChanged(list.repository);
+			void watch.look();
 			machine.tell.reviewLoops(list);
 		},
 	});
@@ -291,6 +302,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void reviewLoops.look(view.repository);
 			// An approval or Pause decides which of the orchestrator's messages, and which failing checks, go.
 			void followUps.look(view.repository);
+			void watch.look();
 			machine.tell.crewPlan(view);
 		},
 	});
@@ -306,12 +318,31 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		open: (request, brief) => machine.open(request, { kind: "prompt", text: brief, orchestrator: true }),
 		leftSaved: () => machine.reportsSaved(),
 		...clock && { clock },
-		tell: view => machine.tell.orchestratorSwitch(view),
+		tell(view) {
+			void watch.look();
+			machine.tell.orchestratorSwitch(view);
+		},
 	});
 
 	const scorecard: ScorecardRunner = createScorecardRunner({
 		saved, includes, preferences, workflows, elsewhere,
 		history: (...args) => machine.history(...args),
+	});
+
+	const watch: CrewWatch = createCrewWatch({
+		repositories, saved, preferences, questions, pulls, ready: () => ready() && elsewhere() === null, asleep,
+		sessions: () => machine.sessions(),
+		leads: repository => leadOf(repository) !== null || orchestratorSwitches.switching(repository),
+		has: session => machine.has(session),
+		sessionsKnown: () => machine.copy.sessionsKnown(),
+		// One being switched is on its way, so what only waits for an orchestrator to be at work goes on waiting.
+		async personsQuestion(question) {
+			const whose = await crewPlans.personsQuestion(question);
+			return whose === "unled" && orchestratorSwitches.switching(question.repository) ? null : whose;
+		},
+		readPullRequests: repository => readPullRequests(repository),
+		tell: items => machine.tell.crew(items),
+		clock: clock ?? SYSTEM_CLOCK,
 	});
 
 	/** Read a repository's pull requests and take them as the last known. */
@@ -344,6 +375,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		dispatches.pullRequestsRead(repository, news);
 		workerLimits.pullRequestsRead(repository);
 		reviewLoops.pullRequestsRead(repository);
+		void watch.look();
 		return list;
 	}
 
@@ -355,8 +387,11 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		crewPlans,
 		orchestratorSwitches,
 		scorecard,
+		watch,
+		questionsChanged: () => void watch.look(),
 		readPullRequests,
 		terminalChanged(change) {
+			void watch.look();
 			// Setup that ended lets a dispatched agent that waits for it start.
 			dispatches.terminalChanged(change);
 			crewPlans.terminalChanged(change);
@@ -376,6 +411,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		},
 		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
 		turn({ repository, path, reviewer }, turn) {
+			void watch.look();
 			// A reviewer's turn is not its worker's (issue 1245).
 			if (reviewer === true) return reviewLoops.reviewerTurn(repository, path, turn);
 			dispatches.turn(repository, path, turn);
@@ -386,6 +422,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void followUps.look(repository);
 		},
 		preferencesSaved(before, after) {
+			watch.saved(after);
 			// Turned on again, Orchestration lets the queues go on; the saved agents and their sign-ins decide what Dispatch holds back.
 			const resumed = resumeAfterSave(before, after);
 			if (resumed !== null) dispatches.resume(resumed.reread);
@@ -397,6 +434,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		},
 		launched() {
 			// The follow-ups are not looked at here: each queue's look tells them.
+			void watch.look();
 			dispatches.resume(true);
 			workerLimits.lookAll();
 			orchestratorSwitches.lookAll();
@@ -407,6 +445,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		listed(listedNow, forgotten = []) {
 			for (const path of forgotten) dispatches.workersChanged(path);
 			dispatches.listed(listedNow);
+			void watch.look();
 			// A worktree made again at a path gone before is another worker's.
 			for (const { path, failure, worktrees } of listedNow) {
 				if (failure !== null) continue;
@@ -425,6 +464,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			workerLimits.forget(repository);
 			orchestratorSwitches.forget(repository);
 			reviewLoops.forget(repository);
+			void watch.look();
 		},
 		crew: {
 			command: (caller, request) => crewPlans.command(caller, request),

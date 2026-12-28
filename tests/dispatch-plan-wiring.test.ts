@@ -11,7 +11,7 @@ function dispatchesOver(parts: object, options: object) {
 	const quiet = () => {};
 	return createAppOrchestration(parts as Parts, {
 		copy: { sessionsKnown: () => true, quitting: () => false, hostTaken: () => false, sessionsElsewhere: () => false, openedElsewhere: () => false },
-		tell: { dispatches: quiet, followUps: quiet, workerLimits: quiet, reviewLoops: quiet, crewPlan: quiet, orchestratorSwitch: quiet },
+		tell: { dispatches: quiet, followUps: quiet, workerLimits: quiet, reviewLoops: quiet, crewPlan: quiet, orchestratorSwitch: quiet, crew: quiet },
 		sleepingOrchestratorWorktrees: () => [],
 		...options,
 	} as unknown as OrchestrationOptions).dispatches;

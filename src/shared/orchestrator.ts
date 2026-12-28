@@ -139,6 +139,12 @@ export const isRunningOrchestrator = (session: TerminalSession): boolean => sess
 /** Whether a session is the running orchestrator of its repository, at work in the primary checkout: only that one may hand out work. */
 export const leadsRepository = (session: TerminalSession): boolean => isRunningOrchestrator(session) && session.path === session.repository;
 
+/** The session that stands for a repository's orchestrator: the one that leads, else the shell one left behind. */
+export function orchestratorSession(sessions: readonly TerminalSession[], repository: string): TerminalSession | undefined {
+	const here = sessions.filter(session => session.repository === repository && session.path === repository);
+	return here.find(leadsRepository) ?? here.find(session => session.orchestrator === true);
+}
+
 /** The mark as a record holds it: there only when it is set. */
 export const orchestratorMark = (value: unknown): { orchestrator?: true } => value === true ? { orchestrator: true } : {};
 

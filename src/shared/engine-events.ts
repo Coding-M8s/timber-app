@@ -171,6 +171,11 @@ export const ENGINE_EVENTS = {
 	 * `statusNotifications` and `notifyStates` choose.
 	 */
 	showSession: { audience: "window", open: ({ id }: { id: string }) => id },
+	/**
+	 * A click on a notification about a crew run (issue 1514). The listener
+	 * gets the repository's path, to open its Orchestration board.
+	 */
+	showOrchestration: { audience: "window", open: ({ repository }: { repository: string }) => repository },
 	/** A review link from the operating system waits, to take with `takeReviewLink`. */
 	reviewLinkArrived: { audience: "window", open: nothing },
 	/**

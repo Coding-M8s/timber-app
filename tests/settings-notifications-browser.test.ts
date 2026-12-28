@@ -4,8 +4,8 @@ import { defaultStateSounds } from "../src/shared/sound-setting";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Settings, Notifications in two groups (issue 598): Desktop notifications,
- * then Per state with the sound rules above the grid. The header links to
+ * Settings, Notifications in groups (issue 598): Desktop notifications,
+ * Orchestration (issue 1514), then Per state with the sound rules above the grid. The header links to
  * Agents for status hooks, and turning the switch off says in the grid why
  * sounds still play, after the rows, so none of them moves. Layout, clicks,
  * and focus need a real browser, so this is skipped where none is installed.
@@ -30,18 +30,29 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows Desktop notifications, then Per state with its sound rules above the grid", async () => {
+	test("shows Desktop notifications, Orchestration, then Per state with its sound rules above the grid", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "notifications" })`);
 		await page.until(`${TITLE} === "Notifications"`, "Notifications showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Desktop notifications", "Per state"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Desktop notifications", "Orchestration", "Per state"]);
 		expect(await page.evaluate<boolean>(`(() => {
-			const [first, second] = [...${PANEL}.querySelectorAll(".settings-group")];
+			const [first, , second] = [...${PANEL}.querySelectorAll(".settings-group")];
 			return first.getBoundingClientRect().bottom <= second.getBoundingClientRect().top && first.contains(${SWITCH}) && second.contains(${GRID});
 		})()`)).toBe(true);
 		expect(await page.evaluate<boolean>(`(() => {
 			const rules = [...${PANEL}.querySelectorAll(".settings-group-text")].find(text => text.textContent === ${JSON.stringify(NOTIFICATIONS_TEXT.soundRules)});
 			return rules !== undefined && rules.getBoundingClientRect().bottom <= ${GRID}.getBoundingClientRect().top;
 		})()`)).toBe(true);
+		await page.evaluate(`${STORE}.closeDialog()`);
+	}, 30_000);
+
+	test("Mute workers' notifications is on by default and saves off", async () => {
+		const MUTE = `[...${PANEL}.querySelectorAll(".check")].find(label => label.textContent === "Mute workers' notifications")?.querySelector("input")`;
+		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "notifications" })`);
+		await page.until(`${TITLE} === "Notifications"`, "Notifications showed");
+		expect(await page.evaluate<boolean>(`${MUTE}.checked`)).toBe(true);
+		await page.evaluate(`${MUTE}.click()`);
+		await page.evaluate(`[...${PANEL}.querySelectorAll("button")].find(button => button.textContent === "Save").click()`);
+		await page.until(`${STORE}.getState().preferences.muteWorkerNotifications === false`, "the switch was saved off");
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 

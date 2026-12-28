@@ -25,7 +25,7 @@ const TEST_TAG = "timber-test";
 
 export interface Notice {
 	title: string;
-	options: { body: string; tag: string; renotify: true; data: { session: string | null }; icon: string };
+	options: { body: string; tag: string; renotify: true; data: { session: string | null; open?: string }; icon: string };
 }
 
 /** What a push reads as: the payload without `kind`'s unknown values, which count as absent. */
@@ -34,10 +34,15 @@ interface ReadPayload {
 	body: string;
 	session: string | null;
 	kind: "bell" | null;
+	/** The session a tap opens where it is not `session`. */
+	open: string | null;
 	clear: boolean;
 	/** The count of sessions that need the person and when it was counted, or null when either is not usable (issue 828). */
 	badge: { count: number; at: number } | null;
 }
+
+/** A text that says something, or null. */
+const filled = (value: unknown): string | null => typeof value === "string" && value !== "" ? value : null;
 
 /** The badge a payload holds: a nonnegative whole number counted at a finite time, else null. Never makes the payload unreadable. */
 function readBadge(badge: unknown, at: unknown): ReadPayload["badge"] {
@@ -58,22 +63,22 @@ function readPayload(text: string): ReadPayload | null {
 	} catch {
 		return null;
 	}
-	const { v, title, body, session, kind, clear, badge, at } = asRecord(value);
+	const { v, title, body, session, kind, open, clear, badge, at } = asRecord(value);
 	if (v !== 1 || typeof title !== "string" || typeof body !== "string") return null;
 	if (session !== null && typeof session !== "string") return null;
-	return { title, body, session, kind: kind === "bell" ? "bell" : null, clear: clear === true, badge: readBadge(badge, at) };
+	return { title, body, session, kind: kind === "bell" ? "bell" : null, open: filled(open), clear: clear === true, badge: readBadge(badge, at) };
 }
 
 /** The notification for a push whose data reads as `text` (null when it had none). Always one, readable or not. */
 export function noticeFor(text: string | null): Notice {
 	const read = text === null ? null : readPayload(text);
-	const shown = read ?? { ...GENERIC, session: null, kind: null };
+	const shown = read ?? { ...GENERIC, session: null, kind: null, open: null };
 	const session = shown.session !== null && shown.session !== "" ? shown.session : null;
 	return {
 		title: shown.title === "" ? GENERIC.title : shown.title,
 		// renotify: a second Needs you for the same session sounds on Android instead of replacing the first silently.
 		// A bell has its own tag, so it never replaces a Needs you notification for the same session (issue 825).
-		options: { body: shown.body, tag: session === null ? TEST_TAG : shown.kind === "bell" ? `${session}:bell` : session, renotify: true, data: { session }, icon: ICON },
+		options: { body: shown.body, tag: session === null ? TEST_TAG : shown.kind === "bell" ? `${session}:bell` : session, renotify: true, data: { session, ...shown.open === null ? {} : { open: shown.open } }, icon: ICON },
 	};
 }
 
@@ -115,6 +120,11 @@ export function withSession<Shown extends { data: unknown }>(shown: readonly Sho
 export function sessionOf(data: unknown): string | null {
 	const session = (typeof data === "object" && data !== null ? (data as { session?: unknown }).session : null) ?? null;
 	return typeof session === "string" && session !== "" ? session : null;
+}
+
+/** The session a tap on a notification opens: what it says to open, else its own session. */
+export function tappedSession(data: unknown): string | null {
+	return filled(asRecord(data).open) ?? sessionOf(data);
 }
 
 /** What a tap does: tell an open window, or open one. */

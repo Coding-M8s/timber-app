@@ -34,12 +34,14 @@ export const NOTIFICATIONS_TEXT = {
 	switchHint: "Never for the worktree on screen while the window has the focus. Clicking one shows the session.",
 	soundRules: "Each state has its own sound, none until you choose one. One sound plays at a time, for at most 4 seconds. Your own file can be WAV, Ogg, FLAC, MP3, or AIFF.",
 	notifyOff: "Desktop notifications are off, so no state notifies. Sounds do not need them, so they still play.",
+	muteHint: "While an orchestrator runs, the workers it hands out say nothing when done or crashed, on this computer and on your phones. What needs you still does, and so does what waits on you in the run, as the Needs you row below says.",
 } as const;
 
 /** The Notifications section as drawn from its data, so it can be tested without a window. */
 export function NotificationsSectionView({ draft, saved, save, problem, customPaths, onEdit, onChooseFile, onPlay, onSave }: NotificationsSectionViewProps) {
 	const switchHintId = useId();
 	const noteId = useId();
+	const muteHintId = useId();
 	const busy = save.state === "saving";
 	const off = !draft.statusNotifications;
 	return (
@@ -59,6 +61,17 @@ export function NotificationsSectionView({ draft, saved, save, problem, customPa
 							<span className="check-text">Show desktop notifications</span>
 						</label>
 						<span id={switchHintId} className="field-hint">{NOTIFICATIONS_TEXT.switchHint}</span>
+					</div>
+				</SettingsRows>
+			</SettingsGroup>
+			<SettingsGroup title="Orchestration">
+				<SettingsRows>
+					<div className="field">
+						<label className="check">
+							<input type="checkbox" role="switch" checked={draft.muteWorkerNotifications} disabled={busy} aria-describedby={muteHintId} onChange={event => onEdit({ muteWorkerNotifications: event.target.checked })} />
+							<span className="check-text">Mute workers' notifications</span>
+						</label>
+						<span id={muteHintId} className="field-hint">{NOTIFICATIONS_TEXT.muteHint}</span>
 					</div>
 				</SettingsRows>
 			</SettingsGroup>

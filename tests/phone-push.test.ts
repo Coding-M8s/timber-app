@@ -111,6 +111,12 @@ describe("pushing phones", () => {
 		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: NOTICE.title, body: NOTICE.body, session: "s1" });
 	});
 
+	test("a notice whose tap opens another session says which (issue 1514)", async () => {
+		const { push, calls, phone } = setup();
+		await push.notify(NOTICE, undefined, "orch-1");
+		expect(phone.open(calls[0]!.init.body as Uint8Array)).toEqual({ v: 1, title: NOTICE.title, body: NOTICE.body, session: "s1", open: "orch-1" });
+	});
+
 	test("nothing is fetched while Notify phones is off, while Let phones connect is off, or with no subscription", async () => {
 		for (const options of [{ notify: false }, { enabled: false }, { withPhone: false }]) {
 			const { push, calls } = setup(201, options);

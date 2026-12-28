@@ -100,9 +100,10 @@ export interface PhonePushOptions {
 export interface PhonePusher {
 	/**
 	 * Push every phone with a subscription about this notice. Does nothing unless Let phones connect and a Notify
-	 * phones setting are on, and a bell also needs its own switch. A bell is sent as one, with its own topic. Never throws.
+	 * phones setting are on, and a bell also needs its own switch. A bell is sent as one, with its own topic. `open` is the session a tap
+	 * opens where the notice names none of its own (issue 1514). Never throws.
 	 */
-	notify(notice: StatusNotice, kind?: "bell"): Promise<void>;
+	notify(notice: StatusNotice, kind?: "bell", open?: string): Promise<void>;
 	/**
 	 * Take back the push about this session (issue 827), because it was seen or no longer needs the person. Only a phone
 	 * that was sent that alert and declared that its worker takes clears gets one, and one clear takes back all of the
@@ -187,10 +188,10 @@ export function createPhonePush(options: PhonePushOptions): PhonePusher {
 	}
 
 	return {
-		notify: (notice, kind) => inOrder(notice.session, async () => {
+		notify: (notice, kind, open) => inOrder(notice.session, async () => {
 			const wanted = () => !stopped && phonesNotified(pairing) && (kind !== "bell" || pairing.notifyBell());
 			if (!wanted()) return;
-			const payload: PhonePushPayload = { v: 1, title: notice.title, body: notice.body, session: notice.session, ...kind === undefined ? {} : { kind } };
+			const payload: PhonePushPayload = { v: 1, title: notice.title, body: notice.body, session: notice.session, ...kind === undefined ? {} : { kind }, ...open === undefined ? {} : { open } };
 			// A bell has its own topic, so it never replaces a Needs you push for the same session that the phone has not shown yet.
 			const topic = kind === "bell" ? `${notice.session}:bell` : notice.session;
 			await Promise.all(pairing.pushTargets().map(async ({ id }) => {

@@ -425,10 +425,10 @@ describe("the Notifications section of Settings", () => {
 		expect(markup).not.toContain("Choose file");
 	});
 
-	test("two labelled groups: the switch under Desktop notifications, then the grid under Per state with the sound rules (issue 598)", () => {
+	test("labelled groups: the switch under Desktop notifications, the workers' under Orchestration, then the grid under Per state with the sound rules (issue 598)", () => {
 		const markup = view();
 		const titles = [...markup.matchAll(/<h4 id="[^"]+" class="settings-group-title">([^<]+)<\/h4>/g)].map(match => match[1]);
-		expect(titles).toEqual(["Desktop notifications", "Per state"]);
+		expect(titles).toEqual(["Desktop notifications", "Orchestration", "Per state"]);
 		// The description is short, names no agents, and the sound rules describe the Per state group, above the grid.
 		expect(markup).toContain(`<p class="settings-section-text">${NOTIFICATIONS_TEXT.description}</p>`);
 		expect(markup).not.toContain("Program Status Protocol");
