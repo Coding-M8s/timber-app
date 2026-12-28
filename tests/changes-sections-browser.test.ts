@@ -32,11 +32,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 	const box = (selector: string) => page.evaluate<Box>(`(() => { const { left, top, right, bottom, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left, top, right, bottom, height }; })()`);
 	const filesHeight = async () => (await box(".changes-panel-body")).height;
 
-	/** Choose a section in the ⋯ menu with the mouse. */
+	/** Choose a section in the ⋯ menu with the mouse, and close the menu. */
 	async function choose(label: string) {
 		await page.click(MORE);
 		await page.until(shown(".side-panel-menu"), "⋯ opened its menu");
 		await page.evaluate(`[...document.querySelectorAll('.side-panel-menu [role="menuitemcheckbox"]')].find(entry => entry.querySelector(".session-menu-label").textContent === "${label}").click()`);
+		await page.press("Escape");
 		await page.until(`!${shown(".side-panel-menu")}`, "the menu closed");
 	}
 
@@ -94,7 +95,38 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		expect(await page.evaluate<boolean>(STILL)).toBe(true);
 	}, 30_000);
 
-	test("by keyboard: the arrows reach the entries, Enter hides one, and ⋯ has the keyboard again", async () => {
+	test("the ⋯ menu stays open while sections are clicked, until ⋯ or a press outside closes it; an entry that opens a dialog closes it", async () => {
+		const entry = (label: string) => page.evaluate<Box>(`(() => { const { left, top, right, bottom, height } = [...document.querySelectorAll(".side-panel-menu .session-menu-item")].find(item => item.textContent.startsWith(${JSON.stringify(label)})).getBoundingClientRect(); return { left, top, right, bottom, height }; })()`);
+		const press = async (label: string) => {
+			const { left, right, top, bottom } = await entry(label);
+			await page.clickAt({ x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) });
+		};
+		await page.click(MORE);
+		await page.until(shown(".side-panel-menu"), "⋯ opened its menu");
+		const place = await box(".side-panel-menu");
+		for (const label of ["Graph", "Stashes", "Review"]) {
+			await press(label);
+			await page.until(`!${shown(head(label.toLowerCase()))}`, `${label} went`);
+			expect(await page.evaluate<boolean>(focusedEntry(".side-panel-menu", label))).toBe(true);
+		}
+		await press("Stashes");
+		await page.until(shown(head("stashes")), "Stashes came back from the same menu");
+		const line = await box(".side-panel-menu .session-menu-separator");
+		await page.clickAt({ x: Math.round(line.left) + 20, y: Math.round(line.top) });
+		expect(await box(".side-panel-menu")).toEqual(place);
+		await page.click(MORE);
+		await page.until(`!${shown(".side-panel-menu")}`, "⋯ closed its menu");
+		await page.click(MORE);
+		await page.until(shown(".side-panel-menu"), "⋯ opened it again");
+		await page.click(".changes-count");
+		await page.until(`!${shown(".side-panel-menu")}`, "a press outside closed it");
+		await page.click(MORE);
+		await page.until(shown(".side-panel-menu"), "⋯ opened it again");
+		await press("Change base");
+		await page.until(`!${shown(".side-panel-menu")} && ${shown("dialog[open]")}`, "Change base… closed it and opened its dialog");
+	}, 30_000);
+
+	test("by keyboard: the arrows reach the entries, Enter hides one after another, and Escape gives ⋯ the keyboard", async () => {
 		await page.evaluate(`document.querySelector('${MORE}').focus()`);
 		await page.press("Enter");
 		await page.until(shown(".side-panel-menu"), "⋯ opened its menu");
@@ -106,7 +138,12 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		}
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("role") + " " + document.activeElement.getAttribute("aria-checked")`)).toBe("menuitemcheckbox true");
 		await page.press("Enter");
-		await page.until(`!${shown(".graph-panel")} && document.activeElement === document.querySelector('${MORE}')`, "Graph went and ⋯ had the keyboard");
+		await page.until(`!${shown(".graph-panel")} && ${focusedEntry(".side-panel-menu", "Graph")} && document.activeElement.getAttribute("aria-checked") === "false"`, "Graph went and its entry kept the keyboard, unchecked");
+		await page.press("ArrowDown");
+		await page.press("Enter");
+		await page.until(`!${shown(head("branches"))} && ${focusedEntry(".side-panel-menu", "Branches")}`, "Branches went from the same menu");
+		await page.press("Escape");
+		await page.until(`!${shown(".side-panel-menu")} && document.activeElement === document.querySelector('${MORE}')`, "Escape closed the menu and ⋯ had the keyboard");
 	}, 30_000);
 
 	test("the menus open at the button and at the pointer with the side panel on either side, also in an engine where the panel holds fixed boxes", async () => {

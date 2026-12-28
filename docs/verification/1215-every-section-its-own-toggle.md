@@ -31,6 +31,14 @@ Heights in pixels in a window 1400 wide, in the feature worktree, with no notes 
 | 600 | 130 | 124 | 78, 36 | 36 to 78 | yes |
 | 420 | 74 | 66 | 78, 36 | 36 to 78 | yes |
 
+## The ⋯ menu stays open, after a rebase onto issue 1451
+
+Showing or hiding a section in the ⋯ menu now leaves it open, with the keyboard on that entry. Rebased onto `417b8ab4`; the conflicts were in `docs/design.md` and the props of `SidePanel.tsx`.
+
+- `bun run test tests/changes-sections-browser.test.ts`: 13 pass, 0 fail, on Chrome and on WebKitGTK. A new case clicks several sections in one open menu, then closes it with ⋯, a press outside, and Change base….
+- `bun run test tests/changes-sections.test.tsx tests/changes-panel.test.tsx tests/bots-panel.test.tsx tests/theme.test.ts tests/commit-graph-render.test.tsx`: 111 pass, 0 fail.
+- `bun run typecheck`: no errors.
+
 ## Not tried
 
 - The built desktop app, macOS, and Windows.
