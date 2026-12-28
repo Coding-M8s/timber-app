@@ -35,7 +35,7 @@ const WORKFLOWS: WorkflowList = {
 /** An open issue as the tracker lists it. */
 export const listedIssue = (key: string, blockers: readonly string[] = [], change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key, url: urlOf(key), title: `Issue ${key}`, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false,
-	blockedBy: blockers.map(blocker => ({ key: blocker, title: `Issue ${blocker}`, url: urlOf(blocker) })), blocked: blockers.length > 0, labels: [], projectStatus: null, milestone: "none", ...change,
+	blockedBy: blockers.map(blocker => ({ key: blocker, title: `Issue ${blocker}`, url: urlOf(blocker) })), blocked: blockers.length > 0, labels: [], projectStatus: null, milestone: "none", generatedBranch: null, ...change,
 });
 export const made = (key: string, change: Partial<Extract<WorktreeCommandResult, { outcome: "succeeded" }>> = {}): WorktreeCommandResult => ({
 	outcome: "succeeded", worktree: { id: pathOf(key), path: pathOf(key), branch: `GH-${key}` }, created: true, setupSkipped: false,

@@ -90,8 +90,8 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  *
  * listStartableAgents, readSetupWait, readHeadSubject, newWorktree,
  * setWorktreeTag, openTerminal, rebaseWorktree, and createPullRequest are the
- * window's own calls, taken only in the shapes of ./action-params.ts: no
- * branch or issue for a new worktree, no reviewers for a pull request, and
+ * window's own calls, taken only in the shapes of ./action-params.ts: a
+ * branch for a new worktree only beside the issue it is for (issue 1469), no reviewers for a pull request, and
  * for a terminal only a shell, a saved agent, setup, or a workflow's agent.
  * listStartableAgents and readSetupWait answer names and a rule
  * only, never a command, a path, or a setting's value.
@@ -118,7 +118,7 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * only in the shapes of ./action-params.ts: one list of issues (see issue 919
  * below), one search text, a repository's branches, and opening one branch with
  * no base or issue. An issue worktree is the existing newWorktree request with the
- * name `github:42`; it assigns and moves nothing, as the dialog does not.
+ * name `github:42`, and since issue 1469 the branch its name field holds; it assigns and moves nothing, as the dialog does not.
  *
  * Issue 820: rebaseWorktree takes any base the window's Onto field can send,
  * and newWorktree any the window's Start from can: text that is not blank, or

@@ -48,7 +48,7 @@ let availableTrackers: Array<"github" | "jira"> = ["github"];
 const LONG_TITLE = `Make the very long title of this issue wrap and never push the page sideways ${"wordy ".repeat(30)}`;
 const issue = (key: string, title: string): SuggestedIssue => ({
 	tracker: "github", key, url: `https://github.com/o/r/issues/${key}`, title, status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none",
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", generatedBranch: key === "42" ? "GH-42-fix-the-login" : null,
 });
 const listed: IssueListResult = { ok: true, outcome: "found", issues: [issue("42", "Fix the login"), issue("43", LONG_TITLE)], truncated: false, sprint: null };
 
@@ -190,7 +190,7 @@ describe.skipIf(browserPath === null || realTimber === null)("New worktree from 
 		phone = null;
 	});
 
-	test("from the +, tapping an issue fills Name and sends exactly the name-only new worktree request", async () => {
+	test("from the +, tapping an issue fills Name with its branch name, linked and ready to edit, and sends it beside the issue", async () => {
 		created.length = 0;
 		listAsked.length = 0;
 		await openWorkspace();
@@ -228,19 +228,33 @@ describe.skipIf(browserPath === null || realTimber === null)("New worktree from 
 		await phone!.until(`document.querySelector("[data-field=name] .suggestion")`, "the list opened again");
 		await phone!.tap(".suggestion");
 		await phone!.until(`!document.querySelector(".suggestion-list")`, "the list closed on a pick");
-		expect(await phone!.evaluate<string>(`document.querySelector(${JSON.stringify(NAME)}).value`)).toBe("github:42");
-		expect(await exists("[data-picked]")).toBe(false);
+		expect(await phone!.evaluate<string>(`document.querySelector(${JSON.stringify(NAME)}).value`)).toBe("GH-42-fix-the-login");
+		expect(await phone!.evaluate<string>(`document.querySelector(".name-link-issue").textContent`)).toBe("Linked to #42");
+		// The keyboard stays, so the name can be edited at once, and editing neither lists nor searches.
+		expect(await phone!.evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(NAME)})`)).toBe(true);
+		expect((await box("[data-action=unlink]")).height).toBeGreaterThanOrEqual(44);
+		await phone!.evaluate(`document.querySelector(${JSON.stringify(NAME)}).select()`);
+		await phone!.type("login");
+		await phone!.until(`document.querySelector(".name-link .field-error")`, "a name without the issue's ID was explained");
+		expect(await phone!.evaluate<boolean>(`document.querySelector("[data-action=create]").disabled`)).toBe(true);
+		expect(await exists(".suggestion-list")).toBe(false);
+		await phone!.evaluate(`document.querySelector(${JSON.stringify(NAME)}).select()`);
+		await phone!.type("GH-42-login");
+		await phone!.until(`!document.querySelector(".name-link .field-error")`, "the name was fine again");
+		expect(await phone!.evaluate<number>(`document.documentElement.scrollWidth - innerWidth`)).toBeLessThanOrEqual(0);
+		expect(await phone!.evaluate<string>(`document.querySelector("[data-commands=new]").textContent`)).toContain("--branch GH-42-login");
 		expect(await phone!.evaluate<string>(`document.querySelector("[data-commands=new]").textContent`)).toContain("github:42");
-		// Changing the mode and back keeps the Name.
+		// Changing the mode and back keeps the Name and its link.
 		await phone!.tap(".mode-option:nth-child(2)");
 		await phone!.until(`document.querySelector("#branch-filter")`, "Existing branch showed");
 		await phone!.tap(".mode-option:nth-child(1)");
-		expect(await phone!.evaluate<string>(`document.querySelector(${JSON.stringify(NAME)}).value`)).toBe("github:42");
+		expect(await phone!.evaluate<string>(`document.querySelector(${JSON.stringify(NAME)}).value`)).toBe("GH-42-login");
+		expect(await exists(".name-link")).toBe(true);
 		await phone!.tap("[data-switch=setup] input");
 		await phone!.tap("[data-start=none]");
 		await phone!.tap("[data-action=create]");
 		await phone!.until(`document.querySelector("[data-problem=name]")`, "the stand-in's answer showed under the Name field");
-		expect(created).toEqual([{ repository, name: "github:42", base: null }]);
+		expect(created).toEqual([{ repository, name: "github:42", base: null, branch: "GH-42-login" }]);
 		// The failure is the Name's: it never shows under another mode's field.
 		await phone!.tap(".mode-option:nth-child(2)");
 		await phone!.until(`document.querySelector("#branch-filter")`, "the Branch field showed");
@@ -248,6 +262,17 @@ describe.skipIf(browserPath === null || realTimber === null)("New worktree from 
 		await phone!.tap(".mode-option:nth-child(1)");
 		await phone!.until(`document.querySelector("[data-problem=name]")`, "the Name's failure showed again");
 		expect(await phone!.evaluate<number>(`window.scrollY`)).toBe(0);
+		// An issue Timber names no branch for fills in its selector, and puts the keyboard away.
+		await phone!.tap("[data-action=unlink]");
+		await phone!.until(`!document.querySelector(".name-link")`, "the link was removed");
+		expect(await phone!.evaluate<string>(`document.querySelector("[data-commands=new]").textContent`)).not.toContain("--branch");
+		await phone!.evaluate(`document.querySelector(${JSON.stringify(NAME)}).select()`);
+		await phone!.type("very long");
+		await phone!.until(`document.querySelector(".suggestion")`, "the other issue was listed");
+		await phone!.tap(".suggestion");
+		await phone!.until(`document.querySelector(${JSON.stringify(NAME)}).value === "github:43"`, "the selector filled Name");
+		expect(await exists(".name-link")).toBe(false);
+		expect(await phone!.evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(NAME)})`)).toBe(false);
 		// The page asked the desktop for the suggestion lists only, with no filter.
 		expect(listAsked.length).toBeGreaterThan(0);
 		for (const request of listAsked) expect(Object.keys(request as object).sort()).toEqual(["list", "repository", "tracker"]);

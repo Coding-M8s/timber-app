@@ -113,6 +113,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/mode-switch-focus-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/new-file-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/new-issue-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/new-worktree-linked-issue-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/outside-file-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/path-drop-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/phone-actions-browser.test.ts": PHONE,

@@ -85,7 +85,7 @@ export const taskIssueRequest = (tracker: IssueTracker, { text, title }: Pick<Ta
 export function createdIssue(tracker: IssueTracker, { key, url, title }: Extract<IssueCreateResult, { outcome: "created" }>, list: readonly SuggestedIssue[]): SuggestedIssue {
 	return {
 		tracker, key, url, title, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: [], assignedToMe: false,
-		blockedBy: [], blocked: saysBlocked(list) ? false : null, labels: [], projectStatus: null, milestone: "none",
+		blockedBy: [], blocked: saysBlocked(list) ? false : null, labels: [], projectStatus: null, milestone: "none", generatedBranch: null,
 	};
 }
 

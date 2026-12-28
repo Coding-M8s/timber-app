@@ -1,3 +1,4 @@
+import { reportedLabel } from "../../format";
 import { type TagChoice, TagField } from "../TagField";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Repository } from "../../../shared/model";
@@ -8,7 +9,6 @@ import type { Submission } from "../../store/submission";
 import { BranchField } from "../BranchField";
 import { type ExistingBranchForm, type ExistingBranchFormState, canOpen, createExistingBranchForm, openRequest } from "./existing-branch-form";
 import type { WorktreeDialogMode } from "./mode";
-import { reportedLabel } from "./new-branch-model";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./workflow-choice";
 
 /**

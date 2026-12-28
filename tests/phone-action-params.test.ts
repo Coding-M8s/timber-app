@@ -256,7 +256,15 @@ describe("what a phone may send for the Actions", () => {
 		expect(readOpenWorktreeParams({ repository: "/r", selector: "x".repeat(MAX_NAME_LENGTH) }).selector).toHaveLength(MAX_NAME_LENGTH);
 	});
 
-	test("the allowlist lists the issue and branch reads as reads, openWorktree as a write, and an issue worktree stays the name-only newWorktree", () => {
+	test("a new worktree takes a branch only beside a whole issue selector (issue 1469)", () => {
+		const request = { repository: "/r", name: "jira:ENG-42", base: null, branch: "ENG-42-login" };
+		expect(readNewWorktreeParams(request)).toEqual(request);
+		for (const name of ["ENG-42", "fix login", "jira:nope", "github:0"]) expect(reason(readNewWorktreeParams, { ...request, name })).toContain("branch");
+		for (const branch of ["", "  ", "--base", 4, null, "x".repeat(MAX_NAME_LENGTH + 1)]) expect(reason(readNewWorktreeParams, { ...request, branch })).toContain("branch");
+		for (const extra of ["assign", "allowClosed"]) expect(reason(readNewWorktreeParams, { ...request, [extra]: "x" })).toContain(extra);
+	});
+
+	test("the allowlist lists the issue and branch reads as reads, openWorktree as a write, and an issue worktree is newWorktree with the issue as the name", () => {
 		for (const method of ["readIssueTrackers", "listIssues", "searchIssues", "listBranches"] as const) expect(PHONE_METHODS[method]).toMatchObject({ kind: "engine", writes: false });
 		expect(PHONE_METHODS.openWorktree).toMatchObject({ kind: "engine", writes: true });
 		expect(PHONE_METHODS.readIssueTrackers.params("/r")).toEqual({ ok: true, value: "/r" });
@@ -264,6 +272,6 @@ describe("what a phone may send for the Actions", () => {
 		expect(PHONE_METHODS.listIssues.params({ repository: "/r", tracker: "github", list: "assigned", label: "bug" })).toMatchObject({ ok: false, reason: expect.stringContaining("label") });
 		expect(PHONE_METHODS.openWorktree.params({ repository: "/r", selector: "foo", base: "main" })).toMatchObject({ ok: false, reason: expect.stringContaining("base") });
 		expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null })).toEqual({ ok: true, value: { repository: "/r", name: "github:42", base: null } });
-		for (const extra of ["branch", "assign", "allowClosed", "issue"]) expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null, [extra]: "x" })).toMatchObject({ ok: false });
+		for (const extra of ["assign", "allowClosed", "issue"]) expect(PHONE_METHODS.newWorktree.params({ repository: "/r", name: "github:42", base: null, [extra]: "x" })).toMatchObject({ ok: false });
 	});
 });

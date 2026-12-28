@@ -546,7 +546,7 @@ describe("suggestionKeyAction", () => {
 describe("the two modes together", () => {
 	test("each mode has its own fields, command, and submit button", async () => {
 		const { form, model, render, select } = await openedDialog();
-		model.edit({ name: "Fix login bug", base: typedBase("origin/main") });
+		model.edit({ name: "Fix login bug", link: null, base: typedBase("origin/main") });
 		form.setSelector("feat/github-issue-lookup");
 
 		const existing = render();
@@ -568,7 +568,7 @@ describe("the two modes together", () => {
 		select(1);
 		expect(render()).toContain('value="feat/github-issue-lookup"');
 		expect(form.getState()).toMatchObject({ selector: "feat/github-issue-lookup" });
-		expect(model.getState().fields).toEqual({ name: "Fix login bug", base: typedBase("origin/main"), workflow: null, tracker: null });
+		expect(model.getState().fields).toEqual({ name: "Fix login bug", link: null, base: typedBase("origin/main"), workflow: null, tracker: null });
 	});
 
 	test("switching puts a failure away, and it does not show up in the other mode", async () => {

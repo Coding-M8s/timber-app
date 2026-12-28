@@ -1437,11 +1437,16 @@ wrap long titles and branch names rather than push the page sideways.
   row is tapped, when Name loses the keyboard, and on a tap outside the field
   (a phone's browser does not always take the keyboard away on a tap on plain
   space, so the page does). A tap on a row is not lost to the field losing the
-  keyboard. A pick fills Name with `github:42` (`jira:ENG-42`, `linear:ENG-42`)
-  and puts the keyboard away. No card shows the issue and there is no "Change
-  issue": the name is edited as any other. Create then sends the existing
-  `newWorktree` request with that name, and `base: null` unless Start from holds a base, so Timber names the
-  branch and the folder as it does for the desktop. The issue is not assigned
+  keyboard. A pick fills Name with the branch name Timber
+  would generate and keeps the keyboard there, to edit it, with the desktop's
+  "Linked to #42" line and "Remove link" under it (issue 1469; the shared rules
+  are in `src/mainview/components/worktree-modes/issue-link.ts`). Create then
+  sends the existing `newWorktree` request with the issue's selector as the
+  name and the text as `branch`, and `base: null` unless Start from holds a
+  base. `readNewWorktreeParams` takes `branch` only beside a whole issue
+  selector. When Timber gives no name, a pick fills Name with `github:42`
+  (`jira:ENG-42`, `linear:ENG-42`), puts the keyboard away, and sends no
+  `branch`, so Timber names the branch. The issue is not assigned
   or moved, as on the desktop's dialog: only the issues board's Start work
   assigns, and a phone's `newWorktree` still has no `assign`.
 - **Tracker.** After Tag, only when two or more trackers are set up
@@ -4755,7 +4760,7 @@ The desktop's issues board of a repository, one column at a time.
   for an address `webLink` takes. An issue of another GitHub repository on the
   Project opens in the browser, as on the desktop.
 - **Start work** opens New worktree with Name filled with the issue
-  (`github:42`), so Create links it as a picked suggestion does, and Back returns
+  (`github:42`), so Create links it and Timber names the branch, and Back returns
   to the issue. An issue that has a worktree offers Open worktree too. **It does
   not assign the issue**, which the desktop's Start work does: a phone's
   `newWorktree` has no `assign`. A closed issue has no Start work, since the

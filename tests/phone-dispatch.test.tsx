@@ -24,7 +24,7 @@ import { describeQueuedWait } from "../src/phone/orchestration";
 const R = "/work/timber";
 const issue = (key: string, change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key, url: `https://github.com/example/timber/issues/${key}`, title: `Issue ${key}`, status: { name: "Open", category: "open" }, assignee: null, worktree: null,
-	pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: null, ...change,
+	pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: null, generatedBranch: null, ...change,
 });
 const workflows: Workflow[] = [
 	{ name: "implement", description: null, agent: { kind: "command", command: "/usr/bin/claude", args: ["/implement"] } },

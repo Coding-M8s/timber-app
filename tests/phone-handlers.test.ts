@@ -10,7 +10,7 @@ import { emptyGroups } from "../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
 const suggested = (tracker: IssueTracker, key: string, url: string): SuggestedIssue => ({
-	tracker, key, url, title: "An issue", status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null,
+	tracker, key, url, title: "An issue", status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null, generatedBranch: null,
 });
 
 /** The phone's handler table as src/bun/index.ts builds it, over stand-ins that count what they are asked. */

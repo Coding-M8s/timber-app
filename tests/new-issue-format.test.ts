@@ -5,7 +5,7 @@ import { describeNewIssue, describeNewIssueFailure, newIssueChoices, newIssueFie
 
 const seen = (labels: string[], priority: string | null): SuggestedIssue => ({
 	tracker: "github", key: "1", url: "https://github.com/acme/widgets/issues/1", title: "One", status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels, projectStatus: null, milestone: null, priority,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels, projectStatus: null, milestone: null, generatedBranch: null, priority,
 });
 const people = { ok: true as const, outcome: "found" as const, truncated: false, people: [{ id: "jo", name: "jo", me: false }, { id: "octo", name: "octo", me: true }] };
 const milestones = { ok: true as const, outcome: "found" as const, truncated: false, milestones: [{ id: "3", name: "v1.0", dueOn: null, openIssues: 2 }] };

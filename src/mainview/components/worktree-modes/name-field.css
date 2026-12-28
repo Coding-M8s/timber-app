@@ -3,6 +3,24 @@
 	position: relative;
 }
 
+/* The picked issue under a linked name, its button at the end, and a problem on a line of its own. */
+.name-link {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 8px;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.name-link .text-button {
+	margin-top: 0;
+}
+
+.name-link .field-error {
+	flex-basis: 100%;
+}
+
 .suggestion-list {
 	position: absolute;
 	top: 56px;

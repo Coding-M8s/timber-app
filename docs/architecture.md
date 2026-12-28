@@ -1496,9 +1496,10 @@ capabilities of the `Engine` contract.
   [--workflow <name>] --no-setup --result-file <path> --no-editor --no-agent
   -- <selector>`. Text that starts with a dash is therefore never read as an
   option. Both launch flags are always passed, so an editor or an agent
-  configured in Timber does not start. `--branch`, `-c`, and `--assign`
-  come only from Start work on the issues board, beside an issue selector
-  (see [Issues board](#issues-board)). The app never passes `--reassign`.
+  configured in Timber does not start. `-c` and `--assign` come only from
+  Start work on the issues board, and `--branch` from there and from an issue
+  picked in New branch's Name, always beside an issue selector (see
+  [Issues board](#issues-board) and "A picked issue's branch" below). The app never passes `--reassign`.
 - **Setup never holds the window.** `--no-setup` makes Timber answer as soon
   as the worktree exists, so the dialog never waits for setup scripts, however
   long they take. When Timber skipped configured scripts, its record says
@@ -1580,6 +1581,21 @@ failure. A height a person dragged it to is set inline and stays.
   own (below), and names the issue with `issueLinkSelector`, never
   `issueSelector`, which would pass a bare key to Timber's default tracker.
   (`worktree-modes/tracker-choice.tsx`.)
+- **A picked issue's branch (issue 1469).** `readListedIssue` reads the
+  `branch` Timber reports for every listed and searched issue as
+  `generatedBranch`: null when Timber gives none, when it could not be one
+  argument, or when Timber is older than the field. It is not called `branch`
+  in the app because a task with a `branch` is a quick fix to Dispatch
+  (`isFix`). `pickOf` in `worktree-modes/issue-link.ts`, pure and shared with
+  the phone, turns a pick into the name and a `link` (tracker and key), kept
+  beside the name in the mode's fields. `namedRequest` then makes the request
+  with the issue's whole selector (`issueLinkSelector`) as the name and the
+  text as `branch`, whatever the Tracker field says, and the footer and the
+  run share it. `linkProblem` refuses a linked name that does not start with
+  the issue's ID (`branchPrefix`, Timber's own rule), so Create is off and the
+  field says why. With no `generatedBranch` the pick fills in the selector and
+  there is no link. The app never makes the name itself; the mock engine does,
+  as it stands in for Timber (`mockIssueBranch`).
 
 - A failure before anything was created keeps the form open with Timber's
   diagnostic, for example for a name or a base that is ambiguous.
@@ -5714,7 +5730,10 @@ those issues may miss a match.
   at once. An answer for text no longer in the field is kept but not shown.
   The tracker is the one picked in the Tracker field, else Timber's default,
   else the only one set up; another tracker's issues never show. A Name
-  that already names a tracker (`jira:ENG-4`) is not searched. Sign-in
+  that already names a tracker (`jira:ENG-4`) is not searched, nor is a name
+  linked to a picked issue (`linkedSuggestionTracker`), except that an empty
+  one lists the open issues again, to pick another. Removing the link settles
+  the text (`settle`), so it is not searched until it is edited. Sign-in
   needed, not configured, not found, forbidden, and a Timber without the
   command stop the searches of that tracker (or of all, for the last, which
   also stops the reads) until the dialog opens again, and show at once for
@@ -5744,8 +5763,9 @@ those issues may miss a match.
   `src/mainview/components/worktree-modes/name-field.tsx` draws the list
   over the fields below Name. Nothing is highlighted at first, so Enter on
   typed text still creates. Arrow keys move the highlight, Enter or a click
-  fills Name with `github:42` or `jira:ENG-42` (the arena's with `GH-42` or
-  `ENG-42`, see above), and Escape closes the list
+  fills Name with the issue's branch name, or `github:42` or `jira:ENG-42`
+  when Timber gives none (the arena's with `GH-42` or `ENG-42`, see above),
+  and Escape closes the list
   without closing the dialog (on the opening list, only with an issue
   highlighted). Leaving Name closes it too, so it never covers
   the fields below; another tracker's list is dropped at once. Each row shows the key, the title, the

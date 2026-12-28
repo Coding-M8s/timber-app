@@ -94,6 +94,13 @@ export interface Blocker {
  * (issue 634): null when the issue has none, Timber could not read it, or
  * the name is not safe to show as given; left out when Timber is older
  * than the field.
+ *
+ * `generatedBranch` is the record's `branch`: the name `timber new
+ * <tracker>:<key>` would generate for the issue, a prediction to fill a name
+ * field with. Null when Timber would ask first or cannot say, and when it is
+ * older than the field. The app never makes this name itself. It is not
+ * called `branch` here because a task with a `branch` is a quick fix
+ * (`isFix` in ./dispatch.ts), and issues are passed where tasks are.
  */
 export interface SuggestedIssue extends Issue {
 	worktree: { path: string; branch: string | null } | null;
@@ -105,6 +112,7 @@ export interface SuggestedIssue extends Issue {
 	projectStatus: string | null;
 	milestone: IssueMilestoneField;
 	priority?: string | null;
+	generatedBranch: string | null;
 }
 
 /** Words of a text as Timber matches them: letters and digits, in lower case. */
@@ -152,6 +160,8 @@ const unreadable = (detail: string) => failed(`${APP_ISSUES_COMMAND} did not ans
 /** Git allows no control character in a branch name, and no tracker branch is longer than this. */
 const BRANCH_LIMIT = 255;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** A branch name that can be one argument: not blank, not too long, no control character. */
+const isBranchText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= BRANCH_LIMIT && !CONTROL.test(value);
 const optionalFlag = (value: unknown): value is boolean | null => value === null || typeof value === "boolean";
 
 function readLinkedPullRequest(value: unknown): LinkedPullRequest | null {
@@ -159,7 +169,7 @@ function readLinkedPullRequest(value: unknown): LinkedPullRequest | null {
 	const { number, url, branch, fromFork, draft } = value;
 	if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
 	if (typeof url !== "string" || !isHttpsLink(url)) return null;
-	if (typeof branch !== "string" || branch.trim() === "" || branch.length > BRANCH_LIMIT || CONTROL.test(branch)) return null;
+	if (!isBranchText(branch)) return null;
 	if (!optionalFlag(fromFork) || !optionalFlag(draft)) return null;
 	return { number, url, branch, fromFork, draft };
 }
@@ -217,6 +227,8 @@ export function readListedIssue(value: unknown): SuggestedIssue | null {
 		projectStatus: readName(value.projectStatus),
 		milestone: readIssueMilestone(value.milestone),
 		...(priority === undefined ? {} : { priority }),
+		// It becomes the value of `--branch`, where a leading dash would read as an option.
+		generatedBranch: isBranchText(value.branch) && !value.branch.startsWith("-") ? value.branch : null,
 	};
 	if (worktree === null) return { ...issue, worktree: null, ...additive };
 	if (!isFields(worktree) || typeof worktree.path !== "string" || worktree.path === "") return null;

@@ -1,11 +1,11 @@
-import { issueSelector } from "../../../shared/issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, ReportedWorktree, WorktreeCommandResult } from "../../../shared/model";
 import type { BaseRead } from "../../../shared/base-ref";
 import { type BaseEntry, NO_BASE, baseArgument } from "../../../shared/rebase-command";
 import { newWorktreeCommand, newWorktreeFrom } from "../../base-read-format";
-import { folderName } from "../../format";
+import { reportedLabel } from "../../format";
 import type { AppStore } from "../../store/store";
 import { type ModeRun, setupCommand } from "./agent-choice";
+import { type LinkedIssue, linkProblem, namedRequest } from "./issue-link";
 import type { TrackerOptions } from "./tracker-choice";
 import { workflowPart } from "./workflow-choice";
 
@@ -23,6 +23,8 @@ import { workflowPart } from "./workflow-choice";
 /** What the person typed, as typed. */
 export interface NewBranchFields {
 	name: string;
+	/** The issue picked for the name, which the worktree is linked to whatever the rest of the name says, or null. See ./issue-link.ts. */
+	link: LinkedIssue | null;
 	/** "Start from": its text, and a picked local branch's full ref. Empty for Timber's configured base. */
 	base: BaseEntry;
 	/** The Workflow field as picked, or null for None. What it passes depends on the list (see ./workflow-choice.tsx). */
@@ -56,15 +58,17 @@ export interface NewBranchState {
  * base as `baseArgument` gives it, where an empty one means none. `workflow` is the one the command
  * passes, or null for none. `tracker` is the one the name is read with, or
  * null for Timber's default: a name with the shape of its issue gets its
- * prefix, such as `jira:ENG-42`, and any other name passes unchanged.
+ * prefix, such as `jira:ENG-42`, and any other name passes unchanged. A name
+ * linked to a picked issue is the branch (`--branch`), and the issue's whole
+ * selector the name.
  */
-export function newWorktreeRequest(repository: string, fields: Pick<NewBranchFields, "name" | "base">, workflow: string | null = null, tracker: IssueTracker | null = null): NewWorktreeRequest {
-	return { repository, name: issueSelector(tracker, fields.name.trim()), base: baseArgument(fields.base), ...workflowPart(workflow) };
+export function newWorktreeRequest(repository: string, fields: Pick<NewBranchFields, "name" | "link" | "base">, workflow: string | null = null, tracker: IssueTracker | null = null): NewWorktreeRequest {
+	return { repository, ...namedRequest(fields.name, fields.link, tracker), base: baseArgument(fields.base), ...workflowPart(workflow) };
 }
 
-/** False while there is no name. Timber judges everything else about it. */
+/** False while there is no name, or a linked one lost its issue's ID. Timber judges everything else about it. */
 export function canCreate(fields: NewBranchFields): boolean {
-	return fields.name.trim() !== "";
+	return fields.name.trim() !== "" && linkProblem(fields.name, fields.link) === null;
 }
 
 /**
@@ -80,11 +84,6 @@ export function shownCommand(repository: string, state: Pick<NewBranchState, "fi
 	return step.kind === "form"
 		? newWorktreeCommand(newWorktreeRequest(repository, state.fields, workflow, tracker), base)
 		: setupCommand(step.worktree.path, step.workflow);
-}
-
-/** What to call a reported worktree: its branch, or its folder on a detached HEAD. */
-export function reportedLabel(worktree: ReportedWorktree): string {
-	return worktree.branch ?? folderName(worktree.path);
 }
 
 /**
@@ -153,7 +152,7 @@ type Actions = Pick<AppStore, "newWorktree" | "readIssueTrackers" | "fetchBaseBr
 export function createNewBranchModel(store: Actions, repository: string, workflow: string | null = null): NewBranchModel {
 	const listeners = new Set<() => void>();
 	// The trackers read ahead for the repository, so the issue suggestions can show at once; `readTrackers` reads them again.
-	let state: NewBranchState = { fields: { name: "", base: NO_BASE, workflow, tracker: null }, step: { kind: "form" }, trackers: store.keptIssueTrackers?.(repository) };
+	let state: NewBranchState = { fields: { name: "", link: null, base: NO_BASE, workflow, tracker: null }, step: { kind: "form" }, trackers: store.keptIssueTrackers?.(repository) };
 	let latestRead = 0;
 
 	function update(change: Partial<NewBranchState>): void {

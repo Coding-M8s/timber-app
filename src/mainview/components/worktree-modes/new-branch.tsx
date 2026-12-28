@@ -1,12 +1,14 @@
+import { reportedLabel } from "../../format";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Suggestions, NameField } from "./name-field";
+import { linkedSuggestionTracker, pickOf, pickedBranch } from "./issue-link";
 import { suggestionTracker } from "./issue-suggestions";
 import { useNameSuggestions } from "./name-suggestions";
 import type { IssueTracker, Repository } from "../../../shared/model";
 import { useStore } from "../../store/react";
 import type { Submission } from "../../store/submission";
 import type { WorktreeDialogMode } from "./mode";
-import { type NewBranchModel, type NewBranchState, canCreate, createNewBranchModel, describeStep, reportedLabel, shownCommand } from "./new-branch-model";
+import { type NewBranchModel, type NewBranchState, canCreate, createNewBranchModel, describeStep, shownCommand } from "./new-branch-model";
 import { TrackerField, chosenTracker } from "./tracker-choice";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./workflow-choice";
 import { type TagChoice, TagField } from "../TagField";
@@ -23,7 +25,8 @@ import { baseArgument } from "../../../shared/rebase-command";
  * (../NewWorktreeDialog.tsx) owns the Agent field, and starts setup and the
  * picked agent itself once this mode reports the worktree it created. Two things in the agreed mock
  * are left out on purpose: the editor checkbox, and a line predicting the
- * branch and folder, which would mean guessing what only Timber knows.
+ * branch and folder, which would mean guessing what only Timber knows. A
+ * picked issue's branch name is Timber's own (`generatedBranch`).
  */
 export function newBranchMode(
 	model: NewBranchModel,
@@ -65,6 +68,9 @@ export function newBranchMode(
 						suggestions={suggestions}
 						disabled={submission.getState().running}
 						onChange={name => edit({ name })}
+						onPick={(_name, issue) => edit(pickOf(issue))}
+						link={fields.link}
+						onUnlink={() => edit({ link: null })}
 					/>
 					{tag && <TagField tags={tag.tags} chosen={tag.chosen} disabled={submission.getState().running} onPick={tag.onPick} />}
 					<TrackerField options={state.trackers} chosen={tracker} disabled={submission.getState().running} onPick={pick => edit({ tracker: pick })} />
@@ -107,10 +113,12 @@ export function newBranchMode(
 /**
  * The tracker issue suggestions come from, or null for none: only while the
  * mode shows its form, so a dialog opened on another mode, or at its setup
- * step, reads no issues.
+ * step, reads no issues, and not while a linked name is edited.
  */
 export function suggestingTracker(active: boolean, state: Pick<NewBranchState, "step" | "trackers" | "fields">): IssueTracker | null {
-	return active && state.step.kind === "form" ? suggestionTracker(state.trackers, state.fields.tracker) : null;
+	if (!active || state.step.kind !== "form") return null;
+	const { name, link, tracker } = state.fields;
+	return linkedSuggestionTracker(name, link, suggestionTracker(state.trackers, tracker));
 }
 
 /** The mode for creating a worktree on a new branch with `timber new`, in `repository`. `active` is whether it is the mode shown. */
@@ -122,7 +130,7 @@ export function useNewBranchMode(repository: Repository, submission: Submission,
 	useEffect(() => {
 		void model.readTrackers();
 	}, [model]);
-	const suggestions = useNameSuggestions(store, repository.path, model, state.fields.name, suggestingTracker(active, state));
+	const suggestions = useNameSuggestions(store, repository.path, model, state.fields.name, suggestingTracker(active, state), pickedBranch);
 	const base = useBaseRead(store, repository.path, baseArgument(state.fields.base) ?? "");
 	return newBranchMode(model, state, repository, submission, workflows, suggestions, tag, base);
 }

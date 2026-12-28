@@ -1,7 +1,7 @@
 import type { GitOperation } from "../shared/commit-staged";
 import { describeCommandLine } from "../shared/command-line";
 import { finishArguments } from "../shared/conflicts";
-import type { CapturedOutput, Repository, SyncState, TimberStatus, Worktree, WorktreeConflicts } from "../shared/model";
+import type { CapturedOutput, ReportedWorktree, Repository, SyncState, TimberStatus, Worktree, WorktreeConflicts } from "../shared/model";
 import type { PullRequest, PullRequestEntry, PullRequestHost } from "../shared/pull-requests";
 import { MAX_GROUP_DEPTH } from "../shared/repository-groups";
 import { TIMBER_LS_COMMAND } from "../shared/timber-ls";
@@ -428,4 +428,9 @@ export const OUTPUT_PRIVACY_NOTE = "This can hold private content from setup scr
 export function describeOutput(output: CapturedOutput): string {
 	if (output.text.trim() === "") return "The command printed nothing.";
 	return output.truncated ? "The command printed more than is kept. This is the end of it." : "What the command printed.";
+}
+
+/** What to call a reported worktree: its branch, or its folder on a detached HEAD. */
+export function reportedLabel(worktree: ReportedWorktree): string {
+	return worktree.branch ?? folderName(worktree.path);
 }

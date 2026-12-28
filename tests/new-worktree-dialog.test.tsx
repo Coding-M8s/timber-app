@@ -199,7 +199,7 @@ describe("creating a worktree", () => {
 	test("a failure before creation leaves the dialog open with Timber's diagnostic, and creates nothing", async () => {
 		const { store, engine, model, mode, submit, render, branches, toasts, asked } = await openedDialog();
 		engine.endCommands("refused");
-		model.edit({ name: "feat/login", base: typedBase("shared") });
+		model.edit({ name: "feat/login", link: null, base: typedBase("shared") });
 		const shown = mode().command;
 		const before = branches();
 		const selected = store.getState().selection;
@@ -210,7 +210,7 @@ describe("creating a worktree", () => {
 		expect(store.getState().selection).toEqual(selected);
 		expect(toasts()).toEqual([]);
 		expect(asked.length).toBe(1);
-		expect(model.getState()).toEqual({ fields: { name: "feat/login", base: typedBase("shared"), workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined });
+		expect(model.getState()).toEqual({ fields: { name: "feat/login", link: null, base: typedBase("shared"), workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined });
 
 		const markup = render();
 		expect(markup).toContain('role="alert"');
@@ -323,7 +323,7 @@ describe("created, then Timber stopped before setup", () => {
 		expect(render()).toContain('<button type="button" class="text-button">Back to the form</button>');
 		model.backToForm();
 		submission.clearFailure();
-		expect(model.getState()).toEqual({ fields: { name: "feat/login", base: NO_BASE, workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined });
+		expect(model.getState()).toEqual({ fields: { name: "feat/login", link: null, base: NO_BASE, workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined });
 		expect(mode().submitLabel).toBe("Create worktree");
 		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- feat/login");
 		expect(render()).not.toContain('role="alert"');

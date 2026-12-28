@@ -25,10 +25,10 @@ const workflowArguments = (workflow: string | undefined): string[] => (workflow 
 
 /**
  * Everything after `timber` for creating a worktree. `resultFile` is put in
- * as it is. Starting work on an issue adds, among the options, the branch
- * picked in place of Timber's (`--branch <name>`), `-c` for a closed issue,
- * and `--assign`, or `--reassign` when the person chose to replace
- * whoever has the issue.
+ * as it is. An issue picked in New branch adds the branch's name among the
+ * options (`--branch <name>`). Starting work on an issue adds the branch
+ * picked in place of Timber's, `-c` for a closed issue, and `--assign`, or
+ * `--reassign` when the person chose to replace whoever has the issue.
  */
 export function newWorktreeArguments(request: NewWorktreeRequest, resultFile: string): string[] {
 	const base = request.base === null ? [] : ["--base", request.base];

@@ -1,6 +1,6 @@
+import { reportedLabel } from "../../format";
 import type { BranchSuggestion, OpenWorktreeRequest, ReportedWorktree } from "../../../shared/model";
 import { setupOwed } from "../../../shared/worktree-commands";
-import { reportedLabel } from "./new-branch-model";
 import type { AppStore } from "../../store/store";
 import type { Submission } from "../../store/submission";
 import type { ModeRun } from "./agent-choice";

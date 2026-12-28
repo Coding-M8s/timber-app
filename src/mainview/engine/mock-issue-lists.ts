@@ -303,10 +303,23 @@ export function sampleLabels(issue: Pick<Issue, "tracker" | "key">): string[] {
 /** The Status of the GitHub sample sprint's issues on the sample Project, for a sprint read from a Project iteration. 42 has none. */
 const SAMPLE_PROJECT_STATUS: Readonly<Record<string, string>> = { "41": "In progress", "44": "In review", "7": "Done" };
 
+/** Issues whose generated name Timber would ask about, so it reports none: a pick falls back to the selector. */
+const UNNAMED_BRANCH = new Set(["jira:TIM-95"]);
+
+/** The branch the pretend `timber new` makes for an issue. Only the mock names branches: the app takes Timber's `branch` as it is. */
+export function mockIssueBranch({ tracker, key, title }: Pick<Issue, "tracker" | "key" | "title">): string {
+	const slug = title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "");
+	return `${tracker === "github" ? `GH-${key}` : key}-${slug === "" ? "issue" : slug}`;
+}
+
+/** The name Timber would report for a sample issue, or null. */
+export const sampleBranch = (issue: Pick<Issue, "tracker" | "key" | "title">): string | null =>
+	UNNAMED_BRANCH.has(`${issue.tracker}:${issue.key}`) ? null : mockIssueBranch(issue);
+
 /** A sample issue as a list holds it, before worktrees are marked. `fromProject` is a GitHub sprint read from a Project iteration, whose issues carry their Project Status. */
 const listed = (issue: Issue, fromProject = false): SuggestedIssue => ({
 	...issue, worktree: null, pullRequests: sampleLinks(issue), assignedToMe: sampleAssignedToMe(issue), ...sampleBlocks(issue),
-	labels: sampleLabels(issue), projectStatus: fromProject ? SAMPLE_PROJECT_STATUS[issue.key] ?? null : null, milestone: sampleMilestoneOf(issue),
+	labels: sampleLabels(issue), projectStatus: fromProject ? SAMPLE_PROJECT_STATUS[issue.key] ?? null : null, milestone: sampleMilestoneOf(issue), generatedBranch: sampleBranch(issue),
 });
 
 /** Linear's sprint and open issues need its team, which the samples do not set until one is saved. */
@@ -380,7 +393,7 @@ export function bigSprint(count: number, tracker: IssueTracker = "jira"): IssueL
 		const status = tracker === "github" ? (index % 3 === 0 ? { name: "Closed", category: "closed" as const } : { name: "Open", category: "open" as const }) : STATUSES[index % STATUSES.length]!;
 		const key = tracker === "github" ? String(number) : `TIM-${number}`;
 		const url = tracker === "github" ? `https://github.com/example/timber/issues/${number}` : `https://example.atlassian.net/browse/TIM-${number}`;
-		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false, labels: index % 5 === 0 ? [] : [WORDS[index % WORDS.length]!.toLowerCase()], projectStatus: null, milestone: "none" };
+		return { tracker, key, url, title, status, assignee: index % 4 === 0 ? null : ["Sam Okafor", "Jo Park", "Alex Doe"][index % 3]!, worktree: null, pullRequests: [], assignedToMe: null, blockedBy: [], blocked: false, labels: index % 5 === 0 ? [] : [WORDS[index % WORDS.length]!.toLowerCase()], projectStatus: null, milestone: "none", generatedBranch: mockIssueBranch({ tracker, key, title }) };
 	});
 	return { ok: true, outcome: "found", issues, truncated: false, sprint: { name: "Big sprint", source: tracker === "github" ? "github-milestone" : "jira-board" } };
 }
@@ -576,10 +589,10 @@ export function createMockIssueLists(
 	/** The sample answer of a list, narrowed when any filter is named. */
 	const sampleOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: SampleFilters): IssueListResult =>
 		filters.board.length > 0 || filters.saved.length > 0 ? sampleFilteredList(list, tracker, filters, settings(repository)) : sampleIssueList(list, tracker, settings(repository));
-	/** An older Timber's records have no assignedToMe, and no blocks, labels, Project status, or milestone either. */
+	/** An older Timber's records have no assignedToMe, and no blocks, labels, Project status, milestone, or branch either. */
 	const asOlderTimber = (answer: IssueListResult) => {
 		if (assignedOption || !answer.ok || answer.outcome !== "found") return;
-		for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null });
+		for (const issue of answer.issues) Object.assign(issue, { assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null, generatedBranch: null });
 	};
 	const answerOf = (list: IssueList, tracker: IssueTracker, repository: string, filters: SampleFilters = { board: [], saved: [] }): IssueListResult => {
 		const picked = chosen.get(list) ?? chosen.get("every");
@@ -733,7 +746,7 @@ export function createMockIssueLists(
 			const assignee = person?.name ?? null;
 			const issue: SuggestedIssue = {
 				tracker, key, url, title, status: NEW_STATUS[tracker], assignee, worktree: null, pullRequests: [], assignedToMe: sampleAssignedToMe({ tracker, assignee }),
-				blockedBy: [], blocked: false, labels, projectStatus: null, milestone: null, priority: request.priority ?? null,
+				blockedBy: [], blocked: false, labels, projectStatus: null, milestone: null, priority: request.priority ?? null, generatedBranch: mockIssueBranch({ tracker, key, title }),
 			};
 			madeIssues.set(repository, [{ issue, inSprint: request.sprint === "current" }, ...madeIssues.get(repository) ?? []]);
 		},

@@ -5,7 +5,7 @@ import type { IssueUpdate } from "../bots";
 import { ISSUE_LISTS, type IssueListRequest, canAskForLabel, isLabelName } from "../issue-lists";
 import { isIssueKeyOf } from "../issue-statuses";
 import { type IssueSearchRequest, SEARCH_TEXT_LIMIT } from "../issue-search";
-import { ISSUE_TRACKERS } from "../issue-trackers";
+import { ISSUE_TRACKERS, isIssueLinkSelector } from "../issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
 import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, typedCommandProblem } from "../terminal";
 import type { RebaseRequest } from "../timber-rebase";
@@ -90,12 +90,23 @@ function baseOf(record: Record<string, unknown>, key: string): string | null {
 	return record[key] === null ? null : limited(record, key, MAX_NAME_LENGTH);
 }
 
-/** A new worktree from a name, on Timber's base or the one named, with a workflow or none, and no branch, assignment, or closed issue. Throws when it is not exactly that. */
+/**
+ * A new worktree from a name, on Timber's base or the one named, with a workflow or none, and no assignment or closed issue. A branch is
+ * taken only beside a whole issue selector, as the window sends a picked issue's (issue 1469). Throws when it is not exactly that.
+ */
 export function readNewWorktreeParams(params: unknown): NewWorktreeRequest {
 	const record = asRecord(params, "a new worktree");
-	only(record, ["repository", "name", "base", "workflow"], "a new worktree");
+	only(record, ["repository", "name", "base", "workflow", "branch"], "a new worktree");
 	const name = limited(record, "name", MAX_NAME_LENGTH);
-	return { repository: path(record, "repository"), name, base: baseOf(record, "base"), ...workflowOf(record) };
+	return { repository: path(record, "repository"), name, base: baseOf(record, "base"), ...workflowOf(record), ...issueBranchOf(record, name) };
+}
+
+/** The branch for the issue `name` selects, left out for Timber's. A leading dash could read as an option. */
+function issueBranchOf(record: Record<string, unknown>, name: string): { branch?: string } {
+	if (!Object.hasOwn(record, "branch")) return {};
+	const branch = limited(record, "branch", MAX_NAME_LENGTH);
+	if (branch.startsWith("-") || !isIssueLinkSelector(name)) throw new Error("A phone may send branch only as a branch name, with an issue as the name.");
+	return { branch };
 }
 
 /** The tracker a phone names: one the app knows. */

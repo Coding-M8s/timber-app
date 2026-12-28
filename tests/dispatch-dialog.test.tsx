@@ -23,7 +23,7 @@ const TIMBER = "/work/timber";
 const HERE = "example/timber";
 const issue = (key: string, change: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key, url: `https://github.com/${HERE}/issues/${key}`, title: `Issue ${key}`, status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", ...change,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", generatedBranch: null, ...change,
 });
 const jira = issue("TIM-91", { tracker: "jira", url: "https://example.atlassian.net/browse/TIM-91" });
 const linear = issue("API-21", { tracker: "linear", url: "https://linear.app/example/issue/API-21" });

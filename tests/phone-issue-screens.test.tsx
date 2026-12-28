@@ -41,7 +41,7 @@ const columnsOf = (markup: string) => [...markup.matchAll(/<span class="board-co
 
 const issue = (over: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key: "12", url: "https://github.com/example/timber/issues/12", title: "An issue", status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", ...over,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", generatedBranch: null, ...over,
 });
 
 /** The address of an issue the board lists now. */
