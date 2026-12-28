@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import type { NewWorktreeRequest } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { otherReads } from "./support/phone";
 import { phonePageFolder } from "./support/phone-page-build";
 
@@ -180,7 +180,7 @@ describe.skipIf(browserPath === null)("the issues of a repository on the phone",
 		await phone!.until(`document.querySelector("[data-sheet=issue-move]")`, "the command showed");
 		expect((await texts("[data-commands=sheet]"))[0]).toContain("TIM-91");
 		// Run takes no tap in its first moments (run-guard.ts).
-		await Bun.sleep(RUN_GUARD_MS + 100);
+		await passRunGuard(phone!, "[data-action=run]");
 		await tap("[data-action=run]");
 		await phone!.until(`document.querySelector(".issue-note")?.textContent === "Moved TIM-91 to In Progress."`, "the move was said");
 		expect(engine.issueMoves()).toEqual([{ repository: timber.path, key: "TIM-91", update: { tracker: "jira", status: "In Progress", anyDirection: true } }]);

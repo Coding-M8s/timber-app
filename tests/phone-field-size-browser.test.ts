@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { phonePageFolder } from "./support/phone-page-build";
 
 /*
@@ -247,7 +247,7 @@ test.skipIf(browserPath === null)("the Terminal screen's hidden field, xterm's o
 	await page.until(`document.querySelector("[data-sheet=start] [data-field=command]")`, "the start sheet opened");
 	// The start sheet's command field is 16px too (issue 950).
 	await expectFields(FIELDS.startCommand);
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action-row=shell]");
 	await page.tap("[data-action-row=shell]");
 	await screen("terminal");
 	await page.until(`document.querySelector(".xterm-helper-textarea")`, "xterm opened");
@@ -269,7 +269,7 @@ test.skipIf(browserPath === null)("the box to paste into by hand is 16px (issue 
 	const page = await openWorktree("feat/github-issue-lookup", 1);
 	await page.tap("[data-start-session]");
 	await page.until(`document.querySelector("[data-sheet=start] [data-field=command]")`, "the start sheet opened");
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action-row=shell]");
 	await page.tap("[data-action-row=shell]");
 	await screen("terminal");
 	await page.until(`document.querySelector("[data-key=paste]:not(:disabled)")`, "the keys turned on");

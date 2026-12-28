@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { phonePageFolder } from "./support/phone-page-build";
 
 /*
@@ -77,7 +77,7 @@ async function openSessions(branch: string): Promise<PhonePage> {
 async function openStart(page: PhonePage): Promise<void> {
 	await page.tap("[data-start-session]");
 	await page.until(`document.querySelector("[data-sheet=start]")`, "the start sheet opened");
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-sheet=start]");
 }
 
 /** Opens the start sheet and presses one of its rows. */
@@ -107,7 +107,7 @@ async function openBranch(page: PhonePage, shown: "worktree" | "terminal"): Prom
 }
 /** Run, once the sheet has been up long enough for it to answer (a press in the first moments is ignored, see `runTooSoon`). */
 async function tapRun(page: PhonePage): Promise<void> {
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action=run]");
 	await page.tap("[data-action=run]");
 }
 const historyLength = () => phone!.evaluate<number>(`history.length`);
@@ -231,7 +231,7 @@ test.skipIf(browserPath === null)("a saved agent's row starts it at once, and th
 
 	await page.tap(`[data-close-session="${started}"]`);
 	await sheetOpen("close-session");
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action=close-session]");
 	await page.tap("[data-action=close-session]");
 	await noSheet();
 	await page.until(`document.querySelectorAll("[data-session]").length === ${had}`, "the closed session's row went");
@@ -275,6 +275,7 @@ test.skipIf(browserPath === null)("the Branch button opens the Branch sheet with
 	await openBranch(page, "worktree");
 	// Both clicks in one call: the second sheet opens before the first one's entry has gone from history.
 	await phone!.evaluate(`(() => { document.querySelector("[data-sheet=branch] [data-action=cancel]").click(); document.querySelector("[data-screen=worktree] .branch-button").click(); })()`);
+	// Nothing shows when the first sheet's history entry has gone: a time for it to go, and to close the second sheet if it would.
 	await Bun.sleep(400);
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet=branch]") !== null`)).toBe(true);
 	await goBack();
@@ -285,6 +286,7 @@ test.skipIf(browserPath === null)("the Branch button opens the Branch sheet with
 		await openBranch(page, "worktree");
 		await page.tap("[data-sheet=branch] [data-action=cancel]");
 		await noSheet();
+		// Lets Cancel's step back through history land, which the page shows nothing of, before the next sheet opens.
 		await Bun.sleep(200);
 		await openBranch(page, "worktree");
 		await goBack();
@@ -366,6 +368,7 @@ test.skipIf(browserPath === null)("Rebase keeps a refused run in the sheet until
 	await tapRun(page);
 	await page.until(`document.querySelector("[data-action=run]")?.textContent === "Running…"`, "the rebase ran");
 	await goBack();
+	// The back gesture must not close a running sheet: a time in which it would have.
 	await Bun.sleep(400);
 	expect(await phone!.evaluate(`[document.querySelector("[data-sheet=rebase]") !== null, document.querySelector("[data-action=run]").textContent, document.querySelector("[data-action=cancel]").disabled]`)).toEqual([true, "Running…", true]);
 	expect(await historyLength()).toBe(before + 1);
@@ -477,7 +480,7 @@ test.skipIf(browserPath === null)("New branch from this one opens New worktree s
 	await openForm("worktree");
 	await page.tap("[data-action=cancel]");
 	await screen("worktree");
-	// The sheet's own history entry went with it.
+	// The sheet's own history entry went with it. A step through history shows nothing when it lands, so it is given a time.
 	await Bun.sleep(200);
 	expect(await historyLength()).toBe(before + 1);
 
@@ -718,12 +721,12 @@ test.skipIf(browserPath === null)("Done ignores a press as its preview draws, cl
 	expect(await phone!.evaluate(`document.querySelector("[data-action=remove]").disabled`)).toBe(true);
 	// The sessions there end with the worktree, and the sheet says so.
 	expect(await text("[data-warning=sessions]")).toContain("session");
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action=discard-edits]");
 	await page.tap("[data-action=discard-edits]");
 	await page.until(`document.querySelector("[data-action=discard-edits]") === null && !document.querySelector("[data-action=remove]").disabled`, "the edit went and Remove worktree is on");
 	// Only the edit went: the sheet and its preview stay.
 	expect(await phone!.evaluate(`document.querySelector("[data-sheet=done] [data-removals]") !== null`)).toBe(true);
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action=remove]");
 	await page.tap("[data-action=remove]");
 	await screen("workspace");
 	await page.until(`!document.querySelector(${JSON.stringify(rowFor(BRANCH))})`, "the removed worktree's row went");
@@ -760,14 +763,14 @@ test.skipIf(browserPath === null)("each group's Discard fits at 390 and 320 wide
 	await sheetOpen("discard");
 	expect(await phone!.evaluate(`(() => { const list = getComputedStyle(document.querySelector(".removal-list")); return [list.position, list.overflowY]; })()`)).toEqual(["relative", "auto"]);
 	expect(await pageStaysWindowHeight()).toBe(true);
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action=discard]");
 	await page.tap("[data-action=discard]");
 	await page.until(`document.querySelector("[data-action=discard]")?.dataset.armed === "true"`, "the button armed");
 	expect(await text("[data-action=discard]")).toBe(`Discard ${count} ${count === 1 ? "file" : "files"}`);
 	expect(await text("[data-note=tap-again]")).toBe("Tap again to discard.");
 	// Nothing was discarded by the first tap.
 	expect(await phone!.evaluate(`document.querySelectorAll("[data-area=${area}] [data-file-path]").length`)).toBe(count);
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(page, "[data-action=discard]");
 	await page.tap("[data-action=discard]");
 	await noSheet();
 	await page.until(`document.querySelectorAll("[data-area=${area}] [data-file-path]").length === 0`, "the discarded files left the list");

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { type PhonePage, browserPath, openPhoneTestPage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 
 /*
  * The phone's Clean up merged (issues 1263 and 1346) in headless Chrome, on the smallest phone, upright and sideways:
@@ -101,7 +101,7 @@ describe.skipIf(browserPath === null)("Clean up merged on a phone", () => {
 
 	test("Remove closes the sheet at once, the rows say what waits and goes, and one message sums up at the end", async () => {
 		await openSheet();
-		await Bun.sleep(RUN_GUARD_MS);
+		await passRunGuard(phone, REMOVE);
 		await phone.tap(REMOVE);
 		await phone.until(`document.querySelector("[data-sheet]") === null`, "the sheet closed");
 		await phone.until("window.cleanUpTest.waiting() === 1", "the first removal was sent");

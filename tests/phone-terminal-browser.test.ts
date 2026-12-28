@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_CLOSED_NOTE } from "../src/phone/phone-format";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { SCROLLBACK_LIMIT } from "../src/shared/terminal";
 import { browserPath } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { sizesBesideRedraws } from "./support/phone";
 import { repository, terminals, agentId, windowParts, standIns, bridge, phone, stopBridge, seen, setGraphemes, startBridge, onScreen, shownText, showing, agent, showKeyboard, typedUntil, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
 
@@ -265,7 +265,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 	async function askAndClose(id: string): Promise<void> {
 		await phone!.tap(`[data-close-session="${id}"]`);
 		await phone!.until(`document.querySelector("[data-sheet=close-session]")`, "the close sheet showed");
-		await Bun.sleep(RUN_GUARD_MS + 100);
+		await passRunGuard(phone!, "[data-action=close-session]");
 		await phone!.tap("[data-action=close-session]");
 	}
 
@@ -329,7 +329,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 	async function openStart(): Promise<void> {
 		await phone!.tap("[data-start-session]");
 		await phone!.until(`document.querySelector("[data-sheet=start]")`, "the start sheet showed");
-		await Bun.sleep(RUN_GUARD_MS + 100);
+		await passRunGuard(phone!, "[data-sheet=start]");
 	}
 
 	test("an agent that does not start says why in the start sheet, which stays open (issues 813, 950)", async () => {

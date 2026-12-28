@@ -6,9 +6,9 @@ import { createPhoneAttempts } from "../src/bun/phone-attempts";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import type { IssueCreateRequest } from "../src/shared/issue-create";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { otherReads } from "./support/phone";
 import { phonePageFolder } from "./support/phone-page-build";
 
@@ -49,7 +49,7 @@ const noSheet = () => phone!.until(`!document.querySelector("[data-sheet]")`, "t
 
 /** Run in a sheet takes no press right after the sheet drew. */
 async function run(): Promise<void> {
-	await Bun.sleep(RUN_GUARD_MS + 50);
+	await passRunGuard(phone!, "[data-sheet] .button-main");
 	await tap("[data-sheet] .button-main");
 }
 

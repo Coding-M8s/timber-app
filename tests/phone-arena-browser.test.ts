@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { pressAndHold } from "./support/phone-press";
 import { ATTEMPT_FIXED } from "../src/phone/moves";
 import { phonePageFolder } from "./support/phone-page-build";
@@ -182,7 +182,7 @@ for (const sideways of [false, true]) {
 			expect(notes).toContain("Ends these sessions first: Codex, Claude Code.");
 			expect(await text("[data-commands=sheet]")).toBe("timber arena pick retry-backoff --winner manual-1 --take-name --result-file <temporary file>");
 			await tall("[data-sheet=keep] button", 2);
-			await Bun.sleep(RUN_GUARD_MS + 100);
+			await passRunGuard(phone!, "[data-action=keep]");
 			// Two presses in one go: Keep runs once.
 			await phone!.evaluate(`(() => { const button = document.querySelector("[data-action=keep]"); button.click(); button.click(); })()`);
 			await phone!.until(`document.querySelector("[data-screen=workspace]") && document.querySelector("[data-keep-notice=done]")`, "Workspace showed what the Keep came to");
