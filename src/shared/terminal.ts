@@ -931,12 +931,13 @@ export function promptBytes(text: string, bracketed: boolean): { paste: string; 
 }
 
 /**
- * Escape and Ctrl+L, which make bash clear the screen and draw its whole
- * command line again: in emacs mode `clear-display`, and in vi mode the
- * switch to command mode, then `clear-screen`. Ctrl+L alone will not do, as
- * vi mode types it into the command.
+ * Escape, b, and Ctrl+L, which make bash drop a paste's highlight, clear the
+ * screen, and draw its whole command line again. Escape and b move the
+ * cursor back a word, in emacs and in vi mode alike, and Ctrl+L is then
+ * `clear-screen` in both. Ctrl+L alone will not do: vi mode types it into the
+ * command, and bash before 5.3 draws the line while it is still highlighted.
  */
-const BASH_REDRAW = "\x1b\x0c";
+const BASH_REDRAW = "\x1bb\x0c";
 
 /**
  * The bytes that type a command chop's text into a shell and run it: one

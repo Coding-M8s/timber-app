@@ -60,24 +60,34 @@ async function runInBash(cols: number, startup = "") {
 	// The command's output, then the next prompt.
 	if (!await until(() => /last-42\r\n[^]*\x1b\[\?2004h/.test(printed), 8000)) throw new Error(`The chop did not end. Printed: ${JSON.stringify(printed)}`);
 	await new Promise<void>(done => terminal.write("", done));
-	const highlighted = highlightedText(terminal);
+	const { highlighted, text } = drawn(terminal);
 	const history = join(home, "history");
 	sessions.write(id, "history -w; echo saved-$((1 + 1))\r");
 	if (!await until(() => printed.includes("saved-2"), 4000)) throw new Error(`No history. Printed: ${JSON.stringify(printed)}`);
-	return { highlighted, runs: readFileSync(join(home, "ran"), "utf8"), history: existsSync(history) ? readFileSync(history, "utf8") : "" };
+	return { highlighted, text, runs: readFileSync(join(home, "ran"), "utf8"), history: existsSync(history) ? readFileSync(history, "utf8") : "" };
 }
 
-/** The text of every cell drawn in reverse video. */
-function highlightedText(terminal: Terminal): string {
+/** What the terminal shows, with wrapped lines and blanks left out of account, and the text of every cell drawn in reverse video. */
+function drawn(terminal: Terminal): { highlighted: string; text: string } {
 	const buffer = terminal.buffer.active;
+	let highlighted = "";
 	let text = "";
 	for (let row = 0; row < buffer.length; row += 1) {
 		for (let col = 0; col < terminal.cols; col += 1) {
 			const cell = buffer.getLine(row)?.getCell(col);
-			if (cell?.isInverse()) text += cell.getChars() || " ";
+			if (cell?.isInverse()) highlighted += cell.getChars() || " ";
+			text += cell?.getChars() ?? "";
 		}
 	}
-	return text;
+	return { highlighted, text: withoutBlanks(text) };
+}
+
+const withoutBlanks = (text: string) => text.replace(/\s/g, "");
+
+/** Nothing is highlighted, and the whole command is shown with its output under it. */
+function expectDrawnWhole(left: Awaited<ReturnType<typeof runInBash>>): void {
+	expect(left.highlighted).toBe("");
+	expect(left.text).toContain(withoutBlanks(`${CHOP}CI failed, or has no checks yet: last-42`));
 }
 
 /** Ran once, and kept in the history as it was written, with nothing typed into it. */
@@ -90,20 +100,19 @@ describe.skipIf(bash === null || process.platform !== "linux")("a command chop i
 	for (const cols of [36, 40, 44, 45, 48]) {
 		test(`leaves nothing highlighted at ${cols} columns, and runs once as written`, async () => {
 			const left = await runInBash(cols);
-			expect(left.highlighted).toBe("");
+			expectDrawnWhole(left);
 			expectRanUnchanged(left);
 		});
 	}
 
 	test("in vi mode too, where Ctrl+L alone would be typed into the command", async () => {
 		const left = await runInBash(45, "set -o vi");
-		expect(left.highlighted).toBe("");
+		expectDrawnWhole(left);
 		expectRanUnchanged(left);
 	});
 
 	for (const [what, startup] of [
 		["Ctrl+L is unbound", String.raw`bind -r '\C-l'`],
-		["Ctrl+L is unbound with and without Escape", String.raw`bind -r '\C-l'; bind -r '\e\C-l'`],
 		["Ctrl+L is unbound in vi mode", String.raw`set -o vi; bind -m vi-command -r '\C-l'; bind -m vi-insert -r '\C-l'`],
 	] as const) {
 		test(`runs once as written when ${what}`, async () => {
