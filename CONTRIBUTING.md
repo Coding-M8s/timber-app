@@ -171,6 +171,16 @@ The workflow can also be run by hand, from the Actions tab or with
 approve pull requests" (Settings, Actions, General) on in the organization and
 in the repository.
 
+### Recording what each test uses
+
+`bun run test:record <dir>` runs each test file on its own and writes what it
+depends on to `<dir>/map.json`: the functions of `src` it ran, the CSS rules
+its pages used, the files it read, and the programs it started. It runs on
+Linux only and needs `strace`. It is slow, so record a few files here
+(`bun run test:record /tmp/records tests/a.test.ts`) and leave all of them to
+the [Record test dependencies](.github/workflows/record.yml) workflow. See
+[test records](docs/test-records.md).
+
 ### Screenshot tests
 
 The screenshot tests (`tests/screens-*-browser.test.ts`) compare the main

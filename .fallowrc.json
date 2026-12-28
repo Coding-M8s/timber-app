@@ -1,6 +1,9 @@
 {
   // This file is JSONC: fallow reads these comments; generic JSON tools may not.
   "$schema": "./node_modules/fallow/schema.json",
+  // "scripts/*.ts" below means one folder level; this says so, and stops the
+  // warning that it does not match scripts/record.
+  "minimumVersion": "3.34.0",
   // Every file that starts a program or that a tool loads by path. The tests
   // are entries too, so an export used only by a test counts as used.
   "entry": [
@@ -9,6 +12,7 @@
     "src/phone/main.tsx",
     "src/phone/sw.ts",
     "scripts/*.ts",
+    "scripts/record/{preload,prebuild,cli}.ts",
     "tests/**/*.{ts,tsx}",
     "electrobun.config.ts",
     "vite*.config.ts"
@@ -28,7 +32,8 @@
   // prlimit (tests/support/desktop-app.ts) and setsid (tests/ports.test.ts) are
   // the operating system's, and tmux one the
   // person installs (scripts/measure-multiplexers.ts), not a package's.
-  "ignoreBinaries": ["prlimit", "setsid", "tmux"],
+  // strace (scripts/record) is the operating system's too.
+  "ignoreBinaries": ["prlimit", "setsid", "strace", "tmux"],
   // The npm package electrobun is only the CLI that fetches the Hutch devkit;
   // its own exports throw. electrobun/main and electrobun/view resolve to
   // .hutch/devkit (tsconfig.desktop.json paths, the vite alias), and the

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
+import { note, RECORD_VARIABLE } from "../../scripts/record/journal";
 
 /**
  * A page built once for a test run and kept, instead of once per test file.
@@ -151,5 +152,22 @@ async function keptBuild(options: CachedBuild): Promise<string> {
  */
 export function cachedBuild(options: CachedBuild): () => Promise<string> {
 	let built: Promise<string> | null = null;
-	return () => built ??= keptBuild(options);
+	return () => built ??= recordedBuild(options) ?? keptBuild(options);
+}
+
+/** The test pages' builds, which a recording makes once, apart from the kept ones (scripts/record). */
+const RECORDED_BUILDS: Record<string, string> = { "timber-test-pages": "pages", "timber-test-phone-page": "phone-page" };
+
+/**
+ * In a recording, the folder of the run's own build, or null otherwise. It is
+ * built before the tests are recorded, without hashing the sources, so that a
+ * test does not read them all.
+ */
+function recordedBuild({ cacheRoot, marker, build }: CachedBuild): Promise<string> | null {
+	const run = process.env[RECORD_VARIABLE];
+	const name = RECORDED_BUILDS[basename(cacheRoot)];
+	if (!run || !name) return null;
+	note("build", name);
+	const folder = join(run, "builds", name);
+	return existsSync(join(folder, marker)) ? Promise.resolve(folder) : build(folder).then(() => folder);
 }

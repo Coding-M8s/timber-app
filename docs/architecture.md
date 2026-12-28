@@ -798,6 +798,12 @@ function in a file the tests load but that no test runs counts as untested,
 so its CRAP score is its cyclomatic complexity squared plus itself, and a
 function of complexity 5 reaches the limit of 30. Test it, or split it.
 
+### Test records
+
+A recording mode of `scripts/test.ts` notes what each test file depends on,
+for choosing the tests a change can break and for reusing results. It is
+described in [test records](test-records.md).
+
 ## Boundary with Timber
 
 Timber's safety logic must exist once. The app follows two rules:

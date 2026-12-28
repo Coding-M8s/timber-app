@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { build } from "vite";
+import { recordingConfig } from "../../scripts/record/vite";
 import { appSources, cacheFolder, cachedBuild } from "./build-cache";
 
 /**
@@ -43,7 +44,7 @@ export function stylesOf(manifest: Record<string, ManifestChunk>, chunk: Manifes
 }
 
 async function buildPages(outDir: string): Promise<void> {
-	await build({
+	await build(recordingConfig({
 		configFile: join(projectRoot, "vite.config.ts"),
 		logLevel: "silent",
 		// React's development build, as the dev server served, so StrictMode and React's checks still run.
@@ -59,7 +60,7 @@ async function buildPages(outDir: string): Promise<void> {
 			reportCompressedSize: false,
 			rollupOptions: { input: Object.fromEntries(PAGES.map(page => [page.replace(/\.tsx$/, ""), join(import.meta.dirname, page)])) },
 		},
-	});
+	}));
 	const manifest = JSON.parse(await readFile(join(outDir, "manifest.json"), "utf8")) as Record<string, ManifestChunk>;
 	const assets: PageAssets = {};
 	for (const chunk of Object.values(manifest)) {
