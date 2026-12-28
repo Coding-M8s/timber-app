@@ -57,6 +57,24 @@ function repositories(): Repository[] {
 
 const pathOf = (listed: Repository[], branch: string) => listed.flatMap(each => each.worktrees).find(each => each.branch === branch)!.path;
 
+/**
+ * An expression that is true once the page shows, for every repository, its pull requests or why they could not be read.
+ * The phone reads them one repository at a time and draws a whole repository's at once, so one row stands for each.
+ * Until then rows change color and height.
+ */
+function pullRequestsShown(engine: MockEngine, listed: Repository[]): string {
+	return listed.filter(repository => repository.available).flatMap(repository => {
+		for (const { path } of repository.worktrees) {
+			const entry = engine.pullRequestEntryOf(repository.path, path);
+			const row = `document.querySelector(${JSON.stringify(item(path))})`;
+			// No sample's primary checkout has a pull request, whose row would say "#1" without "PR".
+			if (entry?.outcome === "found") return [`${row}?.textContent.includes("PR #${entry.pullRequest.number}") === true`];
+			if (entry?.outcome === "failed") return [`${row}?.querySelector(".row-pull-problem") != null`];
+		}
+		return [];
+	}).join(" && ");
+}
+
 /** A desktop with agents and shells in some worktrees, paired with the page. */
 async function pairedDesktop() {
 	const listed = repositories();
@@ -81,7 +99,7 @@ async function pairedDesktop() {
 	phone = await openPhonePage(bridge.newOffer().link);
 	await phone.until(`document.querySelector("[data-screen=confirm]")`, "the confirm screen showed");
 	await phone.tap(".button-main");
-	await phone.until(`document.querySelector(${JSON.stringify(item(pathOf(listed, LONG)))}) !== null && document.querySelector(".worktree-item.merged .row-flag") !== null`, "the rows showed with their pull requests");
+	await phone.until(pullRequestsShown(engine, listed), "the rows showed with every repository's pull requests");
 	return { engine, listed };
 }
 
