@@ -10,7 +10,8 @@ interface Made {
 	mirror: Mirror;
 	source: Terminal;
 	display: Terminal;
-	wrap: { width: number | null; agent: boolean };
+	/** The wrapping, and the rows the pane holds. */
+	wrap: { width: number | null; agent: boolean; rows: number };
 	write(data: string): Promise<void>;
 	refresh(): Promise<void>;
 	resize(cols: number, rows: number): Promise<void>;
@@ -19,8 +20,8 @@ interface Made {
 function made(cols = 80, rows = 10, width: number | null = 30): Made {
 	const source = new Terminal({ cols, rows, scrollback: 200, allowProposedApi: true });
 	const display = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true });
-	const wrap = { width, agent: false };
-	const mirror = createMirror({ source, display, width: () => wrap.width, agent: () => wrap.agent });
+	const wrap = { width, agent: false, rows: 0 };
+	const mirror = createMirror({ source, display, width: () => wrap.width, agent: () => wrap.agent, rows: () => wrap.rows });
 	return {
 		mirror, source, display, wrap,
 		write: data => new Promise(done => mirror.write(data, done)),
@@ -254,6 +255,114 @@ describe("a mirror", () => {
 		expect(mirror.cursorShown()).toBe(true);
 		await write("\x1b[?25l");
 		expect(mirror.cursorShown()).toBe(false);
+	});
+});
+
+/** The rows on the display's screen, as the page shows them. */
+const onPage = ({ buffer, rows }: Terminal) => Array.from({ length: rows }, (_, row) => buffer.active.getLine(buffer.active.viewportY + row)!.translateToString(true));
+const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => `row ${from + at}`);
+/** Ten rows of the program's, after `count` lines. */
+async function filling(count: number, holds: number) {
+	const parts = made();
+	parts.wrap.rows = holds;
+	await parts.write(rows(1, count).join("\r\n"));
+	return parts;
+}
+
+describe("a mirror in a pane that holds more rows than the program (issue 1191)", () => {
+	test("shows the history above the program's screen, and maps those cells", async () => {
+		const { display, mirror, source } = await filling(40, 25);
+		expect(onPage(display)).toEqual(rows(16, 40));
+		expect([display.buffer.active.cursorY, display.buffer.active.cursorX]).toEqual([24, 6]);
+		expect(linesOf(display)).toEqual(rows(1, 40));
+		const under = mirror.toSource({ row: 20, col: 0 })!;
+		expect(under.row).toBeLessThan(source.buffer.active.baseY);
+		expect(mirror.toDisplay(under)).toEqual({ row: 20, col: 0 });
+		expect(mirror.text({ row: 20, col: 0 }, { row: 20, col: 5 })).toBe("row 21");
+	});
+
+	test("shows all there is where the history is short, and no blank row under the cursor", async () => {
+		const { display } = await filling(12, 25);
+		expect(onPage(display)).toEqual(rows(1, 12));
+		const short = await filling(3, 25);
+		expect(onPage(short.display)).toEqual(rows(1, 3));
+	});
+
+	test("keeps a blank row under the cursor that has a color, and the rows down to a cursor under the text", async () => {
+		const { write, display } = made();
+		await write("one\r\n\r\n\r\n\x1b[41m   \x1b[0m\x1b[1;4H");
+		expect(display.rows).toBe(4);
+		await write("\x1b[2J\x1b[Hone\x1b[6;1H");
+		expect([display.rows, display.buffer.active.cursorY]).toEqual([6, 5]);
+	});
+
+	test("grows and shrinks with the pane, the history kept", async () => {
+		const { display, wrap, refresh, write } = await filling(40, 25);
+		for (const holds of [5, 30, 0, 18]) {
+			wrap.rows = holds;
+			await refresh();
+			expect(onPage(display)).toEqual(rows(40 - Math.max(holds, 10) + 1, 40));
+			expect(linesOf(display)).toEqual(rows(1, 40));
+		}
+		await write("\r\nrow 41");
+		expect(onPage(display)).toEqual(rows(24, 41));
+	});
+
+	test("resizes nothing while output scrolls on", async () => {
+		const { display, write } = await filling(40, 25);
+		let resized = 0;
+		display.onResize(() => void (resized += 1));
+		for (let at = 41; at <= 60; at += 1) await write(`\r\nrow ${at}`);
+		expect(onPage(display)).toEqual(rows(36, 60));
+		expect(resized).toBe(0);
+	});
+
+	test("draws the changed screen at its own rows where the display's count stays", async () => {
+		const { display, write } = await filling(40, 25);
+		// The screen loses its last three rows, and three more of the history come down.
+		await write("\x1b[8;1H\x1b[J\x1b[7;1Hrow 37");
+		expect(onPage(display)).toEqual(rows(13, 37));
+		await write("\x1b[7;1Hchanged");
+		expect(onPage(display)).toEqual([...rows(13, 36), "changed"]);
+	});
+
+	test("gives a full screen no history, and has it again after", async () => {
+		const { display, write } = await filling(40, 25);
+		await write("\x1b[?1049h\x1b[Hfull screen");
+		expect([display.buffer.active.type, display.rows, onPage(display)[0]]).toEqual(["alternate", 2, "full screen"]);
+		await write("\x1b[?1049l");
+		expect(onPage(display)).toEqual(rows(16, 40));
+	});
+
+	test("leaves a person reading back where they are, and follows again once the newest line shows", async () => {
+		const { display, wrap, refresh, write } = await filling(40, 12);
+		display.scrollLines(-10);
+		const top = () => onPage(display)[0];
+		expect(top()).toBe("row 19");
+		wrap.rows = 14;
+		await refresh();
+		expect(top()).toBe("row 19");
+		// So tall that the line read at has to move down, with the newest in view.
+		wrap.rows = 25;
+		await refresh();
+		expect(onPage(display)).toEqual(rows(16, 40));
+		await write("\r\nrow 41");
+		expect(onPage(display)).toEqual(rows(17, 41));
+	});
+
+	test("keeps cells aligned once the display's scrollback is full", async () => {
+		const source = new Terminal({ cols: 80, rows: 10, scrollback: 200, allowProposedApi: true });
+		const display = new Terminal({ cols: 80, rows: 10, scrollback: 50, allowProposedApi: true });
+		let holds = 25;
+		const mirror = createMirror({ source, display, width: () => 30, agent: () => false, rows: () => holds });
+		for (let at = 1; at <= 150; at += 1) await new Promise<void>(done => mirror.write(`row ${at}\r\n`, done));
+		for (const next of [8, 30]) {
+			holds = next;
+			await new Promise<void>(done => mirror.refresh(done));
+			const row = linesOf(display).indexOf("row 145");
+			expect(mirror.text({ row, col: 0 }, { row, col: 6 })).toBe("row 145");
+			expect(mirror.toDisplay(mirror.toSource({ row, col: 0 })!)).toEqual({ row, col: 0 });
+		}
 	});
 });
 

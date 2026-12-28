@@ -199,7 +199,8 @@ export function onPage(moves: TapMoves, { source, display, cells, screen }: Omit
 			const row = Math.floor((point.y - box.top) / box.height * display.rows);
 			const cell = { row: shown().baseY + row, col: Math.floor(col) };
 			const under = cells.toSource(cell);
-			if (under === null) return null;
+			// History shows above the program's screen (issue 1191): no key is counted from there.
+			if (under === null || under.row < source.buffer.active.baseY) return null;
 			// Past the end of a line the phone broke, the cell is the line's last: the tap goes behind it.
 			const back = cells.toDisplay(under);
 			const across = back !== null && back.col < cell.col ? 1 : col - cell.col;

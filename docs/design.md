@@ -6238,6 +6238,9 @@ Typing into the Terminal (issues 949 and 1157; see [docs/phone.md](phone.md)):
 
 - There is no text box. A tap on the terminal opens the
   keyboard, and the cursor is a filled block in the terminal.
+- What was printed last stands 8px over the key row (issue 1191), with the history
+  filling the pane above it. With less to show than the pane holds, the space is
+  at the top, and a tap there opens the keyboard too.
 - One key row: attach, Enter, the microphone, Ctrl, Clear, the other keys, and Paste
   scroll sideways, and the keyboard button stays at the right. While the microphone
   is busy it stays at the edge of the row, over the keys.

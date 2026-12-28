@@ -163,7 +163,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			// The columns grow: the text goes under 8 and still fits.
 			terminals.resize(id, 200, 30);
 			bridge!.resized(id);
-			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 30 && parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) < ${small}`, "the text got smaller for 200 columns");
+			await phone!.until(`parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) < ${small}`, "the text got smaller for 200 columns");
 			await phone!.until(fitsPane, "200 columns fit the pane");
 			expect(await fontSize()).toBeLessThan(8);
 			await phone!.until(`document.querySelector("[data-text-size=smaller]").disabled`, "Smaller went off under 8px");

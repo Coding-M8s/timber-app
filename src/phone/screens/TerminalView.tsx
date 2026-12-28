@@ -12,7 +12,7 @@ import { type TerminalScreenRows, screenLooks, screenRows } from "../../shared/a
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
-import { FIRST_PLACE, type Place, afterScroll, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop, sideRest, topShowing } from "../terminal-place";
+import { FIRST_PLACE, type Place, afterScroll, atLastLines, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop, sideRest, topShowing } from "../terminal-place";
 import { createCursorWatch, CURSOR_LOOK, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
 import { type Arrows, tapTo } from "../cursor-move";
 import { programCellAt, watchCaret } from "../terminal-tap-move";
@@ -215,10 +215,19 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			};
 			const screenOf = () => hostElement.querySelector(".xterm-screen")!;
 			const rowHeight = () => screenOf().getBoundingClientRect().height / shown.rows;
+			// While selecting, the pane stays where it is, and the place the person left is kept for the end.
+			let selecting = false;
 			const padding = (side: "Top" | "Bottom" | "Left" | "Right") => Number.parseFloat(getComputedStyle(hostElement)[`padding${side}`]) || 0;
 			/** The columns to wrap at, or null for the desktop's rows as they are: with "Fit to width" all of them show. */
 			const wrapAt = heldWhile(() => pinch.active(), () => choice.current.kind === "fit" ? null : fittingColumns({ paneWidth: scroller.clientWidth, hostPadding: padding("Left") + padding("Right"), cellWidth: screenOf().getBoundingClientRect().width / shown.cols }));
-			const mirror = createMirror({ source: program, display: shown, width: wrapAt, agent: () => selected.current.switches.agent });
+			/** The whole rows the pane holds (issue 1191), as they were while a pinch or a selection goes on. */
+			const rowsInPane = heldWhile(() => pinch.active() || selecting, () => {
+				// One row element, not the screen's height over its rows: xterm sizes the screen later while it is out of sight.
+				const row = hostElement.querySelector(".xterm-rows > div")?.getBoundingClientRect().height ?? 0;
+				const rows = Math.floor((scroller.clientHeight - padding("Top") - padding("Bottom")) / row);
+				return Number.isFinite(rows) && rows > 0 ? rows : 0;
+			});
+			const mirror = createMirror({ source: program, display: shown, width: wrapAt, agent: () => selected.current.switches.agent, rows: rowsInPane });
 			mirrored = mirror;
 			const wrapped = createWrappedPane({ mirror, program, shown, scroller, host: hostElement, screen: screenOf, padding: () => padding("Left") + padding("Right"), rowHeight, wrapAt, hush });
 			// Where the last lines end, in pixels from the top of the pane's content, and the padding the host keeps under them.
@@ -230,8 +239,6 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				const top = screen.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
 				return { bottom: lastLinesBottom(top, rowHeight(), row), below: padding("Bottom") };
 			};
-			// While selecting, the pane stays where it is, and the place the person left is kept for the end.
-			let selecting = false;
 			let kept: Place = FIRST_PLACE;
 			let swipe: Swipe | null = null;
 			// A pinch holds the pane itself, and a swipe moves it, also as it glides.
@@ -314,6 +321,11 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			keepSpot.current = () => {
 				if (owed === null && !selecting) keeper.current.set(spotNow());
 			};
+			/** More rows, or a shorter screen, may have brought the newest line into view: it is followed again (issue 1191). */
+			const followNewest = () => {
+				const { bottom, below } = measure();
+				if (!place.following && atNewest() && atLastLines(scroller, bottom, below)) place = FIRST_PLACE;
+			};
 			const drawn = () => {
 				moving.moves.heard();
 				const to = owed;
@@ -324,6 +336,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					settle();
 				}
 				place = placeDrawn(place, atNewest(), scroller.scrollTop);
+				// Not over a place just put back, which the pane has yet to reach.
+				if (to === null) followNewest();
 				follow();
 				caret.show();
 				tellAway();
@@ -360,6 +374,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			const fitting = () => choice.current.kind === "fit" && !pinch.active();
 			pinch = watchPinch({ pane: scroller, viewport: window.visualViewport, sizing: text, choice: () => choice.current, selecting: () => selecting, chosen: px => selected.current.taps.onPinched(px) });
 			let paneWidth = scroller.clientWidth;
+			let paneRows = rowsInPane();
 			// A fit goes again when the pane's width changes, and when a font that loaded late made the columns wider than it said.
 			const refitAfter = (turned: boolean) => {
 				if (fitting() && (turned || text.overflows())) text.refit();
@@ -371,7 +386,10 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				const turned = scroller.clientWidth !== paneWidth;
 				paneWidth = scroller.clientWidth;
 				refitAfter(turned);
-				if (turned) redraw.current();
+				// Another height, as with the keyboard, holds another number of rows.
+				const rows = rowsInPane();
+				if (turned || rows !== paneRows) redraw.current();
+				paneRows = rows;
 			});
 			observer.observe(scroller);
 			observer.observe(hostElement);
@@ -418,8 +436,10 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				mirror.refresh(() => {
 					wrapped.clip();
 					place = wrapped.readOn(at, place);
+					followNewest();
 					settle();
 					rest();
+					tellAway();
 				});
 			};
 			// A screen that grew or shrank moves the pane by itself: that scroll is not the person's.
@@ -457,6 +477,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				},
 				ended() {
 					selecting = false;
+					// The room a handle had goes, and the pane's clamp is not a scroll of the person's: a tap right after still counts.
+					hush();
 					delete hostElement.dataset.selecting;
 					place = kept;
 					swipe?.stop();
