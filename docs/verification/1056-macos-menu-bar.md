@@ -81,6 +81,8 @@ type is now a union, a divider or a normal item. After that:
 - `bun run typecheck`: no errors.
 - `bun run test tests/app-menu.test.ts`: 2 pass, 0 fail.
 - `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, no issues in
+  the 6 changed files.
 
 The same CI run failed `test (6/8)`: the phone terminal screen differed from
 its kept image by 9 pixels. The same check passed on `main` at `e4015e96`.
