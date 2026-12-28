@@ -5,7 +5,7 @@ import { PRESS_MS } from "../src/phone/press";
 /*
  * The page's side of arranging the key row (issue 1158), on stand-ins for the page that answer only what it asks. The
  * timers and the frames run only when a test runs them, so nothing here waits. The same in a real page is in
- * ./phone-direct-typing-browser.test.ts.
+ * ./phone-key-row-browser.test.ts.
  */
 
 class FakeElement extends EventTarget {

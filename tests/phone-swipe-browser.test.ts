@@ -1,0 +1,201 @@
+import { describe, expect, test } from "bun:test";
+import { browserPath } from "./support/browser";
+import { passClock } from "./support/page-clock";
+import { print, written, phone, useSession, openSession, openWorkspace, openTerminal, MIDDLE, frames, pinchRedraws, setUpPhonePinch } from "./support/phone-pinch";
+
+/* Issue 1160 end to end: one finger that swipes on the phone's terminal. What it runs on: ./support/phone-pinch.ts. */
+
+setUpPhonePinch();
+
+describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () => {
+	/** The first line that shows whole in the pane, by its number: `line-<n>`. */
+	const TOP_LINE = `(() => {
+		const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
+		const row = [...document.querySelectorAll(".xterm-rows > div")].find(row => row.getBoundingClientRect().top >= pane.top - 1 && /line-\\d/.test(row.textContent));
+		return row === undefined ? null : Number(/line-(\\d+)/.exec(row.textContent)[1]);
+	})()`;
+	const topLine = () => phone!.evaluate<number>(TOP_LINE);
+	const NEWEST = `document.querySelector(".terminal-newest")`;
+	const lastShows = (text: string) => `(() => {
+		const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
+		return [...document.querySelectorAll(".xterm-rows > div")].some(row => row.textContent.includes(${JSON.stringify(text)}) && row.getBoundingClientRect().bottom <= pane.bottom + 1);
+	})()`;
+	const nothingElse = `[document.activeElement === document.body, document.querySelector("[data-selection=bar]"), visualViewport.scale, document.scrollingElement.scrollTop]`;
+
+	/** A session with `count` numbered lines, drawn on the phone. */
+	async function openLines(count = 300, before = ""): Promise<void> {
+		useSession(await openSession());
+		await Bun.sleep(50);
+		print(`\r\n${Array.from({ length: count }, (_, line) => `line-${line + 1}`).join("\r\n")}`);
+		await openWorkspace(before);
+		await openTerminal("line-" + count);
+		await phone!.until(`document.querySelector(".stop:not(:disabled)")`, "the keys turned on");
+		await phone!.until(lastShows(`line-${count}`), "the newest line was in view");
+	}
+
+	/** One finger from the middle by `down` and `right` pixels in steps, then held still before it lifts, so that nothing glides. */
+	async function drag(down: number, right = 0, lift = true): Promise<void> {
+		await phone!.finger.down(MIDDLE);
+		for (let step = 1; step <= 10; step += 1) await phone!.finger.move({ x: MIDDLE.x + right * step / 10, y: MIDDLE.y + down * step / 10 });
+		await frames();
+		// Past the time a lift's speed is taken from (src/phone/swipe.ts).
+		await passClock(phone!, 200);
+		if (lift) await phone!.finger.up();
+		await frames();
+	}
+
+	test("scrolls back through the history under the finger and forward again, glides, and new output leaves the person where they read", async () => {
+		await openLines();
+		expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-pane")).touchAction`)).toBe("none");
+		const left = await phone!.evaluate<number>(`document.querySelector(".terminal-pane").scrollLeft`);
+		// The rows of the page's screen, which holds more than the program's where the pane does (issue 1191).
+		const [from, row] = [await topLine(), await phone!.evaluate<number>(`document.querySelector(".xterm-rows > div").getBoundingClientRect().height`)];
+		await drag(200, 40);
+		await drag(200, -40);
+		await drag(200);
+		// Three times 200 pixels, each less the few that made it a swipe.
+		const back = (from - await topLine()) * row;
+		expect(back).toBeGreaterThan(450);
+		expect(back).toBeLessThan(620);
+		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollLeft`)).toBe(left);
+		expect(await phone!.evaluate(nothingElse)).toEqual([true, null, 1, 0]);
+		for (let count = 0; count < 4; count += 1) await drag(-250);
+		await phone!.until(lastShows("line-300"), "the newest line was back");
+		expect(await phone!.evaluate(NEWEST)).toBeNull();
+		expect(written).toEqual([]);
+
+		// A quick one glides on after the finger lifted.
+		{
+			// Heard in the page, so that a slow machine does not make the finger slow: where the text was as the finger lifted.
+			await phone!.evaluate(`void document.querySelector(".terminal-pane").addEventListener("touchend", () => { window.liftedAt = ${TOP_LINE}; }, true)`);
+			const glided = () => phone!.evaluate<boolean>(`new Promise(done => setTimeout(() => done(${TOP_LINE} < window.liftedAt - 2), 500))`);
+			let went = false;
+			// A finger whose moves came too far apart to have a speed is tried again.
+			for (let time = 0; time < 10 && !went; time += 1) {
+				await phone!.finger.down(MIDDLE);
+				for (let step = 1; step <= 8; step += 1) await phone!.finger.move({ x: MIDDLE.x, y: MIDDLE.y + step * 30 });
+				await phone!.finger.up();
+				went = await glided();
+			}
+			expect(went).toBe(true);
+			expect(await phone!.evaluate(nothingElse)).toEqual([true, null, 1, 0]);
+		}
+		await phone!.until(NEWEST, "the button showed");
+		await phone!.tap(".terminal-newest");
+		await phone!.until(lastShows("line-300"), "the newest line showed");
+
+		// New output leaves the person where they read, and one tap goes to the newest line and follows again.
+		{
+			for (let count = 0; count < 3; count += 1) await drag(250);
+			await phone!.until(NEWEST, "the button showed");
+			const at = await topLine();
+			print(`\r\n${Array.from({ length: 60 }, (_, line) => `line-${line + 301}`).join("\r\n")}`);
+			await Bun.sleep(300);
+			expect(await topLine()).toBe(at);
+			await phone!.tap(".terminal-newest");
+			await phone!.until(lastShows("line-360"), "the newest line showed");
+			await phone!.until(`${NEWEST} === null`, "the button went");
+			expect(await phone!.evaluate(`document.activeElement === document.body`)).toBe(true);
+			print("\r\nline-361\r\nline-362");
+			await phone!.until(lastShows("line-362"), "it followed the output again");
+		}
+
+		// Output that comes while the finger is down leaves the text under it.
+		await drag(250);
+		await drag(100, 0, false);
+		const at = await topLine();
+		print(`\r\n${Array.from({ length: 60 }, (_, line) => `line-${line + 363}`).join("\r\n")}\r\n\x1b]0;printed\x07`);
+		await Bun.sleep(300);
+		expect(await topLine()).toBe(at);
+		await phone!.finger.up();
+		await frames();
+		expect(await topLine()).toBe(at);
+	});
+
+	test("up in the history a pinch, a selection, and a program that takes the whole screen keep the place, with the newest line one tap away", async () => {
+		await openLines();
+		for (let count = 0; count < 3; count += 1) await drag(250);
+		for (const [from, to] of [[100, 170], [200, 90]] as const) {
+			const at = await topLine();
+			await pinchRedraws(from, to);
+			expect(Math.abs(await topLine() - at)).toBeLessThanOrEqual(1);
+			// The next swipe goes on from here, though xterm kept its place in pixels of the size before.
+			await drag(40);
+			const next = await topLine();
+			expect(next).toBeLessThanOrEqual(at);
+			expect(next).toBeGreaterThan(at - 8);
+		}
+		const at = await topLine();
+		const word = await phone!.evaluate<{ x: number; y: number }>(`(() => {
+			const row = [...document.querySelectorAll(".xterm-rows > div")].find(row => row.textContent.includes("line-${at + 5}")).getBoundingClientRect();
+			return { x: row.left + 20, y: row.top + row.height / 2 };
+		})()`);
+		await phone!.finger.down(word);
+		await phone!.until(`document.querySelector("[data-selection=bar]")`, "the word was selected");
+		expect(await phone!.evaluate(NEWEST)).toBeNull();
+		await phone!.finger.up();
+		await phone!.tap(`[data-selection=bar] [data-action=cancel]`);
+		await phone!.until(`document.querySelector("[data-selection=bar]") === null`, "the selection was over");
+		await frames();
+		expect(await topLine()).toBe(at);
+		await phone!.tap(".terminal-newest");
+		await phone!.until(lastShows("line-300"), "the newest line showed");
+
+		// A program that takes the whole screen and leaves gives the history back where it was.
+		{
+			for (let count = 0; count < 3; count += 1) await drag(250);
+			await phone!.until(NEWEST, "the button showed");
+			const at = await topLine();
+			print("\x1b[?1049h\x1b[2J\x1b[Hfull screen");
+			await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("full screen")`, "the program drew");
+			await phone!.until(`${NEWEST} === null`, "the button went");
+			// To the end of the program's screen: this says nothing of the history.
+			await drag(-250);
+			await drag(-250);
+			print("\x1b[?1049l");
+			await phone!.until(NEWEST, "the button was back");
+			expect(await topLine()).toBeLessThan(at + 40);
+			await phone!.tap(".terminal-newest");
+			await phone!.until(lastShows("line-300"), "the newest line showed");
+			print("\r\nline-301\r\nline-302");
+			await phone!.until(lastShows("line-302"), "it followed the output again");
+		}
+	});
+
+	test("a program that takes the wheel is scrolled, and is told nothing once it lets go or while text is selected", async () => {
+		await openLines(40);
+		print("\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[Hfull screen");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("full screen")`, "the program drew");
+		await drag(250);
+		await drag(250);
+		const up = written.join("");
+		expect(up).toMatch(/^(\x1b\[<64;\d+;\d+M)+$/);
+		written.length = 0;
+		await drag(-250);
+		await drag(-250);
+		expect(written.join("")).toMatch(/^(\x1b\[<65;\d+;\d+M)+$/);
+		written.length = 0;
+		print("\x1b[?1000l\r\nlet-go");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("let-go")`, "the program let the mouse go");
+		await drag(250);
+		await drag(-250);
+		expect(written).toEqual([]);
+		expect(await phone!.evaluate(nothingElse)).toEqual([true, null, 1, 0]);
+
+		// While text is selected a swipe tells the program nothing.
+		print("\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[Hfull again");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("full again")`, "the program drew again");
+		await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop = 0`);
+		const word = await phone!.evaluate<{ x: number; y: number }>(`(() => { const row = document.querySelector(".xterm-rows > div").getBoundingClientRect(); return { x: row.left + 10, y: row.top + row.height / 2 }; })()`);
+		await phone!.finger.down(word);
+		await phone!.until(`document.querySelector("[data-selection=bar]")`, "the word was selected");
+		await phone!.finger.up();
+		await drag(250);
+		await drag(-250);
+		expect(written).toEqual([]);
+		await phone!.tap(`[data-selection=bar] [data-action=cancel]`);
+		await phone!.until(`document.querySelector("[data-selection=bar]") === null`, "the selection was over");
+		await drag(250);
+		expect(written.join("")).toContain("\x1b[<64;");
+	});
+});

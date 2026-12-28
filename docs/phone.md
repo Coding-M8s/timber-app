@@ -3141,7 +3141,7 @@ color and a change in the sheet shows at once.
 
 The press and hold, the context menu, the swallowed click, and the pull that
 must not start are checked in headless Chrome with real touch events
-(`tests/phone-colors-browser.test.ts`) and have not been tried on an iPhone or
+(`tests/phone-color-sheet-browser.test.ts`) and have not been tried on an iPhone or
 an Android phone. Android's own long press fires `contextmenu` and cancels the
 touch; iOS Safari does neither, and its text selection and callout are turned
 off on the list's rows and headers (`user-select`, `-webkit-touch-callout`).

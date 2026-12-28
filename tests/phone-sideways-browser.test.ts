@@ -1,80 +1,15 @@
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
-import { createPhonePairing } from "../src/bun/phone-pairing";
+import { describe, expect, test } from "bun:test";
 import { sampleRepositories } from "../src/mainview/engine/mock";
-import { otherReads } from "./support/phone";
-import { appRule } from "./support/phone-app-rule";
-import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
-import { phonePageFolder } from "./support/phone-page-build";
+import { browserPath } from "./support/browser";
+import { timber, worktreeAt, BRANCH, bridge, phone, screen, tap, open, openDemo, openWorktree, setUpPhoneSideways } from "./support/phone-sideways";
 
 /*
  * Issue 862: every screen of the phone page turned sideways (844 by 390, a notch's 47 pixels on each side and a home
- * bar's 21 below), in the demo on sample data and in headless Chrome. Nothing may sit under the notch or the home
- * bar, the page itself never scrolls, and turning keeps the screen, what was typed, and the place in a list.
+ * bar's 21 below). Nothing may sit under the notch or the home bar, the page itself never scrolls, and turning keeps
+ * the screen, what was typed, and the place in a list. What it runs on: ./support/phone-sideways.ts.
  */
 
-setDefaultTimeout(90_000);
-
-const timber = sampleRepositories[0]!;
-const worktreeAt = (branch: string) => timber.worktrees.find(worktree => worktree.branch === branch)!;
-const BRANCH = "feat/github-issue-lookup";
-let root: string;
-let pageFolder: string;
-let bridge: PhoneBridge | null = null;
-let phone: PhonePage | null = null;
-
-beforeAll(async () => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-sideways-")));
-	pageFolder = await phonePageFolder();
-	mkdirSync(join(root, "store"));
-});
-
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-afterEach(async () => {
-	await phone?.close();
-	phone = null;
-	bridge?.stop();
-	bridge = null;
-});
-
-const handlers: PhoneHandlers = { listRepositories: async () => [], listTerminals: async () => [], ...otherReads };
-
-function startBridge(): PhoneBridge {
-	bridge = startPhoneBridge({
-		host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {},
-		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
-	});
-	return bridge;
-}
-
-const screen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
-const tap = (selector: string) => phone!.tap(selector);
-
-/** The page opened sideways, from `link` or on Welcome. */
-async function open(link?: string, small = false): Promise<void> {
-	const started = startBridge();
-	phone = await openPhonePage(link === "offer" ? started.newOffer().link : `http://127.0.0.1:${started.port}/`);
-	await phone.turn("sideways", small);
-}
-
-/** The demo, sideways, on Workspace. */
-async function openDemo(small = false): Promise<void> {
-	await open(undefined, small);
-	await screen("welcome");
-	await tap(".button-second");
-	await screen("workspace");
-	await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
-}
-
-async function openWorktree(tab: 1 | 2 | 3): Promise<void> {
-	await tap(`button[data-path="${worktreeAt(BRANCH).path}"]`);
-	await screen("worktree");
-	await tap(`.tab:nth-child(${tab})`);
-}
+setUpPhoneSideways();
 
 /**
  * What crosses the notch (x under 47 or over 797) or the home bar (y over 369), or on the small phone the screen's edges, as lines of text:
@@ -131,6 +66,10 @@ const PROBLEMS = `(() => {
 })()`;
 
 const fits = async (what: string) => expect([what, await phone!.evaluate<string[]>(PROBLEMS)]).toEqual([what, []]);
+
+function startBridgeLink(): string {
+	return bridge!.newOffer().link;
+}
 
 describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 	test.each([["844 by 390", false], ["568 by 320", true]] as const)("at %s Welcome and Confirm show every button without scrolling, clear of the notch", async (_size, small) => {
@@ -516,149 +455,4 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 			expect(lost).toEqual([]);
 		});
 	});
-
-	test("turning keeps the last lines of the terminal in view, and a place scrolled up to is left alone", async () => {
-		await openDemo();
-		await openWorktree(1);
-		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-		await tap("[data-session]");
-		await screen("terminal");
-		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
-		const lastLinesInView = `(() => {
-			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
-			const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
-			const last = rows.at(-1).getBoundingClientRect();
-			return last.top >= pane.top - 1 && last.bottom <= pane.bottom + 1;
-		})()`;
-		for (const way of ["sideways", "upright", "sideways"] as const) {
-			await phone!.turn(way);
-			await phone!.until(lastLinesInView, `the last lines were in view ${way}`);
-		}
-		expect(await phone!.evaluate(lastLinesInView)).toBe(true);
-
-		// Scrolled up to read: a turn leaves the place alone (the browser clamps it to what the pane can scroll).
-		await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop = 0`);
-		await Bun.sleep(100);
-		await phone!.turn("upright");
-		await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
-		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop`)).toBe(0);
-		await phone!.turn("sideways");
-		await phone!.evaluate(`new Promise(done => setTimeout(done, 300))`);
-		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").scrollTop`)).toBe(0);
-	});
-
-	test("with the keyboard up sideways the header is hidden, and the keys and the last lines are in the visible part", async () => {
-		await openDemo();
-		await openWorktree(1);
-		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-		await tap("[data-session]");
-		await screen("terminal");
-		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
-		await tap(".text-size-open");
-		await phone!.until(`document.querySelector("#text-size-row")`, "the text size row opened");
-		await phone!.keyboard(200);
-		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
-		expect(await phone!.evaluate(`getComputedStyle(document.querySelector(".terminal-header")).display`)).toBe("none");
-		// The row hides with the header, so the last lines keep the room.
-		expect(await phone!.evaluate(`getComputedStyle(document.querySelector("#text-size-row")).display`)).toBe("none");
-		await phone!.until(`document.querySelector(".key-bar").getBoundingClientRect().bottom <= visualViewport.height`, "the keys were in the visible part");
-		await phone!.until(`(() => {
-			const pane = document.querySelector(".terminal-pane").getBoundingClientRect();
-			const rows = [...document.querySelectorAll(".xterm-rows > div")].filter(row => row.textContent.trim() !== "");
-			const last = rows.at(-1).getBoundingClientRect();
-			return last.top >= pane.top - 1 && last.bottom <= pane.bottom + 1 && pane.bottom <= visualViewport.height;
-		})()`, "the last lines were in the visible part");
-		await phone!.keyboard(0);
-		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === undefined`, "the keyboard closed");
-	});
-
-	/** The page as an iPhone's home-screen app has it: loaded again with navigator.standalone true, in the demo. */
-	async function openApp(): Promise<void> {
-		const started = startBridge();
-		phone = await openPhonePage(`http://127.0.0.1:${started.port}/`, { before: `Object.defineProperty(navigator, "standalone", { value: true });` });
-		await phone.turn("upright");
-		await screen("welcome");
-		await tap(".button-second");
-		await screen("workspace");
-	}
-
-	test("in the home-screen app a keyboard's height that iOS keeps after a turn leaves no gap, and the typed text and text size stay (issue 1159)", async () => {
-		await openApp();
-		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
-		await openWorktree(1);
-		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-		await tap("[data-session]");
-		await screen("terminal");
-		await phone!.until(`document.querySelector("[data-key=enter]:not(:disabled)")`, "the keys turned on");
-		await tap(".keyboard-toggle");
-		await phone!.type("git status");
-		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("git status")`, "the terminal showed what was typed");
-		await phone!.turn("sideways");
-		await phone!.keyboard(200);
-		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
-		const size = await phone!.evaluate(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
-		await phone!.evaluate(`document.activeElement.blur()`);
-		await phone!.turn("upright");
-		await phone!.until(`document.querySelector("[data-screen=terminal]").getBoundingClientRect().height === innerHeight`, "the screen was as tall as the page");
-		expect(await phone!.evaluate(`[document.querySelector(".xterm-rows").textContent.includes("git status"), getComputedStyle(document.querySelector(".xterm-rows")).fontSize, visualViewport.height < innerHeight]`)).toEqual([true, size, true]);
-	});
-
-	test("in the home-screen app a page iOS moves up after the keyboard closed is put back when the app is come back to (issue 1157)", async () => {
-		await openApp();
-		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
-		await openWorktree(1);
-		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
-		await tap("[data-session]");
-		await screen("terminal");
-		// What the browser says of its visible part, as an iPhone does; scrolling the page to its top is what puts it back.
-		await phone!.evaluate(`(() => {
-			window.pushed = 55;
-			Object.defineProperty(VisualViewport.prototype, "offsetTop", { configurable: true, get: () => window.pushed });
-			window.scrollTo = (x, y) => { window.pushed = y; };
-			document.dispatchEvent(new Event("visibilitychange"));
-		})()`);
-		await phone!.until(`window.pushed === 0`, "the page was scrolled back to its top");
-		expect(await phone!.evaluate(`document.querySelector("[data-screen=terminal]").getBoundingClientRect().top`)).toBe(0);
-	});
-
-	test("in the home-screen app a page left short after a turn has its viewport tag written again, and Settings says what to do (issue 1159)", async () => {
-		await openApp();
-		await tap("[data-open=settings]");
-		await screen("settings");
-		expect(await phone!.evaluate(`document.querySelector("[data-note=turning]").textContent`)).toContain("use Timber in Safari");
-		await phone!.turn("sideways");
-		// The page says it is short, as iOS does, until the tag is written.
-		await phone!.evaluate(`(() => {
-			const tag = document.querySelector("meta[name=viewport]");
-			window.tagWas = tag.content;
-			window.tagWrites = [];
-			Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, get: () => innerHeight - 59 });
-			new MutationObserver(() => {
-				window.tagWrites.push(tag.content);
-				delete document.documentElement.clientHeight;
-			}).observe(tag, { attributes: true });
-			window.dispatchEvent(new Event("orientationchange"));
-		})()`);
-		await phone!.until(`window.tagWrites.length === 2`, "the tag was written and put back");
-		expect(await phone!.evaluate(`[tagWrites[0].includes("viewport-fit"), tagWrites[1] === tagWas, document.querySelector("[data-screen]").dataset.screen]`)).toEqual([false, true, "settings"]);
-	});
-
-	test("in the home-screen app a root taller than a viewport that never grows neither scrolls nor takes the screen with it (issue 1187)", async () => {
-		await openApp();
-		// Only iOS matches the stylesheet's guard, so its rule is stood in for: the root 62 pixels taller than the window.
-		const rule = appRule().replaceAll("100vh", "calc(100dvh + 62px)");
-		await phone!.evaluate(`(() => {
-			const style = document.createElement("style");
-			style.textContent = ${JSON.stringify(rule)};
-			document.head.append(style);
-		})()`);
-		expect(await phone!.evaluate(`document.documentElement.getBoundingClientRect().height - innerHeight`)).toBe(62);
-		await phone!.pullDown(".header", -300);
-		await Bun.sleep(300);
-		expect(await phone!.evaluate(`[scrollY, document.querySelector("[data-screen]").getBoundingClientRect().bottom === innerHeight]`)).toEqual([0, true]);
-	});
 });
-
-function startBridgeLink(): string {
-	return bridge!.newOffer().link;
-}

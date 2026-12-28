@@ -10,6 +10,7 @@ import { type MockEngine, createMockEngine, sampleRepositories } from "../src/ma
 import { PLAN_REVIEW_TEXT } from "../src/phone/screens/PlanReviewScreen";
 import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passClock } from "./support/page-clock";
 import { otherReads } from "./support/phone";
 import { phonePageFolder } from "./support/phone-page-build";
 
@@ -88,11 +89,20 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 	const says = (selector: string, words: string) => phone.until(`document.querySelector(${json(selector)})?.textContent.includes(${json(words)})`, `${selector} says ${words}`);
 	const value = (selector: string) => phone.evaluate<string>(`document.querySelector(${json(selector)}).value`);
 	const enabled = (selector: string) => phone.until(`document.querySelector(${json(selector)})?.disabled === false`, `${selector} takes a press`);
-	/** Press a button once it takes one and has held its place as long as the press guard asks. */
+	/** Press a button once it takes one. */
 	async function press(selector: string): Promise<void> {
 		await enabled(selector);
-		await Bun.sleep(ANSWER_NEW_MILLISECONDS + 200);
 		await phone.tap(selector);
+	}
+	/**
+	 * Press Approve or Send back, which take a press only once the plan has been on screen long enough to read. The
+	 * page's clock is moved past that, after two frames, by when the screen has noted since when it shows the plan.
+	 */
+	async function decide(selector: string): Promise<void> {
+		await enabled(selector);
+		await phone.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(null))))`);
+		await passClock(phone, ANSWER_NEW_MILLISECONDS);
+		await press(selector);
 	}
 	/** The page never scrolls, in either direction. */
 	const fits = () => phone.evaluate<boolean>(`(page => page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight)(document.scrollingElement)`);
@@ -154,7 +164,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		await phone.type(" today");
 		await press("[aria-label='Remove task 3']");
 		await gone("[aria-label='Title of task 3']");
-		await press(APPROVE);
+		await decide(APPROVE);
 		await screen("orchestration");
 		await says(PLAN_CARD, PLAN_TEXT.approved);
 		await says(PLAN_CARD, "Fix the port today");
@@ -205,7 +215,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		await shown(TITLE);
 		told = false;
 		await propose("Fourth.", [{ title: "Newest task", brief: "Do this.", branch: "newest-task" }]);
-		await press(APPROVE);
+		await decide(APPROVE);
 		await shown("[data-problem=plan]");
 		await phone.until(`document.querySelector(${json(TITLE)})?.value === "Newest task"`, "the new plan showed");
 		expect((await engine.readCrewPlan(TIMBER))!.proposed!.rows[0]!.title).toBe("Newest task");
@@ -235,7 +245,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 			await held;
 			return create(repository, request);
 		};
-		await press(APPROVE);
+		await decide(APPROVE);
 		await says(APPROVE, "Approving");
 		expect(await phone.evaluate<boolean>(`document.querySelector("[data-plan-changed]") !== null`)).toBe(false);
 		release();
@@ -257,7 +267,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		await phone.evaluate(`document.querySelector(${json(`[aria-label="${PLAN_TEXT.comment}"]`)}).scrollIntoView()`);
 		await phone.tap(`[aria-label="${PLAN_TEXT.comment}"]`);
 		await phone.type("Make it shorter.");
-		await press("[data-action=send-back]");
+		await decide("[data-action=send-back]");
 		await screen("orchestration");
 		await phone.until(`document.querySelector("${PLAN_CARD}") === null || !document.querySelector("${PLAN_CARD}").textContent.includes("Long 11")`, "the plan went");
 		expect(await engine.crewReply(id)).toMatchObject({ outcome: "answered", decision: "rejected", text: "Make it shorter." });
