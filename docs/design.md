@@ -3714,7 +3714,9 @@ plan, has a "Race" box.
     deductions name no finding, as every one from Timber 0.5.5 and older,
     shows nothing about points on its cards: none are guessed. The person's own decision is a row of choices:
     Fix when there is a fix, Leave, each alternative, and Other, which
-    asks what to do instead. Each choice names its
+    asks what to do instead. Clicking Other, or Space on it, puts the
+    cursor at the end of its note (issue 1471); arrowing onto it leaves
+    the keyboard on the choices, and Tab reaches the note. Each choice names its
     exact `timber __app-review decide --finding=<slug> --pick=<pick> --
     <worktree>` in its tooltip and under the row while it has the pointer
     or the keyboard. A decision shows at once, runs one at a time per
