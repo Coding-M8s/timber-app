@@ -1,11 +1,12 @@
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 import type { SuggestedIssue } from "../../../shared/issue-search";
 import { issueKeyLabel } from "../../issue-format";
+import { type LinkedIssue, describeLinkedName, linkProblem } from "./issue-link";
 import type { IssueSuggestions, SuggestionsState } from "./issue-suggestions";
 
 /** The suggestions controller and what it shows now. */
 export interface Suggestions {
-	controller: Pick<IssueSuggestions, "key" | "pick" | "blur" | "focus">;
+	controller: Pick<IssueSuggestions, "key" | "pick" | "settle" | "blur" | "focus">;
 	state: SuggestionsState;
 }
 
@@ -18,6 +19,9 @@ interface NameFieldProps {
 	onChange: (value: string) => void;
 	/** A pick, with the name it fills in. Left out, a pick only fills the name. */
 	onPick?: (name: string, issue: SuggestedIssue) => void;
+	/** The issue the name is linked to, shown under it with a button that calls `onUnlink`. Left out where names are not linked, as in Arena. */
+	link?: LinkedIssue | null;
+	onUnlink?: () => void;
 	/** The field's words. Left out, New branch's. */
 	label?: string;
 	/** Null for none. */
@@ -84,6 +88,41 @@ function SuggestionList({ id, issues, active, caption, onPick }: SuggestionListP
 	);
 }
 
+/** Under a linked name: the issue, the button that removes the link, and why the name cannot be used, if so. Nothing for a name with no link. */
+function LinkLine({ id, link, problem, disabled, onUnlink }: { id: string; link: LinkedIssue | null; problem: string | null; disabled: boolean; onUnlink: () => void }) {
+	if (link === null) return null;
+	return (
+		<div id={id} className="name-link">
+			<span className="name-link-issue">Linked to {issueKeyLabel(link.tracker, link.key)}</span>
+			<button type="button" className="text-button" data-action="unlink" disabled={disabled} onClick={onUnlink}>Remove link</button>
+			{problem !== null && <p className="field-error" role="alert">{problem}</p>}
+		</div>
+	);
+}
+
+/** The field's hint, or a linked name's, and the suggestions' quiet note after it. */
+function NameHint({ id, hint, link, note }: { id: string; hint: string; link: LinkedIssue | null; note: string | null }) {
+	return (
+		<span id={id} className="field-hint">
+			{link === null ? hint : describeLinkedName(link)}
+			{/* Always there, so a screen reader hears the note when it changes, as Existing branch's "Reading branches". */}
+			<span role="status" className="suggestion-hint">{note ? ` ${note}` : ""}</span>
+		</span>
+	);
+}
+
+/** The list as the field draws it: null while it is closed, empty, or the field is disabled. */
+function shownList(suggestions: Suggestions | null, disabled: boolean): SuggestionsState | null {
+	const state = suggestions?.state;
+	return state !== undefined && state.open && state.issues.length > 0 && !disabled ? state : null;
+}
+
+/** What a screen reader is told of the list: whether it shows, which it is, and its marked row. */
+function listAttributes(list: SuggestionsState | null, listId: string) {
+	if (list === null) return { "aria-expanded": false };
+	return { "aria-expanded": true, "aria-controls": listId, ...(list.highlighted >= 0 ? { "aria-activedescendant": `${listId}-${list.highlighted}` } : {}) };
+}
+
 /** What the suggestion list did with a key: nothing (false), kept it (true), or the issue it picked. Nothing while there is no list or the field is disabled. */
 function listKey(suggestions: Suggestions | null, disabled: boolean, key: string): SuggestedIssue | boolean {
 	if (!suggestions || disabled) return false;
@@ -99,20 +138,31 @@ function listKey(suggestions: Suggestions | null, disabled: boolean, key: string
  * key moves there, so Enter on typed text still creates. Enter takes the
  * marked issue, and Escape closes the list without closing the dialog,
  * except on an empty Name's list with nothing marked, where it closes the dialog.
+ * With a `link`, the name is the branch of that issue's worktree: the field
+ * says which issue, and what the name must start with.
  */
-export function NameField({ value, suggestions, disabled, onChange, onPick, label = NEW_BRANCH_WORDS.label, placeholder = NEW_BRANCH_WORDS.placeholder, hint = NEW_BRANCH_WORDS.hint }: NameFieldProps) {
+export function NameField({ value, suggestions, disabled, onChange, onPick, link = null, onUnlink, label = NEW_BRANCH_WORDS.label, placeholder = NEW_BRANCH_WORDS.placeholder, hint = NEW_BRANCH_WORDS.hint }: NameFieldProps) {
 	const inputId = useId();
 	const listId = useId();
 	const hintId = useId();
-	const state = suggestions?.state ?? null;
-	const open = state !== null && state.open && state.issues.length > 0 && !disabled;
-	const active = open ? state.highlighted : -1;
+	const linkId = useId();
+	const input = useRef<HTMLInputElement>(null);
+	const problem = linkProblem(value, link);
+	const list = shownList(suggestions, disabled);
 
 	const pick = (issue: SuggestedIssue) => {
 		if (disabled || !suggestions) return;
 		const name = suggestions.controller.pick(issue);
 		if (onPick) onPick(name, issue);
 		else onChange(name);
+	};
+
+	const unlink = () => {
+		// The name stays as it is, and is not searched for until it is edited.
+		suggestions?.controller.settle(value);
+		onUnlink?.();
+		// The button goes away, so the keyboard goes back to the name.
+		input.current?.focus();
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -128,15 +178,15 @@ export function NameField({ value, suggestions, disabled, onChange, onPick, labe
 		<div className="field name-field">
 			<label className="field-label" htmlFor={inputId}>{label}</label>
 			<input
+				ref={input}
 				id={inputId}
 				className="field-input"
 				name="name"
 				role="combobox"
 				aria-autocomplete="list"
-				aria-expanded={open}
-				aria-controls={open ? listId : undefined}
-				aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-				aria-describedby={hintId}
+				{...listAttributes(list, listId)}
+				aria-describedby={link === null ? hintId : `${linkId} ${hintId}`}
+				aria-invalid={problem !== null}
 				value={value}
 				placeholder={placeholder ?? undefined}
 				autoComplete="off"
@@ -150,12 +200,9 @@ export function NameField({ value, suggestions, disabled, onChange, onPick, labe
 				onBlur={() => suggestions?.controller.blur()}
 				onFocus={() => suggestions?.controller.focus()}
 			/>
-			{open && <SuggestionList id={listId} issues={state.issues} active={active} caption={state.caption} onPick={pick} />}
-			<span id={hintId} className="field-hint">
-				{hint}
-				{/* Always there, so a screen reader hears the note when it changes, as Existing branch's "Reading branches". */}
-				<span role="status" className="suggestion-hint">{state?.hint ? ` ${state.hint}` : ""}</span>
-			</span>
+			{list && <SuggestionList id={listId} issues={list.issues} active={list.highlighted} caption={list.caption} onPick={pick} />}
+			<LinkLine id={linkId} link={link} problem={problem} disabled={disabled} onUnlink={unlink} />
+			<NameHint id={hintId} hint={hint} link={link} note={suggestions?.state.hint ?? null} />
 		</div>
 	);
 }

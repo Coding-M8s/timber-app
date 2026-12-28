@@ -13,6 +13,7 @@ import { type IssueSearchResult, issueSearchArguments, readIssueSearchRecord } f
  *
  * - `found`: GitHub, text `16` (exit code 0). Issue 161 has a worktree.
  * - `truncated`: GitHub, `--limit 3`, text `1` (exit code 0).
+ * - `found-branch`: GitHub, `--limit 2`, text `worktree`, from the installed Timber 0.5.9 (exit code 0). Its issues carry `branch`.
  * - `no-matches`: GitHub, text `zzzqqq` (exit code 0).
  * - `jira-sign-in-needed`: Jira with no Jira site set up (exit code 1).
  * - `offline`: GitHub with HTTPS_PROXY pointing at a closed port (exit code 1).
@@ -49,6 +50,26 @@ describe("readIssueSearchRecord, on what Timber printed", () => {
 			path: "/work/timber-app-worktrees/GH-161-suggest-issues-while-typing-a-worktree-s-name",
 			branch: "GH-161-suggest-issues-while-typing-a-worktree-s-name",
 		});
+	});
+
+	test("each issue carries the branch Timber would generate, apart from its worktree's, and none from an older Timber (issue 1469)", () => {
+		const read = readIssueSearchRecord(fixture("found-branch.json"), "", 0, "github");
+		if (!read.ok || read.outcome !== "found") throw new Error("not found");
+		expect(read.issues.map(issue => issue.generatedBranch)).toEqual([
+			"GH-1475-a-worktree-made-by-an-agent-no-longer-takes-over-the-view",
+			"GH-1469-new-worktree-picking-an-issue-fills-in-its-branch-name-ready-to-edit",
+		]);
+		// A task with a `branch` is a quick fix to Dispatch, so an issue never has that property.
+		expect(read.issues.some(issue => "branch" in issue)).toBe(false);
+		const older = readIssueSearchRecord(fixture("found.json"), "", 0, "github");
+		expect(older.ok && older.outcome === "found" && older.issues.map(issue => issue.generatedBranch)).toEqual([null, null]);
+	});
+
+	test("a branch that is null or no branch name reads as null, and the list still reads", () => {
+		for (const branch of [null, 4, "", "  ", "-b", "a\nb", "x".repeat(256)]) {
+			const read = readIssueSearchRecord(altered(record => (record.issues[0].branch = branch), "found-branch.json"), "", 0, "github");
+			expect(read.ok && read.outcome === "found" && read.issues[0]!.generatedBranch).toBeNull();
+		}
 	});
 
 	test("truncated is passed on", () => {

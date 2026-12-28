@@ -70,6 +70,8 @@ export interface IssueSuggestions {
 	focus(): void;
 	/** The Name a pick fills in (`pickedName` by default: `github:42` or `jira:ENG-42`). Closes the list. */
 	pick(issue: SuggestedIssue): string;
+	/** The Name is settled as it is, as when its link is removed: it lists and searches nothing until it is edited, as after a pick. */
+	settle(name: string): void;
 	/**
 	 * Stop while the dialog is gone: the waiting search never starts, and the
 	 * running one's answer is kept but not shown. Typing again starts over.
@@ -159,7 +161,7 @@ interface Suggesting {
 	kept: SuggestionsOptions["kept"];
 	repository: string;
 	pickedName: (issue: SuggestedIssue) => string;
-	/** The Name the last pick filled in, until it is edited, or null. */
+	/** The Name the last pick filled in, or that was settled, until it is edited, or null. */
 	picked: string | null;
 	schedule: Schedule;
 	debounceMs: number;
@@ -472,6 +474,9 @@ export function createIssueSuggestions(options: SuggestionsOptions): IssueSugges
 			s.picked = s.pickedName(issue);
 			update(s, { ...EMPTY });
 			return s.picked;
+		},
+		settle(name) {
+			s.picked = name;
 		},
 		pause() {
 			wantNothing(s);

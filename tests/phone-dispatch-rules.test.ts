@@ -77,7 +77,7 @@ describe("what a phone sends", () => {
 });
 
 const listedIssue = (tracker: IssueTracker, key: string, url = `https://github.com/example/timber/issues/${key}`): SuggestedIssue => ({
-	tracker, key, url, title: key, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null,
+	tracker, key, url, title: key, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null, generatedBranch: null,
 });
 const workflow = (name: string, agent: Workflow["agent"]): Workflow => ({ name, description: null, agent }) as Workflow;
 

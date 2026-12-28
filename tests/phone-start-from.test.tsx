@@ -17,7 +17,7 @@ const repository = sampleRepositories[0]!.path;
 const ignore = () => {};
 const escaped = (text: string) => text.replaceAll("'", "&#x27;");
 
-const picks = (change: Partial<Picks> = {}): Picks => ({ from: "name", name: "", tracker: null, base: "", branch: null, ...change });
+const picks = (change: Partial<Picks> = {}): Picks => ({ from: "name", name: "", link: null, tracker: null, base: "", branch: null, ...change });
 const branch = (selector: string, kind: BranchSuggestion["kind"] = "local"): BranchSuggestion => ({ selector, kind });
 
 describe("the branches listed", () => {
@@ -64,7 +64,7 @@ describe("what Create sends, and the command it shows", () => {
 		for (const [tracker, key] of [["github", "42"], ["jira", "ENG-42"], ["linear", "ENG-7"]] as const) {
 			const name = pickedName({ tracker, key });
 			expect(targetOf(picks({ name }))).toEqual({ name });
-			const fields: NewBranchFields = { name, base: NO_BASE, workflow: null, tracker: null };
+			const fields: NewBranchFields = { name, link: null, base: NO_BASE, workflow: null, tracker: null };
 			expect(targetCommand(repository, picks({ name }))).toBe(shownCommand(repository, { fields, step: { kind: "form" } }));
 		}
 		expect(targetCommand(repository, picks({ name: "github:42" }))).toContain("github:42");
@@ -72,7 +72,7 @@ describe("what Create sends, and the command it shows", () => {
 
 	test("Default passes the name unchanged, and a chosen tracker prefixes an issue-shaped name, as the desktop's footer does", () => {
 		for (const [tracker, name] of [[null, "42"], ["github", "42"], ["github", " 42 "], ["jira", "eng-42"], ["linear", "ENG-7"], ["jira", "fix login"], ["github", "github:42"]] as const) {
-			const fields: NewBranchFields = { name, base: NO_BASE, workflow: null, tracker };
+			const fields: NewBranchFields = { name, link: null, base: NO_BASE, workflow: null, tracker };
 			const desktop = shownCommand(repository, { fields, step: { kind: "form" } }, null, tracker);
 			expect(targetCommand(repository, picks({ name, tracker }))).toBe(desktop);
 			// The command shown is the command sent.
@@ -88,7 +88,7 @@ describe("what Create sends, and the command it shows", () => {
 		const choices = { tag: "work", start: { kind: "none" } as const, setup: false };
 		for (const base of ["", "  ", "refs/heads/feat", " origin/main "]) {
 			const picked = picks({ name: "fix it", base });
-			const fields: NewBranchFields = { name: "fix it", base: typedBase(base), workflow: null, tracker: null };
+			const fields: NewBranchFields = { name: "fix it", link: null, base: typedBase(base), workflow: null, tracker: null };
 			expect(targetCommand(repository, picked)).toBe(shownCommand(repository, { fields, step: { kind: "form" } }));
 			const input = newWorktreeInput(repository, targetOf(picked), choices);
 			expect(phoneWorktreeRequest(repository, input.name, input.workflow, input.base)).toEqual(newWorktreeRequest(repository, fields));
@@ -96,6 +96,24 @@ describe("what Create sends, and the command it shows", () => {
 		// An existing branch takes no base.
 		expect(targetOf(picks({ from: "branch", branch: branch("feat"), base: "main" }))).toEqual({ name: "", branch: "feat" });
 		expect(targetCommand(repository, picks({ from: "branch", branch: branch("feat"), base: "main" }))).not.toContain("--base");
+	});
+
+	test("a name linked to an issue is sent as its branch beside the issue's selector, as the desktop sends it, and not without the issue's ID (issue 1469)", () => {
+		const choices = { tag: "work", start: { kind: "none" } as const, setup: false };
+		for (const [tracker, key, name] of [["github", "42", "GH-42-header"], ["jira", "ENG-42", " ENG-42-login "], ["linear", "ENG-7", "ENG-7-short"]] as const) {
+			const link = { tracker, key };
+			// The Tracker field changes nothing for a linked name.
+			const picked = picks({ name, link, tracker: "github", base: "main" });
+			const fields: NewBranchFields = { name, link, base: typedBase("main"), workflow: null, tracker: "github" };
+			const input = newWorktreeInput(repository, targetOf(picked), choices);
+			expect(input).toMatchObject({ name: `${tracker}:${key}`, issueBranch: name.trim(), base: "main" });
+			expect(input.branch).toBeUndefined();
+			const request = phoneWorktreeRequest(repository, input.name, input.workflow, input.base, input.issueBranch);
+			expect(request).toEqual(newWorktreeRequest(repository, fields, null, "github"));
+			expect(targetCommand(repository, picked)).toBe(shownCommand(repository, { fields, step: { kind: "form" } }, null, "github"));
+			expect(targetCommand(repository, picked)).toContain(`--branch ${name.trim()} `);
+			expect(targetOf(picks({ name: "other", link }))).toBeNull();
+		}
 	});
 
 	test("a branch is opened with the desktop's timber open, never timber new, local or remote", () => {

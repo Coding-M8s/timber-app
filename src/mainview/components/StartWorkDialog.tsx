@@ -1,3 +1,4 @@
+import { reportedLabel } from "../format";
 import { type TagChoice, TagField } from "./TagField";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SuggestedIssue } from "../../shared/issue-search";
@@ -11,7 +12,6 @@ import { WorktreeDialogFrame } from "./NewWorktreeDialog";
 import { createWorktreeDialogController } from "./worktree-modes/dialog-controller";
 import type { WorktreeDialogMode } from "./worktree-modes/mode";
 import { focusIssueTitle } from "./IssueViews";
-import { reportedLabel } from "./worktree-modes/new-branch-model";
 import { type StartWorkModel, type StartWorkState, createStartWorkModel, describeStartWorkStep, startWorkCommand } from "./worktree-modes/start-work-model";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./worktree-modes/workflow-choice";
 import { blocksCreate } from "../base-read-format";

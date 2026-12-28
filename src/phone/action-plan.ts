@@ -57,16 +57,17 @@ export const startLabel = (choice: StartChoice): string => choice.kind === "agen
 
 /**
  * The request the Name and Start from fields make: both without the spaces around them, and the workflow picked, if
- * any. An empty Start from is Timber's configured base (issue 820).
+ * any. An empty Start from is Timber's configured base (issue 820). `issueBranch` is the branch to make for the issue `name`
+ * selects (issue 1469).
  */
-export function phoneWorktreeRequest(repository: string, name: string, workflow?: string, base = ""): NewWorktreeRequest {
+export function phoneWorktreeRequest(repository: string, name: string, workflow?: string, base = "", issueBranch?: string): NewWorktreeRequest {
 	const from = base.trim();
-	return { repository, name: name.trim(), base: from === "" ? null : from, ...workflowPart(workflow) };
+	return { repository, name: name.trim(), base: from === "" ? null : from, ...workflowPart(workflow), ...(issueBranch === undefined ? {} : { branch: issueBranch }) };
 }
 
 /** The `timber new` command for what is typed, as the desktop shows it. */
-export function newWorktreeCommand(repository: string, name: string, workflow?: string, base = ""): string {
-	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name, workflow, base), RESULT_FILE_PLACEHOLDER));
+export function newWorktreeCommand(repository: string, name: string, workflow?: string, base = "", issueBranch?: string): string {
+	return describeTimberCommand(newWorktreeArguments(phoneWorktreeRequest(repository, name, workflow, base, issueBranch), RESULT_FILE_PLACEHOLDER));
 }
 
 /** The request an existing branch makes: the branch as listed and the workflow picked, if any, with no base or issue. */
@@ -252,6 +253,7 @@ export function setupSheet(worktree: Worktree): SetupSheet {
 /**
  * What a new worktree asks of the runner: what was typed and chosen. `name` is
  * what `timber new` gets (typed text, or `github:42` for a picked issue).
+ * `issueBranch` is the branch to make for a picked issue, whose selector is then the name (issue 1469).
  * `base` is what Start from holds, left out for Timber's configured base.
  * `branch` is a listed branch to open with `timber open` instead; the name
  * and the base are then not used.
@@ -259,6 +261,7 @@ export function setupSheet(worktree: Worktree): SetupSheet {
 export interface NewWorktreeInput {
 	repository: string;
 	name: string;
+	issueBranch?: string;
 	base?: string;
 	branch?: string;
 	/** The named workflow picked (issue 918). Left out for none. */
@@ -322,7 +325,7 @@ export async function runNewWorktree(engine: Engine455, input: NewWorktreeInput,
 	say("creating");
 	try {
 		const opens = input.branch !== undefined;
-		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!, input.workflow)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name, input.workflow, input.base)));
+		const result = await (opens ? engine.openWorktree(phoneOpenRequest(input.repository, input.branch!, input.workflow)) : engine.newWorktree(phoneWorktreeRequest(input.repository, input.name, input.workflow, input.base, input.issueBranch)));
 		if (result.outcome === "cancelled") return { problem: `timber ${opens ? "open" : "new"} was cancelled before anything was changed.`, changed: false, notes: [], waiting: null, made: null };
 		if (result.outcome === "failed") return afterFailedNew(engine, input, result, say);
 		return await afterNew(engine, input, result, say);

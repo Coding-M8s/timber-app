@@ -9,7 +9,7 @@ import type { IssueTracker } from "../src/shared/model";
 const R = "/work/timber";
 const trackers: IssueTrackers = { ok: true, defaultTracker: "github", available: ["github", "jira"], githubRepository: "Example/Timber", githubProject: null };
 const issue = (tracker: IssueTracker, key: string, url = `https://example.atlassian.net/browse/${key}`): SuggestedIssue => ({
-	tracker, key, url, title: key, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null,
+	tracker, key, url, title: key, status: { name: "Open", category: "open" }, assignee: null, worktree: null, pullRequests: null, assignedToMe: null, blockedBy: null, blocked: null, labels: null, projectStatus: null, milestone: null, generatedBranch: null,
 });
 const found = (...issues: SuggestedIssue[]): IssueListResult => ({ ok: true, outcome: "found", issues, truncated: false, sprint: null });
 const github = (repository: string, key = "12", end = "") => issue("github", key, `https://github.com/${repository}/issues/${key}${end}`);

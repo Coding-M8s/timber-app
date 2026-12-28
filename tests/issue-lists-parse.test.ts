@@ -25,6 +25,7 @@ import { type IssueListResult, ISSUE_LISTS, canAskForLabel, intersectMySprint, i
  * - `unknown-command-0.1.3.stderr`: the standard error of Timber 0.1.3, which has no `__app-issues` (exit code 1, nothing on stdout).
  * - `unknown-option-0.1.4.stderr`: the standard error of Timber 0.1.4 for `sprint --assigned`, an option it does not have (exit code 1, nothing on stdout).
  * - `open-label`: GitHub, `open --limit 2 "--label=area: agents"` from the installed Timber 0.4.0, in this repository's primary checkout (exit code 0, cut off).
+ * - `open-branch`: GitHub, `open --limit 2` from the installed Timber 0.5.9 (exit code 0, cut off). Its issues carry `branch`.
  * - `open-label-none`: GitHub, `open --label=zz-no-such-label` from the same Timber (exit code 0).
  * - `unknown-label-option-0.2.0.stderr`: the standard error of Timber 0.2.0 (v0.2.0 run from source with Bun) for `open --label=bug`, an option it does not have (exit code 1, nothing on stdout).
  */
@@ -46,6 +47,16 @@ describe("issueListArguments", () => {
 		expect(issueListArguments("sprint", "jira")).toEqual(["__app-issues", "sprint", "--tracker", "jira"]);
 		expect(issueListArguments("assigned", "github")).toEqual(["__app-issues", "assigned", "--tracker", "github", "--limit", "50"]);
 		expect(issueListArguments("open", "linear")).toEqual(["__app-issues", "open", "--tracker", "linear", "--limit", "50"]);
+	});
+});
+
+describe("the branch Timber would generate (issue 1469)", () => {
+	test("is read for a listed issue, and null from a Timber older than the field", () => {
+		const read = readIssueListRecord(fixture("open-branch.json"), "", 0, "open", "github");
+		if (!read.ok || read.outcome !== "found") throw new Error("not found");
+		expect(read.issues.map(issue => issue.generatedBranch)).toEqual(["GH-1475-a-worktree-made-by-an-agent-no-longer-takes-over-the-view", "GH-1472-run-a-typed-command-from-the-desktop-s-menu"]);
+		const older = readIssueListRecord(fixture("open-truncated.json"), "", 0, "open", "github");
+		expect(older.ok && older.outcome === "found" && older.issues.every(issue => issue.generatedBranch === null)).toBe(true);
 	});
 });
 
@@ -103,7 +114,7 @@ describe("readIssueListRecord for my issues in the sprint", () => {
 describe("intersectMySprint, for a Timber without --assigned", () => {
 	const issue = (key: string, assignedToMe: boolean | null, category: "open" | "closed" = "open", repository = "timber"): SuggestedIssue => ({
 		tracker: "github", key, url: `https://github.com/example/${repository}/issues/${key}`, title: `Issue ${key}`,
-		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none",
+		status: { name: category === "open" ? "Open" : "Closed", category }, assignee: null, worktree: null, pullRequests: [], assignedToMe, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", generatedBranch: null,
 	});
 	const sprint = (issues: SuggestedIssue[], truncated = false): IssueListResult => ({ ok: true, outcome: "found", issues, truncated, sprint: { name: "v0.3", source: "github-milestone" } });
 	const assigned = (issues: SuggestedIssue[]): IssueListResult => ({ ok: true, outcome: "found", issues, truncated: false, sprint: null });

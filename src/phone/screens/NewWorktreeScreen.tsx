@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { SuggestedIssue } from "../../shared/issue-search";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { type Tag, WORK_TAG_ID, tagColorVariable } from "../../shared/worktree-tags";
@@ -98,7 +99,9 @@ function dropKeyboard(box: HTMLElement | null): void {
  * Name, with the desktop's issue suggestions floating under it. The list
  * closes when Name loses the keyboard, and a tap outside the field takes the
  * keyboard away, since a phone's browser leaves it on a tap on plain space.
- * A pick fills Name with the issue and puts the keyboard away.
+ * A pick fills Name with the issue's branch name and keeps the keyboard there,
+ * to edit it, as in the window. One that fills in the issue's selector, with
+ * nothing to edit, puts the keyboard away.
  */
 function NameBox({ sources, disabled, problem }: { sources: StartFromSources; disabled: boolean; problem: string | null }) {
 	const box = useRef<HTMLDivElement>(null);
@@ -109,13 +112,12 @@ function NameBox({ sources, disabled, problem }: { sources: StartFromSources; di
 		document.addEventListener("pointerdown", away);
 		return () => document.removeEventListener("pointerdown", away);
 	}, []);
-	const picked = (name: string) => {
-		sources.setName(name);
-		dropKeyboard(box.current);
+	const picked = (_name: string, issue: SuggestedIssue) => {
+		if (!sources.pickIssue(issue)) dropKeyboard(box.current);
 	};
 	return (
 		<div ref={box} data-field="name">
-			<NameField value={sources.picks.name} suggestions={sources.suggestions} disabled={disabled} hint={NAME_HINT} onChange={sources.setName} onPick={picked} />
+			<NameField value={sources.picks.name} suggestions={sources.suggestions} disabled={disabled} hint={NAME_HINT} onChange={sources.setName} onPick={picked} link={sources.picks.link} onUnlink={sources.unlink} />
 			{problem !== null && <p className="field-error" role="alert" data-problem="name">{problem}</p>}
 		</div>
 	);

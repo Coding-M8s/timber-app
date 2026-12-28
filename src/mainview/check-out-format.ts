@@ -1,8 +1,8 @@
+import { reportedLabel } from "./format";
 import type { LinkedPullRequest, SuggestedIssue } from "../shared/issue-search";
 import { issueLinkSelector } from "../shared/issue-trackers";
 import type { OpenWorktreeRequest, ReportedWorktree } from "../shared/model";
 import { displayText } from "../shared/timber-record";
-import { reportedLabel } from "./components/worktree-modes/new-branch-model";
 import type { AgentSetting } from "../shared/agent";
 import type { AgentLocation } from "../shared/agent-lookup";
 import { type AgentPlan, type WorkflowOverride, plannedAgent } from "./components/worktree-modes/agent-choice";

@@ -5081,8 +5081,9 @@ plan, has a "Race" box.
   has room; past that its fields scroll. The footer shows each command
   that follows under Timber's. The Name hint names
   the issue forms Timber links, `github:123`, `jira:ENG-1`, and
-  `linear:ENG-1`; the app passes the name as typed, only trimming spaces
-  around it, and Timber alone decides whether it is an issue. In "New
+  `linear:ENG-1`; the app passes a typed name as it is, only trimming spaces
+  around it, and Timber alone decides whether it is an issue (a picked issue
+  is passed as its selector, below). In "New
   branch", a Tracker field under Name shows when two or more trackers are set
   up for the repository (GitHub with a GitHub remote, Jira with a site and a
   login, Linear with a login) and lists only those. It starts on "Default
@@ -5118,8 +5119,17 @@ plan, has a "Race" box.
   once typing pauses, and its issues go under the ones already shown
   without moving them. Nothing is
   highlighted until an arrow key moves there, so Enter on typed text still
-  creates; Enter or a click on a suggestion fills Name with `jira:ENG-42` or
-  `github:42`, and Timber still decides the branch. Escape closes the list
+  creates. Enter or a click on a suggestion fills Name with the branch name
+  Timber would generate, such as `ENG-42-fix-login`, and keeps the keyboard
+  there to edit it (issue 1469). Under Name, "Linked to ENG-42" (`#42` for
+  GitHub) in 12px `text2` has a "Remove link" button beside it, and the hint
+  says what the name must start with. The footer shows `--branch` with the
+  name and the issue after `--`. A name that lost the issue's ID says so in
+  `error` under the link, and Create worktree is off. Editing a linked name
+  lists and searches nothing; emptying it lists the open issues again, and
+  picking another replaces the name and the link. Remove link leaves the text
+  as a plain branch name and the keyboard in Name. When Timber gives no name,
+  a pick fills in `jira:ENG-42` or `github:42`, with no link line. Escape closes the list
   and leaves the dialog open. Typing never waits for the list. Clearing
   Name brings the first list back without a second read. Picking and the
   arrow keys work there as for matches, but Escape with nothing highlighted
@@ -6656,7 +6666,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 - **New worktree** (issues 455 and 821): a back chevron and "New worktree"
   with the repository in mono, which the form does not repeat. The desktop's
   switch (New branch, Existing branch) full width, each option 44px high. A
-  Name field (44px, radius 10, with the desktop's issue list floating under it)
+  Name field (44px, radius 10, with the desktop's issue list floating under it,
+  and for a picked issue the desktop's "Linked to #42" line in 14px with a 44px
+  "Remove link" at its end)
   or, for Existing branch, a Branch field with its list inline. Tag chips and
   Start chips (44px, radius 10,
   `bgRaised` with a 1px `line`; every Tag chip has a 10px dot in its tag color, and the chosen one a 2px

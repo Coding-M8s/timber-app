@@ -103,7 +103,7 @@ describe("Start from takes any ref", () => {
 		const { type, mode } = await opened();
 		await type("main");
 		expect(mode().command).toContain("--base refs/heads/main ");
-		const unread = newBranchMode(createNewBranchModel(createAppStore(createMockEngine()), TIMBER), { fields: { name: "x", base: typedBase("odd"), workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined }, { path: TIMBER } as never, createSubmission(() => {}));
+		const unread = newBranchMode(createNewBranchModel(createAppStore(createMockEngine()), TIMBER), { fields: { name: "x", link: null, base: typedBase("odd"), workflow: null, tracker: null }, step: { kind: "form" }, trackers: undefined }, { path: TIMBER } as never, createSubmission(() => {}));
 		expect(unread.command).toContain("--base odd ");
 	});
 });

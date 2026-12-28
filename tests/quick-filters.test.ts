@@ -8,7 +8,7 @@ import { type BoardView, type GoodRead, askedLabel, boardKey, boardView, emptyBo
 
 const issue = (key: string, title: string, more: Partial<SuggestedIssue> = {}): SuggestedIssue => ({
 	tracker: "github", key, url: `https://github.com/example/timber/issues/${key}`, title, status: { name: "Open", category: "open" }, assignee: null,
-	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", ...more,
+	worktree: null, pullRequests: [], assignedToMe: false, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none", generatedBranch: null, ...more,
 });
 
 const ISSUES = [

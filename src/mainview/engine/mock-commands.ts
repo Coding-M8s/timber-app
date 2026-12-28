@@ -4,7 +4,7 @@ import type { Issue } from "../../shared/issues";
 import { RESULT_FILE_PLACEHOLDER, type ResultCommand, type TimberRun, describeTimberCommand, readTimberResult } from "../../shared/timber-result";
 import { newWorktreeArguments, openWorktreeArguments, worktreeCommandResult } from "../../shared/worktree-commands";
 import { TRACKER_NAMES } from "../issue-format";
-import { sampleIssue, sampleIssueLink, sampleLogin } from "./mock-issue-lists";
+import { mockIssueBranch, sampleIssue, sampleIssueLink, sampleLogin } from "./mock-issue-lists";
 import { sampleBaseCounts } from "./mock-base";
 
 /**
@@ -194,7 +194,8 @@ export function actOutNew(
 		if ("refused" in checked) return refused(checked.refused, checked.fields);
 		assignment = checked.assignment;
 	}
-	const branch = request.branch ?? branchFor(request.name);
+	// An issue's own branch is the name its lists report, as Timber makes both with the same code.
+	const branch = request.branch ?? (issue === null ? branchFor(request.name) : mockIssueBranch(issue));
 	const problem = newBranchProblem(repository, branch);
 	if (problem !== null) return refused(problem);
 	if (ending === "refused") return refused(`Base branch ${request.base ?? "main"} is missing or ambiguous. Select an exact branch.`);

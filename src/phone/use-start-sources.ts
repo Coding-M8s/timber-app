@@ -3,6 +3,7 @@ import { messageOf } from "../shared/error-message";
 import type { IssueTrackers } from "../shared/issue-trackers";
 import type { IssueTracker } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
+import { pickedBranch } from "../mainview/components/worktree-modes/issue-link";
 import { type IssueSuggestions, createIssueSuggestions } from "../mainview/components/worktree-modes/issue-suggestions";
 import type { Suggestions } from "../mainview/components/worktree-modes/name-field";
 import { preloadedList } from "../mainview/components/worktree-modes/name-suggestions";
@@ -58,6 +59,7 @@ export function useIssueSuggestions(engine: PhoneEngine, repository: string, tra
 			// Only the issues a pick can name here, as the window's dialog lists them: it needs the trackers' GitHub repository, read by then.
 			preload: preloadedList({ readSuggestionList: request => engine.listIssues(request) }, repository, { getState: () => ({ trackers: latest.current }) }),
 			repository,
+			pickedName: pickedBranch,
 		});
 		made.blur();
 		return made;

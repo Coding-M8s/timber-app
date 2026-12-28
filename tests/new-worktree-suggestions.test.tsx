@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SUGGEST_DEBOUNCE_MS, createIssueSuggestions } from "../src/mainview/components/worktree-modes/issue-suggestions";
+import { pickOf, pickedBranch } from "../src/mainview/components/worktree-modes/issue-link";
 import { newBranchMode, suggestingTracker } from "../src/mainview/components/worktree-modes/new-branch";
 import { keptList, preloadedList } from "../src/mainview/components/worktree-modes/name-suggestions";
 import { createNewBranchModel } from "../src/mainview/components/worktree-modes/new-branch-model";
@@ -8,6 +9,7 @@ import { type MockEngine, createMockEngine } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
 import type { IssueListResult } from "../src/shared/issue-lists";
+import type { SuggestedIssue } from "../src/shared/issue-search";
 import type { NewWorktreeRequest } from "../src/shared/model";
 import { manualClock } from "./support/clock";
 
@@ -40,6 +42,7 @@ async function dialog(engine: MockEngine = createMockEngine()) {
 		preload: preloadedList(store, TIMBER, model),
 		repository: TIMBER,
 		schedule: clock.schedule,
+		pickedName: pickedBranch,
 	});
 	const tell = () => {
 		const state = model.getState();
@@ -53,6 +56,18 @@ async function dialog(engine: MockEngine = createMockEngine()) {
 		clock.advance(SUGGEST_DEBOUNCE_MS);
 		await settle();
 	};
+	/** What the Name field does on a pick. */
+	const pick = (issue: SuggestedIssue) => {
+		suggestions.pick(issue);
+		model.edit(pickOf(issue));
+		tell();
+	};
+	/** What the Remove link button does. */
+	const unlink = () => {
+		suggestions.settle(model.getState().fields.name);
+		model.edit({ link: null });
+		tell();
+	};
 	const submit = async () => {
 		const worked = await submission.submit(async () => (await mode().run()).outcome);
 		await settle();
@@ -63,7 +78,7 @@ async function dialog(engine: MockEngine = createMockEngine()) {
 		tell();
 		await settle();
 	};
-	return { engine, model, suggestions, clock, mode, fields, type, tell, opened, submit, asked };
+	return { engine, model, suggestions, clock, mode, fields, type, tell, pick, unlink, opened, submit, asked };
 }
 
 describe("issue suggestions in the New branch form", () => {
@@ -89,8 +104,8 @@ describe("issue suggestions in the New branch form", () => {
 		expect(markup).toContain('<span class="suggestion-status in-progress">In Review</span>');
 	});
 
-	test("arrow down and Enter fill the Name with the issue, the footer shows it, and the list closes", async () => {
-		const { model, suggestions, mode, fields, type, tell, submit, asked } = await dialog();
+	test("arrow down and Enter fill the Name with Timber's branch name, the footer shows it with the issue, and the list closes", async () => {
+		const { model, suggestions, mode, fields, type, pick, submit, asked } = await dialog();
 		model.edit({ tracker: "jira" });
 		await type("TIM-8");
 		expect(suggestions.key("ArrowDown")).toBe(true);
@@ -98,10 +113,9 @@ describe("issue suggestions in the New branch form", () => {
 		const picked = suggestions.key("Enter");
 		// My sprint's TIM-88 comes before TIM-80 in the issues read when the tracker was picked.
 		expect(picked).toMatchObject({ key: "TIM-88" });
-		model.edit({ name: suggestions.pick(picked as never) });
-		tell();
-		expect(model.getState().fields.name).toBe("jira:TIM-88");
-		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- jira:TIM-88");
+		pick(picked as SuggestedIssue);
+		expect(model.getState().fields).toMatchObject({ name: "TIM-88-timber-fails-on-macos-without-gnu-tools", link: { tracker: "jira", key: "TIM-88" } });
+		expect(mode().command).toBe("timber new --branch TIM-88-timber-fails-on-macos-without-gnu-tools --no-setup --result-file <temporary file> --no-editor --no-agent -- jira:TIM-88");
 		expect(fields()).not.toContain('role="listbox"');
 		await submit();
 		expect(asked.map(request => request.name)).toEqual(["jira:TIM-88"]);
@@ -151,6 +165,94 @@ describe("issue suggestions in the New branch form", () => {
 	});
 });
 
+describe("a picked issue's branch name, ready to edit (issue 1469)", () => {
+	/** A sample issue as the mock lists it. */
+	const listed = async (engine: MockEngine, tracker: "github" | "jira", key: string): Promise<SuggestedIssue> => {
+		const read = await engine.listIssues({ repository: TIMBER, tracker, list: "open" });
+		if (!read.ok || read.outcome !== "found") throw new Error("no list");
+		return read.issues.find(issue => issue.key === key)!;
+	};
+	const ISSUE = { key: "46", branch: "GH-46-show-the-header-s-issue-on-the-board" };
+
+	for (const [edited, branch] of [["unedited", ISSUE.branch], ["edited", "GH-46-short"]] as const) {
+		test(`created ${edited}, the worktree is on exactly that branch and linked to the issue`, async () => {
+			const { engine, model, type, pick, fields, submit, asked } = await dialog();
+			pick(await listed(engine, "github", ISSUE.key));
+			expect(fields()).toContain('<span class="name-link-issue">Linked to #46</span>');
+			expect(fields()).toContain("You can change what follows GH-46-.");
+			if (branch !== model.getState().fields.name) await type(` ${branch} `);
+			expect(await submit()).toBe(true);
+			expect(asked).toEqual([{ repository: TIMBER, name: "github:46", base: null, branch }]);
+			const made = (await engine.listRepositories()).flatMap(repository => repository.worktrees).find(worktree => worktree.branch === branch);
+			expect(made?.issue).toMatchObject({ kind: "linked", tracker: "github", key: "46" });
+		});
+	}
+
+	test("editing searches nothing and opens no list, and emptying Name lists the open issues again", async () => {
+		const { engine, model, type, pick, opened, fields } = await dialog();
+		await opened();
+		pick(await listed(engine, "github", ISSUE.key));
+		for (const name of ["GH-46-show", "GH-46-", "look", "redirect"]) {
+			await type(name);
+			expect(fields()).not.toContain('role="listbox"');
+		}
+		expect(engine.issueSearches()).toEqual([]);
+		await type("");
+		expect(fields()).toContain("suggestion-caption");
+		expect(model.getState().fields.link).toEqual({ tracker: "github", key: "46" });
+	});
+
+	test("a name without the issue's ID says so, and cannot be created until it is back", async () => {
+		const { engine, mode, type, pick, fields } = await dialog();
+		pick(await listed(engine, "github", ISSUE.key));
+		expect(fields()).not.toContain('role="alert"');
+		for (const name of ["show-the-header", "GH-4-x", "GH-46", ""]) {
+			await type(name);
+			expect(mode().canSubmit).toBe(false);
+			expect(fields()).toContain('<p class="field-error" role="alert">The name must start with GH-46- while it is linked to #46.');
+			expect(fields()).toContain('aria-invalid="true"');
+		}
+		await type("GH-46-back");
+		expect(mode().canSubmit).toBe(true);
+		expect(fields()).not.toContain('role="alert"');
+	});
+
+	test("removing the link leaves the text as a plain branch name, without --branch, and searches nothing until it is edited", async () => {
+		const { engine, type, pick, unlink, clock, mode, fields, submit, asked } = await dialog();
+		pick(await listed(engine, "github", ISSUE.key));
+		await type("GH-46-mine");
+		unlink();
+		clock.advance(SUGGEST_DEBOUNCE_MS);
+		await settle();
+		expect(engine.issueSearches()).toEqual([]);
+		expect(fields()).not.toContain("Linked to");
+		expect(fields()).not.toContain('role="listbox"');
+		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- GH-46-mine");
+		await submit();
+		expect(asked).toEqual([{ repository: TIMBER, name: "GH-46-mine", base: null }]);
+	});
+
+	test("picking another issue replaces both the name and the link, whatever the tracker", async () => {
+		const { engine, model, type, pick, mode } = await dialog();
+		pick(await listed(engine, "github", ISSUE.key));
+		await type("GH-46-mine");
+		pick(await listed(engine, "jira", "TIM-96"));
+		expect(model.getState().fields).toMatchObject({ name: "TIM-96-retry-the-proxy-login-after-a-timeout", link: { tracker: "jira", key: "TIM-96" } });
+		expect(mode().command).toEndWith("-- jira:TIM-96");
+	});
+
+	test("an issue Timber names no branch for fills in its selector, with no link, also over an earlier one", async () => {
+		const { engine, model, pick, mode, fields } = await dialog();
+		pick(await listed(engine, "github", ISSUE.key));
+		const unnamed = await listed(engine, "jira", "TIM-95");
+		expect(unnamed.generatedBranch).toBeNull();
+		pick(unnamed);
+		expect(model.getState().fields).toMatchObject({ name: "jira:TIM-95", link: null });
+		expect(fields()).not.toContain("Linked to");
+		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- jira:TIM-95");
+	});
+});
+
 describe("open issues, mine or unassigned, under an empty Name", () => {
 	const READS = ["github open", "github assigned", "github my-sprint"];
 	const reads = (engine: MockEngine) => engine.issueListReads().map(read => `${read.tracker} ${read.list}`);
@@ -170,15 +272,14 @@ describe("open issues, mine or unassigned, under an empty Name", () => {
 		expect(markup).not.toContain("Fix the login redirect loop");
 	});
 
-	test("picking one fills github:41, as a typed suggestion does, and creates it", async () => {
-		const { model, suggestions, mode, opened, tell, submit, asked } = await dialog();
+	test("picking one fills its branch name, as a typed suggestion does, and creates it", async () => {
+		const { model, suggestions, mode, opened, pick, submit, asked } = await dialog();
 		await opened();
 		expect(suggestions.key("ArrowDown")).toBe(true);
 		const picked = suggestions.key("Enter");
-		model.edit({ name: suggestions.pick(picked as never) });
-		tell();
-		expect(model.getState().fields.name).toBe("github:41");
-		expect(mode().command).toBe("timber new --no-setup --result-file <temporary file> --no-editor --no-agent -- github:41");
+		pick(picked as SuggestedIssue);
+		expect(model.getState().fields.name).toBe("GH-41-look-up-github-issues-by-number");
+		expect(mode().command).toBe("timber new --branch GH-41-look-up-github-issues-by-number --no-setup --result-file <temporary file> --no-editor --no-agent -- github:41");
 		await submit();
 		expect(asked.map(request => request.name)).toEqual(["github:41"]);
 	});
@@ -201,7 +302,7 @@ describe("open issues, mine or unassigned, under an empty Name", () => {
 		const engine = createMockEngine();
 		const { fields, opened, type } = await dialog(engine);
 		await opened();
-		const listed = { status: { name: "Open", category: "open" as const }, worktree: null, pullRequests: [], blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" as const };
+		const listed = { status: { name: "Open", category: "open" as const }, worktree: null, pullRequests: [], blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" as const, generatedBranch: null };
 		engine.setIssueSearch({
 			ok: true, outcome: "found", truncated: false,
 			issues: [
@@ -230,7 +331,7 @@ describe("open issues, mine or unassigned, under an empty Name", () => {
 
 	test("a GitHub issue of another repository in the project's sprint is not listed, as github:<n> would name another issue", async () => {
 		const engine = createMockEngine();
-		const mine = { status: { name: "Open", category: "open" as const }, assignee: "octo-sam", worktree: null, pullRequests: [], assignedToMe: true, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" as const };
+		const mine = { status: { name: "Open", category: "open" as const }, assignee: "octo-sam", worktree: null, pullRequests: [], assignedToMe: true, blockedBy: [], blocked: false, labels: [], projectStatus: null, milestone: "none" as const, generatedBranch: null };
 		engine.setIssueList({
 			ok: true, outcome: "found", truncated: false, sprint: { name: "Board", source: "github-iteration" },
 			issues: [
