@@ -33,6 +33,17 @@ In the right pane, which has no pane to its right, the cursor was moved to the s
 
 Option+Shift+Left from the right pane focused the pane on the left.
 
+## The phone workflows test that failed in CI
+
+CI failed on this pull request in `tests/phone-workflows-browser.test.ts`, "setup that does not start still opens the agent", with `Nothing matches [data-workflow=review] [data-action=start-here]`. The same test failed at the same line on main (runs 52203936426 and 52205779489), so the word selection did not cause it. A worktree opened again from Workspace reads its workflows again, and the test tapped the row before it was there. `startHere` now waits for the list first.
+
+Run on Windows 11 with Bun 1.4.5 and the installed Chrome, named by `CHROME_BIN`:
+
+- With `listWorkflows` made to answer 300 ms late in a temporary copy, the test failed with the error above before the change, and passed after it.
+- `bun run test tests/phone-workflows-browser.test.ts`: 7 pass, 0 fail.
+- `bun run typecheck` and `bun run check:fallow:quick`: no errors, no issues.
+- `bunx --no-install fallow audit --base origin/main`: exit 0, with complexity warnings.
+
 ## Not tried
 
 - Linux and Windows. The neighbour rule is in the shared key handler, and the word selection runs only on macOS.
