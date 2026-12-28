@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chipClassName, chipDescription, chipTabTitle, describeFreshStart, describeSleeping, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
+import { chipClassName, chipDescription, chipTabTitle, describeFreshStart, describeSleeping, describeTerminalPanel, keyboardIsFree, newSessionTitle, refocusesNewSession, runCommandKey, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle } from "../src/mainview/components/terminal-panel-parts";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ChopList, ListedChop } from "../src/shared/chops";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -179,6 +179,28 @@ describe("when the + menu closes because + may have moved", () => {
 		expect(sessionMenuMoved("scroll", other, button)).toBe(false);
 		expect(sessionMenuMoved("scroll", null, button)).toBe(false);
 		expect(sessionMenuMoved("scroll", holds, null)).toBe(false);
+	});
+});
+
+describe('the keys of the "+" menu\'s "Run a command" form (issue 1472)', () => {
+	test("Escape closes the menu from the field and from Run", () => {
+		expect(runCommandKey("Escape", false, true)).toBe("close");
+		expect(runCommandKey("Escape", false, false)).toBe("close");
+	});
+
+	test("ArrowDown, and Tab past Run, go to the first entry", () => {
+		expect(runCommandKey("ArrowDown", false, true)).toBe("entries");
+		expect(runCommandKey("Tab", false, false)).toBe("entries");
+	});
+
+	test("Shift+Tab from the field leaves the menu", () => {
+		expect(runCommandKey("Tab", true, true)).toBe("leave");
+	});
+
+	test("Tab between the field and Run, and the keys that type, stay with the form", () => {
+		expect(runCommandKey("Tab", false, true)).toBeNull();
+		expect(runCommandKey("Tab", true, false)).toBeNull();
+		for (const key of ["a", " ", "Enter", "Home", "End", "ArrowUp"]) expect(runCommandKey(key, false, true)).toBeNull();
 	});
 });
 

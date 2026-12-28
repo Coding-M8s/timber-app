@@ -119,6 +119,20 @@ export function keyboardIsFree(active: { readonly id: string } | null, body: unk
 	return active === null || active === body || active.id === addId;
 }
 
+/**
+ * What a key in the "+" menu's "Run a command" form does, on its field or on
+ * Run: "close" puts the menu away, "leave" does too and lets the key move on
+ * from "+", and "entries" goes to the menu's first entry. Null for a key the
+ * field or the button takes itself.
+ */
+export function runCommandKey(key: string, shiftKey: boolean, onField: boolean): "close" | "leave" | "entries" | null {
+	if (key === "Escape") return "close";
+	if (key === "ArrowDown") return "entries";
+	if (key !== "Tab") return null;
+	if (onField) return shiftKey ? "leave" : null;
+	return shiftKey ? null : "entries";
+}
+
 /** Whether leaving a chip's name field renames the session: it was saved, with a name that is not empty and not the one it has. */
 export function savesRename(save: boolean, draft: string, name: string): boolean {
 	return save && draft.trim() !== "" && draft !== name;

@@ -365,6 +365,35 @@
 	left: auto;
 }
 
+/* "Run a command" above the "+" menu's entries (issue 1472). */
+.session-menu-command {
+	flex: none;
+	margin-bottom: 4px;
+	padding: 4px 4px 8px;
+	border-bottom: 1px solid var(--line);
+}
+
+.session-menu-command-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.session-menu-command-row .field-input {
+	flex: 1;
+	min-width: 0;
+}
+
+.session-menu-command-row .button {
+	margin-top: 0;
+}
+
+.session-menu-list {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+}
+
 .session-menu-item {
 	flex: none;
 	display: flex;
