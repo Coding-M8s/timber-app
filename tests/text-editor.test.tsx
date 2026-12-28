@@ -7,7 +7,7 @@ import { canEditFile, editRefusal } from "../src/mainview/file-view-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileView } from "../src/mainview/store/state";
-import { editorKeys, reloadFromDisk } from "../src/mainview/components/TextEditor";
+import { editorKeys, reloadFromDisk } from "../src/mainview/components/text-editor-core";
 import { countMatches } from "../src/mainview/text-editor-search";
 import { defaultKeymap, deleteLine, historyKeymap, moveLineUp, toggleBlockComment, toggleComment, undo as undoCommand } from "@codemirror/commands";
 import { SearchQuery, gotoLine, search, searchKeymap, selectNextOccurrence, setSearchQuery } from "@codemirror/search";

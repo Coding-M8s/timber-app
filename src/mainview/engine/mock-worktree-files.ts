@@ -3,6 +3,7 @@ import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProbl
 import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
 import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, changedOnDisk, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
 import type { MockFileChange } from "./mock-file-changes";
+import { newSideOf } from "./mock-patch";
 import { NOT_CREATED, type WorktreeFileCreateResult, newFilePathProblem } from "../../shared/new-file";
 
 /**
@@ -93,17 +94,6 @@ export function mockIgnored(path: string): boolean {
 	return path === "node_modules" || path.startsWith("node_modules/") || path.endsWith(".log");
 }
 
-/** The new side of a changed file, from the text `git diff` would print for it. Null for a deleted or binary one. */
-export function newSideOf(change: MockFileChange): string | null {
-	if (change.change.kind === "deleted" || change.patch.includes("Binary files")) return null;
-	if (change.text !== undefined) return change.text;
-	const lines = change.patch.split("\n");
-	const start = lines.findIndex(line => line.startsWith("@@"));
-	if (start === -1) return null;
-	const kept = lines.slice(start).filter(line => !line.startsWith("@@") && !line.startsWith("-") && !line.startsWith("\\") && line !== "");
-	return kept.map(line => line.slice(1)).join("\n") + "\n";
-}
-
 export interface MockWorktreeFiles {
 	/** A file of a worktree as the main process reads one; with `image`, read whole as a picture (`readImageFile`). */
 	read(worktree: string, path: string, changes: readonly MockFileChange[], image?: boolean): WorktreeFileResult;
@@ -128,7 +118,8 @@ type SetFiles = Map<string, Map<string, MockWorktreeFile | null>>;
 function fileOf(set: SetFiles, worktree: string, path: string, changes: readonly MockFileChange[]): MockWorktreeFile | null {
 	const own = set.get(worktree);
 	if (own?.has(path)) return own.get(path)!;
-	const changed = changes.find(change => change.change.path === path && change.change.kind !== "deleted");
+	// A staged file with unstaged edits is on disk as its unstaged entry has it.
+	const changed = [...changes].sort((a, b) => Number(a.change.area === "staged") - Number(b.change.area === "staged")).find(change => change.change.path === path && change.change.kind !== "deleted");
 	if (changed) return newSideOf(changed) ?? { kind: "bytes", bytes: [0, 1, 2] };
 	return SAMPLE_FILES[path] ?? null;
 }

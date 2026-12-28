@@ -37,7 +37,7 @@ type OnDisk = { text: string } | { link: string };
 function setup() {
 	const worktreePaths: Record<string, string> = { [W]: "/repo/w", [OTHER]: "/repo/other" };
 	// Each worktree's file tab has the worktree's id as its tab id here, and shows in its Workspace tab.
-	const state: Pick<AppState, "files" | "shownDocs"> = { files: {}, shownDocs: {} };
+	const state: Pick<AppState, "files" | "diffs" | "shownDocs"> = { diffs: {}, files: {}, shownDocs: {} };
 	// The worktree whose Workspace tab is on screen, or null while another tab or a board covers it.
 	const shown: { workspace: string | null } = { workspace: W };
 	// The pretend disk, by worktree path and path, and outside every worktree by complete path.
@@ -686,7 +686,7 @@ describe("a file written all the time (issue 1015)", () => {
 
 	test("a transient stamp failure on news schedules a retry even when an older stamp was cached", async () => {
 		const worktreePaths: Record<string, string> = { [W]: "/repo/w" };
-		const state: Pick<AppState, "files" | "shownDocs"> = { files: {}, shownDocs: {} };
+		const state: Pick<AppState, "files" | "diffs" | "shownDocs"> = { diffs: {}, files: {}, shownDocs: {} };
 		const timers: { task: () => void; milliseconds: number; cancelled: boolean }[] = [];
 		let failStamp = false;
 		const engine: FileViewerHost["engine"] = {

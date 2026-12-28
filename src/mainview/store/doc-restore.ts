@@ -3,6 +3,7 @@ import { sameFileChange } from "../../shared/file-changes";
 import { type DocRef, isDocRef, refKey, tabsOfPanes } from "../../shared/saved-panes";
 import { normalCompletePath } from "../../shared/worktree-files";
 import type { Worktree } from "../../shared/model";
+import { openFileAt, withOwnTab } from "../diff-draft";
 import { pathInWorktree } from "../file-view-format";
 import { isOpenAlready, newFileView } from "./open-file";
 import type { RestoreJob } from "./restore";
@@ -47,6 +48,11 @@ function openFileTab(at: Opening, job: RestoreJob, worktree: Worktree, doc: { fi
 	if (target === null) return null;
 	const open = fileTabsOf(at, job.worktreeId).find(candidate => isOpenAlready(candidate, target.path, target.outside, worktree.path));
 	if (open) return open.id;
+	const inDiff = target.outside ? null : openFileAt(at.files, job.worktreeId, target.path);
+	if (inDiff !== null) {
+		at.files[inDiff.id] = withOwnTab(inDiff);
+		return inDiff.id;
+	}
 	const id = at.newId();
 	at.files[id] = newFileView({ id, worktree: job.worktreeId, preview: false, repository: job.repository, worktreePath: worktree.path, path: target.path, wanted: target.path, outside: target.outside, place: null });
 	at.opened.push(id);

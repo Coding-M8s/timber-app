@@ -3,6 +3,7 @@ import { relativePathProblem } from "../../shared/file-changes";
 import type { Schedule } from "../../shared/schedule";
 import { type ShownFileNews, shownFileKey } from "../../shared/shown-files";
 import { type OutsideFileRequest, type WorktreeFileRequest, type WorktreeFileResult, type WorktreeFileWriteResult, textToSave } from "../../shared/worktree-files";
+import { openFileAt } from "../diff-draft";
 import { afterSave, canEditFile, canTickTasks, editableFileText, fileText, hasUnsavedEdits, initialFileMode } from "../file-view-format";
 import { toggleTask as toggledTask } from "../markdown-format";
 import { type FileEditMemory, createFileEditMemory } from "../text-editor-format";
@@ -37,7 +38,7 @@ export type FileViewerEngine = Pick<Engine, "readWorktreeFile" | "readFileOutsid
 /** What the store gives the module. */
 export interface FileViewerHost {
 	engine: FileViewerEngine;
-	state(): Pick<AppState, "files" | "shownDocs">;
+	state(): Pick<AppState, "files" | "diffs" | "shownDocs">;
 	/** The selected worktree, while its Workspace tab is on screen (`workspaceShown` in ../on-screen.ts), or null. */
 	workspaceShown(): string | null;
 	/** The tab each pane of a worktree shows (see ./panes.ts). */
@@ -77,6 +78,12 @@ function fileCheckOf(id: string, view: FileView): { key: string; request: FileRe
 	if (!view.outside && relativePathProblem(view.path) !== null) return null;
 	const request = view.outside ? { path: view.path } : { repository: view.repository, worktree: view.worktreePath, path: view.path };
 	return { key: JSON.stringify([id, view.repository, view.worktreePath, view.path, view.outside]), request };
+}
+
+/** The open file a tab shows: a file tab's, or the one edited in a diff tab. */
+function fileShownIn(state: Pick<AppState, "files" | "diffs">, tab: string): FileView | null {
+	const diff = state.diffs[tab];
+	return diff === undefined ? state.files[tab] ?? null : openFileAt(state.files, diff.worktree, diff.file.path);
 }
 
 /** The view with no draft and no save problem, out of Edit: what Discard and Load from disk start from. */
@@ -225,18 +232,18 @@ export function createFileViewer(host: FileViewerHost) {
 		if (checked) checkedFiles.set(id, { ...checked, stamp: null });
 	}
 
-	/** The files of the file tabs that show in the selected worktree's panes, while the window shows, by tab id, with what checks each. */
+	/** The files of the file and diff tabs that show in the selected worktree's panes, while the window shows, by the open file's id, with what checks each. */
 	function shownFiles(): Map<string, { key: string; request: FileRequest }> {
 		const shown = new Map<string, { key: string; request: FileRequest }>();
 		const state = host.state();
 		const worktreeId = host.workspaceShown();
 		if (!host.watching() || worktreeId === null) return shown;
 		for (const id of [state.shownDocs[worktreeId], ...host.visibleTabs(worktreeId)]) {
-			const view = id === undefined ? undefined : state.files[id];
+			const view = id === undefined ? null : fileShownIn(state, id);
 			// Not while the first read runs.
-			if (!view || view.worktree !== worktreeId || view.result === null) continue;
-			const check = fileCheckOf(id!, view);
-			if (check !== null) shown.set(id!, check);
+			if (view === null || view.worktree !== worktreeId || view.result === null) continue;
+			const check = fileCheckOf(view.id, view);
+			if (check !== null) shown.set(view.id, check);
 		}
 		return shown;
 	}
@@ -433,8 +440,8 @@ export function createFileViewer(host: FileViewerHost) {
 	/** The draft as typed. Edits undone while the file changed on disk: with nothing unsaved now, it shows as it is there. */
 	function changeDraft(id: string, text: string): void {
 		const view = host.state().files[id];
-		// A file other than Markdown is edited where it shows, so its first change starts the draft.
-		if (!view || !(view.draft !== null || (view.mode === "edit" && canEditFile(view)))) return;
+		// A file is edited where it shows, and any in its diff, so its first change starts the draft.
+		if (!view || !(view.draft !== null || canEditFile(view))) return;
 		change(id, { draft: text });
 		const now = host.state().files[id];
 		if (now?.diskChange && !hasUnsavedEdits(now)) void read(id);

@@ -278,7 +278,8 @@ describe("the File tab", () => {
 		await settle();
 		expect(docChips(render(store))).toEqual(["net.ts (preview)", "Diff of net.ts"]);
 		store.closeFile(fileIdOf(store.getState(), FEATURE.id));
-		expect(store.getState().files).toEqual({});
+		// The diff still has the file open, to edit it there, without a tab of its own.
+		expect(Object.values(store.getState().files).map(file => [file.path, file.diffOnly])).toEqual([["src/net.ts", true]]);
 		expect(Object.values(store.getState().diffs).map(tab => tab.file.path)).toEqual(["src/net.ts"]);
 	});
 

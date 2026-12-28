@@ -1557,7 +1557,10 @@ export interface Engine extends EngineEventSubscriptions {
 	 * The diff of one file from `readFileChanges`, in the same comparison:
 	 * `git diff <branch point>` for a change since the base, `git diff
 	 * --cached` for a staged change, `git diff` for an unstaged one, and the
-	 * whole file as added for an untracked one. A binary file or a very large
+	 * whole file as added for an untracked one. With `withUnstaged`, a staged
+	 * file that also has unstaged edits comes as one diff, from the last
+	 * commit to the file on disk, with the lines that are not staged
+	 * (`notStaged`). A binary file or a very large
 	 * diff comes without its text. Read-only and safe to call again.
 	 */
 	readFileDiff(request: FileDiffRequest): Promise<FileDiffResult>;

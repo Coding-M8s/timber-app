@@ -74,7 +74,7 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, textMockChangedFile } from "./mock-file-changes";
+import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, savedMockFile, textMockChangedFile } from "./mock-file-changes";
 import { changedPaths, fileOverlaps } from "../../shared/file-overlaps";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
 import { type MockHistoryControls, createMockHistory } from "./mock-history";
@@ -1594,6 +1594,12 @@ export function createMockEngine(
 		const onDiskAlready = files.some(({ change }) => change.path === path && (change.area === "unstaged" || change.area === "untracked" || change.area === "conflicted"));
 		if (!onDiskAlready) fileChangeLists.set(worktreePath, [...files, modifiedSample(path)]);
 	};
+	/** A file saved over `before`: listed as modified, and its diff shows what was saved. */
+	const markSaved = (repositoryPath: string, worktree: Worktree, path: string, before: string, text: string) => {
+		const files = filesOf(worktree);
+		markModified(repositoryPath, worktree.path, path);
+		fileChangeLists.set(worktree.path, savedMockFile(files, path, before, text));
+	};
 	/** A new file, as Git would list it next: untracked in the row's counts and in the Changes list. */
 	const markUntracked = (repositoryPath: string, worktreePath: string, path: string) => {
 		const before = current.find(repository => repository.path === repositoryPath)?.worktrees.find(worktree => worktree.path === worktreePath);
@@ -2588,7 +2594,10 @@ export function createMockEngine(
 			const answer = worktreeFiles.write(request, listed.worktree.path, files);
 			mockLineBlame.saving(listed.worktree.path, request.path, before);
 			const rewritten = before.outcome === "read" && before.content.kind === "text" && before.content.text === request.text;
-			if (answer.outcome === "saved" && !rewritten && !mockIgnored(request.path)) markModified(request.repository, listed.worktree.path, request.path);
+			if (answer.outcome === "saved" && !rewritten && !mockIgnored(request.path)) {
+				if (before.outcome === "read" && before.content.kind === "text") markSaved(request.repository, listed.worktree, request.path, before.content.text, request.text);
+				else markModified(request.repository, listed.worktree.path, request.path);
+			}
 			return answer;
 		},
 		async createWorktreeFile(request) {

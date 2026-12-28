@@ -27,6 +27,7 @@ import { findTimber } from "../../src/bun/timber";
 import { createSpeechModelStore } from "../../src/bun/speech-model";
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import type { SpeechControls, SpeechDownloadEnding } from "../../src/mainview/engine/mock-speech";
+import { mockPatch } from "../../src/mainview/engine/mock-patch";
 import { mockHash } from "../../src/mainview/engine/mock-history";
 import type { AgentSetting } from "../../src/shared/agent";
 import type { Engine } from "../../src/shared/engine";
@@ -47,7 +48,7 @@ import { MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneF
  * `createEngineCore` (src/bun/engine-core.ts) and gets its case in a suite here.
  */
 export type ContractEngine = Pick<Engine,
-	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
+	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readTrialSections" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
@@ -69,6 +70,8 @@ export interface RunningEngine {
 	receiveReport(phone: string, note: string): void;
 	/** Run `timber crew add` in a running session, as Timber does. */
 	crewAdd(session: string, worker: string, text?: string): Promise<CrewRun>;
+	/** Write a file of a worktree of the scene as the person's editor would. */
+	edit(worktree: string, path: string, text: string): Promise<void>;
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
 }
@@ -94,6 +97,8 @@ export interface SceneEngine {
 	speech(): RunningEngine["speech"];
 	receiveReport: RunningEngine["receiveReport"];
 	crewAdd: RunningEngine["crewAdd"];
+	/** Write a file of the scene (see `RunningEngine.edit`). */
+	edit: RunningEngine["edit"];
 	/** Ask `read`, and check that the repositories are exactly as they were. */
 	readOnly<Answer>(read: () => Promise<Answer>): Promise<Answer>;
 }
@@ -125,6 +130,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		speech: () => made(running).speech,
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
+		edit: (worktree, path, text) => made(running).edit(worktree, path, text),
 		async readOnly(read) {
 			const before = sceneFingerprint(made(scene));
 			const answer = await read();
@@ -208,6 +214,13 @@ export const mockEngine: EngineFactory = async scene => {
 		const conflict = { ours: true, theirs: true, submodule: false };
 		engine.setFileChanges(scene.linked, [{ change: { area: "conflicted", kind: "conflicted", path: MERGING.conflicted, previousPath: null, added: null, removed: null, version: "", conflict }, patch: "" }]);
 		engine.setOperation(scene.linked, MERGING.operation);
+	} else {
+		// The texts `makeScene` writes, as Git shows them.
+		const change = { previousPath: null, added: null, removed: null, version: "" };
+		engine.setFileChanges(scene.linked, [
+			{ change: { ...change, area: "unstaged", kind: "modified", path: "tracked.txt" }, patch: mockPatch("tracked.txt", "one\n", "two\n"), text: "two\n" },
+			{ change: { ...change, area: "untracked", kind: "untracked", path: "new.txt" }, patch: mockPatch("new.txt", null, "new\n"), text: "new\n" },
+		]);
 	}
 	// One commit, "Initial commit", adding tracked.txt, with every branch on it (as `makeRepository` and `makeScene` make it).
 	engine.setHistory(scene.primary, {
@@ -231,6 +244,10 @@ export const mockEngine: EngineFactory = async scene => {
 		engine,
 		speech: engine,
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
+		async edit(worktree, path, text) {
+			const saved = await engine.writeWorktreeFile({ repository: scene.primary, worktree, path, text, expected: null });
+			if (saved.outcome !== "saved") throw new Error(JSON.stringify(saved));
+		},
 		async crewAdd(session, worker, text) {
 			const id = await engine.crewCommand(session, { command: "add", worker, ...(text === undefined ? {} : { text }) });
 			if (id === null) throw new Error(`No session ${session} runs.`);
@@ -487,6 +504,7 @@ function bunEngineBy(by: By): EngineFactory {
 					},
 				};
 			},
+			edit: async (worktree, path, text) => writeFileSync(join(worktree, path), text),
 			async close() {
 				speech.service.stop();
 				await sessionParts.terminals.closeAll();
