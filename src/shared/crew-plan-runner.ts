@@ -33,7 +33,9 @@ import type { TerminalChange, TerminalSession } from "./terminal";
 import type { PlanReading } from "./plan-hold";
 import type { KnownPullsRead } from "./known-pulls";
 import type { PullRequestList } from "./pull-requests";
-import { isRacing } from "./race-attempt";
+import { allStopped, isRacing } from "./race-attempt";
+import { shownStatus, stillWorking } from "./session-status";
+import type { PersonsQuestion } from "./crew-watch";
 import { readRecommend } from "./race";
 import { briefProblem } from "./quick-fix";
 import { createTurns } from "./turns";
@@ -138,6 +140,8 @@ export interface CrewPlanRunner {
 	changeWorkers(request: unknown): Promise<CrewDecisionAnswer>;
 	/** Who may answer a question now, as its card shows it (issue 1242). */
 	judge(question: CrewQuestion): Promise<CrewQuestionJudgment>;
+	/** Whether a question waits on the person, for its notification (issue 1514). */
+	personsQuestion(question: CrewQuestion): Promise<PersonsQuestion>;
 	decideAsk(decision: CrewAskDecision, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
 	pause(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
 	/** Hear where Dispatch stands, for what `wait` tells. */
@@ -505,6 +509,21 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (planOf(saved).passed.includes(question.id)) return { passed: true };
 		if (parts.elsewhere() !== null || await parts.answerers() !== "orchestrator" || await parts.orchestrator(question.repository) === null) return {};
 		return await whyNotAnswering(saved, question) === null ? { held: true } : {};
+	}
+
+	/**
+	 * The person's when passed on, theirs alone to answer, a racer's, or one
+	 * the orchestrator may not answer, its own among them. Else it is theirs
+	 * only while no orchestrator is at work to answer it.
+	 */
+	async function personsQuestion(question: CrewQuestion): Promise<PersonsQuestion> {
+		const saved = await parts.saved.read(question.repository);
+		if (planOf(saved).passed.includes(question.id)) return "now";
+		if (saved.workers.some(task => task.worktree === question.path && isRacing(task))) return "now";
+		if (await whyNotAnswering(saved, question) !== null) return "now";
+		const lead = await parts.orchestrator(question.repository);
+		const session = parts.terminals().find(each => each.id === lead);
+		return session !== undefined && (shownStatus(session).kind === "working" || stillWorking(session)) ? null : "unled";
 	}
 
 	/** Why a question that waits no more takes no answer, unless this same answer of the orchestrator's was written already. */
@@ -1136,7 +1155,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const racing = workers.filter(isRacing);
 		return [...new Set(racing.flatMap(task => task.delegated ?? []))].reduce((next, worker) => {
 			const racers = racing.filter(task => task.delegated === worker);
-			return next.reported.includes(worker) || !racers.every(task => task.attempt!.stopped) ? next : withCrewEvent(next, { type: "finished", worker, text: racedText(worker, racers, results) });
+			return next.reported.includes(worker) || !allStopped(racers) ? next : withCrewEvent(next, { type: "finished", worker, text: racedText(worker, racers, results) });
 		}, plan);
 	}
 
@@ -1200,6 +1219,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 
 	return {
 		judge,
+		personsQuestion,
 		command: (caller, request) => request.command === "status" ? act(caller, request) : turn(caller.repository, () => act(caller, request)),
 		present: (caller, ids) => forgetReceived(caller, ids).catch(() => {
 			// The next beat looks again.

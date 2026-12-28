@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BADGE_REQUEST, OPEN_CACHE, OPEN_REQUEST, PUSH_TTL, badgeStep, noticeFor, pushStep, sessionOf, tapStep, withSession } from "../src/phone/push-notice";
+import { BADGE_REQUEST, OPEN_CACHE, OPEN_REQUEST, PUSH_TTL, badgeStep, noticeFor, pushStep, sessionOf, tapStep, tappedSession, withSession } from "../src/phone/push-notice";
 import type { PhonePushPayload } from "../src/shared/phone/push";
 
 const payload = (change: Partial<PhonePushPayload> = {}): string => JSON.stringify({ v: 1, title: "Claude Code", body: "needs you in timber", session: "s1", ...change });
@@ -132,4 +132,13 @@ describe("the icon's badge from a push (issue 828)", () => {
 		expect(badgeStep(counted(4, T - HOUR - 1), T)).toEqual({ kind: "set", count: 4, at: T - HOUR - 1 });
 		expect(badgeStep(counted(0, T - 5 * HOUR), T)).toEqual({ kind: "set", count: 0, at: T - 5 * HOUR });
 	});
+});
+
+test("a crew notice's tap opens the orchestrator's session, and is taken back by its own id (issue 1514)", () => {
+	const notice = noticeFor(payload({ session: "crew:1", open: "orch" }));
+	expect(notice.options.data).toEqual({ session: "crew:1", open: "orch" });
+	expect(tappedSession(notice.options.data)).toBe("orch");
+	expect(sessionOf(notice.options.data)).toBe("crew:1");
+	expect(tappedSession({ session: "s1" })).toBe("s1");
+	expect(tappedSession(null)).toBeNull();
 });

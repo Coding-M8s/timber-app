@@ -55,6 +55,11 @@ export interface PhonePushPayload {
 	 */
 	kind?: "bell";
 	/**
+	 * The session a tap opens where it is not `session`, as for a crew notice
+	 * (issue 1514), whose `session` is the notice's own id and opens nothing.
+	 */
+	open?: string;
+	/**
 	 * Set on a push that takes a notification back (issue 827): the worker closes the notifications of `session` and
 	 * shows none. `title` and `body` are plain words for a worker that shows it anyway.
 	 */

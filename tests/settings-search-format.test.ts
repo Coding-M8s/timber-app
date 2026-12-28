@@ -136,6 +136,10 @@ describe("the Settings search", () => {
 	});
 });
 
+test("finds the workers' notifications switch (issue 1514)", () => {
+	expect(settingsSearch("mute workers")!.map(result => result.label)).toContain("Mute workers' notifications");
+});
+
 describe("the search's marks", () => {
 	test("merge where words overlap or touch, and find a word more than once", () => {
 		expect(wordMarks("Show or hide the files", ["hide", "id"])).toEqual([[8, 12]]);

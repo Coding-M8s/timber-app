@@ -4343,6 +4343,15 @@ app has to be running: nothing is pushed while it is closed.
   push is titled "<session name> rang its bell" and says "In <folder>:
   Terminal bell", with no terminal output. Output read again from what a kept
   session held, and a session taken over from the session host, never ring.
+- **A crew run (issue 1514).** A second runner of the same kind
+  (`createCrewAlertRunner`, `src/shared/crew-notices.ts`) mutes the same
+  workers as the desktop's, by its own Settings, Notifications switch, and
+  pushes what waits on you by "Notify phones when an agent needs you". Such a
+  push's `session` is the notice's own id, which takes it back, and `open` is
+  the session a tap opens: the repository's orchestrator, or the shell it
+  left. `held` in `readPush` is null until the desktop has looked at the run,
+  so a phone that connects just after launch closes nothing. A muted worker's
+  bell still pushes, on the bell's own switch.
 - **Even with the desktop in front.** The desktop does not notify for a
   worktree its window shows while the window has focus. Phones are pushed
   anyway, since a desktop left focused may have nobody at it.

@@ -51,6 +51,9 @@ export function readRaceAttempt(value: unknown): RaceAttempt | null {
 /** Whether a worker is an attempt of a race nobody has picked in yet. */
 export const isRacing = ({ attempt }: { attempt?: RaceAttempt | undefined }): boolean => attempt !== undefined && attempt.kept !== true;
 
+/** Whether every attempt given has nothing more to do by itself. */
+export const allStopped = (racers: readonly { attempt?: RaceAttempt | undefined }[]): boolean => racers.every(racer => racer.attempt?.stopped === true);
+
 /** An attempt whose agent has nothing more to do by itself. */
 export const stoppedAttempt = (attempt: RaceAttempt): RaceAttempt => ({ ...attempt, stopped: true });
 

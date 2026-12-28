@@ -189,7 +189,7 @@ import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
 import type { DispatchQueueChange } from "../../shared/dispatch-queue";
-import { boardShown, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
+import { boardShown, coverOf, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -1883,6 +1883,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree,
 	} = terminalSessions;
 
+	/** The repository's Orchestration board, from its sidebar row or a click on a crew notification. */
+	function openOrchestration(repository: string): void {
+		if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
+		if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
+		void orchestration.readDispatches(repository);
+		// What the waiting issues wait for may have changed since. Nobody asked for it, so a failure says nothing.
+		void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
+	}
+
 	function attend(): void {
 		if (!attending) return;
 		const found = selectedWorktree(state);
@@ -1894,6 +1903,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			// The main process keeps the shown chip of each worktree from these, for the save at quit. Only once a chip was
 			// chosen there: until then the first one shows by default, and the saved choice still opening must not lose to it.
 			session: selected && Object.hasOwn(state.shownSessions, selected.worktree.id) ? shownSession(state, selected.worktree.id)?.id ?? null : null,
+			cover: coverOf(onScreen(state)),
 			...busyWorktrees(state, shown),
 		};
 		attended.update(next);
@@ -5482,6 +5492,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onSavedSessionsHandedOver(savedSessionsHandedOver),
 				engine.onShowSession(id => revealSession(id)),
+				engine.onShowOrchestration(repository => openOrchestration(repository)),
 				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
 				// What a Slack bot did goes in its log: who called it or was refused, and its replies. Never a message's text.
 				engine.onSlackActivity(activity => botWork.note(activity.repository, activity.bot, describeSlackActivity(activity))),
@@ -5631,13 +5642,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.main?.kind !== "board" || state.main.repository !== repository) update({ main: { kind: "board", repository } });
 			void issueBoard.refreshBoard(repository);
 		},
-		openOrchestration(repository) {
-			if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
-			if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
-			void orchestration.readDispatches(repository);
-			// What the waiting issues wait for may have changed since. Nobody asked for it, so a failure says nothing.
-			void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
-		},
+		openOrchestration,
 		...orchestration.actions,
 		runOrchestrator,
 		readScorecard,

@@ -499,3 +499,85 @@ describe("whether an alert held back may still go out (issue 1342)", () => {
 		expect(alerts.standing("nobody")("show", away, all)).toBe(false);
 	});
 });
+
+describe("muted workers (issue 1514)", () => {
+	const muted = () => {
+		let leads = true;
+		let on = true;
+		const alerts = createStatusAlerts(0, {
+			mutes: (each, state) => on && leads && each.id !== "mine" && (state === "done" || state === "crashed"),
+			leads: () => !on || leads,
+		});
+		for (const id of ["s", "two", "mine"]) alerts.changed(change({ status: status("working") }, id), away, all, 0);
+		return { alerts, stop: () => void (leads = false), lead: () => void (leads = true), off: () => void (on = false) };
+	};
+	const doneOf = (id: string) => change({ status: status("done") }, id);
+	const summary = (title: string): AlertAction => ({ kind: "show", notice: { session: `crew-muted:${TIMBER}`, title, body: "In timber: the orchestrator no longer runs." }, sound: null });
+	const sounds: AlertSettings = { ...all, sounds: { ...defaultStateSounds(), done: { kind: "bundled", name: "ping" } } };
+
+	test("Done and crashed show and play nothing; Needs you, Error, and another session's Done still tell", () => {
+		const { alerts } = muted();
+		expect(alerts.changed(doneOf("s"), away, sounds, 0)).toEqual([]);
+		expect(alerts.changed(change({ state: { kind: "exited", exitCode: 1, signal: null } }, "two"), away, all, 0)).toEqual([]);
+		expect(alerts.changed(doneOf("mine"), away, all, 0)).toHaveLength(1);
+		expect(alerts.changed(change({ status: status("blocked") }, "s"), away, all, 0)).toHaveLength(1);
+		expect(alerts.changed(change({ status: status("error") }, "s"), away, all, 0)).toHaveLength(1);
+		// A muted move takes back the notification it replaces.
+		expect(alerts.changed(doneOf("s"), away, all, 0)).toEqual([withdraw("s")]);
+	});
+
+	test("once the orchestrator stops, one summary covers what was muted and not seen, and goes once all of it was", () => {
+		const { alerts, stop } = muted();
+		alerts.changed(doneOf("s"), away, all, 0);
+		alerts.changed(doneOf("two"), away, all, 0);
+		stop();
+		expect(alerts.review(away, all, 0)).toEqual([summary("2 workers stopped while muted")]);
+		expect(alerts.held()).toContain(`crew-muted:${TIMBER}`);
+		expect(alerts.review(away, all, 0)).toEqual([]);
+		expect(alerts.seen("s")).toEqual([]);
+		expect(alerts.seen("two")).toEqual([withdraw(`crew-muted:${TIMBER}`)]);
+		expect(alerts.held()).toEqual([]);
+	});
+
+	test("no summary for one seen, moved on, or on screen, and it goes when an orchestrator leads again", () => {
+		const moved = muted();
+		moved.alerts.changed(doneOf("s"), away, all, 0);
+		moved.alerts.changed(change({ status: status("working") }, "s"), away, all, 0);
+		moved.alerts.changed(doneOf("two"), away, all, 0);
+		moved.alerts.seen("two");
+		moved.stop();
+		expect(moved.alerts.review(away, all, 0)).toEqual([]);
+
+		const shown = muted();
+		shown.alerts.changed(doneOf("s"), away, all, 0);
+		shown.stop();
+		expect(shown.alerts.review(here, all, 0)).toEqual([]);
+
+		const again = muted();
+		again.alerts.changed(doneOf("s"), away, all, 0);
+		again.stop();
+		expect(again.alerts.review(away, all, 0)).toEqual([summary("1 worker stopped while muted")]);
+		again.lead();
+		expect(again.alerts.review(away, all, 0)).toEqual([withdraw(`crew-muted:${TIMBER}`)]);
+	});
+
+	test("turning muting off tells nothing after the fact", () => {
+		const { alerts, off } = muted();
+		alerts.changed(doneOf("s"), away, all, 0);
+		off();
+		expect(alerts.review(away, all, 0)).toEqual([]);
+	});
+});
+
+describe("a board over the worktree (issue 1514)", () => {
+	const board = { ...here, cover: { kind: "orchestration" as const, repository: TIMBER } };
+	const orchestrator = session({ orchestrator: true, path: TIMBER });
+
+	test("a covered worktree is not on screen, and the orchestrator is while its board is", () => {
+		expect(shownInFocusedWindow(session(), board)).toBe(false);
+		expect(shownInFocusedWindow(session(), { ...here, cover: { kind: "board", repository: TIMBER } })).toBe(false);
+		expect(shownInFocusedWindow(orchestrator, board)).toBe(true);
+		expect(shownInFocusedWindow(orchestrator, { ...board, focused: false })).toBe(false);
+		expect(shownInFocusedWindow(orchestrator, { ...board, cover: { kind: "orchestration", repository: "/other" } })).toBe(false);
+	});
+});

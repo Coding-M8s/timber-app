@@ -12,17 +12,18 @@ export interface NotificationsDraft {
 	statusNotifications: boolean;
 	notifyStates: readonly AlertState[];
 	sounds: StateSounds;
+	muteWorkerNotifications: boolean;
 }
 
 export function notificationsDraftOf(preferences: Preferences): NotificationsDraft {
-	const { statusNotifications, notifyStates, sounds } = preferences;
-	return { statusNotifications, notifyStates, sounds };
+	const { statusNotifications, notifyStates, sounds, muteWorkerNotifications } = preferences;
+	return { statusNotifications, notifyStates, sounds, muteWorkerNotifications };
 }
 
 export function sameNotificationsDraft(one: NotificationsDraft, other: NotificationsDraft): boolean {
 	const sameStates = (left: readonly AlertState[], right: readonly AlertState[]) => left.length === right.length && left.every(state => right.includes(state));
 	return one.statusNotifications === other.statusNotifications && sameStates(one.notifyStates, other.notifyStates)
-		&& sameStateSounds(one.sounds, other.sounds);
+		&& sameStateSounds(one.sounds, other.sounds) && one.muteWorkerNotifications === other.muteWorkerNotifications;
 }
 
 /** The sounds with one status's sound changed, or turned off with null. */

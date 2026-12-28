@@ -419,7 +419,7 @@ function bunEngineBy(by: By): EngineFactory {
 			checkLog: async () => null,
 			readAgain: () => {},
 			tellStuck: () => {},
-			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {} },
+			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {}, crew: () => {} },
 		});
 		crewHeard = orchestration.crew;
 		// The window reads no plan limits here, so there are none to show a phone yet. The reader is the real one over no saved agent, so nothing is run and no vendor is asked.

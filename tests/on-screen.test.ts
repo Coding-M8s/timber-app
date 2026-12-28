@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ArenaAttempt, ArenaList } from "../src/shared/arenas";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
-import { type OnScreen, type OnScreenState, boardShown, onScreen, reviewShown, sessionShown, workspaceShown, worktreeShown } from "../src/mainview/on-screen";
+import { type OnScreen, type OnScreenState, boardShown, coverOf, onScreen, reviewShown, sessionShown, workspaceShown, worktreeShown } from "../src/mainview/on-screen";
 import { type DiffTab, type FileView, type ReviewTab, type SavedChip, initialState } from "../src/mainview/store/state";
 
 /**
@@ -131,4 +131,11 @@ describe("reviewShown", () => {
 		expect(reviewShown(withReview({ reviewTabs: {} }))).toBeNull();
 		expect(reviewShown(withReview({ reviewTabs: { [W]: reviewTab(null) } }))).toBeNull();
 	});
+});
+
+test("what covers the worktree is a board or a dashboard, by its repository (issue 1514)", () => {
+	expect(coverOf({ kind: "orchestration", repository: REPO })).toEqual({ kind: "orchestration", repository: REPO });
+	expect(coverOf({ kind: "arena", repository: REPO, arena: "demo" })).toEqual({ kind: "arena", repository: REPO });
+	expect(coverOf({ kind: "board", repository: REPO })).toEqual({ kind: "board", repository: REPO });
+	expect(coverOf({ kind: "worktree", worktree: W, tab: "workspace" })).toBeNull();
 });

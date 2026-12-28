@@ -6620,7 +6620,7 @@ this is.
 
 - **Each outside event once.** The app and the mock call one method for each
   event they have (only the app has a launch):
-  `terminalChanged`, `turn` (an agent's turn started or ended),
+  `questionsChanged`, `terminalChanged`, `turn` (an agent's turn started or ended),
   `readPullRequests` (the one read that tells the runners), `preferencesSaved`,
   `launched` (the kept sessions were taken over), `placesFreed`, `fetched`,
   `listed`, `repositoryRemoved`, and `crew` (what the crew folders hear and
@@ -6648,6 +6648,11 @@ this is.
   its next listing, as no timer waits for it any more. Switches and messages
   under way stay until they end. Dispatch forgets a removed repository itself,
   and the orchestrator's plan and the scorecard do not yet.
+- **The crew watch** (issue 1514). `src/shared/crew-watch.ts` looks again
+  after each of these events and runner tells, says which alerts are muted,
+  and hands every waiting thing of every repository to `tell.crew`. It tells
+  none before the kept sessions are known, or while another copy has the
+  queue, and the phones close no notification until it has looked.
 - **May this copy act.** `copyChecks` answers it from five facts (`CopyFacts`):
   whether the sessions are known, the app is quitting, another window took
   them, another copy owns them now, or one did when this copy opened.
@@ -15197,6 +15202,47 @@ See [docs/phone.md](phone.md#issue-1163-answering-an-agents-question).
   Nothing is told for the worktree that is selected in a window that shows
   and has the focus, as `attend` last said; while Timber is not ready the
   window names no selected worktree, so then nothing counts as on screen.
+  `attend` also names what covers the selected worktree (`cover`: an issues
+  board, an Orchestration board, or an arena's dashboard; issue 1514). A
+  covered worktree is not on screen, and its session counts as coming
+  forward only once the cover goes. The orchestrator counts as on screen
+  while its repository's Orchestration board does. Refresh, the chip saved at
+  quit, and idle sleep still go by the selected worktree alone.
+  - *Muted workers* (issue 1514). While `muteWorkerNotifications` (on by
+    default) and Orchestration are on and a repository's orchestrator leads,
+    or is being switched for another, the agents in a worktree of a task it
+    handed out, or of a worker added to its plan, say nothing for Done or
+    crashed, sound included (`Muting`, `src/shared/crew-watch.ts`). Never a
+    reviewer or a plain terminal; a shell that a crashed agent left is muted
+    for the crash alone. A second agent you open in such a worktree is muted
+    too. Once no orchestrator leads, one notification per repository
+    (`crew-muted:<repository>`) counts what was muted and is still not seen,
+    and goes once all of it was, or an orchestrator leads again. Turning the
+    setting off sends nothing for what was muted. The session host, which
+    runs alerts while the app is closed, knows no workers and mutes nothing.
+  - *Crew notices* (issue 1514). What waits on you in a crew run is told
+    once each, on the main switch, the Needs you checkbox, and the Needs you
+    sound (`src/shared/crew-notices.ts`): a proposed plan whose session still
+    runs, a task outside the plan, a request to add, an orchestrator's
+    message until Send is pressed, a crew question that is yours, a race
+    whose every racer stopped, and a handed out worker stopped for 5 minutes
+    with no pull request. None while the repository's board is on screen. One
+    is withdrawn once its thing is answered or gone. A click opens the
+    repository's Orchestration board (`showOrchestration`). What still waits
+    after a restart is told once more.
+    - A question is yours when you alone may answer it, the orchestrator may
+      not or passed it on, it is a racer's or the orchestrator's own. Else it
+      is yours once no orchestrator has been at work for 10 seconds, the time
+      an orchestrator that waits in the background takes to wake to it. One
+      being switched counts as on its way. Once told, it stays until answered.
+    - A stopped worker is one whose agents are Done or Idle with no
+      background task running, or ended, or asleep after that. Not one you
+      have seen, one with a message waiting for it, or one with an open
+      question. The app reads the pull requests itself where none was read
+      since the stop, at most once in 5 minutes for a repository, so a hidden
+      window does not keep it quiet, and tells nothing where they cannot be
+      looked up. Outside GitHub and Bitbucket it asks once. An agent
+      that reports no status never counts as stopped.
   - *Settings.* `statusNotifications` (on by default) is the main switch for
     notifications, `notifyStates` the states that notify (all four by
     default), and `sounds` the sound each state plays: one that comes with

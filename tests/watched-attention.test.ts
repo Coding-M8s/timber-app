@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createWatching } from "../src/bun/watching";
 import { createMockEngine } from "../src/mainview/engine/mock";
-import { type Attention, openedSession, sameAttention, watchedAttention } from "../src/shared/attention";
+import { type Attention, attentionKey, openedSession, sameAttention, watchedAttention } from "../src/shared/attention";
 
 describe("what the background refresh goes by (issue 452)", () => {
 	const selected = { repository: "/work/sample", worktree: "/work/sample", id: "id:/work/sample" };
@@ -79,4 +79,12 @@ describe("the session the desktop just showed (issue 827)", () => {
 		expect(openedSession({ ...shown, session: null }, { ...shown, visible: false })).toBeNull();
 		expect(openedSession(shown, { ...shown, session: null })).toBeNull();
 	});
+});
+
+test("a session under a board comes forward only once the board closes (issue 1514)", () => {
+	const shown = { visible: true, focused: true, selected: null, session: "s" };
+	const covered = { ...shown, cover: { kind: "orchestration" as const, repository: "/work/timber" } };
+	expect(openedSession({ ...shown, focused: false }, covered)).toBeNull();
+	expect(openedSession(covered, shown)).toBe("s");
+	expect(attentionKey(covered)).not.toBe(attentionKey(shown));
 });

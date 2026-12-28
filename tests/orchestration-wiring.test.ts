@@ -56,7 +56,7 @@ function machine(overrides: Partial<OrchestrationMachine> = {}, told: string[] =
 		reportsSaved: async () => {},
 		newId: () => "f1",
 		copy: SOUND,
-		tell: { dispatches: tell("dispatches"), followUps: tell("follow-ups"), workerLimits: tell("limits"), reviewLoops: tell("reviews"), crewPlan: tell("plan"), orchestratorSwitch: tell("switch") },
+		tell: { dispatches: tell("dispatches"), followUps: tell("follow-ups"), workerLimits: tell("limits"), reviewLoops: tell("reviews"), crewPlan: tell("plan"), orchestratorSwitch: tell("switch"), crew: () => {} },
 		...overrides,
 	} as unknown as OrchestrationMachine;
 	return { facts, preferences, kept: () => kept, keep: (next: Partial<SavedDispatches>) => void (kept = { ...kept, ...next }) };

@@ -68,6 +68,8 @@ export interface OrchestratorSwitchRunner {
 	lookAll(): void;
 	/** The repository was removed. */
 	forget(repository: string): void;
+	/** Whether a switch of the repository's orchestrator is under way. */
+	switching(repository: string): boolean;
 }
 
 const DONE: OrchestratorChangeAnswer = { outcome: "done" };
@@ -373,6 +375,7 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 				return answer;
 			});
 		},
+		switching: repository => takeovers.to(repository) !== undefined,
 		look,
 		lookAll: () => cycle.lookAll(look),
 		forget: cycle.forget,

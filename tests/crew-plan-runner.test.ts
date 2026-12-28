@@ -901,6 +901,36 @@ describe("a worker's question (issue 1242)", () => {
 		expect(await judged()).toEqual({});
 	});
 
+	test("waits on the person when only they may answer it, or once no orchestrator is at work on it (issue 1514)", async () => {
+		const { one, first } = await asked();
+		const whose = (each = first) => one.crew.personsQuestion(each);
+		const orchestrator = (state: string | null) => {
+			const rest = one.dispatch.sessions.filter(session => session.id !== "orchestrator");
+			one.dispatch.sessions.splice(0, Infinity, ...rest, { id: "orchestrator", path: REPOSITORY, repository: REPOSITORY, kind: "agent", state: { kind: "running" }, status: state === null ? null : { state }, children: [] } as unknown as TerminalSession);
+		};
+		orchestrator("working");
+		expect(await whose()).toBeNull();
+		orchestrator("done");
+		expect(await whose()).toBe("unled");
+		one.asking.runs = false;
+		expect(await whose()).toBe("unled");
+		one.asking.runs = true;
+		orchestrator("working");
+
+		// The orchestrator's own, and one from outside the plan.
+		expect(await whose(question(3, REPOSITORY))).toBe("now");
+		expect(await whose(question(4, "/w/elsewhere"))).toBe("now");
+		one.asking.answerers = "person";
+		expect(await whose()).toBe("now");
+		one.asking.answerers = "both";
+		await one.crew.pause({ repository: REPOSITORY, paused: true });
+		expect(await whose()).toBe("now");
+		await one.crew.pause({ repository: REPOSITORY, paused: false });
+		expect(await whose()).toBeNull();
+		await answer(one, first.id, "ASK THE PERSON").run();
+		expect(await whose()).toBe("now");
+	});
+
 	test("is refused to the orchestrator for each thing that leaves it to the person", async () => {
 		const { one, first } = await asked();
 		const reason = async (more: { worker?: string; text?: string } = {}) => (await answer(one, first.id, more.text, more.worker).run())!.reason;

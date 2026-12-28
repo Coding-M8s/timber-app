@@ -1665,6 +1665,12 @@ change them here first when they change.
   "1 needs you, 2 working", Needs you first, so "1 done" drops out once
   seen; an agent with a task that needs you counts as needing you, seen or
   not. An expanded one adds nothing.
+- While a repository's orchestrator runs, the workers it hands out say
+  nothing when done or crashed, and you are told instead of what waits on you
+  in the run: a plan, a request, a message to send, a question that is yours,
+  a race to pick, or a worker stopped with no pull request (issue 1514). A
+  click opens the Orchestration board. A worktree under a board or an arena's
+  dashboard does not count as on screen.
 - When an agent needs you, is done, reports an error, or crashes in a
   worktree that is not on screen, a desktop notification says so; clicking
   it shows that session. Never for the worktree on screen in a focused
@@ -5867,9 +5873,12 @@ plan, has a "Race" box.
   its field, in place of its hint (`FieldNote`, as in Terminal and Editor), and holds Save as before, also while
   the switch is off; turning the switch on again lets it be corrected.
   Its description is one sentence.
-  Settings, Notifications (issue 598) has two groups: "Desktop
+  Settings, Notifications (issue 598) has three groups: "Desktop
   notifications" (Show desktop notifications, a switch, with a two-sentence
-  hint) and "Per state", whose line holds the sound rules ("Each state has
+  hint), "Orchestration" (issue 1514: Mute workers' notifications, a switch,
+  on by default, whose hint says what it mutes and what still notifies; it is
+  not disabled with desktop notifications, since phones go by it too), and
+  "Per state", whose line holds the sound rules ("Each state has
   its own sound, none until you choose one. One sound plays at a time, for
   at most 4 seconds. Your own file can be WAV, Ogg, FLAC, MP3, or AIFF."),
   then the grid of states, each with its Notify box and its sound, and
