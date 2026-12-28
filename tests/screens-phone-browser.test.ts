@@ -28,5 +28,17 @@ describeScreens("the phone page's main screens", () => {
 		await phone.tap(`[data-screen=worktree] [data-session]`);
 		await phone.until(`document.querySelector("[data-screen=terminal] .xterm-rows")?.textContent.trim().length > 0`, "the terminal showed its text");
 		await expectScreen(phone, "phone-terminal");
+
+		// The rows down to the cursor's, painted again on their own as late output paints them: the same screen (issue 1478).
+		const paintRows = (color: string) => phone.evaluate(`new Promise(done => {
+			const rows = [...document.querySelector(".xterm-rows").children];
+			const cursor = rows.findIndex(each => each.querySelector(".xterm-cursor"));
+			if (cursor < 0) throw new Error("No row has the cursor, so none would be painted again.");
+			for (const row of rows.slice(0, cursor + 1)) row.style.background = "${color}";
+			requestAnimationFrame(() => requestAnimationFrame(() => done()));
+		})`);
+		await paintRows("red");
+		await paintRows("");
+		await expectScreen(phone, "phone-terminal");
 	});
 });

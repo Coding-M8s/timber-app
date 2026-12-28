@@ -476,8 +476,10 @@ and transitions are off; the caret is hidden; and the time zone (UTC),
 language (en-US), and `prefers-color-scheme` (light) are fixed. The desktop
 images are dark all the same, since the default theme is a fixed dark one;
 the phone's follow the system, so they are light. Timers and
-`performance.now()` keep running. Chrome hides scrollbars and draws text
-without hinting or colored edges. Before a screen is taken, the test waits for
+`performance.now()` keep running. Chrome hides scrollbars, draws text
+without hinting or colored edges, and repaints a changed tile whole:
+repainting only the changed strip can alter a few pixels of a rounded edge that
+the strip crosses. Before a screen is taken, the test waits for
 the fonts, the images, and two frames, and the screen is the first of two
 screenshots in a row, a tenth of a second apart, that are the same. A part the app does not draw itself
 and that differs by machine is covered with one gray: the desktop terminal,

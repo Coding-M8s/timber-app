@@ -730,27 +730,37 @@ function shareBrowser(): SharedBrowser {
 }
 
 /** How long a page that is closing gets to hang up: one that is frozen or showing a dialog answers nothing. */
-const HANG_UP_WAIT = 1000;
+export const HANG_UP_WAIT = 1000;
+
+/**
+ * The page's side of `hangUp`, run before any of the page's own script: keeps
+ * every WebSocket the page makes in `window.timberTestSockets`. A Proxy, so
+ * `WebSocket` keeps its prototype and constants, and a script can still
+ * subclass it or patch `send`.
+ */
+const KEEP_SOCKETS = `window.timberTestSockets = [];
+	window.WebSocket = new Proxy(window.WebSocket, {
+		construct(target, args, newTarget) {
+			const socket = Reflect.construct(target, args, newTarget);
+			window.timberTestSockets.push(socket);
+			return socket;
+		},
+	});`;
 
 /**
  * Close the page's WebSockets and wait until the other side has answered, so a
  * server in the test has heard of it when the page's `close` returns, as it had
  * when closing a page ended its Chrome. A context dropped with a socket open is
- * heard of some milliseconds later, after the test has gone on.
+ * heard of some milliseconds later, after the test has gone on. These are the
+ * sockets of the document the tab shows now: leaving one for another, as a
+ * reload does, closes its sockets.
  */
-async function hangUp(send: Send): Promise<void> {
-	const { result } = await send<{ result: { objectId: string } }>("Runtime.evaluate", { expression: "WebSocket.prototype" });
-	const { objects } = await send<{ objects: { objectId: string } }>("Runtime.queryObjects", { prototypeObjectId: result.objectId });
-	await send("Runtime.callFunctionOn", {
-		objectId: objects.objectId,
-		awaitPromise: true,
-		functionDeclaration: `function () {
-			return Promise.all(this.filter(socket => socket.readyState !== WebSocket.CLOSED).map(socket => new Promise(done => {
-				socket.addEventListener("close", done);
-				socket.close();
-			})));
-		}`,
-	});
+async function hangUp(evaluate: Tab["evaluate"]): Promise<void> {
+	// A blank tab, or one whose page did not load, has kept none.
+	await evaluate(`Promise.all((window.timberTestSockets ?? []).filter(socket => socket.readyState !== socket.CLOSED).map(socket => new Promise(done => {
+		socket.addEventListener("close", () => done());
+		socket.close();
+	})))`);
 }
 
 /**
@@ -773,7 +783,7 @@ async function openSharedTab(again = true): Promise<StartedBrowser> {
 			let closed: Promise<void> | undefined;
 			const end = async () => {
 				// Fails when Chrome is gone, and its sockets with it.
-				await Promise.race([hangUp(tab.send).catch(() => {}), Bun.sleep(HANG_UP_WAIT)]);
+				await Promise.race([hangUp(tab.evaluate).catch(() => {}), Bun.sleep(HANG_UP_WAIT)]);
 				tab.disconnect();
 				await dispose();
 			};
@@ -961,6 +971,7 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 				window.sentFrames = [];
 				const realSend = WebSocket.prototype.send;
 				WebSocket.prototype.send = function (data) { window.sentFrames.push(String(data)); return realSend.call(this, data); };
+				${KEEP_SOCKETS}
 				${TAP_GUARD}`,
 		});
 		// Script that runs before the page's own, when a test needs to watch what the page does (a WebSocket, say).
