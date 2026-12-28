@@ -1,6 +1,6 @@
 import { type AgentRuleChoices, ruleInForce, whyAgentMayNot } from "./agent-rules";
 import { entered, recordOf, withRecord } from "./check-return";
-import { type CheckReturnParts, createCheckReturns } from "./check-return-runner";
+import { type CheckReturnParts, checkMemory, createCheckReturns } from "./check-return-runner";
 import { crewRefusalFile, crewReplyFile } from "./crew";
 import { PAUSED, noCrewPlan, withCrewReply } from "./crew-plan";
 import { whyOutsidePlan } from "./crew-outside-plan";
@@ -14,7 +14,7 @@ import {
 import { followUpsOf, isBeforeReset, queueFollowUp, removeOneFirst, withHold, withNotSent, withoutFollowUps, withoutResetWaits, withReleased, withSending, withWords } from "./follow-up-queue";
 import type { Repository } from "./model";
 import { loopOf, withReviewMessageRemoved } from "./review-loop";
-import { createTurns } from "./turns";
+import { createRunnerCycle } from "./runner-cycle";
 
 /**
  * The follow-ups that wait for each worker, and when each is typed (issue
@@ -93,7 +93,9 @@ export interface FollowUpRunner {
 	/** A read of the repository's pull requests was taken (issue 1246). */
 	checksRead(repository: string): Promise<void>;
 	/** A worker's agent ended a turn, or was found ready. */
-	ready(worktree: string): void;
+	ready(repository: string, worktree: string): void;
+	/** The repository was removed. */
+	forget(repository: string): void;
 }
 
 /**
@@ -178,14 +180,19 @@ export async function pressedIn<Answer>({ parts, turn, repository, refused, appl
 }
 
 export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
-	const turn = createTurns();
 	/** The ones being typed by this run. Saved as being typed and not here, one was cut short by a quit. */
 	const inFlight = new Set<string>();
-	/** The ones that went and could not be taken out of the file: never typed again. */
+	/** The ones that went and could not be taken out of the file: never typed again, also once their repository is added again. */
 	const gone = new Set<string>();
-	/** The workers no place was free for, when last tried. */
-	const noPlace = new Set<string>();
-	const told = new Map<string, string>();
+	/** `noPlace` has the workers no place was free for, when last tried. */
+	const cycle = createRunnerCycle({
+		parts,
+		view: viewsOf,
+		empty: repository => ({ repository, followUps: [], checks: [] }),
+		keep: () => ({ noPlace: new Set<string>(), checks: checkMemory() }),
+		discard: ({ checks }) => checks.discard(),
+	});
+	const { turn } = cycle;
 
 	const now = () => parts.clock?.now() ?? Date.now();
 	/** Whether it still waits for a plan limit to reset. */
@@ -295,10 +302,10 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	async function typeIn(repository: string, entry: FollowUp, session: FollowUpSession, enter: boolean): Promise<void> {
 		const claim = enter ? await parts.dispatch.sendBack(repository, entry.worktree) : { undo: async () => {} };
 		if (claim === null) {
-			noPlace.add(entry.worktree);
+			cycle.kept(repository).noPlace.add(entry.worktree);
 			return;
 		}
-		noPlace.delete(entry.worktree);
+		cycle.kept(repository).noPlace.delete(entry.worktree);
 		try {
 			await change(repository, saved => withSending(saved, entry.id, targetOf(session)));
 		} catch (error) {
@@ -352,7 +359,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		const followUps = judged.map(([entry, at]): FollowUpView => {
 			const { id, worktree, from, text, held } = entry;
 			const sending = inFlight.has(id);
-			const waits = "type" in at ? { reason: noPlace.has(worktree) ? FOLLOW_UP_WAITS.place : FOLLOW_UP_WAITS.sending, send: null } : at;
+			const waits = "type" in at ? { reason: cycle.kept(repository).noPlace.has(worktree) ? FOLLOW_UP_WAITS.place : FOLLOW_UP_WAITS.sending, send: null } : at;
 			const reason = stopped !== null && !sending ? stopped : waits.reason;
 			return { id, worktree, from, text, reason, send: stopped === null ? waits.send : null, held: held === true, sending, ...(early(entry) ? { notBefore: entry.notBefore } : {}) };
 		});
@@ -360,25 +367,16 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		return { repository, followUps, checks: cards };
 	}
 
-	async function tell(repository: string): Promise<void> {
-		if (!await parts.includes(repository)) return;
-		const list = await viewsOf(repository);
-		const text = JSON.stringify(list);
-		if (text === (told.get(repository) ?? JSON.stringify({ repository, followUps: [], checks: [] }))) return;
-		told.set(repository, text);
-		parts.tell(list);
-	}
-
 	/** Type what can go, then tell. */
 	async function lookNow(repository: string, press: Press | null = null): Promise<void> {
 		// What could not be read or saved is tried again at the next change.
 		await deliver(repository, press).catch(() => {});
-		await tell(repository).catch(() => {});
+		await cycle.tell(repository).catch(() => {});
 	}
 
 	async function look(repository: string): Promise<void> {
 		const waiting = followUpsOf(await parts.saved.read(repository));
-		if (waiting.length === 0 && !told.has(repository) && !checks.hasRead(repository)) return;
+		if (waiting.length === 0 && !cycle.told(repository) && !checks.hasRead(repository)) return;
 		await turn(repository, () => lookNow(repository));
 		// An agent that started since the last read is sent what fails. Not awaited: the logs may take seconds.
 		if (checks.hasRead(repository)) void checks.again(repository).catch(() => {});
@@ -409,6 +407,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 
 	const checks = createCheckReturns({
 		parts,
+		memory: repository => cycle.kept(repository).checks,
 		read: repository => parts.saved.read(repository),
 		change,
 		includes: parts.includes,
@@ -512,8 +511,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		look,
 		checksRead: checks.heard,
 		ready: checks.ready,
-		lookAll() {
-			void parts.repositories().then(all => Promise.all(all.map(look))).catch(() => {});
-		},
+		lookAll: () => cycle.lookAll(look),
+		forget: cycle.forget,
 	};
 }

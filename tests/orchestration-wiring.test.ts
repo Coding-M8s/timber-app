@@ -220,7 +220,32 @@ describe("who hears each outside event, in order", () => {
 		orchestration.fetched(REPOSITORY);
 		orchestration.listed([], [WORKTREE]);
 		orchestration.repositoryRemoved(REPOSITORY);
-		expect(asked).toEqual(["dispatch.resume", "dispatch.fetched", "dispatch.workersChanged", "dispatch.listed", "dispatch.forget"]);
+		expect(asked).toEqual(["dispatch.resume", "dispatch.fetched", "dispatch.workersChanged", "dispatch.listed", "dispatch.forget", "followUps.forget", "limits.forget", "switches.forget", "reviews.forget"]);
+	});
+
+	test("a repository added again is looked at when it is next listed, once (issue 1407)", async () => {
+		let listedNow = false;
+		const { orchestration, asked } = noted({ includes: async () => listedNow });
+		orchestration.repositoryRemoved(REPOSITORY);
+		asked.splice(0);
+		// A listing from before the removal may still come in.
+		orchestration.listed([LISTED]);
+		await settle();
+		expect(asked.splice(0)).toEqual(["dispatch.listed"]);
+		listedNow = true;
+		orchestration.listed([LISTED]);
+		await settle();
+		expect(asked.splice(0)).toEqual(["dispatch.listed", "followUps.look", "limits.look", "switches.look", "reviews.look"]);
+		orchestration.listed([LISTED]);
+		await settle();
+		expect(asked).toEqual(["dispatch.listed"]);
+	});
+
+	test("a removed repository's reports are forgotten (issue 1407)", () => {
+		const { orchestration, built } = noted();
+		orchestration.crew.report({ repository: REPOSITORY, path: WORKTREE } as never, "Done.");
+		orchestration.repositoryRemoved(REPOSITORY);
+		expect(built["plans"]!["reportOf"]!(WORKTREE as never)).toBeUndefined();
 	});
 
 	test("a report is kept for a worker added later, until a listing no longer has its worktree (issue 1341)", () => {

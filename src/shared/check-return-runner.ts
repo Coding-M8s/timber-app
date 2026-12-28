@@ -69,6 +69,8 @@ export interface CheckReturnHost {
 	writtenTo(sessions: readonly FollowUpSession[], shown: string | null): FollowUpTarget | undefined;
 	/** One change at a time per repository. */
 	turn<Value>(repository: string, run: () => Promise<Value>): Promise<Value>;
+	/** What is held of a repository, dropped with it. */
+	memory(repository: string): CheckMemory;
 	/** Type what can go, then tell. `pressed` is the id of a message the person asked for just now. */
 	lookNow(repository: string, pressed?: string): Promise<void>;
 }
@@ -87,18 +89,35 @@ const waitingFor = (saved: SavedDispatches, worktree: string) => followUpsOf(sav
 /** One whose text may be in the agent's input already, which is never dropped. */
 const mayBeTyped = (entry: FollowUp) => entry.problem !== undefined || entry.sending === true;
 
+/** What this run holds of one repository's failing checks. */
+export function checkMemory() {
+	const memory = {
+		/** When each worker last became ready, by its worktree. */
+		readyAt: new Map<string, number>(),
+		/** When a failure, and a head commit, were first seen, by worktree and commit. */
+		failedSince: new Map<string, number>(),
+		headSince: new Map<string, number>(),
+		/** When a read was last asked for. */
+		askedAt: -Infinity,
+		/** Calls off the timer that asks for the next read. */
+		off: undefined as (() => void) | undefined,
+		/** The repository was removed: work still running sets no timer. */
+		discarded: false,
+		discard() {
+			memory.discarded = true;
+			memory.off?.();
+		},
+	};
+	return memory;
+}
+
+export type CheckMemory = ReturnType<typeof checkMemory>;
+
 export function createCheckReturns(host: CheckReturnHost) {
 	const { parts } = host;
 	const clock = parts.clock ?? SYSTEM_CLOCK;
-	/** When each worker last became ready, by its worktree. */
-	const readyAt = new Map<string, number>();
-	/** When a failure, and a head commit, were first seen, by worktree and commit. */
-	const failedSince = new Map<string, number>();
-	const headSince = new Map<string, number>();
 	/** The workers whose logs are being read. */
 	const reading = new Set<string>();
-	const timers = new Map<string, () => void>();
-	const askedAt = new Map<string, number>();
 	let background = true;
 
 	const keyOf = (worktree: string, commit: string) => `${worktree}\0${commit}`;
@@ -132,7 +151,7 @@ export function createCheckReturns(host: CheckReturnHost) {
 		const pull = pullOf(repository, worktree);
 		// The worker limit's own read may show it stale before any read here dropped it.
 		const stale = entry.check !== undefined && !mayBeTyped(entry) && (pull === null || pull !== undefined && isStale(entry.check, pull));
-		const fresh = readAt !== undefined && readAt >= (readyAt.get(worktree) ?? 0) && clock.now() - readAt <= FRESH_MILLISECONDS && pull !== undefined && !stale;
+		const fresh = readAt !== undefined && readAt >= (host.memory(repository).readyAt.get(worktree) ?? 0) && clock.now() - readAt <= FRESH_MILLISECONDS && pull !== undefined && !stale;
 		return fresh ? null : FOLLOW_UP_WAITS[background ? "unread" : "unreadOff"];
 	}
 
@@ -254,9 +273,9 @@ export function createCheckReturns(host: CheckReturnHost) {
 	}
 
 	/** Whether a failure is to be sent now: no check still runs, or it has waited long enough for them. */
-	function due({ worktree, pull }: Waiting): boolean {
+	function due({ repository, worktree, pull }: Waiting): boolean {
 		if (failingChecks(pull).length === 0) return false;
-		return pull.checks.pending === 0 || clock.now() - (failedSince.get(keyOf(worktree, pull.headCommit!)) ?? clock.now()) >= PENDING_LIMIT_MILLISECONDS;
+		return pull.checks.pending === 0 || clock.now() - (host.memory(repository).failedSince.get(keyOf(worktree, pull.headCommit!)) ?? clock.now()) >= PENDING_LIMIT_MILLISECONDS;
 	}
 
 	/** Send by itself what is due, inside the approved plan. */
@@ -275,35 +294,39 @@ export function createCheckReturns(host: CheckReturnHost) {
 	}
 
 	function ask(repository: string): void {
-		if (clock.now() - (askedAt.get(repository) ?? -Infinity) < ASK_MILLISECONDS) return;
-		askedAt.set(repository, clock.now());
+		const memory = host.memory(repository);
+		if (clock.now() - memory.askedAt < ASK_MILLISECONDS) return;
+		memory.askedAt = clock.now();
 		parts.readAgain(repository);
 	}
 
 	/** Whether checks of a candidate may still end, or appear. */
-	function stillComing({ worktree, pull }: Waiting): boolean {
-		const age = clock.now() - (headSince.get(keyOf(worktree, pull.headCommit!)) ?? 0);
+	function stillComing({ repository, worktree, pull }: Waiting): boolean {
+		const age = clock.now() - (host.memory(repository).headSince.get(keyOf(worktree, pull.headCommit!)) ?? 0);
 		return pull.checks.pending > 0 ? age < RUNNING_CHECKS_MILLISECONDS : pull.checks.summary === "none" && age < NO_CHECKS_MILLISECONDS;
 	}
 
 	/** Ask for a read where a queued message needs one now, and set the timer while something is waited for. */
 	async function schedule(repository: string): Promise<void> {
+		// Taken first, so a removal during any of the reads below is seen.
+		const memory = host.memory(repository);
 		if (!await host.includes(repository)) return;
 		background = await parts.backgroundFetches();
 		if (!background || await host.whyNothingGoes() !== null) return;
 		const [saved, choices] = await Promise.all([host.read(repository), host.rules()]);
 		const waiting = followUpsOf(saved).filter(entry => entry.from === "checks" && entry.held !== true && !mayBeTyped(entry) && !hasResetWait(followUpsOf(saved), entry.worktree) && loopOf(saved, entry.worktree)?.state.kind !== "reviewing" && host.sessions(entry.worktree).length > 0);
+		if (memory.discarded) return;
 		if (waiting.some(entry => gate(repository, entry) !== null)) ask(repository);
-		if (timers.has(repository) || (waiting.length === 0 && !candidates(repository, saved, choices).some(stillComing))) return;
-		timers.set(repository, clock.later(CHECK_READ_MILLISECONDS, () => {
-			timers.delete(repository);
+		if (memory.off !== undefined || (waiting.length === 0 && !candidates(repository, saved, choices).some(stillComing))) return;
+		memory.off = clock.later(CHECK_READ_MILLISECONDS, () => {
+			memory.off = undefined;
 			ask(repository);
 			void schedule(repository).catch(() => {});
-		}));
+		});
 	}
 
 	/** What was seen of a worktree's earlier commits is not needed again. */
-	function forgetEarlier(worktree: string, kept: string): void {
+	function forgetEarlier({ headSince, failedSince }: CheckMemory, worktree: string, kept: string): void {
 		const prefix = keyOf(worktree, "");
 		for (const seen of [headSince, failedSince]) {
 			for (const key of seen.keys()) if (key !== kept && key.startsWith(prefix)) seen.delete(key);
@@ -312,10 +335,12 @@ export function createCheckReturns(host: CheckReturnHost) {
 
 	/** Note when each failure and head commit were first seen. */
 	function note(repository: string): void {
+		const memory = host.memory(repository);
+		const { headSince, failedSince } = memory;
 		for (const [worktree, pull] of parts.pulls.found(repository)) {
 			if (pull.headCommit === undefined) continue;
 			const key = keyOf(worktree, pull.headCommit);
-			forgetEarlier(worktree, key);
+			forgetEarlier(memory, worktree, key);
 			if (!headSince.has(key)) headSince.set(key, clock.now());
 			if (failingChecks(pull).length > 0 && !failedSince.has(key)) failedSince.set(key, clock.now());
 		}
@@ -364,8 +389,8 @@ export function createCheckReturns(host: CheckReturnHost) {
 		schedule,
 		press,
 		/** A worker's agent ended a turn, or was found ready: only a read that begins from now is typed on. */
-		ready(worktree: string) {
-			readyAt.set(worktree, clock.now());
+		ready(repository: string, worktree: string) {
+			host.memory(repository).readyAt.set(worktree, clock.now());
 		},
 		hasRead: (repository: string) => parts.pulls.readAt(repository) !== undefined,
 	};

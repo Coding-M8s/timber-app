@@ -88,6 +88,20 @@ async function scene(options: { limit?: number; results?: Record<string, Promise
 }
 
 describe("a follow-up the person writes", () => {
+	test("a removed repository is told anew once back (issue 1407)", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "asking" })]);
+		await at.write("Fix the check.");
+		await at.runner.look(REPOSITORY);
+		const told = at.told.length;
+		await at.runner.look(REPOSITORY);
+		expect(at.told).toHaveLength(told);
+		at.runner.forget(REPOSITORY);
+		await settle();
+		await at.runner.look(REPOSITORY);
+		expect(at.told).toHaveLength(told + 1);
+	});
+
 	test("goes once the agent can read it, with Enter, and leaves the card when Enter went", async () => {
 		const at = await scene();
 		at.running.set(WORKTREE, [ready({ block: "asking" })]);

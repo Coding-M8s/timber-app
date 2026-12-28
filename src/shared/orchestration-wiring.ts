@@ -166,6 +166,8 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	const orchestratorAsleep = asleepAmong(() => machine.sleepingOrchestratorWorktrees());
 	/** The last report written in each worktree, for a worker added to the plan after it wrote one (issue 1341). */
 	const reports = new Map<string, { repository: string; report: string }>();
+	/** The repositories removed since this run began, until one is listed again. */
+	const removed = new Set<string>();
 	const openBriefed = (request: OpenTerminalRequest, brief: string) => machine.open(request, { kind: "prompt", text: brief, brief: true });
 
 	const dispatches: DispatchRunner = createDispatchRunner({
@@ -319,6 +321,15 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		return { list, taken: pulls.take(repository, list, startedAt) };
 	}
 
+	async function lookAgain(repository: string): Promise<void> {
+		// A listing from before the removal may still come in.
+		if (!await includes(repository) || !removed.delete(repository)) return;
+		void followUps.look(repository);
+		void workerLimits.look(repository);
+		void orchestratorSwitches.look(repository);
+		void reviewLoops.look(repository);
+	}
+
 	async function readPullRequests(repository: string): Promise<PullRequestList> {
 		const { list, taken } = await takeRead(repository);
 		// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
@@ -369,7 +380,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			if (reviewer === true) return reviewLoops.reviewerTurn(repository, path, turn);
 			dispatches.turn(repository, path, turn);
 			workerLimits.turn(repository, path, turn);
-			if (turn !== "working") followUps.ready(path);
+			if (turn !== "working") followUps.ready(repository, path);
 			void orchestratorSwitches.look(repository);
 			reviewLoops.turn(repository, path, turn);
 			void followUps.look(repository);
@@ -399,13 +410,21 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			// A worktree made again at a path gone before is another worker's.
 			for (const { path, failure, worktrees } of listedNow) {
 				if (failure !== null) continue;
+				// One added again is looked at: what waited for a time or a limit has no timer since it was removed.
+				if (removed.has(path)) void lookAgain(path).catch(() => {});
 				for (const [worktree, said] of reports) if (said.repository === path && !worktrees.some(each => each.path === worktree)) reports.delete(worktree);
 			}
 		},
 		repositoryRemoved(repository) {
+			removed.add(repository);
 			pulls.forget(repository, now());
 			unheard.delete(repository);
+			for (const [worktree, said] of reports) if (said.repository === repository) reports.delete(worktree);
 			dispatches.forget(repository);
+			followUps.forget(repository);
+			workerLimits.forget(repository);
+			orchestratorSwitches.forget(repository);
+			reviewLoops.forget(repository);
 		},
 		crew: {
 			command: (caller, request) => crewPlans.command(caller, request),

@@ -29,7 +29,7 @@ async function scene(options: { limit?: number; rounds?: number; reviewer?: stri
 		rounds: options.rounds ?? 3, review: null as ReviewRecord | null, publishes: 0,
 		followUps: true, plan: null as PlanReading | null, switchFails: false, pendingSwitch: false,
 	};
-	const wakes: { milliseconds: number; run: () => void }[] = [];
+	const wakes: { milliseconds: number; run: () => void; off?: true }[] = [];
 	/** How many of the next reads of the repository anew fail. */
 	let lost = 0;
 	let ids = 0;
@@ -111,7 +111,11 @@ async function scene(options: { limit?: number; rounds?: number; reviewer?: stri
 		includes: async path => path === REPOSITORY,
 		find: async repository => lost > 0 ? (lost -= 1, null) : dispatch.parts.find(repository),
 		known: dispatch.parts.find,
-		clock: { now: () => PLAN_NOW, later: (milliseconds, run) => (wakes.push({ milliseconds, run }), () => {}) },
+		clock: { now: () => PLAN_NOW, later(milliseconds, run) {
+			const wake: (typeof wakes)[number] = { milliseconds, run };
+			wakes.push(wake);
+			return () => void (wake.off = true);
+		} },
 		readPullRequests: async () => {
 			dispatch.known.take(REPOSITORY, list("open"), dispatch.parts.clock!.now());
 			return list("open");
@@ -458,6 +462,16 @@ describe("the review loop", () => {
 		one.wakes.at(-1)!.run();
 		await settle();
 		expect(one.opened).toHaveLength(1);
+	});
+
+	test("a removed repository's waiting review is called off (issue 1407)", async () => {
+		const one = await scene();
+		one.state.plan = planRead("claude", 100, { hours: 2 });
+		await one.pulls();
+		expect(one.wakes.at(-1)!.off).toBeUndefined();
+		one.runner.forget(REPOSITORY);
+		await settle();
+		expect(one.wakes.at(-1)!.off).toBe(true);
 	});
 
 	test.each([

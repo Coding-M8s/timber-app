@@ -20,13 +20,13 @@ import type { Preferences } from "./preferences";
 import type { KnownPullsRead } from "./known-pulls";
 import type { PullRequest, PullRequestList } from "./pull-requests";
 import type { ReviewLookup, ReviewRecord, ReviewRequest } from "./review-artifact";
+import { createRunnerCycle } from "./runner-cycle";
 import {
 	type LoopState, type OpenPoint, REVIEW_LOOP_TEXT, type ReviewLoopAnswer, type ReviewLoopCard, type ReviewLoopChange, type ReviewLoopList, type ReviewLoopRecord, type StopWhy,
 	judgeReview, loopOf, newLoop, oneMore, pointHead, pointsText, readReviewLoopRequest, reviewFollowUp, reviewerBrief, whyNoReviewer, withLoop,
 } from "./review-loop";
 import type { OpenTerminalRequest, OpenTerminalResult, TerminalSession } from "./terminal";
-import { createTurns } from "./turns";
-import { LIMIT_RECHECK_MILLISECONDS, type WorkerLimitRunner } from "./worker-limit-runner";
+import type { WorkerLimitRunner } from "./worker-limit-runner";
 
 /**
  * Runs the review loop (issue 1245): starts a reviewer beside a worker of the
@@ -93,6 +93,8 @@ export interface ReviewLoopRunner {
 	reviewerTurn(repository: string, worktree: string, turn: AgentTurn): void;
 	/** A read of the repository's pull requests was taken. */
 	pullRequestsRead(repository: string): void;
+	/** The repository was removed. */
+	forget(repository: string): void;
 }
 
 const refused = (message: string): ReviewLoopAnswer => ({ outcome: "refused", message });
@@ -128,22 +130,25 @@ const changedSince = (worktree: Worktree, commit: string) => worktree.head !== n
 
 const uncommitted = ({ changes }: Worktree) => changes.kind === "known" && changes.modified.length + changes.untracked.length > 0;
 
-export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner {
-	const turn = createTurns();
-	/** The reviewers this run saw at work: one of these that is gone ended, one not seen was lost with the last quit. */
-	const seen = new Set<string>();
+/** What this run holds of one repository, by worktree unless said. */
+const reviewMemory = () => ({
+	/** The sessions of the reviewers seen at work: one of these that is gone ended, one not seen was lost with the last quit. */
+	seen: new Set<string>(),
 	/** The worktrees whose review should be read: their reviewer ended a turn. */
-	const due = new Set<string>();
-	/** What the card says of why nothing happens, by worktree. */
-	const held = new Map<string, string>();
+	due: new Set<string>(),
+	/** What the card says of why nothing happens. */
+	held: new Map<string, string>(),
 	/** The worktrees whose reviewer ended a turn without a review. */
-	const quiet = new Set<string>();
-	const clock = parts.clock ?? SYSTEM_CLOCK;
+	quiet: new Set<string>(),
 	/** When the plan limit resets that each worktree's next review waits for. */
-	const low = new Map<string, number>();
-	/** Calls off the timer of each repository that looks again. */
-	const wakes = new Map<string, () => void>();
-	const told = new Map<string, string>();
+	low: new Map<string, number>(),
+});
+
+export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner {
+	const clock = parts.clock ?? SYSTEM_CLOCK;
+	const cycle = createRunnerCycle({ parts, view: listOf, empty: repository => ({ repository, workers: [] }), keep: reviewMemory });
+	const { turn } = cycle;
+	const memory = cycle.kept;
 
 	const reviewerAt = (worktree: string) => parts.reviewers().find(session => session.path === worktree && running(session));
 
@@ -172,17 +177,17 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		parts.saved.change(of.repository, saved => also(withLoop(saved, of.worktree.path, record)));
 
 	async function setState(of: Judged, state: LoopState, more: Partial<ReviewLoopRecord> = {}): Promise<void> {
-		held.delete(of.worktree.path);
-		quiet.delete(of.worktree.path);
+		memory(of.repository).held.delete(of.worktree.path);
+		memory(of.repository).quiet.delete(of.worktree.path);
 		await save(of, { ...of.record, ...more, state });
 	}
 
 	const stop = (of: Judged, why: StopWhy, detail?: string, more: Partial<ReviewLoopRecord> = {}) =>
 		setState(of, { kind: "stopped", why, ...(detail === undefined ? {} : { detail }), ...(of.worktree.head === null ? {} : { commit: of.worktree.head }) }, more);
 
-	async function closeReviewers(worktree: string): Promise<void> {
+	async function closeReviewers(repository: string, worktree: string): Promise<void> {
 		const open = parts.reviewers().filter(session => session.path === worktree);
-		for (const { id } of open) seen.delete(id);
+		for (const { id } of open) memory(repository).seen.delete(id);
 		await Promise.all(open.map(session => parts.close(session.id)));
 	}
 
@@ -222,14 +227,14 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		const { repository, worktree, record, reviewer } = of;
 		const read = await parts.readReview({ repository, worktree: worktree.path });
 		if (!read.ok) return stop(of, "no-review", read.message);
-		if (worktree.head === null || worktree.branch === null) return void held.set(worktree.path, "Its branch has no commit to review.");
+		if (worktree.head === null || worktree.branch === null) return void memory(repository).held.set(worktree.path, "Its branch has no commit to review.");
 		const state: LoopState = { kind: "reviewing", session: null, baseline: read.record.round ?? 0, commit: worktree.head, ...(uncommitted(worktree) ? { uncommitted: true as const } : {}) };
 		await setState(of, state);
 		const brief = reviewerBrief({ round: record.rounds + 1, branch: worktree.branch, pull });
 		const result = await parts.open({ repository, worktree: worktree.path, cols: 80, rows: 24, agent: reviewer.agent, ...choiceOf(reviewer), reviewer: true }, brief)
 			.catch((error: unknown): OpenTerminalResult => ({ outcome: "failed", message: messageOf(error) }));
 		if (result.outcome !== "opened") return stop(of, "no-review", result.message);
-		seen.add(result.session.id);
+		memory(repository).seen.add(result.session.id);
 		await setState(of, { ...state, session: result.session.id });
 	}
 
@@ -241,14 +246,14 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		const never = whyNeverStarts(of);
 		if (never !== null) return stop(of, "no-review", never);
 		const waits = whyWaits(of);
-		if (waits !== null) return void held.set(worktree.path, waits);
+		if (waits !== null) return void memory(repository).held.set(worktree.path, waits);
 		const short = await whyLow(of);
 		if (short !== null) {
-			low.set(worktree.path, short.until);
-			return void held.set(worktree.path, short.why);
+			memory(repository).low.set(worktree.path, short.until);
+			return void memory(repository).held.set(worktree.path, short.why);
 		}
 		const release = await parts.dispatch.review(repository, worktree.path);
-		if (release === null) return void held.set(worktree.path, REVIEW_LOOP_TEXT.waitsPlace);
+		if (release === null) return void memory(repository).held.set(worktree.path, REVIEW_LOOP_TEXT.waitsPlace);
 		try {
 			const now = await fresh(of);
 			if (now !== null) await openReviewer(now, pull);
@@ -271,8 +276,8 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 			id: parts.newId(), worktree: worktree.path, from: "review", text: reviewFollowUp(rounds, points), ...(holds ? { held: true as const } : {}),
 			...(session === undefined ? {} : { target: { session: session.id, agent: session.agent, conversation: session.conversation } }),
 		};
-		held.delete(worktree.path);
-		quiet.delete(worktree.path);
+		memory(of.repository).held.delete(worktree.path);
+		memory(of.repository).quiet.delete(worktree.path);
 		// Never refused: the queue takes the review loop's message however many wait.
 		await queueFollowUp(parts.saved, of.repository, message, saved => withLoop(saved, worktree.path, { ...of.record, rounds, points, state: { kind: "fixing", commit, message: message.id } }));
 	}
@@ -293,12 +298,13 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 			// More than one new round: one of them may not be this reviewer's, so the person sends it.
 			await sendBack(of, outcome.points, rounds, commit, review.rounds.filter(round => round > baseline).length > 1);
 		}
-		await closeReviewers(worktree.path);
+		await closeReviewers(of.repository, worktree.path);
 		await parts.followUps.look(of.repository);
 	}
 
 	/** Whether the reviewer is at work with no turn ended since the last look: each read runs Timber. */
-	function stillAtWork(path: string, session: TerminalSession): boolean {
+	function stillAtWork(repository: string, path: string, session: TerminalSession): boolean {
+		const { seen, due } = memory(repository);
 		const first = !seen.has(session.id);
 		seen.add(session.id);
 		return !due.has(path) && !(first && isReadyState(session.status?.state));
@@ -306,14 +312,15 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 
 	/** The reviewer is gone with no review of this round. */
 	async function gone(of: Judged, { session }: Extract<LoopState, { kind: "reviewing" }>, read: ReviewLookup): Promise<void> {
-		if (session !== null && seen.has(session)) await stop(of, "no-review", read.ok ? "The reviewer ended without a published review." : read.message);
+		if (session !== null && memory(of.repository).seen.has(session)) await stop(of, "no-review", read.ok ? "The reviewer ended without a published review." : read.message);
 		// Lost with the last quit: the round starts again.
 		else await setState(of, { kind: "waiting" });
-		await closeReviewers(of.worktree.path);
+		await closeReviewers(of.repository, of.worktree.path);
 	}
 
 	/** The reviewer ended a turn without this round's review: it stays, and the card says what Timber has. */
-	function unpublished(path: string, read: ReviewLookup): void {
+	function unpublished(repository: string, path: string, read: ReviewLookup): void {
+		const { held, quiet } = memory(repository);
 		const problem = read.ok ? read.record.problem : read.message;
 		if (problem !== null) held.set(path, problem);
 		quiet.add(path);
@@ -322,7 +329,8 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	async function reviewing(of: Judged, state: Extract<LoopState, { kind: "reviewing" }>): Promise<void> {
 		const { repository, worktree: { path } } = of;
 		const session = reviewerAt(path);
-		if (session !== undefined && stillAtWork(path, session)) return;
+		if (session !== undefined && stillAtWork(repository, path, session)) return;
+		const { due } = memory(repository);
 		// Owed until the read is made: a listing or a read that fails is tried again at the next look.
 		due.add(path);
 		const now = await fresh(of);
@@ -334,7 +342,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		});
 		if (read.ok && read.record.review !== null && isThisRound(read.record, state, now.worktree.head)) return finish(now, read.record);
 		if (session === undefined) return gone(of, state, read);
-		unpublished(path, read);
+		unpublished(repository, path, read);
 	}
 
 	async function fixing(of: Judged, state: Extract<LoopState, { kind: "fixing" }>): Promise<void> {
@@ -374,10 +382,10 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	/** One worker's loop, one step on. */
 	async function step(of: Judged): Promise<void> {
 		const { record, pull, worktree } = of;
-		low.delete(worktree.path);
+		memory(of.repository).low.delete(worktree.path);
 		if (isOver(pull)) {
 			if (loopOf(of.saved, worktree.path) !== undefined) await save(of, null);
-			return closeReviewers(worktree.path);
+			return closeReviewers(of.repository, worktree.path);
 		}
 		if (record.state.kind === "reviewing") return reviewing(of, record.state);
 		if (record.state.kind === "fixing") return fixing(of, record.state);
@@ -392,6 +400,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	async function release(repository: string, worktree: string, off: boolean): Promise<void> {
 		const record = loopOf(await parts.saved.read(repository), worktree);
 		if (record === undefined && !parts.reviewers().some(session => session.path === worktree)) return;
+		const { held, quiet, low } = memory(repository);
 		held.delete(worktree);
 		quiet.delete(worktree);
 		low.delete(worktree);
@@ -400,7 +409,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		} else if (record?.state.kind === "reviewing") {
 			await parts.saved.change(repository, saved => withLoop(saved, worktree, { ...record, state: { kind: "waiting" } }));
 		}
-		await closeReviewers(worktree);
+		await closeReviewers(repository, worktree);
 		await parts.followUps.look(repository);
 	}
 
@@ -436,6 +445,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 
 	function reviewingCard(of: Judged, state: Extract<LoopState, { kind: "reviewing" }>): Pick<ReviewLoopCard, "words" | "notes" | "reviewer" | "needsYou" | "actions"> {
 		const path = of.worktree.path;
+		const { held, quiet } = memory(of.repository);
 		const session = reviewerAt(path);
 		const asks = session?.status?.state === "blocked";
 		const failed = session?.status?.state === "error";
@@ -452,7 +462,7 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 
 	function partsOfCard(of: Judged): Pick<ReviewLoopCard, "words" | "notes" | "reviewer" | "needsYou" | "actions"> {
 		const { state } = of.record;
-		const note = held.get(of.worktree.path);
+		const note = memory(of.repository).held.get(of.worktree.path);
 		const notes = note === undefined ? [] : [note];
 		if (state.kind === "reviewing") return reviewingCard(of, state);
 		if (state.kind === "waiting") return { words: REVIEW_LOOP_TEXT.waiting, notes, actions: ["takeover"] };
@@ -488,15 +498,6 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		return { repository, workers: cards };
 	}
 
-	async function tell(repository: string): Promise<void> {
-		if (!await parts.includes(repository)) return;
-		const list = await listOf(repository);
-		const text = JSON.stringify(list);
-		if (text === (told.get(repository) ?? JSON.stringify({ repository, workers: [] }))) return;
-		told.set(repository, text);
-		parts.tell(list);
-	}
-
 	async function stepAll(repository: string): Promise<void> {
 		// Nothing is started or closed before the sessions are known, or in a copy that may change nothing.
 		if (!parts.ready() || parts.elsewhere() !== null) return;
@@ -510,28 +511,20 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 		setWake(repository, listed);
 	}
 
-	/** Look again while a review waits for a plan limit: at the reset, and no later than in 5 minutes. */
+	/** Look again while a review waits for a plan limit. */
 	function setWake(repository: string, listed: readonly Worktree[]): void {
-		const times = listed.flatMap(({ path }) => low.get(path) ?? []);
-		wakes.get(repository)?.();
-		wakes.delete(repository);
-		if (times.length === 0) return;
-		const now = clock.now();
-		const next = Math.min(now + LIMIT_RECHECK_MILLISECONDS, ...times.filter(time => time > now));
-		wakes.set(repository, clock.later(next - now, () => {
-			wakes.delete(repository);
-			void look(repository).catch(() => {});
-		}));
+		const { low } = memory(repository);
+		cycle.wake(repository, listed.flatMap(({ path }) => low.get(path) ?? []), () => void look(repository).catch(() => {}));
 	}
 
 	async function lookNow(repository: string): Promise<void> {
 		await stepAll(repository);
-		await tell(repository).catch(() => {});
+		await cycle.tell(repository).catch(() => {});
 	}
 
 	/** Whether there can be anything to do: an approved plan that names a reviewer, or a loop or reviewer left of one. */
 	async function concerns(repository: string): Promise<boolean> {
-		if (told.has(repository) || parts.reviewers().some(session => session.repository === repository)) return true;
+		if (cycle.told(repository) || parts.reviewers().some(session => session.repository === repository)) return true;
 		const saved = await parts.saved.read(repository);
 		return saved.crewPlan?.approved?.reviewer !== undefined || (saved.reviews?.length ?? 0) > 0;
 	}
@@ -576,10 +569,10 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	}
 
 	async function takeOver(of: Judged): Promise<ReviewLoopAnswer> {
-		held.delete(of.worktree.path);
-		quiet.delete(of.worktree.path);
+		memory(of.repository).held.delete(of.worktree.path);
+		memory(of.repository).quiet.delete(of.worktree.path);
 		await save(of, { ...of.record, state: { kind: "taken" } }, saved => withoutUntypedReview(saved, of.worktree.path));
-		await closeReviewers(of.worktree.path);
+		await closeReviewers(of.repository, of.worktree.path);
 		await parts.followUps.look(of.repository);
 		return DONE;
 	}
@@ -609,17 +602,16 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 			return pressedIn({ parts, turn, repository, refused, apply: () => applied(repository, worktree, change), after: () => lookNow(repository) });
 		},
 		look,
-		lookAll() {
-			void parts.repositories().then(all => Promise.all(all.map(look))).catch(() => {});
-		},
+		lookAll: () => cycle.lookAll(look),
+		forget: cycle.forget,
 		turn(repository, worktree, state) {
 			// The pull request is read when a turn ends, which is when a worker has just opened it.
 			const read = state === "working" ? turn(repository, () => markWorked(repository, worktree)) : readPull(repository, worktree);
 			void read.catch(() => {}).then(() => look(repository));
 		},
 		reviewerTurn(repository, worktree, state) {
-			if (state !== "working") due.add(worktree);
-			else quiet.delete(worktree);
+			if (state !== "working") memory(repository).due.add(worktree);
+			else memory(repository).quiet.delete(worktree);
 			void look(repository);
 		},
 		pullRequestsRead(repository) {
