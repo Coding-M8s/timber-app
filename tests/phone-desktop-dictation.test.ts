@@ -369,6 +369,6 @@ test("the button and its line say what happens, red only while the microphone is
 	expect(browserVoice(null, null)).toEqual({ label: "Dictate", recording: false, busy: false, line: null });
 	expect(voiceOf({ step: "listening", settings })).toEqual(listening);
 	expect(voiceOf({ step: "idle", problem: "Why." })).toEqual({ label: "Dictate", recording: false, busy: false, line: { text: "Why.", problem: true } });
-	expect(voiceOf({ step: "starting" })).toMatchObject({ label: "Starting the microphone. Tap to stop", recording: true, busy: true });
+	expect(voiceOf({ step: "starting" })).toEqual({ label: "Starting the microphone. Tap to stop", recording: true, busy: true, line: { text: "Starting the microphone.", problem: false } });
 	expect(voiceOf({ step: "working" })).toMatchObject({ label: "Turning speech into words. Tap to cancel", recording: false, busy: true });
 });
