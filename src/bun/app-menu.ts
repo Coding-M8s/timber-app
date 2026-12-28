@@ -9,13 +9,15 @@
  * same question as closing the window. Linux and Windows get no menu.
  */
 
-export interface AppMenuItem {
-	type?: "divider";
-	label?: string;
-	role?: string;
-	accelerator?: string;
-	submenu?: AppMenuItem[];
-}
+export type AppMenuItem =
+	| { type: "divider" }
+	| {
+			type?: "normal";
+			label?: string;
+			role?: string;
+			accelerator?: string;
+			submenu?: AppMenuItem[];
+	  };
 
 /** The app, Edit, and Window menus. Roles supply the native action and, where macOS expects one, the key. */
 export const MAC_APP_MENU: AppMenuItem[] = [

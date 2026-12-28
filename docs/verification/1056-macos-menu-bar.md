@@ -29,6 +29,7 @@ showed no quit question, and the window stayed open.
 
 - `bun run test tests/app-menu.test.ts`: 2 pass, 0 fail.
 - `bun run typecheck`: no errors.
+- `bun run typecheck:desktop`: no errors.
 - `bun run check:fallow:quick`: no issues.
 - `bunx --no-install fallow audit --base origin/main`: exit 0, no issues in
   the 6 changed files.
@@ -71,6 +72,19 @@ after Keep running:
 - Cmd+W
 - Quit Timber, chosen from the Timber menu
 - the window's close button
+
+The first CI run failed `typecheck:desktop`: a menu item whose `type` could
+be `"divider"` was not assignable to Electrobun's menu item type. The item
+type is now a union, a divider or a normal item. After that:
+
+- `bun run typecheck:desktop`: no errors.
+- `bun run typecheck`: no errors.
+- `bun run test tests/app-menu.test.ts`: 2 pass, 0 fail.
+- `bun run check:fallow:quick`: no issues.
+
+The same CI run failed `test (6/8)`: the phone terminal screen differed from
+its kept image by 9 pixels. The same check passed on `main` at `e4015e96`.
+This change does not touch the phone page. The screen was not updated.
 
 Not tried: macOS 15.8.3, Linux, Windows, and the full suite. The unit test
 checks that the menu is set on macOS and not on Linux or Windows. Those
