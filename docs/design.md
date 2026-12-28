@@ -3887,8 +3887,9 @@ plan, has a "Race" box.
   layout saved before the Changes view moved here reads as it was.
 - **Each of the six sections can be hidden** (issues 1110 and 1215), by
   itself and for every worktree. All six show by default. Choosing one in the
-  ⋯ menu hides it, heading included, or shows it, and closes the menu; the
-  keyboard goes back to ⋯. A right-click on any of the headings, or Shift+F10
+  ⋯ menu hides it, heading included, or shows it, and the menu stays open
+  with the keyboard on that entry, so several can be changed in one go;
+  Escape, ⋯, or a press outside closes it. A right-click on any of the headings, or Shift+F10
   or the Menu key in it, opens the same list alone; the keyboard goes back to
   the heading, or to ⋯ when that heading went. The menus are the only place
   to choose: Settings has no switch for them. The files take the room: hiding

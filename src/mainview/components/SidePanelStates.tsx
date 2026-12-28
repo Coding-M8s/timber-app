@@ -142,8 +142,8 @@ function PanelMenuItemText({ item }: { item: PanelMenuItem }) {
 	);
 }
 
-/** One entry's attributes and what choosing it does. An entry that is on or off gives the keyboard back to the button, since no dialog follows. */
-export function PanelMenuEntry({ item, close }: { item: PanelMenuItem; close: (focusBack: boolean) => void }) {
+/** One entry's attributes and what choosing it does. An entry that is on or off leaves the menu open, so several can be changed in one go; any other closes it. */
+export function PanelMenuEntry({ item, close }: { item: PanelMenuItem; close: () => void }) {
 	const toggles = item.checked !== undefined;
 	return (
 		<button
@@ -156,7 +156,7 @@ export function PanelMenuEntry({ item, close }: { item: PanelMenuItem; close: (f
 			title={item.unavailable ?? undefined}
 			onClick={() => {
 				if (item.unavailable) return;
-				close(toggles);
+				if (!toggles) close();
 				item.onSelect();
 			}}
 		>
@@ -173,7 +173,8 @@ function fixedFrame(menu: HTMLElement): DOMRect | undefined {
 /**
  * A view's ⋯ button and its menu, in the header before Close: what the view
  * offers that is not worth a button of its own. Up, Down, Home, and End move
- * through it; Escape or Tab closes it, and Escape gives the keyboard back to
+ * through it. An entry that is on or off leaves it open. Escape, Tab, the
+ * button, or a press outside closes it, and Escape gives the keyboard back to
  * the button.
  */
 export function PanelMenu({ label, items, disabled = null, focusTarget = false }: { label: string; items: readonly PanelMenuItem[]; disabled?: string | null; focusTarget?: boolean }) {
@@ -226,13 +227,17 @@ export function PanelMenu({ label, items, disabled = null, focusTarget = false }
 					role="menu"
 					aria-label={label}
 					onKeyDown={event => onMenuKey(event, false, close)}
+					onMouseDown={event => {
+						// A press on a line or an edge of the menu keeps the keyboard in it, so the menu stays.
+						if (!(event.target as Element).closest("button")) event.preventDefault();
+					}}
 					onBlur={event => {
 						if (!event.currentTarget.contains(event.relatedTarget as Node | null) && event.relatedTarget !== button.current) setOpen(false);
 					}}
 				>
 					{items.map(item => (
 						<Fragment key={item.label}>
-							<PanelMenuEntry item={item} close={close} />
+							<PanelMenuEntry item={item} close={() => close(false)} />
 							{item.separatorAfter && <div className="session-menu-separator" role="separator" />}
 						</Fragment>
 					))}
