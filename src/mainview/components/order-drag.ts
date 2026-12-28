@@ -78,6 +78,16 @@ interface OrderDragList<Id extends string> {
 	onMoved: (id: Id, order: Id[]) => void;
 }
 
+/** Scroll a list a step for a pointer at `y` near or past its ends; whether it moved. */
+export function scrollForPointer(list: Pick<HTMLElement, "getBoundingClientRect" | "scrollTop"> | null | undefined, y: number): boolean {
+	if (!list) return false;
+	const { top, bottom } = list.getBoundingClientRect();
+	const before = list.scrollTop;
+	const step = chopsDragScroll(y, top, bottom);
+	if (step !== 0) list.scrollTop = before + step;
+	return list.scrollTop !== before;
+}
+
 /** While one is dragged near an end of a list that scrolls, or past it, the list scrolls a little each frame, and where it would land follows. */
 function useDragScroll(dragging: boolean, step: RefObject<() => void>) {
 	useEffect(() => {
@@ -127,12 +137,7 @@ export function useOrderDrag<Id extends string>({ ids, boxOf, scroller, onMoved 
 
 	const scrollStep = useRef(() => {});
 	scrollStep.current = () => {
-		const element = scroller?.();
-		if (!element || drag === null) return;
-		const { top, bottom } = element.getBoundingClientRect();
-		const before = element.scrollTop;
-		element.scrollTop += chopsDragScroll(memory.current.y, top, bottom);
-		if (element.scrollTop !== before) showDrag({ id: drag.id, before: dropAt(drag.id, memory.current.y) });
+		if (drag !== null && scrollForPointer(scroller?.(), memory.current.y)) showDrag({ id: drag.id, before: dropAt(drag.id, memory.current.y) });
 	};
 	useDragScroll(drag !== null && scroller !== undefined, scrollStep);
 

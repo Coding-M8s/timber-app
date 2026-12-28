@@ -46,10 +46,13 @@ export function sectionPanelItems(store: AppStore, notes: number, resetOrder: ()
 }
 
 /** An entry of a heading's menu: a section to show or hide, or a way for this one to go. */
-type SectionMenuId = ChangesSection | "Move up" | "Move down";
+type MoveLabel = "Move up" | "Move down";
+type SectionMenuId = ChangesSection | MoveLabel;
+
+const isMove = (id: SectionMenuId): id is MoveLabel => id === "Move up" || id === "Move down";
 
 /** A heading's menu: the ways it can go, then the sections to show or hide. */
-export function sectionMenuEntries(entries: readonly ChangesSectionEntry[], moves: readonly ("Move up" | "Move down")[]): MenuEntry<SectionMenuId>[] {
+export function sectionMenuEntries(entries: readonly ChangesSectionEntry[], moves: readonly MoveLabel[]): MenuEntry<SectionMenuId>[] {
 	const plain = { disabled: false, note: null, description: null };
 	return [
 		...moves.map((label, index) => ({ ...plain, id: label, label, separatorAfter: index === moves.length - 1 })),
@@ -129,12 +132,16 @@ function useSectionMoves(sections: readonly ChangesSection[]) {
 			event.stopPropagation();
 		},
 	}) as const;
+	const step = (section: ChangesSection, label: MoveLabel) => {
+		const chosen = orderMoves(sections, section).find(each => each.label === label);
+		if (chosen !== undefined) move(section, chosen.order);
+	};
 	const resetOrder = () => {
 		setMoved({ section: null, said: "The default order is back" });
 		void store.resetChangesSectionOrder();
 		focusMore();
 	};
-	return { said: moved.said, move, head, resetOrder };
+	return { said: moved.said, step, head, resetOrder };
 }
 
 /**
@@ -165,26 +172,21 @@ export function useSectionHeads(notes: number): { head: (section: ChangesSection
 		},
 	});
 
-	const steps = open === null ? [] : orderMoves(sections, open.section);
 	const extra = (
 		<>
 			{open !== null && (
 				<WorktreeMenu
 					label={MENU_LABEL}
-					items={sectionMenuEntries(changesSectionEntries(state, notes), steps.map(step => step.label))}
+					items={sectionMenuEntries(changesSectionEntries(state, notes), orderMoves(sections, open.section).map(move => move.label))}
 					at={open.at}
 					onClose={backToHead => {
 						setOpen(null);
 						if (backToHead) foldButton(open.section)?.focus();
 					}}
 					onChoose={id => {
-						if (id === "Move up" || id === "Move down") {
-							const step = steps.find(({ label }) => label === id);
-							if (step !== undefined) moves.move(open.section, step.order);
-							return;
-						}
+						if (isMove(id)) moves.step(open.section, id);
 						// A heading that hides itself takes the keyboard with it, so ⋯, which brings it back, has it instead.
-						if (!toggleSection(store, id) && id === open.section) focusMore();
+						else if (!toggleSection(store, id) && id === open.section) focusMore();
 					}}
 				/>
 			)}
