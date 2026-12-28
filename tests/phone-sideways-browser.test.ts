@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { otherReads } from "./support/phone";
 import { appRule } from "./support/phone-app-rule";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 862: every screen of the phone page turned sideways (844 by 390, a notch's 47 pixels on each side and a home
@@ -29,8 +29,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-sideways-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

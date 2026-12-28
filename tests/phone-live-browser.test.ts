@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { type PhoneSwitch, createPhoneSwitch } from "../src/bun/phone-switch";
@@ -21,6 +20,7 @@ import { DEFAULT_TAGS, type SidebarTags } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 import { quietSwitch, quietTable } from "./support/phone-page";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 452 end to end: the phone page as it ships, the real bridge on 127.0.0.1, and the main process's own chain
@@ -32,7 +32,6 @@ import { quietSwitch, quietTable } from "./support/phone-page";
 
 setDefaultTimeout(Math.max(REAL_TIMBER_TIMEOUT_MS, 90_000));
 
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let primary: string;
@@ -73,8 +72,7 @@ const report = (state: string) => `\x1b]7501;state=${state}\x1b\\`;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-live-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	if (realTimber === null) return;
 
 	// sample: main tracks origin/main; feat/x tracks origin/feat/x and is 1 ahead; and a detached worktree.

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
@@ -10,6 +9,7 @@ import { type TerminalSessions, createTerminalSessions } from "../src/bun/termin
 import type { Repository, Worktree } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 812 end to end: tapping links in the phone's terminal, with real touches in headless Chrome, over the real
@@ -19,7 +19,6 @@ import { quietTable } from "./support/phone-page";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let repository: Repository;
@@ -53,8 +52,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-links-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	const primary = join(root, "sample");
 	const linked = join(root, "sample-worktrees", "feat-x");
 	mkdirSync(primary, { recursive: true });

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../../src/bun/phone-bridge";
 import type { PhoneClipStore } from "../../src/bun/phone-clips";
 import { type PhonePairing, createPhonePairing } from "../../src/bun/phone-pairing";
@@ -13,6 +12,7 @@ import type { Repository, Worktree } from "../../src/shared/model";
 import type { TerminalOutput } from "../../src/shared/terminal";
 import { type PhonePage, openPhonePage } from "./browser";
 import { quietTable } from "./phone-page";
+import { phonePageFolder } from "./phone-page-build";
 
 /*
  * Issue 450 end to end: the phone page as it ships, served by the real bridge on 127.0.0.1, over the main process's
@@ -23,7 +23,6 @@ import { quietTable } from "./phone-page";
  * The tests are four files (phone-terminal*-browser.test.ts), so no one file holds a CI shard up on its own.
  */
 
-const projectRoot = resolve(import.meta.dirname, "..", "..");
 let root: string;
 let pageFolder: string;
 export let repository: Repository;
@@ -257,8 +256,7 @@ export function setUpPhoneTerminal(): void {
 		windowParts.length = 0;
 		stores = 0;
 		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-terminal-")));
-		pageFolder = join(root, "page");
-		await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+		pageFolder = await phonePageFolder();
 		const primary = join(root, "sample");
 		const linked = join(root, "sample-worktrees", "feat-x");
 		mkdirSync(primary, { recursive: true });

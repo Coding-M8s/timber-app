@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -10,6 +9,7 @@ import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import type { NewWorktreeRequest } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * The issues board on the phone (issue 919), in headless Chrome: the phone page as it ships over the real bridge,
@@ -19,7 +19,6 @@ import { otherReads } from "./support/phone";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const timber = sampleRepositories[0]!;
 let root: string;
 let pageFolder: string;
@@ -29,8 +28,7 @@ let created: NewWorktreeRequest[] = [];
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-issues-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

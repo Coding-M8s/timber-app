@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import type { StartPseudoTerminal } from "../src/bun/pseudo-terminal";
@@ -10,6 +9,7 @@ import { type TerminalSessions, createTerminalSessions } from "../src/bun/termin
 import type { Repository, Worktree } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issues 954 and 1160 end to end: two fingers, and one that swipes, as real touches on the phone page as it ships, over
@@ -19,7 +19,6 @@ import { quietTable } from "./support/phone-page";
 
 setDefaultTimeout(60_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 /** Every size the desktop's pseudo terminal was given. */
 const sizes: { cols: number; rows: number }[] = [];
 let root: string;
@@ -50,8 +49,7 @@ const standInTerminal: StartPseudoTerminal = options => {
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-pinch-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	const primary = join(root, "sample");
 	mkdirSync(primary);
 	const worktree: Worktree = {

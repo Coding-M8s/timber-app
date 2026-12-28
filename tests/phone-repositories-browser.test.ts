@@ -1,14 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 914: add and remove a repository from the phone page, in the demo on sample data and in headless Chrome. Add
@@ -20,7 +20,6 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const shots = process.env.TIMBER_914_SHOTS ?? null;
 let root: string;
 let pageFolder: string;
@@ -29,8 +28,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-repositories-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 	mkdirSync(join(root, "off"));
 });

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { createEventHub } from "../src/bun/event-hub";
 import { createFileChanges } from "../src/bun/file-changes";
 import { type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
@@ -25,6 +24,7 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietSwitch, quietTable } from "./support/phone-page";
 import { pressAndHold } from "./support/phone-press";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 867 end to end: the phone page as it ships, the real bridge on 127.0.0.1, the real createWorktreeEdits and
@@ -36,7 +36,6 @@ import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realT
 
 setDefaultTimeout(Math.max(REAL_TIMBER_TIMEOUT_MS, 120_000));
 
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let primary: string;
@@ -70,8 +69,7 @@ const hiddenWindow: Attention = { visible: false, focused: false, selected: null
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-live-changes-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	if (realTimber === null) return;
 
 	primary = makeRepository(root, "sample", { "tracked.txt": "one\n", ".gitignore": "build/\n" });

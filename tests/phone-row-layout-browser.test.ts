@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneCore, phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
@@ -10,6 +9,7 @@ import { type MockEngine, browserSampleRepositories, createMockEngine } from "..
 import type { Repository } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * The layout of the phone's Workspace rows (issue 1190) in headless Chrome: the page as it ships, paired through the
@@ -20,7 +20,6 @@ import { otherReads } from "./support/phone";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const LONG = "feat/a-very-long-branch-name-that-does-not-fit-on-the-screen-of-any-phone";
 /** The gap between two parts of a line, and between the progress mark and the words it stands for. */
 const GAP = 14;
@@ -34,8 +33,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-row-layout-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));

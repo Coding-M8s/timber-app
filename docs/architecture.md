@@ -420,11 +420,23 @@ Those pages are built once, not per test file. `testPages` in
 `vite.config.ts` on every page, in React's development build so StrictMode
 and React's checks run as in `bun run dev:web`, and keeps the output in
 `node_modules/.cache/timber-test-pages/<hash>`. The hash covers `src/`, the
-pages, that file, `vite.config.ts`, `package.json`, `bun.lock`,
-`tsconfig.json`, and the devkit's `package.json`, so a change to any of them
+pages and `mount-test-app.tsx`, that file, `vite.config.ts`,
+`vite.file-icons.ts`, `package.json`, `bun.lock`, `tsconfig.json`,
+`timber-pin.json`, and the devkit's `package.json`, so a change to any of them
 builds again on the next run, and an unchanged checkout reuses the build.
-Bun's parallel workers share it: the first to need it takes a lock folder
-and builds, about 2 seconds, while the others wait up to 25 seconds. A lock
+
+The phone page is built once the same way (issue 1423). `phonePageFolder` in
+`tests/support/phone-page-build.ts` runs `vite build` with
+`vite.phone.config.ts`, as `bun run build:phone` does, and keeps the output in
+`node_modules/.cache/timber-test-phone-page/<hash>`. Every test that serves the
+page reads that folder and writes nothing in it. Its hash covers `src/`,
+`vite.phone.config.ts`, `vite.file-icons.ts`, `package.json`, `bun.lock`,
+`tsconfig.json`, `timber-pin.json`, and that file. `phone-first-load` and
+`phone-sw-build` test the build itself, so each still makes its own.
+
+`tests/support/build-cache.ts` holds the cache and lock of both. Bun's
+parallel workers share a build: the first to need it takes a lock folder
+and builds, a few seconds at most, while the others wait up to 25 seconds. A lock
 whose process is gone, or older than two minutes, is taken over; each build
 goes into a folder of its own and only the first to finish is kept. A build
 for other sources is removed once no run has used it for a day, since

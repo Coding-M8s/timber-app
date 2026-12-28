@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type CrewAsks, createCrewAsks } from "../src/bun/crew";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
@@ -17,6 +16,7 @@ import { defaultPreferences } from "../src/shared/preferences";
 import type { AnswerTerminalRequest, AnswerTerminalResult } from "../src/shared/terminal-answer";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Answering from the cards of the phone's Orchestration board (issue 1236), in headless Chrome at 390 by 844 and turned
@@ -27,7 +27,6 @@ import { quietTable } from "./support/phone-page";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let repository: Repository;
@@ -40,8 +39,7 @@ let runs = 0;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-card-answer-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	const path = join(root, "sample");
 	linked = join(root, "sample-issue-61");
 	for (const folder of [path, linked, join(root, "bin")]) mkdirSync(folder);
