@@ -6371,6 +6371,15 @@ this is.
   read is taken but told to no runner, or a look would set off another. When
   it overtakes a read the others wait for, or that read fails, they are told
   its list in that read's place. The scorecard keeps no pull requests and hears every read.
+- **The runners' cycle** (issue 1407). `src/shared/runner-cycle.ts` is what the
+  follow-up, plan limit, review loop, and orchestrator switch runners share:
+  look at every repository, tell only a change, and wake at the earliest time
+  to come, no later than in 5 minutes. Each runner keeps its own step. What a
+  runner holds of a repository is kept there too, so `repositoryRemoved` drops
+  it, with its timers, in all four. A repository added again is looked at at
+  its next listing, as no timer waits for it any more. Switches and messages
+  under way stay until they end. Dispatch forgets a removed repository itself,
+  and the orchestrator's plan and the scorecard do not yet.
 - **May this copy act.** `copyChecks` answers it from five facts (`CopyFacts`):
   whether the sessions are known, the app is quitting, another window took
   them, another copy owns them now, or one did when this copy opened.

@@ -170,6 +170,27 @@ describe("switching the orchestrator", () => {
 		expect(one.opened[0]!.brief).toContain("which stopped at its plan limit");
 	});
 
+	test("one stopped at its limit is looked at again, until its repository is removed (issue 1407)", async () => {
+		const one = await scene();
+		one.usedUp("Claude Code");
+		one.state.running = lead("Claude Code", { state: "error" });
+		const before = one.dispatch.timers().length;
+		await one.runner.look(REPOSITORY);
+		expect(one.dispatch.timers()).toHaveLength(before + 1);
+		one.plans.clear();
+		one.dispatch.pass(5 * 60_000);
+		await settle();
+		expect(one.told.at(-1)!.lead?.stopped).toBeUndefined();
+		one.usedUp("Claude Code");
+		await one.runner.look(REPOSITORY);
+		const told = one.told.length;
+		one.runner.forget(REPOSITORY);
+		await settle();
+		expect(one.dispatch.timers()).toHaveLength(before);
+		await one.runner.look(REPOSITORY);
+		expect(one.told).toHaveLength(told + 1);
+	});
+
 	test("works when the old one was closed already", async () => {
 		const one = await scene();
 		await one.runner.look(REPOSITORY);

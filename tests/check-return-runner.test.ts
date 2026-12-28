@@ -90,7 +90,7 @@ async function scene({ approved = true, agent = "codex" as FollowUpSession["agen
 	}
 
 	const at = {
-		dispatch, running, typed, told, logs, stuck, state, clock,
+		dispatch, running, typed, told, logs, stuck, state, clock, parts,
 		get runner() { return runner; },
 		/** A read of the pull requests that begins now. */
 		async reads(options: PullOptions = {}, startedAt = clock.time) {
@@ -206,7 +206,7 @@ describe("a failing check in an approved plan", () => {
 		await at.reads();
 		expect(at.saved()).toMatchObject([{ from: "checks" }]);
 		at.pass(1000);
-		at.runner.ready(WORKTREE);
+		at.runner.ready(REPOSITORY, WORKTREE);
 		await at.becomes(null);
 		await settle();
 		expect(at.typed).toEqual([]);
@@ -344,7 +344,7 @@ describe("a failing check in an approved plan", () => {
 		await settle();
 		expect(at.typed).toEqual(["Go on."]);
 		await at.enter();
-		at.runner.ready(WORKTREE);
+		at.runner.ready(REPOSITORY, WORKTREE);
 		await at.reads();
 		expect(at.typed).toHaveLength(2);
 		expect(at.typed[1]).toContain("A check failed");
@@ -387,6 +387,31 @@ describe("a failing check in an approved plan", () => {
 		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [SWITCHED] }));
 		await at.reads({ commit: "ccccccc3" });
 		expect(at.stuck).toEqual([5]);
+	});
+
+	test("asks for no reads of a removed repository (issue 1407)", async () => {
+		const at = await scene();
+		await at.reads({ runs: [run("test", "pending")] });
+		expect(at.clock.timers.size).toBe(1);
+		at.runner.forget(REPOSITORY);
+		await settle();
+		expect(at.clock.timers.size).toBe(0);
+	});
+
+	test("sets no timer for one removed while it was being scheduled (issue 1407)", async () => {
+		const at = await scene();
+		// Read but not heard, so no timer is set yet.
+		at.dispatch.known.take(REPOSITORY, listOf({ runs: [run("test", "pending")] }), at.clock.time);
+		const background = Promise.withResolvers<boolean>();
+		at.parts.backgroundFetches = () => background.promise;
+		// The follow-ups' look schedules it outside the repository's turn.
+		await at.runner.look(REPOSITORY);
+		await settle();
+		at.runner.forget(REPOSITORY);
+		await settle();
+		background.resolve(true);
+		await settle();
+		expect([at.clock.timers.size, at.state.asked]).toEqual([0, 0]);
 	});
 
 	test("stops asking for reads of a check that never ends", async () => {
@@ -442,7 +467,7 @@ describe("the card's button", () => {
 		await at.reads();
 		await at.press();
 		at.pass(10 * 60_000);
-		at.runner.ready(WORKTREE);
+		at.runner.ready(REPOSITORY, WORKTREE);
 		await at.becomes(null);
 		await settle();
 		expect(at.typed).toEqual([]);

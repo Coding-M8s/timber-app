@@ -6,7 +6,8 @@ import type { FollowUpSession } from "../src/shared/follow-up";
 import { createFollowUpRunner } from "../src/shared/follow-up-runner";
 import type { OpenTerminalRequest } from "../src/shared/terminal";
 import type { WorkerLimit, WorkerLimitChange, WorkerLimitList } from "../src/shared/worker-limit";
-import { LIMIT_RECHECK_MILLISECONDS, type WorkerLimitParts, createWorkerLimitRunner } from "../src/shared/worker-limit-runner";
+import { RECHECK_MILLISECONDS } from "../src/shared/runner-cycle";
+import { type WorkerLimitParts, createWorkerLimitRunner } from "../src/shared/worker-limit-runner";
 import { PLAN_NOW, REPOSITORY, issue, pathOf, planRead, settle, setUp } from "./support/dispatch-scene";
 
 const WORKTREE = pathOf("12");
@@ -416,7 +417,26 @@ describe("a worker stopped at its plan limit", () => {
 		const one = await scene();
 		one.usedUp("Codex", 30 * 24);
 		await one.runner.look(REPOSITORY);
-		expect(Math.max(...one.dispatch.timers())).toBeLessThanOrEqual(LIMIT_RECHECK_MILLISECONDS);
+		expect(Math.max(...one.dispatch.timers())).toBeLessThanOrEqual(RECHECK_MILLISECONDS);
+		const looked: string[] = [];
+		one.followUps.look = async () => void looked.push("follow-ups");
+		one.parts.includes = async () => (looked.push("limits"), true);
+		one.dispatch.pass(RECHECK_MILLISECONDS);
+		await settle();
+		expect(looked.slice(0, 2)).toEqual(["follow-ups", "limits"]);
+	});
+
+	test("a removed repository is not looked at again, and is told anew once back (issue 1407)", async () => {
+		const one = await scene();
+		one.usedUp();
+		await one.runner.look(REPOSITORY);
+		const told = one.told.length;
+		expect(one.dispatch.timers()).not.toEqual([]);
+		one.runner.forget(REPOSITORY);
+		await settle();
+		expect(one.dispatch.timers()).toEqual([]);
+		await one.runner.look(REPOSITORY);
+		expect(one.told).toHaveLength(told + 1);
 	});
 
 	test("an agent started by hand after a switch that did not finish ends it, and counts where it is the one meant", async () => {
@@ -503,7 +523,7 @@ describe("an approved plan that names who takes over", () => {
 		await one.runner.look(REPOSITORY);
 		expect(asks).toBe(1);
 		expect((await one.card())!.stopped!.asksFirst).toContain("no free place");
-		one.dispatch.pass(LIMIT_RECHECK_MILLISECONDS);
+		one.dispatch.pass(RECHECK_MILLISECONDS);
 		await settle();
 		expect(asks).toBe(2);
 	});

@@ -8,7 +8,7 @@ import { crewFor } from "./crews";
 import { type DispatchedWorker, type IssueRef, dispatchPrompt, isFix } from "./dispatch";
 import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import type { SavedDispatches } from "./dispatch-queue";
-import type { DispatchClock, DispatchParts, DispatchRunner, TakeOverPlace } from "./dispatch-runner";
+import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK, type TakeOverPlace } from "./dispatch-runner";
 import { messageOf } from "./error-message";
 import type { AgentTurn, FollowUpSession } from "./follow-up";
 import { isBeforeReset } from "./follow-up-queue";
@@ -20,9 +20,9 @@ import type { Preferences } from "./preferences";
 import type { KnownPullsRead } from "./known-pulls";
 import type { PullRequestList } from "./pull-requests";
 import { isRacing } from "./race-attempt";
+import { RECHECK_MILLISECONDS, createRunnerCycle } from "./runner-cycle";
 import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
-import { createTurns } from "./turns";
 import type { WorkflowList } from "./workflows";
 import {
 	type Candidate, type OfferSources, RESET_MESSAGE, type Stopped, type SwitchRecord, type SwitchTarget, type WorkedOn, type WorkerLimit, type WorkerLimitAnswer, type WorkerLimitList, type WorkerOffer,
@@ -103,18 +103,9 @@ export interface WorkerLimitRunner {
 	turn(repository: string, worktree: string, turn: AgentTurn): void;
 	/** A read of the repository's pull requests was taken. */
 	pullRequestsRead(repository: string): void;
+	/** The repository was removed. */
+	forget(repository: string): void;
 }
-
-/** How often a stopped worker is looked at again, at most: as often as a client may be asked. */
-export const LIMIT_RECHECK_MILLISECONDS = 5 * 60_000;
-
-const SYSTEM_CLOCK: DispatchClock = {
-	now: Date.now,
-	later(milliseconds, run) {
-		const timer = setTimeout(run, milliseconds);
-		return () => clearTimeout(timer);
-	},
-};
 
 const refused = (message: string): WorkerLimitAnswer => ({ outcome: "refused", message });
 const DONE: WorkerLimitAnswer = { outcome: "done" };
@@ -209,14 +200,11 @@ function issueTask(issue: IssueRef): string {
 
 export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRunner {
 	const clock = parts.clock ?? SYSTEM_CLOCK;
-	const turn = createTurns();
 	/** The switches this run makes, by worktree. */
 	const takeovers = createTakeovers();
-	const told = new Map<string, string>();
-	/** Why the app last did not switch a worktree by itself, and until when it does not try again. */
-	const held = new Map<string, { why: string; until: number }>();
-	/** Calls off the timer of each repository that looks again. */
-	const wakes = new Map<string, () => void>();
+	/** `held` is why the app last did not switch a worktree by itself, and until when it does not try again. */
+	const cycle = createRunnerCycle({ parts, view: listOf, empty: repository => ({ repository, workers: [] }), keep: () => ({ held: new Map<string, { why: string; until: number }>() }) });
+	const { turn, tell } = cycle;
 
 	const enabled = async () => (await parts.preferences()).showOrchestration;
 
@@ -321,7 +309,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 	async function stoppedCard(of: Judged, at: AtLimit): Promise<NonNullable<WorkerLimit["stopped"]>> {
 		const { agent, session, low, stopped } = at;
 		const offered = await offers(of, agent);
-		const asksFirst = await whyAsksFirst(of, at) ?? (fallbackOf(of) === null ? null : held.get(of.worktree.path)?.why ?? null);
+		const asksFirst = await whyAsksFirst(of, at) ?? (fallbackOf(of) === null ? null : cycle.kept(of.repository).held.get(of.worktree.path)?.why ?? null);
 		const noWait = whyNoWait(low.resetsAt);
 		return {
 			agent,
@@ -398,26 +386,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		const now = clock.now();
 		const waiting = (saved.followUps ?? []).flatMap(each => each.notBefore === undefined ? [] : [Date.parse(each.notBefore)]).filter(time => time > now);
 		const stopped = workers.flatMap(worker => worker.stopped === undefined ? [] : [Date.parse(worker.stopped.resetsAt ?? "")]);
-		// Nothing is awaited from here, so one timer at most is left.
-		wakes.get(repository)?.();
-		wakes.delete(repository);
-		if (waiting.length === 0 && stopped.length === 0) return;
-		const next = Math.min(now + LIMIT_RECHECK_MILLISECONDS, ...[...waiting, ...stopped].filter(time => time > now));
-		wakes.set(repository, clock.later(next - now, () => {
-			wakes.delete(repository);
-			void parts.followUps.look(repository).finally(() => look(repository));
-		}));
-	}
-
-	async function tell(repository: string): Promise<WorkerLimitList | null> {
-		if (!await parts.includes(repository)) return null;
-		const list = await listOf(repository);
-		const text = JSON.stringify(list);
-		if (text !== (told.get(repository) ?? JSON.stringify({ repository, workers: [] }))) {
-			told.set(repository, text);
-			parts.tell(list);
-		}
-		return list;
+		cycle.wake(repository, [...waiting, ...stopped], () => void parts.followUps.look(repository).finally(() => look(repository)));
 	}
 
 	/** Whether the worker has no pull request, as a read of now says. */
@@ -436,6 +405,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 
 	/** The workers the plan switches by itself now. */
 	async function switchByPlan(repository: string): Promise<void> {
+		const { held } = cycle.kept(repository);
 		for (const worktree of await workersIn(repository)) {
 			const of = await judged(repository, worktree);
 			if (of.worker?.delegated === undefined || of.record?.pending !== undefined) continue;
@@ -448,7 +418,7 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 			if ((held.get(worktree.path)?.until ?? 0) > clock.now()) continue;
 			const why = await byPlan(repository, worktree.path, fallbackOf(of)!.agent);
 			if (why === null) held.delete(worktree.path);
-			else held.set(worktree.path, { why, until: clock.now() + LIMIT_RECHECK_MILLISECONDS });
+			else held.set(worktree.path, { why, until: clock.now() + RECHECK_MILLISECONDS });
 		}
 	}
 
@@ -688,9 +658,11 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 			return answer;
 		}),
 		lookAll() {
-			// A setting or the list of sessions changed: what was refused may go now.
-			held.clear();
-			void parts.repositories().then(all => Promise.all(all.map(look))).catch(() => {});
+			cycle.lookAll(repository => {
+				// A setting or the list of sessions changed: what was refused may go now.
+				cycle.kept(repository).held.clear();
+				return look(repository);
+			});
 		},
 		turn(repository, worktree, state) {
 			// It went on before the reset, so nothing is to be said then.
@@ -700,5 +672,6 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 		pullRequestsRead(repository) {
 			void look(repository);
 		},
+		forget: cycle.forget,
 	};
 }

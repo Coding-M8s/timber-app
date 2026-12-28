@@ -16,9 +16,9 @@ import {
 } from "./orchestrator-switch";
 import { type LowPlan, type PlanReading, judgePlan } from "./plan-hold";
 import type { Preferences } from "./preferences";
+import { createRunnerCycle } from "./runner-cycle";
 import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
-import { createTurns } from "./turns";
 import { type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, usedUp, workedOn } from "./worker-limit";
 
 /**
@@ -66,10 +66,9 @@ export interface OrchestratorSwitchRunner {
 	/** Look again and tell. */
 	look(repository: string): Promise<void>;
 	lookAll(): void;
+	/** The repository was removed. */
+	forget(repository: string): void;
 }
-
-/** How often a stopped orchestrator is looked at again, at most: as often as a client may be asked. */
-const RECHECK_MILLISECONDS = 5 * 60_000;
 
 const DONE: OrchestratorChangeAnswer = { outcome: "done" };
 const refused = (message: string): OrchestratorChangeAnswer => ({ outcome: "refused", message });
@@ -136,12 +135,10 @@ function shownOf(record: LeadRecord | undefined, session: FollowUpSession | null
 
 export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): OrchestratorSwitchRunner {
 	const clock = parts.clock ?? SYSTEM_CLOCK;
-	const turn = createTurns();
 	/** The switches this run makes, by repository. */
 	const takeovers = createTakeovers();
-	const told = new Map<string, string>();
-	/** Calls off the timer of each repository that looks again. */
-	const wakes = new Map<string, () => void>();
+	const cycle = createRunnerCycle({ parts, view: repository => viewOf(repository, false), empty: repository => ({ repository, lead: null }) });
+	const { turn } = cycle;
 
 	const enabled = async () => (await parts.preferences()).showOrchestration;
 
@@ -241,28 +238,10 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		if (JSON.stringify(next) !== JSON.stringify(of.saved.lead)) await save(repository, () => next);
 	}
 
-	/** Look again while it is stopped: at the reset, and no later than in 5 minutes. */
-	function setWake({ repository, lead }: OrchestratorSwitchView): void {
-		wakes.get(repository)?.();
-		wakes.delete(repository);
-		if (lead?.stopped === undefined) return;
-		const now = clock.now();
-		const reset = Date.parse(lead.stopped.resetsAt ?? "");
-		const next = Math.min(now + RECHECK_MILLISECONDS, reset > now ? reset : Infinity);
-		wakes.set(repository, clock.later(next - now, () => {
-			wakes.delete(repository);
-			void look(repository);
-		}));
-	}
-
 	async function tell(repository: string): Promise<void> {
-		if (!await parts.includes(repository)) return;
-		const view = await viewOf(repository, false);
-		setWake(view);
-		const text = JSON.stringify(view);
-		if (text === (told.get(repository) ?? JSON.stringify({ repository, lead: null }))) return;
-		told.set(repository, text);
-		parts.tell(view);
+		const view = await cycle.tell(repository);
+		// A stopped one is looked at again, also with nothing else happening.
+		if (view !== null) cycle.wake(repository, view.lead?.stopped === undefined ? [] : [Date.parse(view.lead.stopped.resetsAt ?? "")], () => void look(repository));
 	}
 
 	async function lookNow(repository: string): Promise<void> {
@@ -395,8 +374,7 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 			});
 		},
 		look,
-		lookAll() {
-			void parts.repositories().then(all => Promise.all(all.map(look))).catch(() => {});
-		},
+		lookAll: () => cycle.lookAll(look),
+		forget: cycle.forget,
 	};
 }
