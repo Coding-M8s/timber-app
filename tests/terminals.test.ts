@@ -3055,7 +3055,8 @@ sleep 5
 				await shows(session.id, `ARGS:--resume ${OLD}\r\n`);
 				expect(printed(session.id)).toContain("The folder packages/gone this agent ran in is gone, so it started in the worktree.");
 				sessions.write(session.id, "pwd\n");
-				await shows(session.id, `\r\n${worktree}\r\n`);
+				// Not from the start of its line: a bash that is /bin/sh ends bracketed paste there first.
+				await shows(session.id, `${worktree}\r\n`);
 			});
 
 			test("a workflow's own agent put to sleep comes back by its own name in its conversation, without the workflow's arguments, under its chip's name (issue 640)", async () => {

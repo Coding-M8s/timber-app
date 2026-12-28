@@ -1,0 +1,190 @@
+/*
+ * A diff's text editor (DiffEditor.tsx): the lines of the diff as lines of
+ * CodeMirror's, drawn as DiffView.css draws them. CodeMirror puts its own
+ * styles on the page outside every layer, so styles.css imports this file
+ * without one, as codemirror.css.
+ */
+.diff-text-editor {
+	--lead: 12ch;
+	width: max-content;
+	min-width: 100%;
+}
+
+/* In Split the left half is part of each line, as wide as half the diff. */
+.diff-text-editor[data-layout="split"] {
+	--half: 50cqw;
+	--lead: calc(var(--half) + 7ch);
+	width: 100%;
+	container-type: inline-size;
+}
+
+.diff-text-editor .cm-editor {
+	background: transparent;
+	color: var(--text);
+}
+
+.diff-text-editor .cm-editor.cm-focused {
+	outline: none;
+}
+
+/* The diff scrolls, not the editor in it. */
+.diff-text-editor .cm-scroller {
+	overflow: visible;
+	font-family: inherit;
+	line-height: inherit;
+}
+
+.diff-text-editor .cm-content {
+	padding: 0;
+	caret-color: var(--text);
+}
+
+.diff-text-editor .cm-cursor {
+	border-left-color: var(--text);
+}
+
+.diff-text-editor .cm-selectionBackground,
+.diff-text-editor .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+	background: var(--fill-selected);
+}
+
+/* Text that is not edited is selected as on any page: the editor hides the page's own selection only in its lines. */
+.diff-text-editor .cm-line.diff-line .diff-text::selection,
+.diff-text-editor .cm-line.diff-line .diff-text ::selection {
+	background-color: var(--fill-selected) !important;
+}
+
+/* As tall as the taller of the two sides, and with the numbers in the room at its left. */
+.diff-text-editor .cm-line.diff-line {
+	display: flow-root;
+	position: relative;
+	min-width: 0;
+	padding: 0 0 0 var(--lead);
+	white-space: inherit;
+	cursor: text;
+}
+
+.diff-text-editor .diff-lead {
+	float: left;
+	display: grid;
+	grid-template-columns: 5ch 5ch 2ch;
+	width: var(--lead);
+	margin-left: calc(-1 * var(--lead));
+	white-space: pre;
+	cursor: default;
+}
+
+.diff-text-editor[data-layout="split"] .diff-lead {
+	grid-template-columns: var(--half) 5ch 2ch;
+}
+
+.diff-text-editor[data-layout="split"] .diff-lead > .diff-note-target {
+	grid-column: 2 / 3;
+	grid-template-columns: 5ch;
+	align-self: start;
+}
+
+.diff-text-editor[data-layout="split"] .diff-lead > .diff-note-target .diff-note-plus {
+	top: 0.75em;
+}
+
+.diff-text-editor .diff-lead > .diff-cell,
+.diff-text-editor .diff-rows .diff-cell {
+	display: grid;
+	grid-template-columns: 5ch 2ch minmax(0, 1fr);
+	align-items: start;
+	min-width: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	border-right: 1px solid var(--line);
+}
+
+.diff-text-editor .diff-lead > .diff-cell-empty {
+	border-right: 1px solid var(--line);
+}
+
+.diff-text-editor .diff-cell .diff-note-target {
+	grid-column: 1 / 2;
+	grid-template-columns: 5ch;
+	align-self: stretch;
+}
+
+.diff-text-editor .diff-cell .diff-note-plus {
+	top: 0.75em;
+}
+
+.diff-text-editor .diff-rows {
+	cursor: default;
+}
+
+/*
+ * In Split a line's own tint and marks are only on its right half: its left
+ * half is the old line, with a tint of its own. Behind the text and the selection's color.
+ */
+.diff-text-editor[data-layout="split"] .cm-line.diff-line,
+.diff-text-editor[data-layout="split"] .cm-line.diff-line.notable:hover,
+.diff-text-editor[data-layout="split"] .cm-line.diff-line.noting,
+.diff-text-editor[data-layout="split"] .cm-line.diff-line.shown {
+	background: none;
+	box-shadow: none;
+}
+
+.diff-text-editor[data-layout="split"] .cm-line.diff-line::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 0 var(--half);
+	z-index: -1;
+}
+
+.diff-text-editor[data-layout="split"] .cm-line.added::before {
+	background: var(--diff-added);
+}
+
+.diff-text-editor[data-layout="split"] .cm-line.notable:hover::before {
+	box-shadow: inset 0 0 0 100vmax var(--fill-hover);
+}
+
+.diff-text-editor[data-layout="split"] .cm-line.noting::before {
+	box-shadow: inset 3px 0 0 var(--focus);
+}
+
+.diff-text-editor[data-layout="split"] .cm-line.shown::before {
+	box-shadow: inset 3px 0 0 var(--focus), inset 0 0 0 100vmax var(--fill-selected);
+}
+
+/* The left cell lights up by itself, and its + shows only for itself. */
+.diff-text-editor .diff-lead > .diff-cell .diff-note-plus {
+	opacity: 0;
+}
+
+.diff-text-editor .diff-lead > .diff-cell.notable:hover .diff-note-plus,
+.diff-text-editor .diff-lead > .diff-cell.drag-anchor .diff-note-plus,
+.diff-text-editor .diff-lead > .diff-cell .diff-note-target:focus-visible .diff-note-plus {
+	opacity: 1;
+}
+
+/* The first line of each run a commit would leave out. */
+.diff-text-editor .cm-line.not-staged::after {
+	content: "not staged";
+	margin-left: 2ch;
+	padding: 0 5px;
+	border: 1px solid var(--line-raised);
+	border-radius: 4px;
+	color: var(--text-3);
+	font-family: var(--font-ui);
+	font-size: 10.5px;
+	font-style: normal;
+	user-select: none;
+	pointer-events: none;
+}
+
+.diff-text-editor .diff-host,
+.diff-text-editor .diff-header,
+.diff-text-editor .diff-hunk-header,
+.diff-text-editor .diff-gap {
+	cursor: default;
+}
+
+.diff-text-editor .diff-gap {
+	cursor: pointer;
+}

@@ -8510,6 +8510,43 @@ Comparing against a backup is a later step.
   and outdated notes. "Open in editor" opens the file, and is not offered
   for a deleted one. Each line is drawn in two parts, `lineTone` for its
   background and `LineContent` for its text, in either layout.
+- **Editing in the diff (issue 1213).** An Uncommitted diff of a plain text
+  file is drawn by one CodeMirror editor over the whole file, not by React.
+  - *One draft.* The diff's text is an open file of the store, the same
+    `FileView` its file tab uses, found by path (`openFileAt` in
+    `src/mainview/diff-draft.ts`). `diffOnly` marks one no file tab shows;
+    it gets a tab of its own when the file is opened. So there is one draft,
+    one save (`saveFile`), one check for changes on disk, and one undo
+    history. Two editors of one file follow each other through the draft
+    (`followDraft` in `src/mainview/components/text-editor-core.ts`, which
+    holds what the file tab's editor and this one share).
+  - *What can be edited* is `diffEditing`, with the reason when it cannot.
+    `holdsDraft` and `draftLostWith` say which tabs keep edits and whether a
+    step would drop them, so `UnsavedFileDialog` asks only then.
+  - *Laying it out.* `planDiff` in `src/mainview/diff-plan.ts` is pure: from
+    the diff, the text the diff was read with, and the text now, it says
+    what each line of the text is, which removed lines, headers, and rows of
+    unchanged lines go before it, and what is folded. `matchLines`
+    (`src/mainview/line-match.ts`) pairs the two texts, so a line that was
+    not touched keeps its place in the diff, its notes, and its colors. After
+    a save the text and the diff do not match until the diff is read again:
+    `diffBasis` keeps the last pair that did, and is kept with the undo
+    history in the file's `FileEditMemory`.
+  - *Drawing.* `src/mainview/components/diff-editor-state.ts` turns the plan
+    into CodeMirror decorations; `diff-editor-rows.ts` beside it makes the
+    rows between lines and the numbers in front of them. Notes are React's,
+    drawn through portals into places the editor makes (`HostWidget`).
+    CodeMirror draws only the lines near the view, so what scrolls to a note
+    or a match asks the editor first (`DiffEditorHandle`). The editor does
+    not scroll: `.diff-body` does. Its styles are in `DiffEditor.css`,
+    outside the layers, as CodeMirror's own are.
+  - *Staged files.* The window asks for a staged file's diff with
+    `withUnstaged`, and the main process answers `git diff HEAD` for it when
+    the file also has unstaged edits, with `notStaged`, the new line numbers
+    of `git diff`'s added lines. A tab's `stagedOnly` ("Show staged only")
+    asks without it. The phone never asks for it.
+  - Base diffs, commit diffs, the phone, and any diff that is read-only are
+    drawn by React as before (`DiffBody` in `DiffView.tsx`).
 - **Previous, next, and Viewed.** `stepChangedFile` opens the file before
   or after the shown diff tab's, in that same tab, among the files the list shows through its
   filter, going round (`steppedFile`); the title line's buttons and
@@ -8525,7 +8562,7 @@ Comparing against a backup is a later step.
   from the file on disk, since unchanged lines are the same on both sides.
   That holds only where the file on disk is the diff's new side
   (`unchangedReadable`): not for a deletion, a conflict, a type change, an
-  untracked file, or a staged change whose file also has unstaged edits.
+  untracked file, or what is staged alone of a file that also has unstaged edits.
   For those, the store reads the file with `readWorktreeFile` beside the
   diff and keeps its lines in `changes.unchanged` only when every new-side
   line of the diff is there at its number (`linesMatchDiff`), so a file
@@ -11165,6 +11202,8 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   wraps Edit, Rendered, Source, and the file's bar) copies only while
   `copyOnSelectInFiles` is on too (issue 997, `copiesOnSelect`); both are
   read from the store at each press, so a change takes effect at once.
+  A press in the text of a diff that is edited follows the same two; one on
+  its removed lines or numbers, which the editor only draws, is the page's.
   Terminals read only `copyOnSelect`. Presses in a terminal, a field, a
   dialog, a menu, or the editor's search bar are left alone. Nothing is deferred: the click
   that follows a release, such as the search bar's Next, must not be

@@ -179,6 +179,14 @@ export function speakLineCounts(file: Pick<FileChange, "added" | "removed">): st
 	return `${file.added} ${file.added === 1 ? "line" : "lines"} added, ${file.removed} removed`;
 }
 
+/** How many lines a diff that was read adds and removes. */
+export function diffCounts(diff: FileDiff): { added: number; removed: number } {
+	const counts = { added: 0, removed: 0 };
+	if (diff.kind !== "text") return counts;
+	for (const { hunks } of diff.sections) for (const { lines } of hunks) for (const { kind } of lines) if (kind === "added" || kind === "removed") counts[kind]++;
+	return counts;
+}
+
 /** The files whose path holds the typed text, ignoring case. Nothing typed keeps every file. */
 export function filterFiles<T extends Pick<FileChange, "path">>(files: readonly T[], typed: string): T[] {
 	const wanted = typed.trim().toLowerCase();

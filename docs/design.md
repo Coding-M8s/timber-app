@@ -3861,8 +3861,9 @@ plan, has a "Race" box.
   one click replaces the preview, unless Settings' Opening a file keeps
   each file in a tab of its own. Closing it, from its close button or the
   Close at the end of its title line, shows what its pane showed before. A
-  diff tab closes by itself when its file is no longer changed, and when
-  "Compare with" switches, since the other comparison lists other files.
+  diff tab closes by itself when its file is no longer changed, unless it
+  holds unsaved edits, and when "Compare with" switches, since the other
+  comparison lists other files.
   Each worktree keeps its own diff tabs. A
   layout saved before the Changes view moved here reads as it was.
 - **Graph and Review can be hidden** (issue 1110), each by itself and for
@@ -4090,8 +4091,8 @@ plan, has a "Race" box.
   first; they take notes like any line, and a
   gap that holds a noted line shows by itself. The lines come from the file
   on disk, so they show only where the file is the diff's new side: not for
-  a deleted file, a conflict, a type change, or a staged change whose file
-  was edited again on disk, and not when the file changed since the diff
+  a deleted file, a conflict, a type change, or what is staged alone of a file
+  edited again on disk, and not when the file changed since the diff
   was read, until it is read again.
 - A diff tab's header has a Unified | Split switch, beside its title.
   Unified is one column, each removed line above what it became. Split
@@ -4108,10 +4109,46 @@ plan, has a "Race" box.
   room for Split, and "Show Split anyway", which shows Split in that tab
   with its columns at their readable width and the diff scrolling
   sideways.
+- A file is edited right in its diff under Uncommitted (issue 1213): an
+  unstaged, staged, or untracked text file. A click in the text of a line
+  that is in the file now puts the cursor there, unchanged lines too once
+  they show; removed lines, and in Split the whole left side, are only read
+  and copied. A line's number and its `+` still start a note. Opening a diff
+  leaves the keyboard in the file list. In the text Alt+Up and Alt+Down do
+  not step through the files; Escape gives the keyboard to the diff, where
+  they do. The new line numbers follow the typing at once; the colors of
+  added and removed lines, the changed words, and the counts catch up with
+  the save. A line typed since the last save takes no note until then. An
+  edit that would reach lines behind a "Show 12 unchanged lines" row shows
+  them instead.
+  - While there is something to save, "Unsaved", Save (Ctrl+S, Cmd+S on
+    macOS, from anywhere in the diff), and Discard come first among the title
+    line's buttons, and the tab has the unsaved dot. A preview tab stays a
+    preview. Saving has the file tab's rules and words, also when the file
+    changed on disk. The file's tab and its diff show the same unsaved
+    edits, and either can close without asking while the other keeps them.
+    Closing the last one, the next or previous file, a switch of "Compare
+    with", and Load from disk ask first, as closing a file tab does.
+  - A staged file's save goes to the file on disk, and what is staged stays
+    as it is, so the edit is listed as unstaged. A staged file that also has
+    unstaged edits shows both together, last commit against the file on
+    disk, so a save never makes the text just typed go away. A line under
+    the title says so, "not staged" marks the start of each run of lines a
+    commit would leave out, and "Show staged only" shows what a commit
+    takes, read-only. The unstaged row still shows only the unstaged edits.
+  - A diff that cannot be edited says "Read-only here." and why: a deleted
+    file, a conflict, a type change, mixed line endings, a file over the
+    editor's limit, or a file on disk that is not the diff's text. Base and
+    commit diffs are read-only and say nothing new.
+  - A file that leaves the list while it has unsaved edits keeps its tab,
+    which says so, until they are saved or discarded.
+  - It is the file tab's small editor without its status line, go to
+    definition, or who last changed a line. A selection across a removed line
+    leaves that line out.
 - Ctrl+F (Cmd+F on macOS) searches the diff (issue 762), with the file
   tab editor's bar: from anywhere in the window while a diff tab shows,
-  except in another field that edits text, such as a note being written,
-  it opens a bar above the diff's lines, inside the diff panel, filled
+  the text of an edited diff too, but not in another field that edits text,
+  such as a note being written, it opens a bar above the diff's lines, inside the diff panel, filled
   from the text selected in the diff when that is on one line, with the
   keyboard in its field; Ctrl+F again goes back to the field. The text is
   searched as typed, with no patterns, and a Match case box matches case.

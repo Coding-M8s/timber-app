@@ -157,7 +157,9 @@ describe("the Changes tab", () => {
 
 	test("draws a diff with line numbers and markers", async () => {
 		const store = await gallery();
-		await store.selectChangedFile(file("staged", "modified", "src/tax/rules.ts"));
+		// Read-only against the base, so its lines are in the markup; one that is edited draws them in the browser (./diff-edit-browser.test.ts).
+		await store.compareChanges("base");
+		await store.selectChangedFile(file("base", "modified", "src/tax/report.ts"));
 		const markup = render(store);
 		expect(markup).toContain('<div class="diff-hunk-header">@@ -1,6 +1,7 @@</div>');
 		// Each numbered line's numbers are a button that starts a review note on it.
@@ -166,11 +168,13 @@ describe("the Changes tab", () => {
 	});
 
 	test("colors a diff's code as the editor does, and marks the words that changed", async () => {
-		const language = pickLanguage("src/tax/rules.ts", { lines: 1, length: 1 });
+		const language = pickLanguage("src/tax/report.ts", { lines: 1, length: 1 });
 		if (language.kind !== "colored") throw new Error("TypeScript was not picked");
 		await language.description.load();
 		const store = await gallery();
-		await store.selectChangedFile(file("staged", "modified", "src/tax/rules.ts"));
+		// Read-only against the base, so its lines are in the markup; one that is edited draws them in the browser (./diff-edit-browser.test.ts).
+		await store.compareChanges("base");
+		await store.selectChangedFile(file("base", "modified", "src/tax/report.ts"));
 		const markup = render(store);
 		const keyword = codeHighlightStyle.style([tags.keyword])!;
 		const number = codeHighlightStyle.style([tags.number])!;
@@ -194,7 +198,8 @@ describe("the Changes tab", () => {
 		expect(large).toContain("It is 6,005 lines, more than 5,000. Run git diff -- src/generated/rows.ts in a terminal to see it.");
 		expect(large).not.toContain("diff-line");
 		expect(await shown(file("untracked", "untracked", "notes/empty.txt"))).toContain("Empty file");
-		const renamed = await shown(file("staged", "renamed", "src/tax/brackets.ts", "src/tax/bands.ts"));
+		await store.compareChanges("base");
+		const renamed = await shown(file("base", "renamed", "src/tax/brackets.ts", "src/tax/bands.ts"));
 		expect(renamed).toContain("<div>rename from src/tax/bands.ts</div>");
 		expect(renamed).toContain('<span class="diff-previous">src/tax/bands.ts → </span>src/tax/brackets.ts');
 	});

@@ -102,9 +102,12 @@ export function copiesFromPress(target: Pick<Element, "closest">): boolean {
 /** A file tab in the center: Edit, a Markdown file's Rendered and Source, and the bar above them (FileViewer.tsx). */
 const FILE_TAB = ".file-viewer";
 
-/** Whether a press on this element is in a file tab, which follows its own setting too (issue 997). */
+/** The text of a diff that is edited in it, which is the file's, as in its tab; not what the diff draws around it. */
+const DIFF_TEXT = ".diff-text-editor .cm-content";
+
+/** Whether a press on this element is in a file tab, or in a file's text in its diff, which follows its own setting too (issue 997). */
 export function inFileTab(target: Pick<Element, "closest">): boolean {
-	return target.closest(FILE_TAB) !== null;
+	return target.closest(FILE_TAB) !== null || target.closest("[contenteditable]")?.matches(DIFF_TEXT) === true;
 }
 
 /** The settings copy on select follows. */
@@ -170,7 +173,7 @@ function pressedElement(event: MouseEvent): Element | null {
 
 /** What a press on `target` finds before the editor or the page changes the selection. */
 function beforePress(target: Element): Before {
-	const editor = target.closest(".cm-editor") === null ? null : EditorView.findFromDOM(target as HTMLElement);
+	const editor = target.closest(".cm-editor") === null || target.closest("[contenteditable]")?.getAttribute("contenteditable") === "false" ? null : EditorView.findFromDOM(target as HTMLElement);
 	return editor ? { editor, selection: editor.state.selection } : { editor: null, spot: spotOf(window.getSelection()) };
 }
 

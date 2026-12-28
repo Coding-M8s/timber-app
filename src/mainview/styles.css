@@ -171,6 +171,7 @@
 @import "./components/SidebarIconDialog.css" layer(components);
 @import "./components/HeaderColorDialog.css" layer(components);
 @import "./components/codemirror.css";
+@import "./components/DiffEditor.css";
 @import "./components/diff-words.css";
 @import "./components/terminal-xterm.css";
 

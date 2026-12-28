@@ -77,8 +77,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 	test("Ctrl+F opens the bar; Enter, Shift+Enter, and F3 step through the matches, wrapping, each scrolled into view; Escape gives the keyboard back to the diff", async () => {
 		await search("* 10;");
 		await page.until(`${COUNT} === "6 matches"`, "the matches were counted");
-		// One mark for each match, around its code's colors.
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("mark.diff-match")].map(mark => mark.textContent)`)).toEqual(Array(6).fill("* 10;"));
+		// One mark for each match, around its code's colors. Only the lines near the view are drawn.
+		const marks = await page.evaluate<string[]>(`[...document.querySelectorAll("mark.diff-match")].map(mark => mark.textContent)`);
+		expect(marks.length).toBeGreaterThan(0);
+		expect(new Set(marks)).toEqual(new Set(["* 10;"]));
 		// The bar is inside the diff panel, above its lines, and the window keeps its height.
 		expect(await page.evaluate<boolean>(`document.querySelector(".changes-diff > .diff-find-bar + .diff-body") !== null`)).toBe(true);
 		expect(await page.evaluate<boolean>(WINDOW_FITS)).toBe(true);
@@ -132,18 +134,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 	test("in Split each side is searched: a kept line's match shows on both sides, an edited line's on its own", async () => {
 		await page.evaluate(`${STORE}.chooseDiffLayout("split")`);
 		try {
-			await page.until(`document.querySelector(".diff-split-row") !== null`, "the diff showed in Split");
+			await page.until(`document.querySelector('.diff-text-editor[data-layout="split"]') !== null`, "the diff showed in Split");
 			await search("line5 ");
 			await page.until(`${COUNT} === "2 matches"`, "the kept line was found on both sides");
-			expect(await page.evaluate<string[]>(`[...document.querySelectorAll("mark.diff-match")].map(mark => mark.closest("[data-side]").dataset.side)`)).toEqual(["old", "new"]);
+			expect(await page.evaluate<string[]>(`[...document.querySelectorAll("mark.diff-match")].map(mark => mark.closest(".diff-cell") === null ? "new" : "old")`)).toEqual(["old", "new"]);
 			await page.press("Enter");
 			await page.press("Enter");
 			await page.until(`${COUNT} === "2 of 2"`, "Enter went to the right side");
-			expect(await page.evaluate<string>(`document.querySelector(".diff-match.current").closest("[data-side]").dataset.side`)).toBe("new");
+			expect(await page.evaluate<string>(`document.querySelector(".diff-match.current").closest(".diff-cell") === null ? "new" : "old"`)).toBe("new");
 			await page.evaluate(`${FIELD}.select()`);
 			await page.type("= 6 * 10;");
 			await page.until(`${COUNT} === "1 match"`, "the added line was found");
-			expect(await page.evaluate<string>(`document.querySelector(".diff-match").closest("[data-side]").dataset.side`)).toBe("new");
+			expect(await page.evaluate<string>(`document.querySelector(".diff-match").closest(".diff-cell") === null ? "new" : "old"`)).toBe("new");
 		} finally {
 			await page.evaluate(`${STORE}.chooseDiffLayout("unified")`);
 		}
@@ -151,16 +153,17 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 
 	test("the bar opens with the text selected in the diff", async () => {
 		// Once the code is colored and the diff has stopped changing, so the line is not drawn again under the selection.
-		await page.until(`document.querySelector(".diff-line.added .diff-text > span") !== null`, "the code was colored");
+		await page.until(`document.querySelector(".cm-line.diff-line.added > span[class]:not(.diff-lead)") !== null`, "the code was colored");
 		await page.evaluate(`(() => {
 			window.diffChanged = performance.now();
 			new MutationObserver(() => (window.diffChanged = performance.now())).observe(document.querySelector(".diff-body"), { subtree: true, childList: true, characterData: true });
 		})()`);
 		await page.until(`performance.now() - window.diffChanged > 200`, "the diff stopped changing");
 		await page.evaluate(`(() => {
-			const text = [...document.querySelectorAll(".diff-line.added .diff-text")][0];
+			const line = document.querySelector(".cm-line.diff-line.added");
 			const range = document.createRange();
-			range.selectNodeContents(text);
+			range.selectNodeContents(line);
+			range.setStartAfter(line.querySelector(".diff-lead"));
 			getSelection().removeAllRanges();
 			getSelection().addRange(range);
 			document.querySelector(".diff-body").focus();

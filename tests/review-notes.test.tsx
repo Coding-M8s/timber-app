@@ -28,10 +28,13 @@ const file = (path: string): FileChange => ({ area: "unstaged", kind: "modified"
 const mock = (change: FileChange, patch = samplePatch(change.path)): MockFileChange => ({ change, patch });
 const render = (store: ReturnType<typeof createAppStore>) => renderToStaticMarkup(<App store={store} />);
 
-/** A store on the sample data with FEATURE selected, comparing Uncommitted, and two changed files. */
-async function startedStore() {
+/** What puts a pretend change's lines in the markup: a file on disk that is not the diff's, so it is read-only and drawn whole. A diff that is edited is tested in ./diff-edit-browser.test.ts. */
+const READ_ONLY = { text: "saved meanwhile\n" };
+
+/** A store on the sample data with FEATURE selected, comparing Uncommitted, and two changed files, with `also` in each. */
+async function startedStore(also: Partial<MockFileChange> = {}) {
 	const engine = createMockEngine();
-	engine.setFileChanges(FEATURE.path, [mock(file("src/a.ts")), mock(file("src/b.ts"))]);
+	engine.setFileChanges(FEATURE.path, [{ ...mock(file("src/a.ts")), ...also }, { ...mock(file("src/b.ts")), ...also }]);
 	const store = createAppStore(engine, () => () => {});
 	store.start();
 	await settle();
@@ -291,7 +294,7 @@ describe("review notes", () => {
 
 describe("the Changes view with notes", () => {
 	test("counts the notes on the Changes rail button, lists them in the Review section under the files, and shows each under its lines", async () => {
-		const { store } = await startedStore();
+		const { store } = await startedStore(READ_ONLY);
 		await notesOnTwoFiles(store);
 		const markup = render(store);
 		expect(markup).toMatch(/id="side-panel-rail-changes"[^>]* aria-label="Changes, 2 review notes"[^>]*>.*?<span class="side-panel-rail-badge" aria-hidden="true">2<\/span><\/button>/);
@@ -314,9 +317,9 @@ describe("the Changes view with notes", () => {
 	});
 
 	test("each line that takes a note has a + in its numbers button, hidden from a screen reader, which hears the button as before", async () => {
-		const { engine, store } = await startedStore();
+		const { engine, store } = await startedStore(READ_ONLY);
 		const patch = samplePatch("src/a.ts").replace(" \treturn readConfig();\n", " \treturn readConfig();\n\\ No newline at end of file\n");
-		engine.setFileChanges(FEATURE.path, [mock(file("src/a.ts"), patch)]);
+		engine.setFileChanges(FEATURE.path, [{ ...mock(file("src/a.ts"), patch), ...READ_ONLY }]);
 		await store.readChanges(TIMBER, FEATURE.id);
 		await store.selectChangedFile(file("src/a.ts"));
 		const markup = render(store);
@@ -381,7 +384,7 @@ describe("the Changes view with notes", () => {
 	});
 
 	test("choosing a reference marks it, and marks its lines in the diff for a moment", async () => {
-		const { store } = await startedStore();
+		const { store } = await startedStore(READ_ONLY);
 		await notesOnTwoFiles(store);
 		const [onA] = store.getState().reviews[FEATURE.id]!;
 		await store.showReviewNote(FEATURE.id, onA!.id);
@@ -764,7 +767,7 @@ describe("choosing the agent", () => {
 
 describe("the diff tab's Split layout", () => {
 	test("is chosen for every worktree, saved in the layout, and drawn side by side with the edited line beside what it became", async () => {
-		const { engine, store } = await startedStore();
+		const { engine, store } = await startedStore(READ_ONLY);
 		expect(render(store)).not.toContain("diff-split-row");
 		store.chooseDiffLayout("split");
 		await settle();
@@ -789,7 +792,7 @@ describe("the diff tab's Split layout", () => {
 	test("starts from the saved layout, as after a restart", async () => {
 		const engine = createMockEngine();
 		await engine.saveLayout({ ...defaultLayout(), diffLayout: "split" });
-		engine.setFileChanges(FEATURE.path, [mock(file("src/a.ts"))]);
+		engine.setFileChanges(FEATURE.path, [{ ...mock(file("src/a.ts")), ...READ_ONLY }]);
 		const store = createAppStore(engine, () => () => {});
 		store.start();
 		await settle();

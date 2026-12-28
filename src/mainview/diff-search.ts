@@ -130,8 +130,15 @@ export function diffFindKey(event: Keys, state: Pick<AppState, "dialog" | "quitR
 }
 
 /** Whether a key goes to a field that edits text, where it does what it does there. */
-export const inTextField = (target: EventTarget | null) =>
-	target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=\"false\"]), .cm-editor") !== null;
+export const inTextField = (target: EventTarget | null) => {
+	// The nearest decides: a diff's line numbers and notes sit inside the text they are drawn in, and are not it.
+	const field = target instanceof Element ? target.closest("input, textarea, select, [contenteditable], .cm-editor") : null;
+	return field !== null && field.getAttribute("contenteditable") !== "false";
+};
+
+/** Whether a key goes to a diff's own text, where it is edited: Ctrl+F there is the diff's search. */
+export const inDiffText = (target: EventTarget | null) =>
+	target instanceof Element && target.closest("input, textarea, select, [contenteditable]")?.matches(".diff-text-editor .cm-content") === true;
 
 /** The class of the diff's search bar. */
 export const FIND_BAR = "diff-find-bar";

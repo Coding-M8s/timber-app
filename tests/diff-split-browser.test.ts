@@ -67,13 +67,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Split
 		await page.evaluate(`(async () => {
 			const repository = ${STORE}.getState().repositories[0];
 			const feature = repository.worktrees[1];
-			${ENGINE}.setFileChanges(feature.path, [{ change: { area: "unstaged", kind: "modified", path: ${JSON.stringify(PATH)}, previousPath: null }, patch: ${JSON.stringify(patch)} }]);
+			${ENGINE}.setFileChanges(feature.path, [{ change: { area: "base", kind: "modified", path: ${JSON.stringify(PATH)}, previousPath: null }, patch: ${JSON.stringify(patch)} }]);
 			${STORE}.select(feature.id);
 			${STORE}.showSidePanel("changes");
 			await ${STORE}.readChanges(repository.path, feature.id);
 		})()`);
 		await page.until(`${STORE}.getState().changes?.compared != null`, "the changes were read");
-		await page.evaluate(`${STORE}.compareChanges("uncommitted")`);
+		// Compared with the base, where a diff is read-only and drawn line by line; a diff under Uncommitted is edited (./diff-edit-browser.test.ts).
+		await page.evaluate(`${STORE}.compareChanges("base")`);
 		await page.until(`[...document.querySelectorAll(".change-file")].some(button => button.title === ${JSON.stringify(PATH)})`, "the file was listed");
 		await page.evaluate(`[...document.querySelectorAll(".change-file")].find(button => button.title === ${JSON.stringify(PATH)}).click()`);
 		await page.until(`document.querySelectorAll('[data-hunk="0-1"] > .diff-line').length >= 7`, "the diff showed in Unified");

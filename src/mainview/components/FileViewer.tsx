@@ -14,6 +14,7 @@ import { terminalAppearance, watchTerminalAppearance } from "../terminal-look";
 import { focusSteppedPane } from "../tiling/focus-doc";
 import type { FileEditMemory } from "../text-editor-format";
 import { type FileViewerLook, describeFileViewer, fileDiffEntry, fileViewerControls } from "./file-viewer-parts";
+import { DiskChangeNote, SaveProblem } from "./FileSaveNotes";
 import { MarkdownView } from "./MarkdownView";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
 import { TextEditor } from "./TextEditor";
@@ -177,38 +178,6 @@ function titleBar(parts: FileViewerParts) {
 	);
 }
 
-function saveProblem({ store, id, view }: FileViewerParts) {
-	if (view.saveProblem === null) return null;
-	return (
-		<div className="file-save-problem" role="alert">
-			<p>{view.saveProblem.message}</p>
-			{view.saveProblem.kind === "changed" && (
-				<p className="file-save-choices">
-					<button type="button" className="button danger" disabled={view.saving} onClick={() => void store.saveFile(id, { overwrite: true })}>Save over it</button>
-					<span>or</span>
-					<button type="button" className="button quiet" disabled={view.saving} onClick={() => store.loadFromDisk(id)}>Load from disk</button>
-					<span>to see the new text.</span>
-				</p>
-			)}
-		</div>
-	);
-}
-
-function diskChangeNote({ store, id, view, look }: FileViewerParts) {
-	if (look.diskNote === null) return null;
-	return (
-		<div className="file-save-problem file-disk-change" role="status">
-			<p>{look.diskNote}</p>
-			<p className="file-save-choices">
-				<button type="button" className="button quiet" disabled={view.saving} onClick={() => store.loadFromDisk(id)}>Load from disk</button>
-				{view.diskChange === "changed" && (
-					<button type="button" className="button danger" disabled={view.saving} onClick={() => void store.saveFile(id, { overwrite: true })}>Save over it</button>
-				)}
-			</p>
-		</div>
-	);
-}
-
 function fileNotices({ view, look }: FileViewerParts) {
 	return (
 		<>
@@ -317,6 +286,7 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 		const now = store.getState().files[id];
 		if (now && hasUnsavedEdits(now) && !now.saving) void store.saveFile(id);
 	};
+	const saveOver = () => void store.saveFile(id, { overwrite: true });
 	const [drawnAs, setDrawn] = useState<Drawn | null>(null);
 	// What drew is of the picture that shows now only: a new one, as after the file changed on disk, starts again.
 	const drawn = drawnAs !== null && drawnAs.address === look.image?.address ? drawnAs : null;
@@ -332,8 +302,8 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 		<section ref={pane} className="file-viewer" aria-label={`File ${view.path}`}>
 			<span className="visually-hidden" role="status">{stepped}</span>
 			{titleBar(parts)}
-			{saveProblem(parts)}
-			{diskChangeNote(parts)}
+			<SaveProblem store={store} view={view} onSaveOver={saveOver} />
+			<DiskChangeNote store={store} view={view} onSaveOver={saveOver} note={look.diskNote} />
 			{fileNotices(parts)}
 			{fileBody(parts, memory)}
 			{imageBody(parts)}
