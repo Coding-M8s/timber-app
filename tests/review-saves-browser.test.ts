@@ -7,8 +7,9 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * saves it, as do another tab, another worktree, and another round; picking
  * another choice drops a note not saved; Other left with no note shows the
  * saved choice again; a note Timber would refuse stays with the reason; and
- * text being typed stays while a sync brings the review again. Skipped
- * where no browser is installed.
+ * text being typed stays while a sync brings the review again. Choosing
+ * Other puts the cursor in its note (issue 1471). Skipped where no browser
+ * is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -223,5 +224,112 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Revie
 		await page.click(await mark(`${QUESTION}.querySelector(".report-pending.failed button")`, "retry"));
 		await page.until(`${decides}.length === 3 && ${QUESTION}.querySelector(".report-pending") == null`, "Retry saved it");
 		expect(await page.evaluate(`${decides}.at(-1)`)).toEqual({ kind: "question", slug: "offline-lookup", answer: "By keyboard again" });
+	}, 30_000);
+
+	const SLOW = "No test for a slow remote";
+	const noteOf = (card: string) => `${CARD(card)}.querySelector("textarea")`;
+	const radioOf = (card: string, label: string) => `[...${CARD(card)}.querySelectorAll(".report-choice")].find(choice => choice.textContent === ${JSON.stringify(label)}).querySelector("input")`;
+	const hasFocus = (expression: string) => page.evaluate<boolean>(`document.activeElement === ${expression}`);
+	/** Wait for a card's note to take the cursor, which it does a moment after the click. */
+	const focused = (card: string) => page.until(`document.activeElement === ${noteOf(card)}`, "the cursor went to the note");
+	const inNote = () => page.evaluate<boolean>(`document.activeElement?.tagName === "TEXTAREA"`);
+	const caret = (card: string) => page.evaluate<[number, number]>(`[${noteOf(card)}.selectionStart, ${noteOf(card)}.selectionEnd]`);
+
+	test("clicking Other, or Space on it, puts the cursor in its note and saves nothing (issue 1471)", async () => {
+		const other = await choice(SLOW, "Other");
+		// Mid view, so moving to the note scrolls nothing from under the pointer.
+		await page.evaluate(`document.querySelector(${JSON.stringify(other)}).scrollIntoView({ block: "center" })`);
+		await page.click(other);
+		await focused(SLOW);
+		// The pointer is still on Other, so its hint stays under the row.
+		expect(await page.evaluate(`${CARD(SLOW)}.querySelector(".report-command").textContent`)).toBe("Write what to do. It is saved when you leave the note, or with Save.");
+		// Left empty: the saved choice, none, shows again.
+		await clickAway();
+		await page.until(`${noteOf(SLOW)} == null`, "the empty note went");
+		expect(await chosen(SLOW)).toBeNull();
+
+		await page.evaluate(`${radioOf(SLOW, "Other")}.focus()`);
+		await page.press(" ");
+		await focused(SLOW);
+		expect(await page.evaluate(`${decides}.length`)).toBe(0);
+	}, 30_000);
+
+	test("a click that gives the radio no focus, as in WebKit on macOS, still reaches the note (issue 1471)", async () => {
+		// The label picks its radio and focuses nothing, in place of the browser's own label click.
+		await page.evaluate(`(() => {
+			const label = ${radioOf(SLOW, "Other")}.closest("label");
+			label.addEventListener("click", event => {
+				if (event.target !== label) return;
+				event.preventDefault();
+				label.querySelector("input").click();
+			});
+		})()`);
+		const other = await choice(SLOW, "Other");
+		// On the label's text, not the radio: its right half.
+		const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+			const label = document.querySelector(${JSON.stringify(other)});
+			label.scrollIntoView({ block: "center" });
+			const box = label.getBoundingClientRect();
+			return { x: box.right - 6, y: box.top + box.height / 2 };
+		})()`);
+		await page.clickAt(at);
+		await focused(SLOW);
+		expect(await chosen(SLOW)).toBe("Other");
+	}, 30_000);
+
+	test("a finding with no fix, and Other already chosen, take the cursor after the saved note (issue 1471)", async () => {
+		const card = "Lookups are not cached";
+		await page.click(await choice(card, "Other"));
+		await focused(card);
+		await page.type("Cache for a minute");
+		await clickAway();
+		await page.until(`${decides}.length === 1`, "the note was saved");
+		await page.until(`${CARD(card)}.querySelector(".report-pending") == null`, "the save ended");
+
+		await page.evaluate(`${noteOf(card)}.setSelectionRange(0, 0)`);
+		await page.click(await choice(card, "Other"));
+		await focused(card);
+		expect(await caret(card)).toEqual([18, 18]);
+		await clickAway();
+		expect(await page.evaluate(`${decides}.length`)).toBe(1);
+	}, 30_000);
+
+	test("arrowing onto Other leaves the cursor on the choices, and Tab reaches the note (issue 1471)", async () => {
+		await page.click(await choice(SLOW, "Leave"));
+		await page.until(`${decides}.length === 1`, "Leave was saved");
+		await page.press("ArrowRight");
+		await page.until(`${CARD(SLOW)}.querySelector(".report-choice.chosen")?.textContent === "Other"`, "the arrow chose Other");
+		expect(await hasFocus(radioOf(SLOW, "Other"))).toBe(true);
+		await page.press("Tab");
+		expect(await hasFocus(noteOf(SLOW))).toBe(true);
+		// Back on the choices, Space moves to the note: the arrow is over.
+		await page.press("Tab", "shift");
+		await page.press(" ");
+		await focused(SLOW);
+		expect(await page.evaluate(`${decides}.length`)).toBe(1);
+	}, 30_000);
+
+	test("a sync, another round, or the tab opened again never moves the cursor into a note (issue 1471)", async () => {
+		await page.click(await choice(SLOW, "Other"));
+		await focused(SLOW);
+		await page.type("Use -x");
+		await clickAway();
+		await page.until(`${decides}.length === 1`, "the note was saved");
+
+		await page.evaluate(`${ENGINE}.addReviewViewer(${JSON.stringify(REVIEWED)}, { login: "dee-ray", answers: { "offline-lookup": "Fail fast." } })`);
+		await page.evaluate(`${STORE}.syncReview(${reviewedId})`);
+		await page.until(`[...${QUESTION}.querySelectorAll(".report-answers li")].some(item => item.textContent.includes("Fail fast."))`, "the sync brought another answer");
+		expect(await inNote()).toBe(false);
+
+		await page.evaluate(`${STORE}.showReviewRound(${reviewedId}, 1)`);
+		await page.until(`${PANEL}.querySelector(".report-older") != null`, "round 1 showed");
+		await page.evaluate(`${STORE}.showReviewRound(${reviewedId}, 2)`);
+		await page.until(`${PANEL}.querySelector(".report-older") == null && ${noteOf(SLOW)}?.value === "Use -x"`, "round 2 showed again");
+		expect(await inNote()).toBe(false);
+
+		await page.click("#tab-workspace");
+		await page.click("#tab-review");
+		await page.until(`${PANEL} != null && ${noteOf(SLOW)}?.value === "Use -x"`, "the review showed again");
+		expect(await inNote()).toBe(false);
 	}, 30_000);
 });

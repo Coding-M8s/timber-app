@@ -1,4 +1,4 @@
-import { useId, useReducer, useState } from "react";
+import { type KeyboardEvent, type Ref, useId, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { type ReportDecision, type ReviewDocument, type ReviewFinding, type ReviewQuestion, type ReviewerDecisions, describeReviewCommand, ownEntry } from "../../shared/review-artifact";
 import {
 	type FindingPoints, SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, findingPoints, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel, pointsLabel, savedPick,
@@ -66,8 +66,9 @@ function PendingLine({ context, slug }: { context: CardContext; slug: string }) 
 }
 
 /** The note for Other, and for a finding with no fix to take: what to do instead, saved on leaving it or with Save. */
-function OtherNote({ finding, note, unsaved, command, problem, onHint }: {
+function OtherNote({ finding, field, note, unsaved, command, problem, onHint }: {
 	finding: ReviewFinding;
+	field: Ref<HTMLTextAreaElement>;
 	note: TypedText;
 	/** Whether the note typed is not what is saved, so Save has something to do. */
 	unsaved: boolean;
@@ -79,7 +80,7 @@ function OtherNote({ finding, note, unsaved, command, problem, onHint }: {
 	return (
 		<div className="report-note-field">
 			<label htmlFor={id} className="report-field-label">{finding.fix === null ? "What to do" : "What to do instead"}</label>
-			<textarea id={id} className="field report-textarea" rows={2} value={note.text} onChange={event => note.edit(event.target.value)} />
+			<textarea ref={field} id={id} className="field report-textarea" rows={2} value={note.text} onChange={event => note.edit(event.target.value)} />
 			<div className="report-note-actions">
 				<button type="button" className="button quiet" disabled={!unsaved} title={command}
 					onFocus={() => onHint(command)} onBlur={() => onHint(null)} onMouseEnter={() => onHint(command)} onMouseLeave={() => onHint(null)} onClick={note.leave}>
@@ -92,6 +93,45 @@ function OtherNote({ finding, note, unsaved, command, problem, onHint }: {
 }
 
 /**
+ * Puts the cursor at the end of Other's note when Other is clicked, or Space
+ * pressed on it (issue 1471). A render never moves it: a sync, another round,
+ * or the tab opening. `field` goes on the note, `choices` on the group of
+ * radios, and `other` on Other's radio.
+ */
+function useNoteCursor() {
+	const field = useRef<HTMLTextAreaElement>(null);
+	// A browser clicks a radio that an arrow key selects, as it does for Space and the pointer: this tells them apart.
+	const arrowing = useRef(false);
+	const [asked, ask] = useReducer((times: number) => times + 1, 0);
+	// After the render, which the same click may need to show the note. At once, as a click that focused no radio
+	// (WebKit on macOS) would else read as leaving the row, and again a task later: WebKitGTK focuses the radio last.
+	useLayoutEffect(() => {
+		if (asked === 0) return;
+		const toEnd = () => {
+			const note = field.current;
+			note?.focus();
+			note?.setSelectionRange(note.value.length, note.value.length);
+		};
+		toEnd();
+		const timer = setTimeout(toEnd, 0);
+		return () => clearTimeout(timer);
+	}, [asked]);
+	return {
+		field,
+		choices: {
+			onKeyDown: (event: KeyboardEvent) => { arrowing.current = event.key.startsWith("Arrow"); },
+			onKeyUp: () => { arrowing.current = false; },
+			onPointerDown: () => { arrowing.current = false; },
+		},
+		other: {
+			onClick: () => { if (!arrowing.current) ask(); },
+			// Chrome clicks no radio for Space on the one already checked.
+			onKeyUp: (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === " " && event.currentTarget.checked) ask(); },
+		},
+	};
+}
+
+/**
  * The person's own decision on a finding: Fix, Leave, each alternative, and
  * Other with a note, as one group of choices. Picking one records it at
  * once, except Other, which waits for its note: the note is saved when the
@@ -99,6 +139,9 @@ function OtherNote({ finding, note, unsaved, command, problem, onHint }: {
  * Picking another choice drops a note not saved, and leaving Other with no
  * note shows the saved choice again. Each choice shows the command it runs,
  * in its tooltip and under the row while it has the pointer or the keyboard.
+ *
+ * Clicking Other, or Space on it, puts the cursor in its note. Arrowing onto
+ * it does not, so the arrows keep moving through the choices.
  */
 function DecisionRow({ context, finding }: { context: CardContext; finding: ReviewFinding }) {
 	const store = useStore();
@@ -109,6 +152,7 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 	const [writing, setWriting] = useState(false);
 	const [hint, setHint] = useState<string | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
+	const toNote = useNoteCursor();
 	const typedDecision = (text: string): ReportDecision => ({ kind: "finding", slug: finding.slug, pick: "other", note: text });
 	const note = useTypedText(context.worktreeId, saved.pick === "other" ? saved.note ?? "" : "", text => {
 		const run = decisionOnLeave(typedDecision(text), savedDecision);
@@ -130,7 +174,7 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 	};
 	return (
 		<div className="report-decision" data-place={`${finding.slug} decision`} {...note.group}>
-			<div className="report-choices" role="radiogroup" aria-label={`Your decision on ${finding.label}`}>
+			<div className="report-choices" role="radiogroup" aria-label={`Your decision on ${finding.label}`} {...toNote.choices}>
 				<span className="report-field-label" aria-hidden="true">Decision</span>
 				{pickChoices(finding).map(choice => {
 					const decision: ReportDecision = { kind: "finding", slug: finding.slug, pick: choice.pick, note: null };
@@ -139,14 +183,16 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 						<label key={choice.pick} className={checked === choice.pick ? "report-choice chosen" : "report-choice"} title={command}
 							onMouseEnter={() => setHint(command)} onMouseLeave={() => setHint(null)}>
 							<input type="radio" name={name} value={choice.pick} checked={checked === choice.pick}
-								onChange={() => choose(choice.pick)} onFocus={() => setHint(command)} onBlur={() => setHint(null)} />
+								onChange={() => choose(choice.pick)} {...(choice.pick === "other" ? toNote.other : null)}
+								// The pointer may still be on the choice when the cursor moves to the note: its hint stays then.
+								onFocus={() => setHint(command)} onBlur={event => { if (!event.currentTarget.parentElement?.matches(":hover")) setHint(null); }} />
 							{choice.label}
 						</label>
 					);
 				})}
 			</div>
 			{noteShown && (
-				<OtherNote finding={finding} note={note} unsaved={decisionOnLeave(typedDecision(note.text), savedDecision) !== null}
+				<OtherNote finding={finding} field={toNote.field} note={note} unsaved={decisionOnLeave(typedDecision(note.text), savedDecision) !== null}
 					command={commandOf(context, typedDecision(note.text))} problem={problem} onHint={setHint} />
 			)}
 			<p className="report-command" aria-live="polite" title={hint ?? undefined}>{hint ?? ""}</p>
