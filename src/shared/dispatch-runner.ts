@@ -30,7 +30,7 @@ import { type PlanAmounts, type PlanReading, judgePlan, reserveOn } from "./plan
 import type { Preferences } from "./preferences";
 import type { KnownPulls } from "./known-pulls";
 import type { PullRequestList } from "./pull-requests";
-import { type SetupWait, setupExitOf, setupWaitReason, waitsForSetup } from "./setup-wait";
+import { type SetupWait, afterSetup, setupExitOf, setupThenAgent, waitsForSetup } from "./setup-wait";
 import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalChange, type TerminalSession, WORKTREE_SETUP_SESSION_NAME } from "./terminal";
 import type { Workflow, WorkflowList } from "./workflows";
 import { assigneeRefusal } from "./worktree-commands";
@@ -660,33 +660,39 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		}
 	}
 
-	/** Setup in a session of its own when Timber left it to the app, then the agent beside it, or after it when Timber's settings say `wait_for_setup`. Answers whether the agent started. */
+	/** Setup in a session of its own when Timber left it to the app, then the agent beside it, or after it when Timber's settings say `wait_for_setup`. Setup that does not start holds no agent back (issue 1406). Answers whether the agent started. */
 	async function startSessions(repository: string, issue: DispatchTask, chosen: Workflow | null, worktree: ReportedWorktree, setupSkipped: boolean): Promise<boolean> {
 		const { workflow } = issue;
 		const problem = (kind: "setup" | "agent" | "held-back", message: string) => fail(repository, { ...about(issue), kind, message, worktree: worktree.path });
 		// The pane gives each session its real size once it shows.
 		const request = { repository, worktree: worktree.path, cols: 80, rows: 24 };
-		if (setupSkipped) {
-			const rule = parts.setupWait(repository).catch(() => null);
-			const setup = await open({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } });
-			const ended = "id" in setup ? setupEnded(setup.id) : Promise.resolve(undefined);
-			if ("problem" in setup) problem("setup", setup.problem);
-			const read = await rule;
-			const reason = read !== null && waitsForSetup(read, workflow) ? setupWaitReason(await ended) : null;
-			if (reason !== null) {
-				problem("held-back", reason);
-				return false;
-			}
-		}
-		// Setup can take minutes, and the agent is found by its name as it opens: its command may be another by now.
-		const barred = await judge(repository, [issue]).then(([why]) => why ?? null, messageOf);
-		if (barred !== null) {
-			problem("agent", barred);
-			return false;
-		}
-		const agent = await open({ ...request, ...dispatchAgentRequest(issue, chosen) }, briefToSend(issue));
-		if ("problem" in agent) problem("agent", agent.problem);
-		return "id" in agent;
+		let started = false;
+		const start = async () => {
+			// Setup can take minutes, and the agent is found by its name as it opens: its command may be another by now.
+			const barred = await judge(repository, [issue]).then(([why]) => why ?? null, messageOf);
+			if (barred !== null) return problem("agent", barred);
+			const agent = await open({ ...request, ...dispatchAgentRequest(issue, chosen) }, briefToSend(issue));
+			if ("problem" in agent) problem("agent", agent.problem);
+			else started = true;
+		};
+		await setupThenAgent({
+			openSetup: !setupSkipped ? null : async () => {
+				const setup = await open({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } });
+				// Held in an object, so that answering does not wait for setup to end.
+				if ("id" in setup) return { ended: setupEnded(setup.id) };
+				problem("setup", setup.problem);
+				return null;
+			},
+			hold: {
+				waits: async () => {
+					const rule = await parts.setupWait(repository).catch(() => null);
+					return rule !== null && waitsForSetup(rule, workflow);
+				},
+				until: async ({ ended }) => afterSetup(await ended, { start, heldBack: async reason => problem("held-back", reason) }),
+			},
+			start,
+		});
+		return started;
 	}
 
 	/** Start the worker's sessions with `start`, and free its place when no agent started. The next issue's worktree is made meanwhile. */

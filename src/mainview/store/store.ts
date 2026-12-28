@@ -1491,9 +1491,10 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * (`workflowAgent`), which the main process reads again from Timber.
 	 * When Timber's agent settings for that run say `wait_for_setup = true`
 	 * (`readSetupWait`, read beside the setup session's start), the agent
-	 * starts only once setup ended with exit code 0; when setup failed, was
-	 * closed, or did not start, it does not start and a toast says why and
-	 * how to start it. The wait is kept in memory only. With `shell` and no
+	 * starts only once setup ended with exit code 0; when setup failed or was
+	 * closed, it does not start and a toast says why and how to start it.
+	 * Setup that does not start holds nothing back (issue 1406): the pane
+	 * says why it did not. The wait is kept in memory only. With `shell` and no
 	 * agent, a shell starts after setup is there, as an agent would, never
 	 * waiting. The worktree is looked up as `newWorktree` selects it.
 	 * With `stay` (issue 701), the sessions start in the background: the

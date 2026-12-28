@@ -2,7 +2,7 @@ import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import type { ReportedWorktree, Worktree } from "../../shared/model";
 import type { SavedSessions } from "../../shared/saved-sessions";
-import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup, setupExitOf, setupWaitReason } from "../../shared/setup-wait";
+import { type SetupWait, agentStartsByItself, readEffectiveWith, setupWaitOf, waitsForSetup, setupExitOf, setupThenAgent, afterSetup } from "../../shared/setup-wait";
 import { type SessionsSlept, type SleepOutcome, lostMessage } from "../../shared/sleep";
 import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalChange, type TerminalOutput, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, WORKTREE_SETUP_SESSION_NAME } from "../../shared/terminal";
 import { requestedWorkflowAgentLabel } from "../agent-format";
@@ -706,41 +706,55 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		const request = { repository: repositoryPath, worktree: worktree.path, cols: 80, rows: 24 };
 		const agent = sessions.agent;
 		const workflow = sessions.workflow ?? null;
-		void (async () => {
-			// Read beside setup's start, so the agent waits for at most this one settings read when it does not wait for setup.
-			const wait = sessions.setup && agent !== null ? readSetupWait(repositoryPath) : Promise.resolve(null);
-			// One request at a time per worktree, so the agent is asked for once the setup session is there. Setup keeps running.
-			const setupId = sessions.setup ? await openTerminalInTurn({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } }) : null;
-			if (sessions.setup) started(setupId, WORKTREE_SETUP_SESSION_NAME);
-			if (agent !== null) await startAgentAfterSetup(request, worktreeLabel(worktree), agent, { wait, workflow, setupId }, started);
-			else if (sessions.shell === true) await openTerminalInTurn(request);
-		})();
+		const openSetup = sessions.setup ? async () => {
+			const id = await openTerminalInTurn({ ...request, timberWorktreeSetup: workflow === null ? {} : { workflow } });
+			started(id, WORKTREE_SETUP_SESSION_NAME);
+			return id;
+		} : null;
+		// One request at a time per worktree, so what follows is asked for once the setup session is there. Setup keeps running.
+		if (agent !== null) void startAgentWithSetup(request, worktreeLabel(worktree), agent, { open: openSetup, workflow }, started);
+		else void setupThenAgent({ openSetup, hold: null, start: async () => { if (sessions.shell === true) await openTerminalInTurn(request); } });
 		return true;
 	}
 
 	/**
-	 * Start the agent of `startSessionsIn`: at once, or, when Timber's agent
-	 * settings say `wait_for_setup`, once the setup session ended with exit
-	 * code 0. Otherwise a toast says why it did not start. `started` hears
-	 * what the agent's start answered, and not when the wait held it back.
+	 * Start the sessions of `startSessionsIn` that have an agent: setup, then
+	 * the agent at once, or, when Timber's agent settings say
+	 * `wait_for_setup`, once the setup session ended with exit code 0, and
+	 * otherwise a toast says why it did not start. Setup that did not start
+	 * holds nothing back (issue 1406): the pane says why it did not. `started`
+	 * hears what the agent's start answered, and not when the wait held it back.
 	 */
-	async function startAgentAfterSetup(request: OpenTerminalRequest, label: string, agent: SessionAgent, setup: { wait: Promise<SetupWait | null>; workflow: string | null; setupId: string | null }, started: (id: string | null, name: string) => void): Promise<void> {
-		// Listened for before the read answers, so a setup that ends, or is closed, meanwhile is still heard.
-		const ended = setup.setupId === null ? Promise.resolve(undefined) : setupEnded(setup.setupId);
-		const rule = await setup.wait;
-		if (rule !== null && waitsForSetup(rule, setup.workflow)) {
-			const name = sessionAgentLabel(agent);
-			host.showToast(describeAgentWaiting(name, label));
-			const reason = setupWaitReason(await ended);
-			if (reason !== null) {
-				// A worktree that is being removed, or is gone, took its setup with it: nothing to say.
-				if (!isBeingRemoved(state(), request.repository, request.worktree) && state().repositories.some(repository => repository.path === request.repository && repository.worktrees.some(candidate => candidate.path === request.worktree))) {
-					host.showToast(describeAgentHeldBack(name, label, reason), true);
-				}
-				return;
-			}
-		}
-		started(await openTerminalInTurn({ ...request, ...agentRequest(agent, state().preferences) }), sessionAgentLabel(agent));
+	async function startAgentWithSetup(request: OpenTerminalRequest, label: string, agent: SessionAgent, setup: { open: (() => Promise<string | null>) | null; workflow: string | null }, started: (id: string | null, name: string) => void): Promise<void> {
+		const { open } = setup;
+		const start = async () => started(await openTerminalInTurn({ ...request, ...agentRequest(agent, state().preferences) }), sessionAgentLabel(agent));
+		await setupThenAgent({
+			// Setup's end is listened for as soon as it has an id, so one that ends, or is closed, before the settings answer is still heard. Held in an object, so that answering does not wait for it.
+			openSetup: open === null ? null : async () => {
+				const id = await open();
+				return id === null ? null : { ended: setupEnded(id) };
+			},
+			hold: {
+				waits: async () => {
+					const rule = await readSetupWait(request.repository);
+					return rule !== null && waitsForSetup(rule, setup.workflow);
+				},
+				until: async ({ ended }) => {
+					const name = sessionAgentLabel(agent);
+					host.showToast(describeAgentWaiting(name, label));
+					await afterSetup(await ended, {
+						start,
+						heldBack: async reason => {
+							// A worktree that is being removed, or is gone, took its setup with it: nothing to say.
+							if (!isBeingRemoved(state(), request.repository, request.worktree) && state().repositories.some(repository => repository.path === request.repository && repository.worktrees.some(candidate => candidate.path === request.worktree))) {
+								host.showToast(describeAgentHeldBack(name, label, reason), true);
+							}
+						},
+					});
+				},
+			},
+			start,
+		});
 	}
 
 	async function readSetupWait(repositoryPath: string): Promise<SetupWait | null> {
@@ -755,7 +769,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	}
 
 	/** How a setup session that started ended: its exit code, or null when a signal stopped it or it was closed, also before its start was answered. */
-	function setupEnded(id: string): Promise<number | null | undefined> {
+	function setupEnded(id: string): Promise<number | null> {
 		const session = state().terminals.find(candidate => candidate.id === id);
 		if (session === undefined) return Promise.resolve(null);
 		const exit = setupExitOf(session);

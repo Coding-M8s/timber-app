@@ -2,7 +2,8 @@ import type { TerminalSession } from "./terminal";
 import type { TimberSettingsReadResult, TimberSettingsRequest, TimberValues } from "./timber-config";
 
 /**
- * Whether an agent the app starts in a new worktree waits for that
+ * Setup, then the agent: the order the app starts them in (issue 1406), and
+ * whether an agent the app starts in a new worktree waits for that
  * worktree's setup session (issue 527). Timber's agent tables take
  * `wait_for_setup`, default false; `timber setup` asks for it with an Orca or VS Code editor. Pure: the
  * store reads the repository's settings through Timber
@@ -95,14 +96,41 @@ export function agentStartsByItself(effective: TimberValues): boolean {
 }
 
 /**
+ * Runs setup, then the agent, for the window, Dispatch, and both phone paths
+ * (issue 1406). The callers open the sessions, hear setup end, and say what
+ * happened in their own words. Setup that does not start holds nothing back:
+ * `start` runs. Setup that started holds the agent back when `hold.waits`
+ * says so, and `hold.until` takes the wait from there, ending it with
+ * `afterSetup`.
+ */
+export async function setupThenAgent<Setup>(run: {
+	/** Opens setup's session, or answers null when it did not start, having told the person. Null when there is no setup to run. */
+	openSetup: (() => Promise<Setup | null>) | null;
+	/** Null when nothing is held back: no agent, or only a shell. `waits` never rejects, and is asked beside setup's start. */
+	hold: { waits: () => Promise<boolean>; until: (setup: Setup) => void | Promise<void> } | null;
+	/** Starts what follows setup at once. */
+	start: () => void | Promise<void>;
+}): Promise<void> {
+	const { openSetup, hold, start } = run;
+	const waits = openSetup !== null && hold !== null ? hold.waits() : null;
+	const setup = openSetup === null ? null : await openSetup();
+	if (setup !== null && hold !== null && await waits) await hold.until(setup);
+	else await start();
+}
+
+/** How a wait for setup ends: exit code 0 starts the agent, and anything else holds it back, with why. `ended` is read as `setupWaitReason` reads it. */
+export function afterSetup<Result>(ended: number | null, agent: { start: () => Result; heldBack: (reason: string) => Result }): Result {
+	const reason = setupWaitReason(ended);
+	return reason === null ? agent.start() : agent.heldBack(reason);
+}
+
+/**
  * Why an agent that waits for setup does not start, as the end of a
  * sentence, or null when setup succeeded. `ended` is the setup session's exit
- * code, null when it was closed or a signal stopped it, and undefined when it
- * did not start.
+ * code, or null when it was closed or a signal stopped it.
  */
-export function setupWaitReason(ended: number | null | undefined): string | null {
+export function setupWaitReason(ended: number | null): string | null {
 	if (ended === 0) return null;
-	if (ended === undefined) return "setup did not start";
 	if (ended === null) return "setup was closed or stopped before it finished";
 	return `setup ended with exit code ${ended}`;
 }

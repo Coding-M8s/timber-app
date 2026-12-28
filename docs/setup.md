@@ -94,6 +94,9 @@ The agent picked in the dialog starts in the same worktree:
   when it has one, otherwise `[agent]`. Settings, Repository (or Machine), Coding
   assistant has it as "Wait for setup scripts first". The wait lasts only while the app runs.
 
+If setup does not start at all, the agent starts anyway, and the app says setup
+did not.
+
 The footer says which of the two happens. The app starts the agent you
 picked in the app, not the command in Timber's `[agent]` table; it reads
 only `wait_for_setup` from there.

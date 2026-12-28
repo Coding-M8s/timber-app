@@ -9,6 +9,7 @@ import type { Workflow } from "../src/shared/workflows";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { sampleWorkflows } from "../src/mainview/engine/mock-workflows";
 import { setupCommand as desktopSetupCommand } from "../src/mainview/components/worktree-modes/agent-choice";
+import { worktreeLabel } from "../src/mainview/format";
 import { WORKFLOWS_EMPTY } from "../src/mainview/workflows-panel-format";
 import { newWorktreeCommand, openBranchCommand, runNewWorktree, startNote, startOf } from "../src/phone/action-plan";
 import { createDemoEngine } from "../src/phone/demo-engine";
@@ -28,14 +29,14 @@ const none = { reason: "None of the agents in Settings, Agents was found." };
 const ignore = () => {};
 
 /** An engine that records what it is asked to open, each request read as the bridge reads it. */
-function fake(options: { rule?: SetupWait | null; refuse?: "setup" | "agent" } = {}) {
+function fake(options: { rule?: SetupWait | null; refuse?: "setup" | "agent" | "both" } = {}) {
 	const asked: unknown[] = [];
 	const engine = {
 		async openTerminal(request: unknown) {
 			const { repository: _repository, worktree: _worktree, cols: _cols, rows: _rows, ...start } = readOpenTerminalParams(request);
 			asked.push(start);
 			const what = start.timberWorktreeSetup === undefined ? "agent" : "setup";
-			if (options.refuse === what) return { outcome: "not-configured" as const, message: "Timber said no." };
+			if (options.refuse === what || options.refuse === "both") return { outcome: "not-configured" as const, message: "Timber said no." };
 			return { outcome: "opened" as const, session: { id: what } as TerminalSession };
 		},
 		readSetupWait: async () => options.rule ?? null,
@@ -110,11 +111,17 @@ describe("running a workflow on a worktree", () => {
 		expect(await runWorkflow(fake().engine, input(triage, false))).toMatchObject({ outcome: "not-started" });
 	});
 
-	test("setup that does not start starts no agent, and an agent that does not says setup still runs", async () => {
-		const setup = fake({ refuse: "setup" });
-		expect(await runWorkflow(setup.engine, input(review))).toEqual({ outcome: "not-started", message: "Setup did not start: Timber said no.", setupStarted: false });
-		expect(setup.asked).toHaveLength(1);
+	test("setup that does not start still starts the agent, with a note, also when it would wait (issue 1406)", async () => {
+		const setup = fake({ refuse: "setup", rule: { agent: true, workflows: {} } });
+		expect(await runWorkflow(setup.engine, input(review))).toMatchObject({ outcome: "started", session: { id: "agent" }, waiting: null, notes: [`Setup did not start in ${worktreeLabel(worktree)}: Timber said no.`] });
+		expect(setup.asked).toHaveLength(2);
+		expect(await runWorkflow(fake({ refuse: "setup" }).engine, input(triage))).toEqual({ outcome: "not-started", message: "Setup did not start: Timber said no.", setupStarted: false });
+	});
+
+	test("an agent that does not start says setup still runs, or that it did not start either", async () => {
 		expect(await runWorkflow(fake({ refuse: "agent" }).engine, input(review))).toEqual({ outcome: "not-started", message: "The agent did not start: Timber said no. Setup is running in its own terminal.", setupStarted: true });
+		const neither = fake({ refuse: "both" });
+		expect(await runWorkflow(neither.engine, input(review))).toEqual({ outcome: "not-started", message: "Setup did not start: Timber said no.\nThe agent did not start: Timber said no.", setupStarted: false });
 	});
 });
 
@@ -158,9 +165,9 @@ describe("the Workflows view", () => {
 	test("first draws as reading, and its sheet shows every command with setup on", () => {
 		const engine = createMockEngine() as unknown as PhoneEngine;
 		const workflows = { read: { result: null, problem: null, reading: true }, refresh: ignore, scrollTop: { current: 0 } };
-		const panel = renderToStaticMarkup(<WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={ignore} onWaiting={ignore} onNewWorktree={ignore} />);
+		const panel = renderToStaticMarkup(<WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} />);
 		expect(panel).toContain('data-panel="workflows"');
-		const sheet = renderToStaticMarkup(<WorkflowSheet engine={engine} repository={repository} worktree={worktree} chosen={{ workflow: review, fallback: claude }} onSession={ignore} onWaiting={ignore} onCancel={ignore} onRunning={ignore} />);
+		const sheet = renderToStaticMarkup(<WorkflowSheet engine={engine} repository={repository} worktree={worktree} chosen={{ workflow: review, fallback: claude }} onSession={ignore} onWorkflowStarted={ignore} onCancel={ignore} onRunning={ignore} />);
 		expect(sheet).toContain('data-sheet="workflow"');
 		expect(sheet).toMatch(/data-switch="setup"><input type="checkbox" checked=""/);
 		expect(sheet.match(/data-commands="sheet"/g)).toHaveLength(2);

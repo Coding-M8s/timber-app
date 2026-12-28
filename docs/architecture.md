@@ -1760,7 +1760,8 @@ with `--no-agent`. The app starts the picked agent itself
   default it starts beside the setup session at once and does not wait for
   setup: a script that is still installing does not stop the person from
   writing a prompt. When Timber's agent settings say `wait_for_setup = true`
-  it waits for setup to succeed (see "Waiting for setup" below). A failed run starts nothing, and a
+  it waits for setup to succeed (see "Waiting for setup" below). Setup that
+  does not start holds no agent back (issue 1406). A failed run starts nothing, and a
   worktree that was already there never gets an agent. A run in between
   that names no worktree, such as a refusal, does not forget that the
   dialog created it; an edit to the Existing branch fields does.
@@ -6609,8 +6610,9 @@ so it goes on when the window reloads, and a phone can ask for it later
   command the dialog shows), saves the worker, and goes on to the next while
   setup and the agent start in the background, as Start work starts them:
   a Setup session when Timber left setup to the app, and the agent beside it,
-  or once it exits with 0 when `wait_for_setup` says so. It hears setup end
-  through `WindowCore.terminalChanged`. An issue already in the queue is not
+  or once it exits with 0 when `wait_for_setup` says so. Setup that does not
+  start is a `setup` failure on the board, and the agent starts all the same
+  (issue 1406). It hears setup end through `WindowCore.terminalChanged`. An issue already in the queue is not
   added again, so two devices dispatching one issue make one worktree. A
   worktree Timber found rather than made gets no agent.
 - **Model and effort (issue 1226).** Each issue may name a `model` and an
@@ -11947,7 +11949,8 @@ sessions module.
   that chip asleep. A session heard of before the answer came stands, being
   newer than the answer. A chip closed while its session started closes that
   session.
-- **Setup first.** `startSessionsIn` starts setup, then the agent, which
+- **Setup first.** `startSessionsIn` starts setup, then the agent
+  (`setupThenAgent` in `src/shared/setup-wait.ts`), which
   waits for setup to succeed when Timber's `wait_for_setup` asks
   (`readSetupWait`); until then the module keeps it in `setupEndings`, its
   own state. The store's `terminalChanged` passes each change, with the
@@ -16406,10 +16409,10 @@ and closed:
   agent in `setupEndings` until the store's `terminalChanged` hears that
   session end and passes it on (`sessionChanged`),
   also when it went on as a shell (`setupExitOf` in
-  `src/mainview/setup-format.ts` reads `endedSetup` first, so the shell's own
+  `src/shared/setup-wait.ts` reads `endedSetup` first, so the shell's own
   later exit never counts; the phone's `watchSession` reads it the same way):
-  exit code 0 starts the agent; another code, a close, a signal, or a setup
-  session that did not start leaves it unstarted, with a toast
+  exit code 0 starts the agent; another code, a close, or a signal leaves it
+  unstarted, with a toast
   (`describeAgentHeldBack` in `src/mainview/setup-format.ts`), except in a
   worktree that is being removed or gone. While it waits, a toast says it
   starts once setup succeeds (`describeAgentWaiting`). The end of setup is
@@ -16425,6 +16428,16 @@ and closed:
   `src/mainview/store/terminal-sessions.ts`), and so does setup that
   went on as a shell meanwhile (`endedSetup`, issue 885), so the wait cannot
   miss it.
+- **One order everywhere (issue 1406).** `setupThenAgent` in
+  `src/shared/setup-wait.ts` owns setup, then the agent, for the window,
+  Dispatch, and the phone's New worktree and workflow start. Each caller
+  opens the sessions, hears setup end, and keeps its own words;
+  `afterSetup` ends a wait the same way for all. Setup that does not start
+  holds no agent back, with `wait_for_setup` too, and the person is told:
+  the window's terminal pane, a `setup` failure on Dispatch's board, or a
+  note on the phone's Workspace. A lost answer to the request for setup
+  counts as not started, since the app cannot tell the two apart, so the
+  agent may then run beside a setup that did start.
 - **The footer says it.** The dialogs' controller reads the same settings
   when it reads the workflows (`readWorkflows`), into
   `AppState.setupWaits`, and `followUps` words the agent's line from it
