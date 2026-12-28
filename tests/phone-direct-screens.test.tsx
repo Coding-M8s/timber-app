@@ -24,7 +24,7 @@ import { withMatchMedia } from "./support/match-media";
 
 const ignore = () => {};
 const files: Attachments = {
-	items: [], note: null, choosing: false, sending: false, live: true, picking: false, add: ignore, remove: ignore, retry: ignore, choose: ignore, pick: ignore,
+	items: [], note: null, choosing: false, sending: false, live: true, picking: false, add: ignore, remove: ignore, retry: ignore, choose: ignore, ask: ignore, anyFile: { current: null }, pick: ignore,
 	insert: async () => ({ sent: true }), now: () => ({ items: [], note: null, sending: false, live: true, picking: false }),
 };
 const dictation: BrowserDictation = {

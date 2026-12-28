@@ -7188,8 +7188,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   shown only for a failed file) and Remove (an 18px cross in `text`, 44 by 44)
   have no fill and no border, and are at 60% opacity while a send is going.
   Under the rows, a 12px `text2` note says what the last pick or send said,
-  with a 6px gap above it. It scrolls inside itself at 20dvh. Choosing the
-  paperclip opens a sheet over the screen: a backdrop of `bgApp` at 70%
+  with a 6px gap above it. It scrolls inside itself at 20dvh. On an iPhone or
+  iPad, choosing the paperclip opens the phone's own menu of photos, camera,
+  and files, and Timber draws nothing of its own (issue 1494). On any other
+  phone it opens a sheet over the screen: a backdrop of `bgApp` at 70%
   opacity, and at its foot the sheet on `bgRaised`, with 16px radius on its
   top corners, 20px padding above, 16px at the sides, the phone's safe area
   plus 20px below, and 12px between its parts. Its title, "Attach", is 18px

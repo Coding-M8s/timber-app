@@ -66,7 +66,7 @@ export function DirectKeys(props: DirectKeysProps) {
 	const attach = () => {
 		endVoice();
 		field.current?.blur();
-		files.choose(true);
+		files.ask();
 	};
 	const settings = () => {
 		endVoice();

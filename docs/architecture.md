@@ -16381,9 +16381,10 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/phone/attachment-store.ts` holds the state (one file at a time, one
   automatic restart after a cut), `src/phone/use-attachments.ts` puts the
   store in React, `src/phone/photo.ts` draws a HEIC again as a JPEG, and
-  `src/phone/screens/Attachments.tsx` draws the button, the sheet, and the
-  tray. The store takes its browser (the photo and the thumbnail addresses)
-  as an argument, so its tests run without a page and without React.
+  `src/phone/screens/Attachments.tsx` draws the button, the sheet (not used
+  on an iPhone or iPad), and the tray. The store takes its browser (the photo
+  and the thumbnail addresses) as an argument, so its tests run without a page
+  and without React.
 - **Problem reports (issue 1188).** `src/shared/phone/reports.ts` holds the
   request's reader and limits, `src/bun/phone-reports.ts`
   (`createPhoneReports`) owns `phone-reports/` beside the settings file and takes

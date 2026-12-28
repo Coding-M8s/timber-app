@@ -2666,16 +2666,22 @@ logged, and gone once the words are answered.
 ## Issue 866: photos and files
 
 On the Terminal screen a paperclip button sits at the start of the key row.
-It opens a sheet with three choices. Each is its own file input on the page:
+What it opens depends on the phone.
+
+On an iPhone or iPad it opens the phone's own menu, with no sheet before it
+(issue 1494): the menu of a file input for any file, several at once, which
+offers the photo library, the camera, and Choose Files. So each choice is
+asked for once. A video can be picked or taken there too, and goes like any
+other file, up to the size limit. The menu was not tried on a real iPhone with
+this change.
+
+On any other phone it opens a sheet with three choices. Each is its own file
+input on the page:
 
 - **Take photo.** The rear camera (`capture="environment"`), for one new
   photo.
 - **Photo library.** Images from the library, several at once.
 - **Files.** Files of any kind, several at once.
-
-On an iPhone, Photo library and Files each open the phone's own picker after
-the sheet, so the choice may be asked for twice. That is expected. It is not
-checked on a real phone yet.
 
 Each file joins a tray over the keys, one row per file. A row shows a
 thumbnail when the browser can draw the file, else a page icon, then the
@@ -2688,8 +2694,8 @@ files. A pick past that adds the first ones that fit and says how many.
 The page sends the files one at a time, in the order they were picked, while
 typing goes on. A file that is ready goes into the prompt by itself and leaves the
 tray, with nothing sent until Enter (see
-[Pictures and files](#pictures-and-files)). Opening the sheet
-ends dictation and types its words.
+[Pictures and files](#pictures-and-files)). The paperclip ends
+dictation and types its words.
 
 ### Photos and HEIC
 
@@ -2821,8 +2827,12 @@ These have no setting, in the app or in setup:
 
 None of this has been tried on a real phone. Not known yet:
 
-- All three choices on an iPhone and on an Android phone, including the
-  picker the iPhone shows after the sheet.
+- All three choices on an iPhone and on an Android phone.
+- What Apple's menu for the paperclip offers (issue 1494), and whether closing
+  it tells the page. If it does not, the first Return after it waits, and a
+  second press sends it.
+- Whether an iPhone hands over a HEIC from that menu or a JPEG it made itself.
+  The page reads the bytes and converts a HEIC either way.
 - Whether Safari decodes a real HEIC, and what JPEG it makes.
 - Whether the phone reloads the page while the camera is open. If it does, the
   tray is empty when the photo comes back.

@@ -5,8 +5,8 @@ import type { Attachments } from "../use-attachments";
 /**
  * The Terminal screen's attachments (issue 866, see docs/phone.md): the button in the key row, the
  * sheet it opens with the three ways to add a file, the file inputs behind them, and the tray over the key row that
- * shows each file with its progress, Remove, and Retry. The logic is in `attachments.ts` and `use-attachments.ts`;
- * these only draw it.
+ * shows each file with its progress, Remove, and Retry. On an iPhone or iPad the button opens the phone's own menu
+ * and there is no sheet (issue 1494). The logic is in `attachments.ts` and `use-attachments.ts`; these only draw it.
  */
 
 /** The three ways to add, each its own file input: the camera, the photo library, and any file. */
@@ -45,7 +45,7 @@ function CloseIcon() {
 	);
 }
 
-/** The key row's button that opens the sheet, by `open`. */
+/** The key row's paperclip. `open` shows the sheet, or on an iPhone or iPad the phone's own menu. */
 export function AttachButton({ files, disabled, open }: { files: Attachments; disabled: boolean; open: () => void }) {
 	return (
 		<button type="button" className="attach" data-action="attach" aria-label="Attach files or a photo" disabled={disabled || files.sending} onPointerDown={event => event.preventDefault()} onClick={open}>
@@ -56,11 +56,11 @@ export function AttachButton({ files, disabled, open }: { files: Attachments; di
 
 /**
  * The three file inputs, always mounted and never disabled, so the phone's picker opens from the tap on a sheet
- * button, and the sheet. A pick is copied out of the input, which is then emptied so the same file can be picked
- * again.
+ * button or on the paperclip, and the sheet. A pick is copied out of the input, which is then emptied so the same
+ * file can be picked again.
  */
 export function AttachmentPicker({ files }: { files: Attachments }) {
-	const inputs = { camera: useRef<HTMLInputElement>(null), library: useRef<HTMLInputElement>(null), files: useRef<HTMLInputElement>(null) } satisfies Record<Choice, RefObject<HTMLInputElement | null>>;
+	const inputs = { camera: useRef<HTMLInputElement>(null), library: useRef<HTMLInputElement>(null), files: files.anyFile } satisfies Record<Choice, RefObject<HTMLInputElement | null>>;
 	const { pick } = files;
 	// React tells of a file input's `cancel` on dialogs only.
 	useEffect(() => {
