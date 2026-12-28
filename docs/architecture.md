@@ -1156,7 +1156,7 @@ decides, both when it previews and again when it removes.
   not let an expired preview be submitted, and the main process refuses one
   before running anything.
 - **After every outcome** the store reads the repository again before it
-  answers (`applyDone` in `src/mainview/store/store.ts`), also after a
+  answers (`apply` in `src/mainview/store/removals.ts`), also after a
   failure and after an engine that could not answer, because the folder can
   be gone while the branch remains. Nothing is ever tried again by itself.
   After a failure the dialog shows Timber's diagnostic and a new preview,
@@ -1165,22 +1165,27 @@ decides, both when it previews and again when it removes.
   The same holds when a worktree leaves the list for any other reason while
   its dialog is open.
 - **In the background.** Once Remove is pressed, the store owns the removal
-  (`removeWorktree` in `src/mainview/store/store.ts`) and closes the Done
-  dialog as it starts, so nothing covers the window while Timber works. Each
-  removal is a record in `removals` (`src/mainview/store/state.ts`), named by
-  the repository and the worktree's registered path, because the worktree's
-  identity can change while its folder is deleted. While it runs, the row says
-  "removing", and Done, Rebase, Open in editor, and new sessions are off for
-  that worktree. The store refuses them as well: Done and Rebase by not
-  opening their dialogs, the others by running nothing. Closing the dialog
-  would leave the keyboard nowhere, because Done in the More menu is
-  disabled, or gone once the removal worked, so it goes to the first worktree row of the
-  repository's group, or to the group's header while it is collapsed
-  (`focusFirstWorktree` in `src/mainview/sidebar-focus.ts`). A second removal of the
-  same worktree runs nothing. Other worktrees, sessions, and dialogs keep
-  working, and removals of different worktrees run at the same time. Two real
-  `timber __ide-done apply` runs in one repository at once have not been
-  tested against Git's own locks; a clash would show as a normal failure.
+  (`removeWorktree`, which is `remove` in `src/mainview/store/removals.ts`)
+  and closes the Done dialog as it starts, so nothing covers the window while
+  Timber works. Each removal is a record in `removals`
+  (`src/mainview/store/state.ts`), named by the repository and the worktree's
+  registered path, because the worktree's identity can change while its
+  folder is deleted. While it runs, the row says "removing", and Done,
+  Rebase, Open in editor, and new sessions are off for that worktree. The
+  store refuses them as well: Done and Rebase by not opening their dialogs,
+  the others by running nothing. Closing the dialog would leave the keyboard
+  nowhere, because Done in the More menu is disabled, or gone once the
+  removal worked, so it goes to the first worktree row of the repository's
+  group, or to the group's header while it is collapsed (`focusFirstWorktree`
+  in `src/mainview/sidebar-focus.ts`). A second removal of the same worktree
+  runs nothing. Other worktrees, sessions, and dialogs keep working, and
+  removals of different worktrees run at the same time. Two real `timber
+  __ide-done apply` runs in one repository at once have not been tested
+  against Git's own locks; a clash would show as a normal failure.
+- **One module.** `src/mainview/store/removals.ts` is the only writer of
+  `removals`. It also holds the queue of Clean up merged, tells the main
+  process what the window has in hand, shows the toasts, and mirrors what
+  phones have waiting or removing.
 - **How it ends.** A removal that worked leaves a toast, and closes the Done
   dialog of that worktree if one is open again, never another dialog. A
   failure stays as a record until the person closes the Done dialog that
@@ -1219,8 +1224,8 @@ decides, both when it previews and again when it removes.
   the sessions ended does not bring them back; the person approved the
   preview, so that is rare. Once Timber says the worktree is removed, the
   store drops its sleeping chips and pane layout and closes any session
-  still there (`closeTerminalsOf`, from `applyDone` in
-  `src/mainview/store/store.ts`), also when only the review's cleanup failed
+  still there (`closeTerminalsOf`, from `apply` in
+  `src/mainview/store/removals.ts`), also when only the review's cleanup failed
   (`doneRemovedWorktree` in `src/shared/timber-done.ts`).
 
 ### Cleaning up merged worktrees
@@ -1333,17 +1338,18 @@ hands the ticked rows to the main process (issue 1346); see
   list or its folder goes, the dialog closes.
 - **Remove** checks every Ready row against the clock and the list again,
   and hands the ticked ones, each with its own preview's name, to the
-  store (`cleanUpMerged` in `src/mainview/store/store.ts`) and closes the
-  dialog. The store queues them all as `waiting` removals, which turns their
+  store (`cleanUpMerged`, which is `cleanUp` in
+  `src/mainview/store/removals.ts`) and closes the dialog. The store queues
+  them all as `waiting` removals, which turns their
   actions off as a running removal does, and removes them one at a time
-  through `removeWorktree`, so scripts that run before deletion never
+  through `remove`, so scripts that run before deletion never
   compete. A second run, in the same repository or any other, is queued
   the same way and starts once the one before it ended (`lastCleanUp`), so
   this window's removals never run side by side across repositories either; a
   run that rejected never holds the next one back. A phone's queue (below) does
   not wait for them. Before each turn it looks the worktree up again: one that left
   the list is passed over. A running session never holds a turn back: each
-  removal goes through `applyDone`, whose main process side ends the
+  removal goes through `apply`, whose main process side ends the
   worktree's sessions and waits for them to exit before Timber runs, as Done
   does (see "Live sessions" above, issue 1367). A worktree whose removal then
   fails does not get them back. The repository is read again after every

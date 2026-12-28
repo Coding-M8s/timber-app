@@ -1,4 +1,3 @@
-import { type RemovalRow, removalOf } from "../../shared/removals";
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult } from "../../shared/crew";
 import type { FollowUpAnswer, FollowUpRequest } from "../../shared/follow-up";
@@ -45,6 +44,8 @@ import { pushSeen } from "../../shared/push-seen";
 import { createBotOverviewShares } from "./bot-overviews";
 import { createBotWork } from "./bot-work";
 import { createReviewRuns } from "./review-runs";
+import { createRemovals } from "./removals";
+import type { CleanUpItem } from "./clean-up-session";
 import { type BotItem, type BotsView, listedBot, withBotItem, withBotList, withBotLog, withSkippedKey, withSlackStates } from "./bots-state";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
@@ -92,7 +93,7 @@ import {
 	REVIEW_COPIED, describeReviewAgentStarted, describeReviewNotPasted, describeReviewSent, noNewReviewAgent, reviewAlreadyWaiting,
 } from "../review-format";
 import type { CredentialChanges, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
-import { type DoneApplyRequest, type DoneApplyResult, type DonePreview, type DonePreviewRequest, type DonePreviewResult, doneRemovedWorktree } from "../../shared/timber-done";
+import { type DoneApplyRequest, type DoneApplyResult, type DonePreviewRequest, type DonePreviewResult } from "../../shared/timber-done";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncTargetOf } from "../../shared/sync-actions";
 import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/repository-agents";
@@ -112,9 +113,7 @@ import { type SuggestionListRequest, createIssueSuggestionCache } from "./issue-
 import type { Draw } from "../terminal-feed";
 import { liveTerminalCount } from "../terminal-format";
 import { installStepOf } from "../app-update-format";
-import { BEING_REMOVED_REASON, type ReviewLeft, describeDone, describeRemovalFailed, describeReviewOutcome, describeReviewsLeft, withReviewOutcome } from "../done-format";
-import { describeCleanUpEnded } from "../clean-up-format";
-import { BEING_REMOVED_ALREADY } from "../../shared/removals";
+import { BEING_REMOVED_REASON } from "../done-format";
 import { describePickedEnded } from "../sidebar-picks";
 import { describeOpenedInEditor } from "../editor-format";
 import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
@@ -176,8 +175,8 @@ import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleT
 import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type Removal, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileRemovals, removalAt, reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownUnlessAwaited, wakeAwaited, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
+	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, shownUnlessAwaited, wakeAwaited, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
@@ -1350,7 +1349,7 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * stops the others. One toast says how the run ended, and names each
 	 * review that was to be deleted and was not. Never throws.
 	 */
-	cleanUpMerged(request: { repository: string; items: readonly { worktree: Worktree; preview: string; shown: DonePreview }[]; picked?: boolean }): Promise<void>;
+	cleanUpMerged(request: { repository: string; items: readonly CleanUpItem[]; picked?: boolean }): Promise<void>;
 	/** Put away a failed removal, once the person has seen it. A running one stays. */
 	dismissRemoval(repository: string, path: string): void;
 	/**
@@ -1721,33 +1720,6 @@ export interface WindowState {
 /** How long an answer that may read better later (offline, a failure) is kept before the tab reads again. */
 const READ_REVIEWERS_AGAIN_MS = 60_000;
 
-/** Words for an engine that did not answer: "The app did not hear <what>: <the error><then>". */
-/**
- * A removal's failure, led by the review when the remote would not delete it:
- * Timber reports that after the worktree and branch are gone (issue 688).
- */
-function failureWithReview(result: Extract<DoneApplyResult, { outcome: "failed" }>): TimberFailure {
-	const { review, failure } = result;
-	return review?.kind === "failed" ? { ...failure, diagnostic: `${describeReviewOutcome(review)}. ${failure.diagnostic}` } : failure;
-}
-
-/** How a run of removals went so far, by the names of the worktrees in the list. */
-interface RemovalTally {
-	removed: number;
-	failed: string[];
-	reviewsLeft: ReviewLeft[];
-}
-
-/** Count how one removal of a run ended. A review Timber kept is news only when its preview, `shown`, said it may be deleted. */
-function countRemoval(tally: RemovalTally, label: string, result: DoneApplyResult, shown: DonePreview): void {
-	if (doneRemovedWorktree(result)) tally.removed++;
-	else tally.failed.push(label);
-	const { review } = result;
-	if (review?.kind === "failed") tally.reviewsLeft.push({ label, outcome: review });
-	const kept = review?.kind === "failed" ? review.kept : review;
-	if (kept?.kind === "kept" && shown.review !== null) tally.reviewsLeft.push({ label, outcome: kept });
-}
-
 /** Words for an action the engine did not answer, in the words of the reads that answer their own failure. */
 function notHeard(what: string, error: unknown, then = ""): string {
 	return notHeardMessage(what, messageOf(error), then);
@@ -1838,6 +1810,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const paneSaves = createPaneSaves({ engine, state: () => state, schedule });
 	// The file and diff tabs: which tab shows a document, keeping and closing them (see ./doc-tabs.ts).
 	const docs = createDocTabs(() => state);
+	const removals = createRemovals({
+		engine,
+		state: () => state,
+		update: patch => update(patch),
+		showToast: (text, problem) => showToast(text, problem),
+		reload: path => reloadOne(path),
+		removed: (repository, path) => closeTerminalsOf(repository, path),
+	});
 	const terminalSessions = createTerminalSessions({
 		panes: paneSaves,
 		engine,
@@ -2120,36 +2100,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	/** What was last told the main process of the window's removals, or null before the first time. */
-	let reportedRemovals: string | null = null;
-
-	/** The main process keeps phones off what the window removes or has waiting (issue 1346). */
-	function reportRemovals(): void {
-		const rows = state.removals.flatMap(({ repository, worktree, status }): RemovalRow[] => status.kind === "failed" ? [] : [{ repository, path: worktree.path, status: status.kind === "running" ? "removing" : "waiting" }]);
-		const report = JSON.stringify(rows);
-		if (report === reportedRemovals) return;
-		reportedRemovals = report;
-		try {
-			engine.reportRemovals(rows);
-		} catch {
-			// Told again with the next change.
-			reportedRemovals = null;
-		}
-	}
-
-	/**
-	 * What the phones have waiting or removing now. A worktree that left it is
-	 * held until its repository was read again, so a removed one never shows as
-	 * one to remove.
-	 */
-	async function followPhoneRemovals(rows: readonly RemovalRow[]): Promise<void> {
-		const gone = state.phoneRemovals.filter(was => removalOf(rows, was.repository, was.path) === null);
-		update({ phoneRemovals: [...rows, ...gone] });
-		if (gone.length === 0) return;
-		await Promise.all([...new Set(gone.map(row => row.repository))].map(reloadOne));
-		update({ phoneRemovals: state.phoneRemovals.filter(row => !gone.includes(row)) });
-	}
-
 	/** A changed list takes sessions and chips away, and a worktree that can be read now may have sessions asleep with no chip yet (issue 1221). */
 	function followList(): void {
 		dropUnlisted();
@@ -2164,9 +2114,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** A failed removal that no longer matches the list goes with the list change that ended it. */
 	function settleRemovals(): void {
-		if (state.removals.length === 0) return;
-		const removals = reconcileRemovals(state.repositories, state.removals);
-		if (removals !== state.removals) state = { ...state, removals };
+		const settled = removals.settled();
+		if (settled) state = { ...state, ...settled };
 	}
 
 	/** A session that moved into Needs you joins the end of the waiting order, and one that left it leaves. */
@@ -2270,7 +2219,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		botsHear(change);
 		suggestionsHear(change);
 		settleUnsaved(change);
-		if (change.removals !== undefined) reportRemovals();
+		if (change.removals !== undefined) removals.report();
 		if (change.repositories) followList();
 		// A change to the list, or to Timber, may bring links to read or take some away.
 		if (change.repositories || change.timber) catchUpIssues();
@@ -4536,146 +4485,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 	}
 
-	async function applyDone(request: DoneApplyRequest): Promise<DoneApplyResult> {
-		// The main process ended the worktree's sessions before Timber ran (issue 1367). This drops its sleeping chips and
-		// pane layout, and any session still there. Read before the list is read again, which no longer has the worktree.
-		const ending = () => closeTerminalsOf(request.repository, request.path);
-		try {
-			const result = await engine.applyDone(request);
-			if (doneRemovedWorktree(result)) ending();
-			return result;
-		} catch (error) {
-			// The command may have run, or may still be running. Only the list can say what is there now.
-			const diagnostic = `The removal did not answer, so what it did is unknown: ${messageOf(error)}`;
-			return { outcome: "failed", ran: true, failure: { command: null, diagnostic, output: null } };
-		} finally {
-			await reloadOne(request.repository);
-		}
-	}
-
-	/** Whether the open dialog is the Done dialog of the worktree at this path, which shows how its removal ends. */
-	function doneDialogShows(repository: string, worktree: Worktree): boolean {
-		const { dialog } = state;
-		if (dialog?.kind !== "done-worktree" || dialog.repository !== repository) return false;
-		if (dialog.worktree === worktree.id) return true;
-		const listed = state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(candidate => candidate.id === dialog.worktree);
-		return listed?.path === worktree.path;
-	}
-
-	/** Every removal but the one of the worktree at this registered path in this repository. */
-	const removalsBut = (removals: readonly Removal[], repository: string, path: string) =>
-		removals.filter(removal => removal.repository !== repository || removal.worktree.path !== path);
-
-	/** Keep a failure as the worktree's record, unless its repository left the list and has nowhere to show it. */
-	function recordFailure(repository: string, worktree: Worktree, toast: string, failure: TimberFailure): boolean {
-		const listedRepository = state.repositories.find(candidate => candidate.path === repository);
-		const gone = !listedRepository?.worktrees.some(candidate => candidate.path === worktree.path);
-		const others = removalsBut(state.removals, repository, worktree.path);
-		update({ removals: listedRepository ? [...others, { repository, worktree, toast, status: { kind: "failed", failure, gone } }] : others });
-		return listedRepository !== undefined;
-	}
-
-	/** `applyDone`, but none for a worktree a phone has waiting or removing. The main process refuses that one too. */
-	async function applyUnlessPhoneHolds(request: DoneApplyRequest): Promise<DoneApplyResult> {
-		if (removalOf(state.phoneRemovals, request.repository, request.path) === null) return applyDone(request);
-		return { outcome: "failed", ran: false, failure: { command: null, diagnostic: BEING_REMOVED_ALREADY, output: null } };
-	}
-
-	async function removeWorktree(request: { repository: string; worktree: Worktree; preview: string; toast: string; announce?: boolean }): Promise<DoneApplyResult | null> {
-		const { repository, worktree, preview, toast, announce = true } = request;
-		const { path } = worktree;
-		if (removalAt(state, repository, path)?.status.kind === "running") return null;
-		// The removal goes on in the background, so its Done dialog gets out of the way at once.
-		const closing = doneDialogShows(repository, worktree);
-		const record: Removal = { repository, worktree, toast, status: { kind: "running" } };
-		// A queued one keeps its place, so the sidebar lists a run in its order.
-		const queued = removalAt(state, repository, path);
-		const removals = queued ? state.removals.map(removal => removal === queued ? record : removal) : [...state.removals, record];
-		update({ removals, dialog: closing ? null : state.dialog });
-		const result = await applyUnlessPhoneHolds({ repository, path, preview });
-		// A Done dialog opened for the worktree meanwhile, such as one for a failure before, shows the end itself.
-		const watching = doneDialogShows(repository, worktree);
-		if (result.outcome === "removed") {
-			update({ removals: removalsBut(state.removals, repository, path), dialog: watching ? null : state.dialog });
-			// What became of the branch's review is known only now, from the done record (issue 688).
-			if (announce) showToast(withReviewOutcome(toast, result.review));
-			return result;
-		}
-		const kept = recordFailure(repository, worktree, toast, failureWithReview(result));
-		if (announce && !watching) showToast(describeRemovalFailed(worktreeLabel(worktree), kept), true);
-		return result;
-	}
-
-	/**
-	 * The last run of Clean up merged, in any repository, so the next one waits
-	 * for it: this window's runs never run side by side, so their scripts that
-	 * run before deletion never compete, even across repositories (issue 690).
-	 * The phones' queue (src/bun/removals.ts) does not wait for them.
-	 */
-	let lastCleanUp: Promise<void> | null = null;
-
-	type CleanUpItems = readonly { worktree: Worktree; preview: string; shown: DonePreview }[];
-	const toastOf = (worktree: Worktree, shown: DonePreview) => describeDone(worktreeLabel(worktree), shown);
-
-	function cleanUpMerged(request: { repository: string; items: CleanUpItems; picked?: boolean }): Promise<void> {
-		const { repository } = request;
-		const items = request.items.filter(item => !isBeingRemoved(state, repository, item.worktree.path));
-		if (items.length === 0) return Promise.resolve();
-		// Queued at once, so their actions are off even while an earlier run, in this repository or another, still works.
-		const paths = new Set(items.map(item => item.worktree.path));
-		update({
-			removals: [
-				...state.removals.filter(removal => removal.repository !== repository || !paths.has(removal.worktree.path)),
-				...items.map((item): Removal => ({ repository, worktree: item.worktree, toast: toastOf(item.worktree, item.shown), status: { kind: "waiting" } })),
-			],
-		});
-		const before = lastCleanUp;
-		// With nothing before it, it starts right away, so its first removal shows as running at once. A run before that failed never holds this one back.
-		const picked = request.picked ?? false;
-		const run = before ? before.catch(() => {}).then(() => runCleanUp(repository, items, picked)) : runCleanUp(repository, items, picked);
-		lastCleanUp = run;
-		void run.catch(() => {}).finally(() => {
-			if (lastCleanUp === run) lastCleanUp = null;
-		});
-		return run;
-	}
-
-	/** Remove the items one at a time. `picked`: they were picked rows (issue 849), whose toast names each that was not removed. */
-	async function runCleanUp(repository: string, items: CleanUpItems, picked: boolean): Promise<void> {
-		const queued = new Set(items.map(item => item.worktree.path));
-		const name = state.repositories.find(candidate => candidate.path === repository)?.name ?? repository;
-		const tally: RemovalTally = { removed: 0, failed: [], reviewsLeft: [] };
-		try {
-			for (const item of items) {
-				const { path } = item.worktree;
-				queued.delete(path);
-				// The list as it is now, which each removal before this one read again.
-				const listedRepository = state.repositories.find(candidate => candidate.path === repository);
-				const worktree = listedRepository?.worktrees.find(candidate => candidate.path === path);
-				if (!worktree) {
-					update({ removals: removalsBut(state.removals, repository, path) });
-					continue;
-				}
-				const toast = toastOf(worktree, item.shown);
-				const result = await removeWorktree({ repository, worktree, preview: item.preview, toast, announce: false });
-				// Null: a removal of it ran already, which reports for itself.
-				if (result) countRemoval(tally, worktreeLabel(worktree), result, item.shown);
-			}
-		} finally {
-			// Whatever is still queued, for example after the repository left the list, is not waiting for anything.
-			if (queued.size > 0) update({ removals: state.removals.filter(removal => removal.repository !== repository || !queued.has(removal.worktree.path) || removal.status.kind !== "waiting") });
-		}
-		announceRemovals(name, tally, picked);
-	}
-
-	/** The one toast once a run of removals ended, unless it removed nothing and failed nothing. Picked worktrees' names each that failed, and both name each review not deleted. */
-	function announceRemovals(repository: string, { removed, failed, reviewsLeft }: RemovalTally, picked: boolean): void {
-		if (removed + failed.length === 0) return;
-		const ended = picked ? describePickedEnded("done", repository, removed, failed) : describeCleanUpEnded(repository, removed, failed.length);
-		const reviews = describeReviewsLeft(reviewsLeft);
-		showToast(reviews === null ? ended : `${ended} ${reviews}`, failed.length > 0 || reviews !== null);
-	}
-
 	async function sleepPicked(request: { action: "snooze" | "wake"; repository: string; worktrees: readonly string[] }): Promise<void> {
 		const { action, repository } = request;
 		const name = state.repositories.find(candidate => candidate.path === repository)?.name ?? repository;
@@ -4695,11 +4504,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			else failed.push(`${worktreeLabel(worktree)} (${reason.replace(/\.$/, "")})`);
 		}
 		if (worked + failed.length > 0) showToast(describePickedEnded(action, name, worked, failed), failed.length > 0);
-	}
-
-	function dismissRemoval(repository: string, path: string): void {
-		const removal = removalAt(state, repository, path);
-		if (removal?.status.kind === "failed") update({ removals: state.removals.filter(candidate => candidate !== removal) });
 	}
 
 	/** The selected worktree's id, or null. */
@@ -5598,10 +5402,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		start() {
 			// Told even when nothing is unsaved: after a reload the main process still has what the page before it said.
 			reportUnsaved();
-			reportRemovals();
+			removals.report();
 			let heard: TerminalChange[] | null = [];
 			const stops = [
-				engine.onPhoneRemovalsChanged(rows => void followPhoneRemovals(rows)),
+				engine.onPhoneRemovalsChanged(rows => void removals.followPhones(rows)),
 				// The main checkout's chops file changed: list them again, if they are on screen.
 				engine.onChopsChanged(repository => {
 					if (state.chops?.repository === repository) void readChops(repository);
@@ -6210,10 +6014,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		openTerminalPath,
 		previewDone,
-		applyDone,
-		removeWorktree,
-		cleanUpMerged,
-		dismissRemoval,
+		applyDone: removals.apply,
+		removeWorktree: removals.remove,
+		cleanUpMerged: removals.cleanUp,
+		dismissRemoval: removals.dismiss,
 		async openTerminal(request) {
 			await openTerminal(request);
 		},
