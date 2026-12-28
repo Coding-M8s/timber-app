@@ -1,6 +1,6 @@
 import {
 	type BaseComparison, type ChangedFileTextResult, type Comparison, type FileChange, type FileChangesResult, type FileDiffResult, MAX_DIFF_BYTES, MAX_LISTED_FILES, type FileDiffRequest,
-	parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, unchangedReadable,
+	addedLineNumbers, parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, unchangedReadable, unstagedOver,
 } from "../../shared/file-changes";
 import { baseName } from "../../shared/base-name";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
@@ -10,6 +10,7 @@ import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexW
 import { type FinishOperationRequest, type FinishOperationResult, type ResolveConflictRequest, type ResolveConflictResult, finishArguments, planFinish, planResolve } from "../../shared/conflicts";
 import type { Worktree } from "../../shared/model";
 import { fileContentOf } from "../../shared/worktree-files";
+import { mockPatch, newSideOf, oldSide } from "./mock-patch";
 
 /**
  * A changed file of the pretend disk, with the text `git diff` would print for
@@ -353,8 +354,33 @@ export function diffMockFileChange(all: readonly MockFileChange[], worktree: Wor
 	if (!listing.ok) return { outcome: "failed", message: listing.message };
 	const { found } = listing;
 	if (!found) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
+	const unstaged = request.withUnstaged === true ? unstagedOver(found.change, listing.files.map(other => other.change)) : null;
+	if (unstaged !== null) return combinedMockDiff(found, listing.files.find(other => other.change === unstaged)!);
 	const tooLarge = new TextEncoder().encode(found.patch).byteLength > MAX_DIFF_BYTES;
 	return { outcome: "read", file: answered(found), diff: readDiffOutput(tooLarge ? "" : found.patch, tooLarge) };
+}
+
+/** A staged file with its unstaged edits as one diff, from the pretend last commit to the pretend disk. */
+function combinedMockDiff(staged: MockFileChange, unstaged: MockFileChange): FileDiffResult {
+	const onDisk = newSideOf(unstaged) ?? "";
+	const committed = oldSide(staged.patch, oldSide(unstaged.patch, onDisk));
+	const patch = mockPatch(staged.change.path, staged.change.kind === "added" ? null : committed, onDisk);
+	return { outcome: "read", file: answered(staged), diff: readDiffOutput(patch, false), notStaged: addedLineNumbers(parseDiff(unstaged.patch)) };
+}
+
+/**
+ * The pretend files once `path` was saved as `text` over `before`: the entry
+ * against the disk shows the edit, a new one beside a staged file, and none
+ * when the text is what is staged or committed again.
+ */
+export function savedMockFile(all: readonly MockFileChange[], path: string, before: string, text: string): MockFileChange[] {
+	const onDisk = all.find(file => file.change.path === path && (file.change.area === "unstaged" || file.change.area === "untracked" || file.change.area === "conflicted"));
+	if (onDisk?.change.area === "conflicted") return [...all];
+	const old = onDisk === undefined ? before : onDisk.change.area === "untracked" ? null : oldSide(onDisk.patch, before);
+	const saved: MockFileChange = { change: onDisk?.change ?? { area: "unstaged", kind: "modified", path, previousPath: null, added: null, removed: null, version: "" }, patch: mockPatch(path, old, text), text };
+	const others = all.filter(file => file !== onDisk);
+	if (old === text) return others;
+	return onDisk === undefined ? [...others, saved] : all.map(file => (file === onDisk ? saved : file));
 }
 
 /**

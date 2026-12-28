@@ -1,11 +1,11 @@
-import { type Dispatch, Fragment, type PointerEvent, type ReactNode, type RefObject, type SetStateAction, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type Dispatch, Fragment, type ReactNode, type RefObject, type SetStateAction, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Comparison, DiffLine, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
+import type { Comparison, DiffLine, FileChange, FileDiffResult } from "../../shared/file-changes";
 import { NOTE_LINE_LIMIT, type NoteDraft, type ReviewNote, chooseNoteLine, notableLine, sameNotedLine } from "../../shared/review";
-import { InlineNote, NoteForm } from "./ReviewNotes";
+import { InlineNote } from "./ReviewNotes";
 import { CommentThreadBox, ElsewhereThreads } from "./ReviewComments";
 import { type CommentThread, type PlacedThreads, fileThreads, placeThreads, placedNewLines, readComments, threadsAtLine } from "../review-comments-format";
-import { type DragStop, type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
+import { type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
 import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea } from "../changes-format";
 import { OPEN_IN_EDITOR } from "../editor-format";
@@ -15,6 +15,7 @@ import type { AppStore } from "../store/store";
 import { type ShownRange, baseCommit, bringsNoteIntoView, closeTargets, fileNotesOf, firstTabStop, forThisFile, inShownRange, layoutHunks, lineShownHere, notedNewLines, noteInView, noteShownHere } from "./diff-view-parts";
 import { toggleSidePanel } from "./SidePanel";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
+import { DraftForm, type Drag, type LiveDrag, type Noting, hunkMarks, lineTarget, lineTone, lineWords, onPlus, stepLineTarget } from "./DiffNoting";
 import { type DiffMarks, DiffSectionHeader, DiffText, markerOf, useDiffMarks } from "./DiffText";
 import type { CodeSpan } from "../diff-highlight";
 import { type DiffSide, MIN_SPLIT_WIDTH, SPLIT_TOO_NARROW, type SplitRow, shownLayout, splitRows, trackLines } from "../../shared/diff-split";
@@ -72,23 +73,6 @@ export function DiffLayoutSwitch() {
 /** How long the lines of a chosen reference stay marked in the diff. */
 export const SHOWN_LINES_MS = 1500;
 
-/** How notes mark a line, which `lineTone` turns into its background. */
-interface LineMarks {
-	/** The line can take a note. */
-	notable: boolean;
-	/** The line is in the range of the note being written, or being dragged over. */
-	noting: boolean;
-	/** The drag started on this line. */
-	dragAnchor: boolean;
-	/** The line is one of a chosen reference's, marked for a moment. */
-	shown: boolean;
-}
-
-/** The class names of a line's row: its kind, which colors it, and how notes mark it. The one place a line's background is chosen. */
-export function lineTone(line: Pick<DiffLine, "kind">, marks: LineMarks): string {
-	return `diff-line ${line.kind}${marks.notable ? " notable" : ""}${marks.noting ? " noting" : ""}${marks.dragAnchor ? " drag-anchor" : ""}${marks.shown ? " shown" : ""}`;
-}
-
 /** The matches of the diff's search on each line as drawn, and the one stepped to. */
 interface FoundMarks {
 	byLine: ReadonlyMap<string, readonly { from: number; to: number }[]>;
@@ -107,135 +91,6 @@ function LineContent({ line, spans, word, found, at }: {
 	const { current } = found;
 	const here = current !== null && current.section === at.section && current.hunk === at.hunk && current.line === at.line && current.side === at.side;
 	return <DiffText text={line.text} kind={line.kind} spans={spans} word={word} found={found.byLine.get(drawnLineKey(at.section, at.hunk, at.line, at.side))} current={here ? current.from : null} />;
-}
-
-/** What the diff of one file needs to take notes. */
-interface Noting {
-	worktree: string;
-	comparison: Comparison;
-	file: FileChangeTarget;
-	/** The kept notes on this file in this comparison. */
-	notes: readonly ReviewNote[];
-	/** The pull request's review threads on lines of this file, in Base only (issue 753). */
-	comments: PlacedThreads["placed"];
-	/** The note whose reference was just chosen: its lines are marked for a moment. */
-	shown: ReviewNote | null;
-	/** The new lines a review finding's `path:line` was chosen for: marked for a moment, as a note's are. */
-	shownRange: ShownRange | null;
-	draft: NoteDraft | null;
-	/** The first line that can take a note, the one tab stop among the line numbers; the arrows reach the others. */
-	tabStop: { section: number; hunk: number; line: number; side: DiffSide | null } | null;
-	/** A line number was chosen, on a side of Split or in Unified (null): start a note there, or with `extend`, stretch the note being written to it. */
-	choose(section: number, hunk: readonly DiffLine[], hunkIndex: number, line: number, extend: boolean, side: DiffSide | null): void;
-	/** What is typed in the note being written, kept with the draft so that stretching it keeps the text. */
-	type(text: string): void;
-	/** Put the draft away, and give the keyboard back to the line it ended on. */
-	close(): void;
-	/** The range the `+` of a line is being dragged over, in this file and comparison, if it is. */
-	drag: Drag | null;
-	/** The `+` of a line was pressed: start dragging a range from it. */
-	startDrag(event: PointerEvent<HTMLButtonElement>, section: number, hunk: readonly DiffLine[], hunkIndex: number, line: number, side: DiffSide | null): void;
-	/** The pointer moved while dragging. */
-	moveDrag(event: PointerEvent<HTMLButtonElement>): void;
-	/** The pointer was let go: start the note on the line pressed, or on the range dragged over. */
-	endDrag(event: PointerEvent<HTMLButtonElement>): void;
-	/** The drag was cut short: nothing starts. */
-	cancelDrag(): void;
-	/** Whether to ignore this click, since letting go of a drag already started the note. */
-	afterDrag(): boolean;
-	/** Show the unchanged lines from new line `from`, in the slot `hunk` of `section`, and give the keyboard to the first of them. */
-	expand(from: number, section: number, hunk: number): void;
-}
-
-/** A range the `+` of a line is dragged over, in one hunk of one file and comparison, on one side in Split, with the label beside the pointer. */
-interface Drag {
-	key: string;
-	comparison: Comparison;
-	section: number;
-	hunk: number;
-	anchor: number;
-	end: number;
-	side: DiffSide | null;
-	stop: DragStop | null;
-	/** Whether the range has reached another line yet. Until then a press is a click, and there is no label. */
-	moved: boolean;
-	label: string;
-}
-
-/** A drag as the pointer events follow it: the hunk's lines as they showed when it started, the button that holds the pointer, and where the pointer is. */
-interface LiveDrag {
-	drag: Drag;
-	lines: readonly DiffLine[];
-	button: HTMLButtonElement;
-	pointer: number;
-	x: number;
-	y: number;
-}
-
-/** The pointer must press the `+` itself to drag; the rest of the numbers button only clicks. */
-const onPlus = (target: EventTarget) => target instanceof Element && target.closest(".diff-note-plus") !== null;
-
-/** Names a line number button, so the keyboard can be given back to it: in Split, also its side, since a kept line shows on both. */
-const lineTarget = (section: number, hunk: number, line: number, side: DiffSide | null) => `${section}-${hunk}-${line}${side === null ? "" : `-${side}`}`;
-
-/** Words for a line, to say what a note goes on. */
-function lineWords(line: DiffLine): string {
-	if (line.newLine !== null) return `line ${line.newLine}`;
-	return `removed line ${line.oldLine}`;
-}
-
-/** Whether a key moves among the line number buttons: Up and Down do; Alt+Up and Alt+Down open the previous and next file instead. */
-const stepsLines = (key: string, altKey: boolean) => (key === "ArrowDown" || key === "ArrowUp") && !altKey;
-
-/** The line number buttons of the diff on the side of `from`: in Split, its column; in Unified, all of them. */
-function sideTargets(from: HTMLElement): HTMLButtonElement[] {
-	const side = from.getAttribute("data-side");
-	return [...(from.closest(".diff-body")?.querySelectorAll<HTMLButtonElement>(".diff-note-target") ?? [])].filter(target => target.getAttribute("data-side") === side);
-}
-
-/** The next or previous line number button of the diff, for the arrows: in Split, on the same side. */
-function stepLineTarget(from: HTMLElement, key: string, altKey: boolean): boolean {
-	if (!stepsLines(key, altKey)) return false;
-	const all = sideTargets(from);
-	const at = all.indexOf(from as HTMLButtonElement);
-	const next = all[at + (key === "ArrowDown" ? 1 : -1)];
-	next?.focus();
-	return true;
-}
-
-/** Whether a line in a range on one side of Split is marked: a cell on that side is, and in Unified (null) a line of that side's track is. */
-const onSideOf = (track: ReadonlySet<number>, side: DiffSide | null, index: number, cell: DiffSide | null) => cell === null ? track.has(index) : cell === side;
-
-/**
- * How notes mark the lines of one hunk: the note being written there, and
- * whether a line, drawn on a side of Split or in Unified (null), is in its
- * range or the range being dragged over, or is where the drag started. A
- * range on a side takes only that side's lines; one started in Unified
- * takes every line between its ends, on both sides.
- */
-function hunkMarks(noting: Noting, section: number, hunkIndex: number, lines: readonly DiffLine[]) {
-	const { draft } = noting;
-	const drafting = draft !== null && draft.section === section && draft.hunk === hunkIndex ? draft : null;
-	const drag = noting.drag !== null && noting.drag.section === section && noting.drag.hunk === hunkIndex ? noting.drag : null;
-	const within = (range: { anchor: number; end: number; side: DiffSide | null }) => {
-		const low = Math.min(range.anchor, range.end);
-		const high = Math.max(range.anchor, range.end);
-		const onSide = range.side === null ? null : new Set(trackLines(lines, range.side));
-		return (index: number, cell: DiffSide | null) => {
-			if (index < low || index > high) return false;
-			return onSide === null || onSideOf(onSide, range.side, index, cell);
-		};
-	};
-	const inDraft = drafting === null ? () => false : within(drafting);
-	const inDrag = drag === null ? null : within(drag);
-	return {
-		drafting,
-		/** The line is in the draft's range. */
-		inDraft,
-		/** The line shows the range's bar: while the `+` is dragged in this hunk, the bar follows the drag instead of the note being written. */
-		chosen: (index: number, cell: DiffSide | null) => inDrag !== null ? inDrag(index, cell) : inDraft(index, cell),
-		anchored: (index: number, cell: DiffSide | null) => drag !== null && drag.anchor === index && (drag.side === null || cell === null || cell === drag.side),
-	};
 }
 
 /** The button of a line's numbers: a click starts a note there, Shift stretches the note being written to it, and its `+` drags a range. */
@@ -286,28 +141,6 @@ function NoteTarget({ noting, section, lines, hunkIndex, index, side, numbers }:
 			<span className="diff-note-plus" aria-hidden="true">+</span>
 			{numbers.map((number, at) => <span key={at} className="diff-number">{number ?? ""}</span>)}
 		</button>
-	);
-}
-
-/** The field of the note being written, under the last line of its range. */
-function DraftForm({ noting, draft, last }: { noting: Noting; draft: NoteDraft; last: DiffLine }) {
-	const store = useStore();
-	const count = draft.lines.length;
-	return (
-		<div className="diff-note">
-			<NoteForm
-				label={count > 1 ? `Note on ${count} lines, ending at ${lineWords(last)}` : `Note on ${lineWords(last)}`}
-				initial={draft.text}
-				onChange={noting.type}
-				onSave={text => {
-					// The lines as they showed when chosen, even when the diff was read again since.
-					const problem = store.addReviewNote(noting.worktree, { comparison: noting.comparison, file: noting.file, lines: draft.lines, text });
-					if (problem === null) noting.close();
-					return problem;
-				}}
-				onCancel={noting.close}
-			/>
-		</div>
 	);
 }
 

@@ -54,6 +54,7 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 		repositories: [{ path: REPO, worktrees: [{ id: W, path: "/repo/w" }, { id: OTHER, path: "/repo/other" }] }] as unknown as HostState["repositories"],
 		layout: defaultLayout(),
 		diffs: {},
+		files: {},
 		shownDocs: {},
 		viewed: {},
 		reviews: {},

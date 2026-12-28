@@ -1,4 +1,5 @@
 import type { EditorState, Text } from "@codemirror/state";
+import type { DiffBasis } from "./diff-draft";
 import type { FilePlace } from "./store/state";
 
 /**
@@ -95,10 +96,12 @@ export interface FileEditMemory {
 	state: EditorState | null;
 	scrollTop: number;
 	scrollLeft: number;
+	/** What the file's diff was last laid out against, for editing it there (../diff-draft.ts). */
+	diffBasis: DiffBasis | null;
 }
 
 let memories = 0;
 
 export function createFileEditMemory(path: string): FileEditMemory {
-	return { id: ++memories, path, forgotten: false, state: null, scrollTop: 0, scrollLeft: 0 };
+	return { id: ++memories, path, forgotten: false, state: null, scrollTop: 0, scrollLeft: 0, diffBasis: null };
 }

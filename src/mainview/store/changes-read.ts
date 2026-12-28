@@ -1,5 +1,6 @@
 import { type FileChange, type FileChangeTarget, type FileChangesResult, sameFileChange } from "../../shared/file-changes";
 import { firstEntry } from "../changes-format";
+import { changeEditable } from "../diff-draft";
 import { listedOnly } from "../file-view-format";
 import type { AppState, ChangesView, DiffTab } from "./state";
 
@@ -21,11 +22,12 @@ export interface ChangesAfterRead {
  * The changes view once a list was read. `open` is a diff tab whose diff is read,
  * `moved` the paths of the last stage or unstage this read is the first
  * after, and `settledWrites` the count of writes settled with this read.
+ * `held` says the tab holds unsaved edits (`holdsDraft` in ../diff-draft.ts).
  */
-export function changesAfterRead(view: ChangesView, answer: Extract<FileChangesResult, { outcome: "read" }>, open: Pick<DiffTab, "file"> | undefined, moved: readonly string[], settledWrites: number): ChangesAfterRead {
+export function changesAfterRead(view: ChangesView, answer: Extract<FileChangesResult, { outcome: "read" }>, open: Pick<DiffTab, "file"> | undefined, moved: readonly string[], settledWrites: number, held = false): ChangesAfterRead {
 	const wanted = open?.file ?? null;
 	// A file just staged or unstaged keeps its diff tab, now on its new group's entry.
-	const kept = wanted === null ? undefined : answer.files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? firstEntry(answer.files, wanted.path) : undefined);
+	const kept = wanted === null ? undefined : keptEntry(answer.files, wanted, moved, held);
 	const selected = kept ? { area: kept.area, path: kept.path, previousPath: kept.previousPath } : null;
 	// The same file keeps its diff on screen until the new one answers, so it does not flicker.
 	const sameComparison = view.compared === answer.compared;
@@ -52,25 +54,34 @@ export function readChangedNothing(view: ChangesView, next: ChangesView): boolea
 		&& sameJson(next.operation, view.operation) && sameJson(next.base, view.base) && next.diff === view.diff && next.unchanged === view.unchanged;
 }
 
-/** The entry a diff tab's file has in a list read again: the same, or its new group's after a stage or unstage. */
-function keptEntry(files: readonly FileChange[], wanted: FileChangeTarget, moved: readonly string[]): FileChange | undefined {
-	return files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? firstEntry(files, wanted.path) : undefined);
+/**
+ * The entry a diff tab's file has in a list read again: the same, or its new
+ * group's after a stage or unstage. One with unsaved edits follows its file
+ * to another group whoever moved it, while it can be edited there.
+ */
+function keptEntry(files: readonly FileChange[], wanted: FileChangeTarget, moved: readonly string[], held: boolean): FileChange | undefined {
+	const same = files.find(file => sameFileChange(file, wanted));
+	if (same !== undefined) return same;
+	if (moved.includes(wanted.path)) return firstEntry(files, wanted.path);
+	return held ? firstEntry(files.filter(file => changeEditable(file, "uncommitted") && file.area !== "base"), wanted.path) : undefined;
 }
 
 /**
  * The diff tabs of a worktree after its list was read again: each moved to
  * the entry its file has now, and those whose file is no longer listed, or
- * that would show a file another tab shows, closed. `diffs` is undefined
- * when nothing changes.
+ * that would show a file another tab shows, closed. One that is no longer
+ * listed stays as it is while `held` says it holds unsaved edits. `diffs` is
+ * undefined when nothing changes.
  */
-export function diffTabsAfterRead(all: Readonly<Record<string, DiffTab>>, worktreeId: string, files: readonly FileChange[], moved: readonly string[]): { diffs?: Readonly<Record<string, DiffTab>>; closed: string[] } {
+export function diffTabsAfterRead(all: Readonly<Record<string, DiffTab>>, worktreeId: string, files: readonly FileChange[], moved: readonly string[], held: (tab: DiffTab) => boolean = () => false): { diffs?: Readonly<Record<string, DiffTab>>; closed: string[] } {
 	const diffs: Record<string, DiffTab> = { ...all };
 	const closed: string[] = [];
 	const shown = new Set<string>();
 	let changed = false;
 	for (const tab of Object.values(all)) {
 		if (tab.worktree !== worktreeId) continue;
-		const kept = keptEntry(files, tab.file, moved);
+		const kept = keptEntry(files, tab.file, moved, held(tab));
+		if (!kept && held(tab)) continue;
 		const key = kept && JSON.stringify([kept.area, kept.path, kept.previousPath ?? null]);
 		if (!kept || shown.has(key!)) {
 			delete diffs[tab.id];

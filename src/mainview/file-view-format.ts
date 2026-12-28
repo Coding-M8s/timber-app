@@ -288,10 +288,25 @@ export function describeUnsavedFiles(paths: readonly string[]): string | null {
 	return `${paths.length} files have unsaved edits, which will be lost.`;
 }
 
+/** What would drop a file's unsaved edits, as the question about them says it. */
+function unsavedStepWords(then: UnsavedFileStep): string {
+	switch (then.kind) {
+		case "close":
+		case "close-diff":
+			return "Closing it";
+		case "load":
+			return "Loading it from disk";
+		case "step":
+			return then.by === 1 ? "Opening the next file" : "Opening the previous file";
+		case "compare":
+			return "Switching Compare with";
+	}
+}
+
 /** The question about one file's unsaved edits, by what would drop them. */
 export function describeUnsavedFileQuestion(path: string, then: UnsavedFileStep): { title: string; text: string } {
 	const name = fileName(path);
-	const what = then.kind === "close" ? "Closing it" : "Loading it from disk";
+	const what = unsavedStepWords(then);
 	return { title: `Save ${name}?`, text: `${path} has edits that are not saved. ${what} drops them unless you save first.` };
 }
 

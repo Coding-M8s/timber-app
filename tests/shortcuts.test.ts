@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defaultKeymap, historyKeymap } from "@codemirror/commands";
 import { searchKeymap } from "@codemirror/search";
 import type { KeyBinding } from "@codemirror/view";
-import { editorKeys } from "../src/mainview/components/TextEditor";
+import { editorKeys } from "../src/mainview/components/text-editor-core";
 import { isFilesPanelShortcut } from "../src/mainview/files-panel-format";
 import { isChangesPanelShortcut } from "../src/mainview/changes-panel-format";
 import { isPaletteShortcut } from "../src/mainview/palette";

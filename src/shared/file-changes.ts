@@ -79,6 +79,13 @@ export interface FileChangesRequest {
 
 export interface FileDiffRequest extends FileChangesRequest {
 	file: FileChangeTarget;
+	/**
+	 * For a staged file that also has unstaged edits (`unstagedOver`): the
+	 * diff from the last commit to the file on disk, staged and unstaged
+	 * edits together, in place of what is staged alone. Ignored for any other
+	 * file. The window's only: a phone's request never carries it.
+	 */
+	withUnstaged?: boolean;
 }
 
 /** At most this many files are listed, so a worktree with a huge untracked folder cannot freeze the window. */
@@ -157,7 +164,12 @@ export type FileDiff =
 	| { kind: "unchanged" };
 
 export type FileDiffResult =
-	| { outcome: "read"; file: FileChange | null; diff: FileDiff }
+	/**
+	 * `notStaged` is there only when the diff is of a staged file with its
+	 * unstaged edits (`FileDiffRequest.withUnstaged`): the new line numbers
+	 * that are not staged, in order.
+	 */
+	| { outcome: "read"; file: FileChange | null; diff: FileDiff; notStaged?: number[] }
 	| { outcome: "not-listed"; message: string }
 	| { outcome: "failed"; message: string };
 
@@ -232,6 +244,26 @@ export function diffArguments(file: FileChange, commit: string | null = null): {
 	const detect = file.kind === "renamed" ? ["-M"] : file.kind === "copied" ? ["-C", "--find-copies-harder"] : [];
 	const options = file.area === "base" ? [...detect, ...area] : [...area, ...detect];
 	return { args: [...NO_INDEX_REFRESH, ...LITERAL, "diff", ...PLAIN_DIFF, ...options, "--", ...paths], differencesExit: false };
+}
+
+/**
+ * The Git arguments that print a staged file with its unstaged edits: from
+ * the last commit to the file on disk. A file the commit does not have,
+ * which is every staged file before the first commit, is compared with
+ * nothing, as an untracked one is. A staged rename or copy is found however
+ * much of it changed since, as Git was told which two files to compare.
+ */
+export function withUnstagedArguments(file: FileChange): { args: string[]; differencesExit: boolean } {
+	if (file.kind === "added") return diffArguments({ ...file, kind: "untracked" });
+	const paths = file.previousPath === null ? [file.path] : [file.previousPath, file.path];
+	const detect = file.kind === "renamed" ? ["-M1%"] : file.kind === "copied" ? ["-C1%", "--find-copies-harder"] : [];
+	return { args: [...NO_INDEX_REFRESH, ...LITERAL, "diff", ...PLAIN_DIFF, ...detect, "HEAD", "--", ...paths], differencesExit: false };
+}
+
+/** The new line numbers a diff adds, in order. None for a diff without text. */
+export function addedLineNumbers(diff: FileDiff): number[] {
+	if (diff.kind !== "text") return [];
+	return diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.flatMap(line => (line.kind === "added" && line.newLine !== null ? [line.newLine] : []))));
 }
 
 /**
@@ -721,4 +753,15 @@ export function unchangedReadable(file: FileChange, listed: readonly FileChange[
 	if (file.area === "unstaged" || file.area === "base") return true;
 	if (file.area !== "staged") return false;
 	return !listed.some(other => other.area === "unstaged" && other.path === file.path);
+}
+
+/**
+ * The unstaged entry of a staged file whose two diffs can show as one, from
+ * the last commit to the file on disk (`FileDiffRequest.withUnstaged`), or
+ * null: the file has no unstaged edits, or it was deleted, there or in the
+ * index, or turned into another type, so there is no text to put together.
+ */
+export function unstagedOver(file: FileChange, listed: readonly FileChange[]): FileChange | null {
+	if (file.area !== "staged" || file.kind === "deleted" || file.kind === "type-changed") return null;
+	return listed.find(other => other.area === "unstaged" && other.kind === "modified" && other.path === file.path) ?? null;
 }

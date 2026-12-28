@@ -3,8 +3,8 @@ import { isAbsolute, join } from "node:path";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, OPERATION_MARKERS, commitBlocker, emptyMessage, operationOf } from "../shared/commit-staged";
 import {
 	type BaseComparison, type ChangedFileTextResult, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
-	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
-	parseStatus, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, withChangedContent, withLineCounts, withoutUnchangedBinaries,
+	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, addedLineNumbers, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
+	parseStatus, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, unstagedOver, withChangedContent, withLineCounts, withUnstagedArguments, withoutUnchangedBinaries,
 } from "../shared/file-changes";
 import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
 import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, writeRequestReadable } from "../shared/change-writes";
@@ -107,6 +107,9 @@ export function changedParts(before: WorktreeState, after: WorktreeState): Workt
 
 /** A whole diff is read up to this many bytes before it is cut: far more than an agent is given. */
 const MAX_GENERATE_READ_BYTES = 8 * 1024 * 1024;
+
+/** Git did not print a diff that was asked for; the message is Git's. */
+class DiffUnread extends Error {}
 
 /** A whole diff as `diffArguments` gives one file's, with renames found, and nothing of the person's config run: no external diff, no text conversion. */
 const WHOLE_DIFF = ["-c", "diff.autoRefreshIndex=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"];
@@ -665,10 +668,20 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 			const { file: current, commit } = found;
 			if (!current) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
 
-			const { args, differencesExit } = diffArguments(current, commit);
-			const answer = await run(request.worktree, args, MAX_DIFF_BYTES, differencesExit ? [0, 1] : [0]);
-			if (!answer.ok) return { outcome: "failed", message: `Git could not show the changes of ${current.path}: ${answer.message}` };
-			return { outcome: "read", file: current, diff: readDiffOutput(answer.text, answer.truncated) };
+			const read = async ({ args, differencesExit }: ReturnType<typeof diffArguments>) => {
+				const answer = await run(request.worktree, args, MAX_DIFF_BYTES, differencesExit ? [0, 1] : [0]);
+				if (!answer.ok) throw new DiffUnread(answer.message);
+				return readDiffOutput(answer.text, answer.truncated);
+			};
+			const unstaged = request.withUnstaged === true ? unstagedOver(current, found.listed) : null;
+			try {
+				if (unstaged === null) return { outcome: "read", file: current, diff: await read(diffArguments(current, commit)) };
+				const [diff, over] = await Promise.all([read(withUnstagedArguments(current)), read(diffArguments(unstaged))]);
+				return { outcome: "read", file: current, diff, notStaged: addedLineNumbers(over) };
+			} catch (error) {
+				if (!(error instanceof DiffUnread)) throw error;
+				return { outcome: "failed", message: `Git could not show the changes of ${current.path}: ${error.message}` };
+			}
 		},
 	};
 }

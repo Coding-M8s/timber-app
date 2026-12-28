@@ -8,8 +8,9 @@ import { chosenComparison } from "../../shared/layout";
 import { markOutdated } from "../../shared/review";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import { filterFiles, listedOrder } from "../changes-format";
+import { holdsDraft } from "../diff-draft";
 import { changesAfterRead, diffTabsAfterRead, emptyChanges, keptList, readChangedNothing, sameJson } from "./changes-read";
-import { type JudgedDiff, judgeDiff, mayReadUnchanged } from "./judged-diff";
+import { type JudgedDiff, judgeDiff, mayHaveUnstaged, mayReadUnchanged } from "./judged-diff";
 import { latestRead } from "./latest-read";
 import { type AppState, type ChangesView, type DiffTab, type Operation, type ReadChangesOptions, readsQuietly, viewedKey, writesWait } from "./state";
 
@@ -33,7 +34,7 @@ export type ChangesEngine = Pick<Engine, "readFileChanges" | "readFileDiff" | "r
 /** What the store gives the module. */
 export interface ChangesHost {
 	engine: ChangesEngine;
-	state(): Pick<AppState, "changes" | "commitRuns" | "changeFilters" | "repositories" | "layout" | "diffs" | "shownDocs" | "viewed" | "reviews">;
+	state(): Pick<AppState, "changes" | "commitRuns" | "changeFilters" | "repositories" | "layout" | "diffs" | "files" | "shownDocs" | "viewed" | "reviews">;
 	update(patch: Partial<AppState>): void;
 	/** Run `task` as `operation`, so the window shows it is busy. */
 	track(operation: Operation, task: () => Promise<void>): Promise<void>;
@@ -185,10 +186,13 @@ export function createChangesView(host: ChangesHost) {
 	 * outdated, or null when the file should have been read and could not
 	 * be checked, so nothing is judged until the next read. `listed` is the
 	 * file's comparison as listed, when the window has it: without it, only
-	 * a file whose diff compares with the disk is read.
+	 * a file whose diff compares with the disk is read. A staged file that
+	 * also has unstaged edits is read with them, unless `stagedOnly`, whose
+	 * diff judges no notes: its text is older than the file.
 	 */
-	async function readJudgedDiff(repository: string, worktree: string, comparison: Comparison, file: FileChangeTarget, listed: readonly FileChange[] | null): Promise<JudgedDiff> {
-		const mayRead = mayReadUnchanged(file, listed);
+	async function readJudgedDiff(repository: string, worktree: string, comparison: Comparison, file: FileChangeTarget, listed: readonly FileChange[] | null, stagedOnly = false): Promise<JudgedDiff> {
+		const withUnstaged = !stagedOnly && comparison === "uncommitted" && mayHaveUnstaged(file, listed);
+		const mayRead = withUnstaged || mayReadUnchanged(file, listed);
 		const readText = async (): Promise<WorktreeFileResult | null> => {
 			try {
 				return await host.engine.readWorktreeFile({ repository, worktree, path: file.path });
@@ -196,8 +200,9 @@ export function createChangesView(host: ChangesHost) {
 				return null;
 			}
 		};
-		const [answer, read] = await Promise.all([host.engine.readFileDiff({ repository, worktree, compare: comparison, file }), mayRead ? readText() : Promise.resolve(null)]);
-		return judgeDiff(answer, read, mayRead, listed);
+		const [answer, read] = await Promise.all([host.engine.readFileDiff({ repository, worktree, compare: comparison, file, ...(withUnstaged ? { withUnstaged } : {}) }), mayRead ? readText() : Promise.resolve(null)]);
+		const judgedDiff = judgeDiff(answer, read, mayRead, listed);
+		return stagedOnly && listed !== null && mayHaveUnstaged(file, listed) ? { ...judgedDiff, judged: null } : judgedDiff;
 	}
 
 	/** Mark the notes on a file outdated when its diff, read again, no longer has their lines as they were. */
@@ -219,9 +224,10 @@ export function createChangesView(host: ChangesHost) {
 	async function readDiff(view: ChangesView, file: FileChangeTarget, path: string): Promise<void> {
 		const ticket = diffReads.begin();
 		const comparison = view.compared ?? "uncommitted";
+		const stagedOnly = Object.values(host.state().diffs).some(tab => tab.worktree === view.worktree && tab.stagedOnly === true && sameFileChange(tab.file, file));
 		let read!: JudgedDiff;
 		await host.track({ kind: "read-diff", worktree: view.worktree }, async () => {
-			read = await readJudgedDiff(view.repository, path, comparison, file, view.files);
+			read = await readJudgedDiff(view.repository, path, comparison, file, view.files, stagedOnly);
 		});
 		const { answer, unchanged, judged } = read;
 		if (judged !== null && view.compared !== null) markNotes(view.worktree, view.compared, file, judged);
@@ -276,13 +282,14 @@ export function createChangesView(host: ChangesHost) {
 		// Only one diff tab's diff is read: nothing is read for a file no tab shows.
 		const open = readDiffTab(worktreeId, view);
 		const { moved, settledWrites: settled } = read.settle(answer.files);
-		const after = changesAfterRead(view, answer, open, moved, settled);
+		const held = (tab: Pick<DiffTab, "worktree" | "file">) => holdsDraft(host.state().files, tab);
+		const after = changesAfterRead(view, answer, open, moved, settled, open !== undefined && held(open));
 		const next = keptList(view, after.next);
 		// A viewed file whose diff changed since, or that left the list, is no longer viewed.
 		const viewed = keptViewed(worktreeId, answer.compared, answer.files);
 		if (viewed !== host.state().viewed) host.update({ viewed });
 		// Each diff tab follows its file to its new entry; one whose file is no longer changed has nothing to show, and closes.
-		const tabs = diffTabsAfterRead(host.state().diffs, worktreeId, answer.files, moved);
+		const tabs = diffTabsAfterRead(host.state().diffs, worktreeId, answer.files, moved, held);
 		const closing = host.closedDocs(tabs.closed);
 		// The same answer leaves the view as it was, so an open dialog and the rows are not drawn again.
 		if (tabs.diffs !== undefined || !readChangedNothing(view, next)) host.update({ ...closing, ...(tabs.diffs !== undefined ? { diffs: tabs.diffs } : {}), changes: next });
@@ -353,6 +360,16 @@ export function createChangesView(host: ChangesHost) {
 		const next: ChangesView = { ...view, selected, diff: null, unchanged: null };
 		host.update({ ...also, changes: next });
 		await readDiff(next, selected, path);
+	}
+
+	/** Read the selected file's diff afresh, with `also` in the same update, as when its tab shows only what is staged, or no longer. */
+	async function readDiffAfresh(also: Partial<AppState>): Promise<void> {
+		const view = host.state().changes;
+		const path = view === null ? null : worktreePath(view.repository, view.worktree);
+		if (view === null || view.selected === null || path === null) return host.update(also);
+		const next: ChangesView = { ...view, diff: null, unchanged: null };
+		host.update({ ...also, changes: next });
+		await readDiff(next, view.selected, path);
 	}
 
 	/** Read a noted file's diff again and mark its notes outdated when their lines changed; a diff not heard leaves them as they were. */
@@ -544,5 +561,5 @@ export function createChangesView(host: ChangesHost) {
 		}, { worktree: view.worktree, paths: null, follow: null, reread: () => rereadAll(view.repository, view.worktree, reload) });
 	}
 
-	return { read, readAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, commitStaged, resolveConflict, finishOperation };
+	return { read, readAfresh, readDiffAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, commitStaged, resolveConflict, finishOperation };
 }

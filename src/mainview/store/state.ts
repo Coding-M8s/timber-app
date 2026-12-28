@@ -171,7 +171,13 @@ export interface TerminalPathChoice {
 }
 
 /** `jump`: the file opens as a jump of go to definition, or go back, kept once it opens (../jump-history.ts). */
-export type UnsavedFileStep = { kind: "close" } | { kind: "load" };
+/** What would drop a file's unsaved edits, taken once they may go. The last three drop those of a diff tab. */
+export type UnsavedFileStep =
+	| { kind: "close" }
+	| { kind: "load" }
+	| { kind: "close-diff"; tab: string }
+	| { kind: "step"; by: 1 | -1 }
+	| { kind: "compare"; compare: Comparison };
 
 /**
  * What search in files opens with, beyond an empty box: a text, whole words
@@ -210,6 +216,12 @@ export interface FileView {
 	 * `readFileOutside`, read-only, and never saved.
 	 */
 	outside: boolean;
+	/**
+	 * Only diff tabs show the file: it was read to be edited in its diff
+	 * (issue 1213), and has no tab of its own. Its diff tabs and its file tab
+	 * share this one view, and so one draft.
+	 */
+	diffOnly?: true;
 	/** Null while the first read is under way. */
 	result: WorktreeFileResult | null;
 	mode: FileMode;
@@ -363,6 +375,8 @@ export interface DiffTab {
 	file: FileChangeTarget;
 	/** A preview tab, as for `FileView.preview`. */
 	preview: boolean;
+	/** "Show staged only": what is staged alone, of a staged file that also has unstaged edits. Both together otherwise. */
+	stagedOnly?: true;
 }
 
 /** A decision the person made on a review that Timber has not answered for yet, or that failed. */
@@ -601,8 +615,9 @@ export type DialogRequest =
 	| { kind: "set-up-timber"; repository: string; scope?: TimberConfigScope }
 	/**
 	 * An open file has unsaved edits, and something would drop them: closing
-	 * its tab, or loading it from disk. Asks to save, discard, or keep
-	 * editing. `file` is the file tab's id.
+	 * its tab, loading it from disk, or, for one edited in its diff, moving
+	 * the diff tab to another file or comparing with something else. Asks to
+	 * save, discard, or keep editing. `file` is the open file's id.
 	 */
 	| { kind: "unsaved-file"; file: string; then: UnsavedFileStep }
 	/** The question before a side of a conflict is kept, or a merge or rebase is continued or aborted. `worktree` is `Worktree.id`. */
@@ -1503,7 +1518,7 @@ export const docId = (doc: DocTab): string => (doc.kind === "file" ? doc.view.id
 /** A file or diff tab by its id, or null. */
 export function docById(state: Pick<AppState, "files" | "diffs" | "commitDiffs">, id: string): DocTab | null {
 	const view = state.files[id];
-	if (view) return { kind: "file", view };
+	if (view && view.diffOnly !== true) return { kind: "file", view };
 	const diff = state.diffs[id];
 	if (diff) return { kind: "diff", diff };
 	const commit = state.commitDiffs[id];
@@ -1513,7 +1528,7 @@ export function docById(state: Pick<AppState, "files" | "diffs" | "commitDiffs">
 /** The file and diff tabs of a worktree, in the order they opened. */
 export function docsOf(state: Pick<AppState, "files" | "diffs" | "commitDiffs">, worktreeId: string): DocTab[] {
 	const docs: DocTab[] = [
-		...Object.values(state.files).filter(view => view.worktree === worktreeId).map(view => ({ kind: "file" as const, view })),
+		...Object.values(state.files).filter(view => view.worktree === worktreeId && view.diffOnly !== true).map(view => ({ kind: "file" as const, view })),
 		...Object.values(state.diffs).filter(diff => diff.worktree === worktreeId).map(diff => ({ kind: "diff" as const, diff })),
 		...Object.values(state.commitDiffs).filter(diff => diff.worktree === worktreeId).map(diff => ({ kind: "commit" as const, diff })),
 	];
@@ -1525,7 +1540,7 @@ const docOrder = (id: string): number => Number(id.slice(id.lastIndexOf("-") + 1
 
 /** The file tabs of a worktree, in the order they opened. */
 export function fileTabsOf(state: Pick<AppState, "files">, worktreeId: string): FileView[] {
-	return Object.values(state.files).filter(view => view.worktree === worktreeId).sort((a, b) => docOrder(a.id) - docOrder(b.id));
+	return Object.values(state.files).filter(view => view.worktree === worktreeId && view.diffOnly !== true).sort((a, b) => docOrder(a.id) - docOrder(b.id));
 }
 
 /** The file or diff tab that shows in a worktree's Workspace tab, or null when its chosen chip does. */

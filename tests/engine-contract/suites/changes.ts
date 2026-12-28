@@ -8,7 +8,7 @@ import { sceneFingerprint } from "../scene";
 /** The Changes view's reads and its index writes: `readFileChanges`, `stageFiles`, and `unstageFiles`. */
 export function changesSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: changes`, () => {
-		const { scene, engine, readOnly } = onScene(factory);
+		const { scene, engine, readOnly, edit } = onScene(factory);
 
 		const read = async (worktree: string, repository = scene().primary) =>
 			fileChangesPart(await readOnly(() => engine().readFileChanges({ repository, worktree, compare: "uncommitted" })));
@@ -37,6 +37,25 @@ export function changesSuite(engineName: string, factory: EngineFactory): void {
 			const unstaged = await engine().unstageFiles({ repository: primary, worktree: linked, files: [added], shown: indexCommand("unstage", [added], true).args });
 			expect(unstaged.outcome).toBe("written");
 			expect(await read(linked)).toEqual(readAnswer(["unstaged modified tracked.txt", "untracked untracked new.txt"]));
+		});
+
+		test("readFileDiff with withUnstaged puts a staged file's unstaged edits in its diff, and marks them, and without it shows what is staged", async () => {
+			const { primary, linked } = scene();
+			const file: FileChangeTarget = { area: "unstaged", path: "tracked.txt", previousPath: null };
+			const staged: FileChangeTarget = { ...file, area: "staged" };
+			const diff = async (withUnstaged?: boolean) => {
+				const answer = await readOnly(() => engine().readFileDiff({ repository: primary, worktree: linked, compare: "uncommitted", file: staged, ...(withUnstaged === undefined ? {} : { withUnstaged }) }));
+				if (answer.outcome !== "read" || answer.diff.kind !== "text") throw new Error(JSON.stringify(answer));
+				return { lines: answer.diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.map(line => `${line.kind} ${line.text}`))), notStaged: answer.notStaged };
+			};
+			await engine().stageFiles({ repository: primary, worktree: linked, files: [file], shown: indexCommand("stage", [file], true).args });
+			expect(await diff(true)).toEqual({ lines: ["removed one", "added two"], notStaged: undefined });
+			await edit(linked, "tracked.txt", "two\nthree\n");
+			expect(await diff(true)).toEqual({ lines: ["removed one", "added two", "added three"], notStaged: [2] });
+			expect(await diff()).toEqual({ lines: ["removed one", "added two"], notStaged: undefined });
+			// As it was for the tests after this one.
+			await edit(linked, "tracked.txt", "two\n");
+			await engine().unstageFiles({ repository: primary, worktree: linked, files: [staged], shown: indexCommand("unstage", [staged], true).args });
 		});
 
 		test("stageFiles refuses a command other than the one shown, and writes nothing", async () => {

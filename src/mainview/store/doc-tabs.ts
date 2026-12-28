@@ -2,6 +2,7 @@
 // tabs, and what a worktree shows afterwards. The three tab maps change together here. Pure but for the id counter and
 // the panes' layouts, read through ./panes.ts: every change comes back as a patch for the store to apply.
 import { sameFileChange } from "../../shared/file-changes";
+import { holdsDraft } from "../diff-draft";
 import { hasUnsavedEdits } from "../file-view-format";
 import { focusedTabs, shownAfterClose, visibleTabs } from "./panes";
 import { type AppState, type DiffTab, type DocTab, chipId, chipsOf, docById, docId, docsOf, selectionFor } from "./state";
@@ -20,6 +21,8 @@ export interface DocRequest<Map extends DocMap> {
 	sticky: boolean;
 	/** A tab of this kind that a step moves on. It stays kept or a preview, as it was. */
 	into?: string | undefined;
+	/** A document held without a tab, as a file edited in its diff: it gets the tab under its own id, in place of the one used otherwise. */
+	adopt?: TabIn<Map> | undefined;
 	/** The tab as it shows the document. `open` is the tab that shows it already; returning it unchanged changes no map. */
 	tab(place: { id: string; preview: boolean }, open: TabIn<Map> | undefined): TabIn<Map>;
 }
@@ -62,27 +65,29 @@ export function createDocTabs(state: () => AppState): DocTabs {
 		const tabs = focusedTabs(worktreeId, docsOf(state(), worktreeId).map(docId));
 		const current = state().shownDocs[worktreeId];
 		const order = current !== undefined && tabs.includes(current) ? [current, ...tabs.filter(tab => tab !== current)] : tabs;
-		return order.find(id => replaceable(docById(state(), id))) ?? null;
+		return order.find(id => replaceable(docById(state(), id), state().files)) ?? null;
 	}
 
 	/** The rule `showing` follows: the tab to use, whether it is a preview, and the tab that showed the document before. */
-	function pick<Map extends DocMap>(tabs: Readonly<Record<string, TabIn<Map>>>, { worktree, same, sticky, into }: DocRequest<Map>): { id: string; preview: boolean; open: TabIn<Map> | undefined } {
+	function pick<Map extends DocMap>(tabs: Readonly<Record<string, TabIn<Map>>>, { worktree, same, sticky, into, adopt }: DocRequest<Map>): { id: string; replaced: string | null; preview: boolean; open: TabIn<Map> | undefined } {
 		// Files are searched in the order they opened. No two diff or commit tabs show the same file, so order does not matter there.
 		const open = docsOf(state(), worktree).map(docId).flatMap(id => tabs[id] ?? []).find(same);
 		const stepsInto = into !== undefined && tabs[into] !== undefined;
 		const keep = sticky || (!stepsInto && state().preferences.fileOpensIn === "tab");
-		const id = open?.id ?? (stepsInto ? into : null) ?? (keep ? null : previewToReplace(worktree)) ?? newId();
-		return { id, preview: !(keep || (open ?? tabs[id])?.preview === false), open };
+		const replaced = open?.id ?? (stepsInto ? into : null) ?? (keep ? null : previewToReplace(worktree));
+		const id = adopt?.id ?? replaced ?? newId();
+		return { id, replaced, preview: !(keep || (open ?? tabs[replaced ?? id])?.preview === false), open };
 	}
 
 	function showing<Map extends DocMap>(map: Map, request: DocRequest<Map>): { id: string; open: TabIn<Map> | undefined; patch: Partial<AppState> } {
 		const tabs = state()[map] as Readonly<Record<string, TabIn<Map>>>;
-		const { id, preview, open } = pick(tabs, request);
+		const { id, replaced, preview, open } = pick(tabs, request);
 		const now = request.tab({ id, preview }, open);
 		const patch = shown(request.worktree, id);
 		if (now === tabs[id]) return { id, open, patch };
 		// The tab keeps its place in its own map: the Changes view reads the first diff tab in sight.
-		return { id, open, patch: { ...patch, ...withoutDocIn(state(), id), [map]: { ...tabs, [id]: now } } };
+		const rest = replaced === null || replaced === id ? state() : withoutDocIn(state(), replaced);
+		return { id, open, patch: { ...patch, ...withoutDocIn(rest, id), [map]: { ...(rest === state() ? tabs : rest[map]), [id]: now } } };
 	}
 
 	function kept(id: string): Partial<AppState> | null {
@@ -98,8 +103,8 @@ export function createDocTabs(state: () => AppState): DocTabs {
 }
 
 /** Whether a single-click open may put another document in this tab. */
-function replaceable(doc: DocTab | null): boolean {
-	if (doc === null) return false;
+function replaceable(doc: DocTab | null, files: AppState["files"]): boolean {
+	if (doc === null || (doc.kind === "diff" && holdsDraft(files, doc.diff))) return false;
 	return doc.kind === "file" ? doc.view.preview && !doc.view.saving && !hasUnsavedEdits(doc.view) : doc.diff.preview;
 }
 
