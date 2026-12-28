@@ -138,7 +138,7 @@ describe.skipIf(windows)("asking the agents, with stand-ins", () => {
 		const answers = await s.reader.read();
 		expect(answers).toEqual([
 			{ setting: CODEX, agent: "codex", shown: "codex login status", signIn: { state: "signed-out" }, login: "codex login" },
-			{ setting: COPILOT, agent: "copilot", shown: null, signIn: { state: "not-known", reason: "no-command" }, login: null },
+			{ setting: COPILOT, agent: "copilot", shown: null, signIn: { state: "not-known", reason: "no-command" }, login: "copilot login" },
 			{ setting: CLAUDE, agent: "claude", shown: "claude auth status --json", signIn: { state: "signed-in" }, login: "claude auth login" },
 		]);
 		// What a command printed never leaves.
