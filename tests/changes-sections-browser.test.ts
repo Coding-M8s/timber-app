@@ -199,17 +199,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await page.until(`document.querySelectorAll(".facts-row").length > 60 && ${shown(".facts-counts")} && ${shown(".graph-row")}`, "every section showed its rows");
 	}
 
-	test("with all six open every heading stays in sight, each one's rows scroll by themselves, and the foot does not", async () => {
+	test("with all six open every heading stays in sight, also in a laptop's window; each one's rows scroll by themselves, and the foot does not", async () => {
 		await openAll();
-		const foot = await box(".side-panel-footer");
-		let above = foot.top;
-		for (const section of ["graph", ...FACTS, "review"]) {
-			const at = await box(head(section));
-			expect(at.top).toBeGreaterThanOrEqual(above - 1);
-			expect(at.bottom).toBeLessThanOrEqual(foot.bottom + 1);
-			above = at.bottom;
+		for (const height of [768, 700, 900]) {
+			await page.resize(1400, height);
+			const foot = await box(".side-panel-footer");
+			let above = foot.top;
+			for (const section of ["graph", ...FACTS, "review"]) {
+				const at = await box(head(section));
+				expect(at.top).toBeGreaterThanOrEqual(above - 1);
+				expect(at.bottom).toBeLessThanOrEqual(foot.bottom + 1);
+				above = at.bottom;
+			}
+			expect(await page.evaluate<boolean>(`(() => { const foot = document.querySelector(".side-panel-footer"); return foot.scrollHeight <= foot.clientHeight; })()`)).toBe(true);
+			expect((await box(".change-file")).bottom).toBeLessThanOrEqual((await box(".changes-panel-body")).bottom);
 		}
-		expect(await page.evaluate<boolean>(`(() => { const foot = document.querySelector(".side-panel-footer"); return foot.scrollHeight <= foot.clientHeight; })()`)).toBe(true);
 		// The long list is cut to its share, a row or more, and scrolls alone.
 		const stashes = `document.querySelector('[data-section-head="stashes"]').nextElementSibling`;
 		expect(await page.evaluate<boolean>(`${stashes}.clientHeight >= 22 && ${stashes}.scrollHeight > ${stashes}.clientHeight`)).toBe(true);
@@ -247,6 +251,26 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await openAll();
 		await reachable();
 		expect(await page.evaluate<boolean>(STILL)).toBe(true);
+	}, 30_000);
+
+	test("in a short window the wheel scrolls the foot over a heading, and only a section's rows over those", async () => {
+		await page.resize(1400, 600);
+		await openAll();
+		const scrolls = () => page.evaluate<{ foot: number; rows: number }>(`({ foot: document.querySelector(".side-panel-footer").scrollTop, rows: document.querySelector(".graph-scroll").scrollTop })`);
+		const over = async (selector: string) => {
+			const { left, top } = await box(selector);
+			return { x: Math.round(left) + 60, y: Math.round(top) + 12 };
+		};
+		expect(await scrolls()).toEqual({ foot: 0, rows: 0 });
+		await page.wheelAt(await over(".graph-scroll"), 60);
+		await page.until(`document.querySelector(".graph-scroll").scrollTop > 0`, "the wheel scrolled the graph's rows");
+		expect((await scrolls()).foot).toBe(0);
+		// The wheel goes on with what it scrolled last for a moment.
+		await Bun.sleep(600);
+		const { rows } = await scrolls();
+		await page.wheelAt(await over(".graph-head"), 120);
+		await page.until(`document.querySelector(".side-panel-footer").scrollTop > 0`, "the wheel scrolled the foot");
+		expect((await scrolls()).rows).toBe(rows);
 	}, 30_000);
 
 	test("with Review hidden its notes stay, ⋯ counts them, and the diff's Review button shows the section again", async () => {

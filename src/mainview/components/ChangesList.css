@@ -494,8 +494,8 @@
 /*
  * The Changes view's footer, its sections from Graph to Review. It takes at
  * most 45% of the panel, and less where that leaves the files under 160
- * pixels beside an empty commit box (180), or its headings' room if that is
- * more. Where the panel is still short, as when the commit box grows, the
+ * pixels beside an empty commit box (180), or room for its headings and a row
+ * or two if that is more. Where the panel is still short, as when the commit box grows, the
  * footer gives way and scrolls, so the files keep 130 pixels, a first file in
  * sight; only once it is at its least do they go down to 72.
  *
@@ -511,7 +511,7 @@
 	align-content: start;
 	position: relative;
 	min-height: var(--foot-least);
-	max-height: max(var(--headings), min(45%, 100% - 462px));
+	max-height: max(var(--headings) + 48px, min(45%, 100% - 462px));
 	overflow-y: auto;
 }
 
@@ -525,7 +525,7 @@
  * room and not an open graph.
  */
 .changes-panel .side-panel-footer:has(> .graph-panel):not(:has(> .review-panel)) {
-	max-height: max(var(--headings), min(45%, 100% - 462px) - 104px);
+	max-height: max(var(--headings) + 48px, min(45%, 100% - 462px) - 104px);
 }
 
 /* The footer's own line is above whichever section comes first. */

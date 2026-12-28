@@ -310,9 +310,11 @@
 	flex-direction: column;
 }
 
-/* With notes it keeps room for one and the buttons under them, however many sections are open. */
-.changes-panel .side-panel-footer .review-panel:has(> .review-body:not([hidden]) .review-item) {
-	min-height: 140px;
+/* With notes it keeps room for one and the buttons under them, however many sections are open: where the other five headings fit beside that, and where the footer scrolls anyway. */
+@media (min-height: 800px), (max-height: 690px) {
+	.changes-panel .side-panel-footer .review-panel:has(> .review-body:not([hidden]) .review-item) {
+		min-height: 140px;
+	}
 }
 
 .changes-panel .side-panel-footer .review-head {
