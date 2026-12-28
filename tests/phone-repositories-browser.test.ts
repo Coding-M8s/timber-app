@@ -8,6 +8,7 @@ import { sampleRepositories } from "../src/mainview/engine/mock";
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { phonePageFolder } from "./support/phone-page-build";
 
 /*
@@ -74,10 +75,7 @@ const listed = (path: string) => phone!.until(`document.querySelector(${JSON.str
 
 /** Remove. A press in the confirm sheet's first moments is ignored (`runTooSoon`), so the page's clock is moved on past them instead of waiting. */
 async function tapRemove(): Promise<void> {
-	await phone!.evaluate(`(() => {
-		const now = performance.now.bind(performance);
-		performance.now = () => now() + 1000;
-	})()`);
+	await passRunGuard(phone!, "[data-sheet=remove-repository] [data-action=remove]");
 	await tap("[data-sheet=remove-repository] [data-action=remove]");
 }
 

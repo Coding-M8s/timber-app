@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { END_LIMIT_MS } from "../src/phone/recognizer-turns";
 import { browserPath } from "./support/browser";
+import { passClock, passTime } from "./support/page-clock";
 import { phone, startBridge, agent, agentId, onScreen, showKeyboard, typedUntil, type OpenOptions, openAgent, setUpPhoneTerminal } from "./support/phone-terminal";
 
 /* The phone's Terminal screen: dictation with the phone's own recognizer. What it runs on: ./support/phone-terminal.ts. */
 
 setUpPhoneTerminal();
+
+/** Longer than the longest quiet time a test here sets, so whatever waited on it has run. */
+const PAST_QUIET_MS = 10_500;
 
 describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 	describe("dictation", () => {
@@ -14,11 +19,23 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 		const calls = () => phone!.evaluate<string[][]>(`window.recognizers.map(each => each.calls)`);
 		const heard = (text: string) => phone!.until(`document.querySelector(".direct-heard")?.textContent === ${JSON.stringify(text)}`, `the line over the keys showed ${text}`);
 		const idle = () => phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "the microphone went idle");
-		/** Waits for these writes since `before`, and that nothing follows them, not even after the quiet time. */
-		const onlyTyped = async (before: number, writes: string[]) => {
+		/** Waits until the stand-in was typed `write` since `before`, and answers all that was typed since. */
+		const typedSince = async (before: number, write: string) => {
+			for (let round = 0; round < 200 && !agent().typed.includes(write, before); round += 1) await Bun.sleep(10);
+			return agent().typed.slice(before);
+		};
+		/**
+		 * Waits for these writes since `before`, and that nothing follows them, not even once the page's timers are past
+		 * the quiet time. A Tab then marks the end: what the page sent before it arrives before it. A Tab also ends a
+		 * listening that wrongly went on, so what the page shows, `checks` too, is looked at first.
+		 */
+		const onlyTyped = async (before: number, writes: string[], checks: () => Promise<void> = async () => {}) => {
 			await typedUntil(before + writes.length);
-			await Bun.sleep(1500);
-			expect(agent().typed.slice(before)).toEqual(writes);
+			await passTime(phone!, PAST_QUIET_MS);
+			expect((await mic()).slice(0, 2)).toEqual(["Dictate", "false"]);
+			await checks();
+			await phone!.tap("[data-key=tab]");
+			expect(await typedSince(before, "\t")).toEqual([...writes, "\t"]);
 		};
 		/** Opens the session, waits for the keys, and taps the microphone. */
 		async function listen(options: OpenOptions = {}): Promise<number> {
@@ -59,12 +76,14 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await fire("result", [["hello wor", false]]);
 			await fire("result", [["hello world", true]]);
 			await fire("result", [["hello world", true], [" again", false]]);
-			await onlyTyped(before, ["hello world again"]);
+			await typedUntil(before + 1);
+			await passTime(phone!, PAST_QUIET_MS);
 			expect((await mic()).slice(0, 2)).toEqual(["Dictate", "false"]);
 			expect(await phone!.evaluate(`document.querySelectorAll(".terminal-input [role=status]").length`)).toBe(0);
 			expect((await calls())[0]).toEqual(["start", "abort"]);
+			// The Enter also marks the end of what was typed, as the Tab does in `onlyTyped`.
 			await phone!.tap("[data-key=enter]");
-			expect((await typedUntil(before + 2)).slice(before + 1)).toEqual(["\r"]);
+			expect(await typedSince(before, "\r")).toEqual(["hello world again", "\r"]);
 		});
 
 		test("tapping the microphone again stops listening, and the words go to the cursor with no Enter", async () => {
@@ -72,8 +91,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await fire("result", [["not yet", false]]);
 			await phone!.tap(".mic");
 			await idle();
-			await onlyTyped(before, ["not yet"]);
-			expect((await calls())[0]).toEqual(["start", "abort"]);
+			await onlyTyped(before, ["not yet"], async () => expect((await calls())[0]).toEqual(["start", "abort"]));
 		});
 
 		test("while it listens the microphone stays in sight as the keys scroll, and a tap on it there stops it (issue 1157)", async () => {
@@ -105,9 +123,10 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 				await fire("result", [["words", false]]);
 				await phone!.tap(".mic");
 				await idle();
-				await Bun.sleep(400);
+				await passTime(phone!, 400);
 				await fire("end");
-				await Bun.sleep(300);
+				// Past the limit on a last end too, after which a start that waited would run.
+				await passTime(phone!, END_LIMIT_MS + 300);
 				expect(await phone!.evaluate(`window.recognizers.length`)).toBe(1);
 				expect((await mic())[1]).toBe("false");
 			});
@@ -133,7 +152,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 				await phone!.until(`!document.querySelector(".stop").disabled`, "the keys turned on");
 				const before = agent().typed.length;
 				await phone!.evaluate(`(() => { const mic = document.querySelector(".mic"); mic.click(); mic.click(); })()`);
-				await Bun.sleep(300);
+				await passTime(phone!, 300);
 				expect((await mic())[1]).toBe("false");
 				expect(await calls()).toEqual([["start", "abort"]]);
 				await onlyTyped(before, []);
@@ -190,7 +209,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			const before = await listen();
 			await fire("result", [["one", true]]);
 			// Not at once: a recognition that ends as soon as it began is not begun again.
-			await Bun.sleep(350);
+			await passClock(phone!, 350);
 			await fire("end");
 			await phone!.until(`window.recognizers.length === 2`, "a second recognition started");
 			expect(await calls()).toEqual([["start"], ["start"]]);
@@ -285,7 +304,8 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 				await away(false);
 				await phone!.tap(".mic");
 				await reopen();
-				await Bun.sleep(1800);
+				// Past the limit on the last end, when the start that waited would have run.
+				await passTime(phone!, END_LIMIT_MS + 300);
 				expect(await recognizers()).toBe(1);
 			});
 		});

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+import { passClock } from "./support/page-clock";
 
 /**
  * The footer buttons of the setup wizard stay in place (issue 333): stepping
@@ -114,8 +115,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("dialog fo
 					await page.evaluate(`(() => {
 						${ENGINE}.saveTimberSettings = () => new Promise(resolve => { window.releaseSave = resolve; });
 					})()`);
-					// Save waits until the last step has shown for half a second.
-					await Bun.sleep(600);
+					// Save waits until the last step has shown for half a second (SAVE_DELAY_MILLISECONDS in SetupWizardDialog.tsx).
+					await passClock(page, 500);
 					await press("dialog[open] button[type=submit]");
 					await page.until(`document.querySelector("dialog[open] button[type=submit]")?.textContent === "Saving"`, "the wizard was saving");
 					looks.push(await look("Saving"));

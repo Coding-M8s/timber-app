@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { PhoneHandlers } from "../src/bun/phone-bridge";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import type { ChopList, ChopOptions, ListedChop, RunChopRequest, RunChopResult } from "../src/shared/chops";
 import type { Repository } from "../src/shared/model";
 import type { TerminalSession } from "../src/shared/terminal";
 import { browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { otherReads } from "./support/phone";
 import { onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
 
@@ -45,7 +45,7 @@ async function openChops(): Promise<void> {
 
 /** Run or Send, once the sheet takes a press. */
 async function press(): Promise<void> {
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(phone!, "[data-sheet=chop] [data-action=run]");
 	await tap("[data-sheet=chop] [data-action=run]");
 }
 

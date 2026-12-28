@@ -11,6 +11,7 @@ import type { DictationSettings } from "../../src/phone/dictation";
 import type { Repository, Worktree } from "../../src/shared/model";
 import type { TerminalOutput } from "../../src/shared/terminal";
 import { type PhonePage, openPhonePage } from "./browser";
+import { PAGE_TIMERS } from "./page-clock";
 import { quietTable } from "./phone-page";
 import { phonePageFolder } from "./phone-page-build";
 
@@ -216,7 +217,7 @@ export const QUIET = { quietSeconds: 1 } as const;
 /** Pair from the link and wait for the Workspace screen, with the stand-in recognizer in. */
 export async function pairToWorkspace(link: string, options: OpenOptions = {}): Promise<void> {
 	const { settings = QUIET, flags } = options;
-	phone = await openPhonePage(link, { before: FAKE_RECOGNIZER + FAKE_MICROPHONE + settingsScript(settings) + textSizeScript(options.textSize), ...(flags === undefined ? {} : { flags }) });
+	phone = await openPhonePage(link, { before: PAGE_TIMERS + FAKE_RECOGNIZER + FAKE_MICROPHONE + settingsScript(settings) + textSizeScript(options.textSize), ...(flags === undefined ? {} : { flags }) });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 	await onScreen("workspace");

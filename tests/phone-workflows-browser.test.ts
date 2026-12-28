@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { PhoneHandlers } from "../src/bun/phone-bridge";
 import { PRIMARY_NO_SETUP } from "../src/mainview/setup-format";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import type { ChopOptions } from "../src/shared/chops";
 import type { Repository } from "../src/shared/model";
 import type { OpenTerminalRequest, OpenTerminalResult, TerminalSession } from "../src/shared/terminal";
 import type { Workflow } from "../src/shared/workflows";
 import { browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { otherReads } from "./support/phone";
 import { onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
 
@@ -55,7 +55,7 @@ async function startHere(workflow: string): Promise<void> {
 
 /** Run, once the sheet takes a press. */
 async function press(): Promise<void> {
-	await Bun.sleep(RUN_GUARD_MS + 100);
+	await passRunGuard(phone!, "[data-sheet=workflow] [data-action=run]");
 	await tap("[data-sheet=workflow] [data-action=run]");
 }
 

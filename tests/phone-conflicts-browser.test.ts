@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { DEMO_CONFLICT_WORKTREE } from "../src/phone/demo-engine";
-import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { passRunGuard } from "./support/page-clock";
 import { otherReads } from "./support/phone";
 import { phonePageFolder } from "./support/phone-page-build";
 
@@ -84,7 +84,7 @@ test.skipIf(browserPath === null)("a conflict is resolved with one side from its
 	expect(await has("[data-side=ours]")).toBe(true);
 
 	await page.tap("[data-side=ours]");
-	await Bun.sleep(RUN_GUARD_MS + 50);
+	await passRunGuard(page, "[data-action=run]");
 	await page.tap("[data-action=run]");
 	await page.until(`document.querySelector("[data-action=continue-operation]")`, "Continue showed once no file is in conflict");
 	expect(await text("[data-note=conflicts]")).toBe("Kept ours in src/limits.ts.");
@@ -94,7 +94,7 @@ test.skipIf(browserPath === null)("a conflict is resolved with one side from its
 	await page.tap("[data-action=abort-operation]");
 	expect(await text("[data-commands=sheet]")).toBe("git merge --abort");
 	await picture(page, "4-abort");
-	await Bun.sleep(RUN_GUARD_MS + 50);
+	await passRunGuard(page, "[data-action=run]");
 	await page.tap("[data-action=run]");
 	await page.until(`!document.querySelector(".finish-bar")`, "the merge was aborted");
 	expect(await text("[data-note=conflicts]")).toBe("The merge is aborted.");
