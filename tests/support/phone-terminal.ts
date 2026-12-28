@@ -12,7 +12,7 @@ import type { Repository, Worktree } from "../../src/shared/model";
 import type { TerminalOutput } from "../../src/shared/terminal";
 import { type PhonePage, openPhonePage } from "./browser";
 import { PAGE_TIMERS } from "./page-clock";
-import { quietTable } from "./phone-page";
+import { sampleHandlers } from "./phone-one-session";
 import { phonePageFolder } from "./phone-page-build";
 
 /*
@@ -21,7 +21,7 @@ import { phonePageFolder } from "./phone-page-build";
  * prints what the test says. The window never acknowledges a draw (`undrawnLimit` 1), so only the phone's own tap
  * carries output, as with a hidden window. The page pairs from an offer link, opens a worktree, taps a session, and
  * types through the key row and the hidden field in headless Chrome at a phone's size.
- * The tests are four files (phone-terminal*-browser.test.ts), so no one file holds a CI shard up on its own.
+ * The tests are several files (phone-terminal*-browser.test.ts), so no one file holds a CI shard up on its own.
  */
 
 let root: string;
@@ -102,12 +102,7 @@ export function startBridge(options: { port?: number; pairing?: PhonePairing; ha
 		host: "127.0.0.1",
 		port: options.port ?? 0,
 		pageFolder,
-		handlers: { ...quietTable({
-			shown: { list: async () => [repository], reload: async () => repository },
-			repositories: { includes: async path => path === repository.path },
-			// The sessions' own list, reads, typing, opening, and closing; what starts an agent stays the quiet one.
-			terminals: { list: () => terminals.list(), read: id => terminals.read(id), write: (id, data) => terminals.write(id, data), open: request => terminals.open(request), close: id => terminals.close(id) },
-		}), ...options.handlers },
+		handlers: { ...sampleHandlers(repository, terminals), ...options.handlers },
 		terminals: {
 			snapshot: id => terminals.read(id), size: id => terminals.size(id), unsupported: terminals.unsupported(), redraw: id => terminals.redraw(id), graphemes: () => graphemes,
 		},

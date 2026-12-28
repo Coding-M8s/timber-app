@@ -5,7 +5,7 @@ import { createScroller, goToLine, goToNewest } from "../src/phone/terminal-scro
 import { watchSwipe } from "../src/phone/terminal-swipe";
 import { clickAt, clickReport, takesWheel, watchWheelForm, wheelReport, wheelTurns } from "../src/phone/terminal-wheel";
 
-/* Issue 1160: one finger that scrolls the phone's terminal, with a stand-in page and clock. What a browser does with it is in phone-pinch-browser.test.ts. */
+/* Issue 1160: one finger that scrolls the phone's terminal, with a stand-in page and clock. What a browser does with it is in phone-swipe-browser.test.ts. */
 
 describe("where a swipe goes", () => {
 	test("it keeps to the way it began, once it is past the slop of a tap", () => {

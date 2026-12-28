@@ -13,7 +13,7 @@ import { EMPTY, onScreen, pairWith, phone, setUpPhonePage, startBridge } from ".
 /*
  * Moving in the phone's Workspace list, in a real page (issue 913): a swipe scrolls and moves nothing; a press and hold
  * lifts, and a drag drops a worktree, a repository, or a group, with the exact call; let go without moving it opens
- * the thing's sheet (its tags and colors are tested in ./phone-colors-browser.test.ts); an edge scrolls; the desktop
+ * the thing's sheet (its tags and colors are tested in ./phone-color-sheet-browser.test.ts); an edge scrolls; the desktop
  * changing the list during a drag ends it; offline nothing moves and the sheet says why; the sheet moves step by step
  * and gives the focus back; a folded group stays folded; More shows only with the focus on it; the new targets are 44px,
  * upright and sideways. The rules of the hold are tested without a page in ./phone-move-drag.test.ts. Nothing here waits for time: it waits for
