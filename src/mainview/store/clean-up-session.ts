@@ -58,7 +58,7 @@ export interface CleanUpSessionDependencies {
 	current(path: string): Worktree | null;
 	/** Whether a removal of the worktree at this path runs or waits right now. */
 	beingRemoved(path: string): boolean;
-	/** Start the removals, one at a time, in the background (`cleanUpMerged` in ./store.ts). */
+	/** Start the removals, one at a time, in the background (`cleanUp` in ./removals.ts). */
 	apply(items: readonly CleanUpItem[]): void;
 	/**
 	 * How many candidates it previews at most, the first ones in the list;

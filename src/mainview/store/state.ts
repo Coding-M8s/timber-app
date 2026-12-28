@@ -1999,39 +1999,6 @@ export function isBeingRemoved(state: Pick<AppState, "removals" | "phoneRemovals
 	return kind === "running" || kind === "waiting";
 }
 
-/**
- * The removals that still mean something after the list changed. A failed
- * one goes when its repository left the list. A failed one whose worktree
- * left the list becomes gone, and a gone one goes when a worktree is listed
- * at that path again, because that is another worktree. A running or
- * waiting one always stays: whatever runs it takes it away.
- */
-export function reconcileRemovals(repositories: readonly Repository[], removals: readonly Removal[]): readonly Removal[] {
-	let changed = false;
-	const kept: Removal[] = [];
-	for (const removal of removals) {
-		const { status } = removal;
-		if (status.kind === "running" || status.kind === "waiting") {
-			kept.push(removal);
-			continue;
-		}
-		const repository = repositories.find(candidate => candidate.path === removal.repository);
-		const listed = repository?.worktrees.some(worktree => worktree.path === removal.worktree.path) ?? false;
-		// A repository whose worktrees could not be read keeps its last list, so this is only about lists that were read.
-		if (!repository || (status.gone && listed)) {
-			changed = true;
-			continue;
-		}
-		if (!status.gone && !listed) {
-			changed = true;
-			kept.push({ ...removal, status: { ...status, gone: true } });
-			continue;
-		}
-		kept.push(removal);
-	}
-	return changed ? kept : removals;
-}
-
 /** The default agent a repository names, by its primary checkout, as `defaultAgent` takes it: null for none, undefined while not read. */
 export function repositoryPick(state: Pick<AppState, "repositoryAgents">, repository: string): RepositoryPick {
 	return state.repositoryAgents === null ? undefined : pickOf(state.repositoryAgents, repository);
