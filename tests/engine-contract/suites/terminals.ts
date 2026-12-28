@@ -3,6 +3,7 @@ import { ORCHESTRATOR_RUNS } from "../../../src/shared/orchestrator";
 import { RECORDING_OFF } from "../../../src/shared/terminal-recording";
 import type { OpenTerminalRequest } from "../../../src/shared/terminal";
 import { ANSWER_GONE, NOT_ASKING } from "../../../src/shared/terminal-answer";
+import { sessionChopOf } from "../../../src/shared/session-chop";
 import { until } from "../../support/runtime";
 import { ASLEEP, type EngineFactory, onScene } from "../engines";
 import { sessionPart } from "../projections";
@@ -227,6 +228,39 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			const before = await ids();
 			expect(await engine().openTerminal({ ...request(scene().linked), workflowAgent: { workflow: "triage", agent: "Plain" } })).toMatchObject({ outcome: "not-configured" });
 			expect(await ids()).toEqual(before);
+		});
+
+		test("a session records the chop that started it, which follows a rename and stays what it was once deleted (issue 1455)", async () => {
+			const chop = (name: string, kind: "command" | "prompt", text: string) => ({ name, kind, text, description: "", agent: kind === "prompt" ? "Plain" : null, repository: null, sound: null });
+			const save = async (...chops: ReturnType<typeof chop>[]) => expect((await engine().savePreferences({ chops })).outcome).toBe("saved");
+			const recorded = async (id: string) => {
+				const { name, kind, mark } = (await engine().listTerminals()).find(session => session.id === id)!.chop!;
+				return { name, kind, mark };
+			};
+			const command = chop("Say", "command", "true");
+			const prompt = chop("Ask", "prompt", "What changed?");
+			await save(command, prompt);
+			const opened: string[] = [];
+			for (const { name } of [command, prompt]) {
+				const ran = await engine().runChop({ ...request(scene().linked), chop: name });
+				if (ran.outcome !== "opened") throw new Error(`Not run: ${JSON.stringify(ran)}`);
+				opened.push(ran.session.id);
+			}
+			const [say, ask] = opened as [string, string];
+			expect(await recorded(say)).toEqual(sessionChopOf(command));
+			expect(await recorded(ask)).toEqual(sessionChopOf(prompt));
+			// A shell that no chop started records none.
+			const plain = await engine().openTerminal(request(scene().linked));
+			if (plain.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(plain)}`);
+			expect(plain.session.chop).toBeUndefined();
+
+			await save({ ...command, name: "Speak" }, prompt);
+			expect((await recorded(say)).name).toBe("Speak");
+			await save(prompt);
+			await save(chop("Speak", "command", "false"), prompt);
+			expect(await recorded(say)).toEqual(sessionChopOf({ ...command, name: "Speak" }));
+			await save();
+			for (const id of [...opened, plain.session.id]) await closeAndWait(id);
 		});
 
 		test("reading or renaming a session that does not exist answers null", async () => {

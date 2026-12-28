@@ -657,6 +657,20 @@ change them here first when they change.
   chops the groups start closed. A click, Enter, or Space on a heading opens
   or closes it, and Right and Left do; that is remembered for each
   repository. A chop saved into a closed group opens it.
+  **A running chop** (issue 1455) has a blue dot, 8px and pulsing, in place of
+  its icon on its row and its tile, and a tile no play mark. A closed group has
+  the dot between its word and its count while one of its chops runs, an open
+  one leaves it to the row. Run or Send is "Show" then: it goes to the session,
+  as a click on the tile does, starts nothing, and is never disabled. The menu
+  begins with "Run again" or "Send again". Only the selected worktree counts. A
+  command runs until its shell reads the next line, not until its terminal
+  closes; a prompt while its agent is Working. Where the app cannot tell, on
+  macOS, on Windows, and in a shell without bracketed paste, a command has no
+  dot and Run stays Run. The chip of the session has the same dot while a
+  command runs in it; an agent's chip keeps its own status mark. A chop keeps
+  its dot when it is renamed or its text is edited; one deleted leaves it on no
+  other, whatever its name. The dot stands still under reduced motion, and a
+  screen reader hears "running" after the chop's name.
   Dragging a row or a tile moves its chop, with a line where
   it will land: beside a tile, between rows, or under the heading of a
   closed group. Dropped on the tiles, or on the drop zone shown

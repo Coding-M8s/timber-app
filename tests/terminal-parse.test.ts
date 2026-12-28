@@ -811,6 +811,13 @@ describe("the mock shell's sample", () => {
 });
 
 describe("the paste mode scanner's start", () => {
+	test("answers each time paste mode was turned on or off, in order, also over two parts", () => {
+		const scanner = createPasteModeScanner(true);
+		expect(scanner.scan("ls\x1b[?2004l\r\nout\x1b[?2004h$ \x1b[?20")).toEqual([false, true]);
+		expect(scanner.scan("04l\x1b[?25h\x1bc")).toEqual([false, false]);
+		expect(scanner.scan("plain")).toEqual([]);
+	});
+
 	test("begins on when the host knew the program had turned bracketed paste on, and follows what it prints after", () => {
 		const scanner = createPasteModeScanner(true);
 		expect(scanner.on()).toBe(true);

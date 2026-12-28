@@ -116,7 +116,7 @@ import { createMockSidebarTags } from "./mock-sidebar-tags";
 import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import { chopOptionsOf } from "../../shared/chop-options";
-import type { ChopList } from "../../shared/chops";
+import { type ChopList, samePersonalChops } from "../../shared/chops";
 import type { WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
 import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
@@ -2414,6 +2414,8 @@ export function createMockEngine(
 			const timberChanged = !sameTimberChoice(preferences.timber, next.timber);
 			const before = preferences;
 			preferences = next;
+			// As the main process: a running chop saved under another name is still the one its session runs.
+			if (!samePersonalChops(before.chops, next.chops)) terminals.chopsSaved(before.chops, next.chops);
 			followSpeechSwitch(speech.service, before, next);
 			// As the main process: a tag removed takes its worktrees back to Work.
 			keepOnly(next.tags);

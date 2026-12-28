@@ -11,7 +11,8 @@ import { type AgentSetting, findAgent } from "../shared/agent";
 import { type AgentLookup, defaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
 import { type FileChopSounds, chopSoundToPlay } from "../shared/chop-sounds";
 import type { SoundChoice } from "../shared/sound-setting";
-import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, TerminalSession } from "../shared/terminal";
+import { sessionChopOf } from "../shared/session-chop";
+import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, SessionChop, TerminalSession } from "../shared/terminal";
 import type { FindRepository } from "./listed-worktree";
 import type { ChopInput } from "./terminals";
 import { readAgentChoice } from "./saved-agents";
@@ -27,7 +28,7 @@ export interface ChopsDependencies {
 	/** Start the person's shell with a command chop typed into it, or an agent with a prompt to send (`TerminalSessions.open`). Without it, nothing runs. */
 	openTerminal?: (request: OpenTerminalRequest, chop: ChopInput) => Promise<OpenTerminalResult>;
 	/** Send a prompt to a running agent session of a worktree (`TerminalSessions.sendPrompt`). Without it, no prompt goes to a running agent. */
-	sendPrompt?: (id: string, repository: string, worktreePath: string, text: string) => PasteResult;
+	sendPrompt?: (id: string, repository: string, worktreePath: string, text: string, chop: SessionChop) => PasteResult;
 	/** The session with this id now, for the answer after a prompt went to it. */
 	session?: (id: string) => TerminalSession | null;
 	/** The agents as saved in Settings, for the agent a prompt chop starts. None when left out. */
@@ -229,11 +230,13 @@ export function createChops({
 	/** Start a chop that may run: a command's shell, a new agent with a prompt, or a prompt to a running agent. */
 	async function start(request: RunChopRequest, chop: ListedChop, agent: AgentSetting | null, text: string): Promise<RunChopResult> {
 		const where = { repository: request.repository, worktree: request.worktree, cols: request.cols, rows: request.rows };
-		if (chop.kind === "command") return openTerminal!(where, { kind: "command", name: chop.name, text });
-		if (agent !== null) return openTerminal!({ ...where, agent: agent.name }, { kind: "prompt", text });
+		// The chop's own text, not the one edited for this run, says which chop it is.
+		const recorded = sessionChopOf(chop);
+		if (chop.kind === "command") return openTerminal!(where, { kind: "command", name: chop.name, text, chop: recorded });
+		if (agent !== null) return openTerminal!({ ...where, agent: agent.name }, { kind: "prompt", text, chop: recorded });
 		if (sendPrompt === undefined) return { outcome: "unsupported", message: "Prompts cannot be sent here. Nothing was sent." };
 		// The session must be in this repository's worktree: an approval for one repository never reaches another's agent.
-		const sent = sendPrompt(request.session!, request.repository, request.worktree, text);
+		const sent = sendPrompt(request.session!, request.repository, request.worktree, text, recorded);
 		if (sent.outcome !== "pasted") return sent;
 		const target = sessionOf(request.session!);
 		return target === null ? { outcome: "gone", message: "The session has ended." } : { outcome: "sent", session: target };

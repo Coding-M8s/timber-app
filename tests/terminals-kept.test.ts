@@ -14,6 +14,7 @@ import { seenIn, unseenStatuses, withSeenStatuses } from "../src/mainview/seen-s
 import { withFinishedOrder } from "../src/mainview/waiting";
 import { loadToken, readToken } from "../src/bun/host-paths";
 import { type HostClient, type HostPort, type KeptData, type KeptSession, type KeptTerminal, type LostReason, HostCannotStart, ATTACH_MILLISECONDS, LATE_MILLISECONDS, createHostClient, spawnHostProcess, stopHostAt } from "../src/bun/kept-sessions";
+import { shellInFront } from "../src/bun/foreground";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import { type SessionHost, createSessionHost } from "../src/bun/session-host-core";
 import { createWakes } from "../src/bun/engine-parts";
@@ -26,8 +27,8 @@ import { until } from "./support/runtime";
 const linux = process.platform === "linux";
 const posix = process.platform !== "win32";
 
-/** A host that records every call and does nothing, with the program of a session its test drives. */
-function fakeHost() {
+/** A host that records every call and does nothing, with the program of a session its test drives. With `realProcesses`, an adopted session has the process its record names. */
+function fakeHost({ realProcesses = false } = {}) {
 	const calls: string[] = [];
 	const datas = new Map<string, KeptData>();
 	const lost: Array<(reason: LostReason) => void> = [];
@@ -38,7 +39,7 @@ function fakeHost() {
 	/** Each record sent with them, and each size the host was given, with the session it was for. */
 	const records: Array<{ id: string; session: Record<string, unknown> }> = [];
 	const resizes: Array<[string, number, number]> = [];
-	function fakeTerminal(id: string) {
+	function fakeTerminal(id: string, pid = 4242) {
 		let exit: { exitCode: number | null; signal: string | null } | null = null;
 		let finish: () => void = () => {};
 		const exited = new Promise<void>(resolve => {
@@ -46,7 +47,7 @@ function fakeHost() {
 		});
 		const written: string[] = [];
 		const terminal: KeptTerminal & { written: string[]; end(code: number): void; killedBy(signal: string): void } = {
-			pid: 4242,
+			pid,
 			ended: () => exit,
 			exited,
 			drained: exited,
@@ -94,7 +95,7 @@ function fakeHost() {
 		adopt: (session, data) => {
 			calls.push(`adopt ${session.id}`);
 			datas.set(session.id, data);
-			const terminal = fakeTerminal(session.id);
+			const terminal = fakeTerminal(session.id, realProcesses ? session.pid : undefined);
 			terminals.set(session.id, terminal);
 			return terminal;
 		},
@@ -466,6 +467,36 @@ describe.skipIf(!posix)("terminal sessions with the setting on or off", () => {
 			carry: { agent: "Claude Code", resumable: "claude", conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
 		} satisfies HostSession & { replay: string }], () => null);
 		expect(run.list()).toMatchObject([{ id, orchestrator: true }]);
+	});
+
+	test.skipIf(!linux)("a command chop the host held runs on while another program is in front, and ended once the shell reads a line (issue 1455)", async () => {
+		const { port } = fakeHost({ realProcesses: true });
+		const run = start({ host: port, keepSessions: async () => true });
+		const chop = { name: "Dev", kind: "command" as const, mark: "m", state: "running" as const };
+		// A real shell with a terminal, as the host's session has, in front of it or behind what it runs.
+		const adopt = (id: string, pid: number, pasteMode: boolean) => run.adopt([{
+			id, pid, status: { root: null, children: [], native: false }, pasteMode, exit: null, leftovers: null, bytes: 0, replay: "",
+			session: { id, kind: "terminal", name: "Dev", repository, worktree: `id:${repository}`, path: repository, shell: "/bin/sh", command: "sh", state: { kind: "running" }, status: null, children: [], kept: true, chop },
+			cols: 80, rows: 24,
+			carry: { agent: null, resumable: null, conversation: null, conversationFolder: null, typed: null, startedAt: 5 },
+		} satisfies HostSession & { replay: string }], () => null);
+		const stateOf = (id: string) => run.list().find(session => session.id === id)?.chop;
+		const shell = Bun.spawn([Bun.which("bash")!, "--norc", "-i"], { terminal: { cols: 80, rows: 24, data() {} }, cwd: root });
+		try {
+			expect(await until(() => shellInFront(shell.pid) === true)).toBe(true);
+			adopt("11111111-2222-4333-8444-000000000001", shell.pid, true);
+			expect(stateOf("11111111-2222-4333-8444-000000000001")).toEqual({ name: "Dev", kind: "command", mark: "m" });
+			shell.terminal!.write("sleep 30\r");
+			expect(await until(() => shellInFront(shell.pid) === false)).toBe(true);
+			adopt("11111111-2222-4333-8444-000000000002", shell.pid, false);
+			expect(stateOf("11111111-2222-4333-8444-000000000002")).toEqual(chop);
+			// No process to read: the app cannot tell.
+			adopt("11111111-2222-4333-8444-000000000003", 2 ** 30, false);
+			expect(stateOf("11111111-2222-4333-8444-000000000003")?.state).toBeUndefined();
+		} finally {
+			shell.kill(9);
+			shell.terminal!.close();
+		}
 	});
 
 	test("a prompt still waited for when the app quit comes back as not sent, so a plan is not held off (issue 1229)", () => {

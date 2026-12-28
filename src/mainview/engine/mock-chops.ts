@@ -5,6 +5,7 @@ import {
 import { type AgentSetting, findAgent } from "../../shared/agent";
 import { type AgentLocation, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
 import { type FileChopSounds, chopSoundToPlay } from "../../shared/chop-sounds";
+import { sessionChopOf } from "../../shared/session-chop";
 import type { SoundChoice } from "../../shared/sound-setting";
 import type { ChopTerminals } from "./mock-terminals";
 import type { EmitEngineEvent } from "../../shared/engine-events";
@@ -112,9 +113,10 @@ async function startChop(state: ChopsState, request: RunChopRequest, listed: Cho
 /** Start an approved chop: a command or a new agent in a new session, or a prompt typed into the session named. */
 async function openChop(request: RunChopRequest, chop: Chop, text: string, agent: AgentSetting | null, terminals: ChopTerminals): Promise<RunChopResult> {
 	const where = { repository: request.repository, worktree: request.worktree, cols: request.cols, rows: request.rows };
-	if (chop.kind === "command") return terminals.openChopTerminal(where, { kind: "command", name: chop.name, text });
-	if (agent !== null) return terminals.openChopTerminal({ ...where, agent: agent.name }, { kind: "prompt", text });
-	const sent = terminals.sendPrompt(request.session!, request.repository, request.worktree, text);
+	const recorded = sessionChopOf(chop);
+	if (chop.kind === "command") return terminals.openChopTerminal(where, { kind: "command", name: chop.name, text, chop: recorded });
+	if (agent !== null) return terminals.openChopTerminal({ ...where, agent: agent.name }, { kind: "prompt", text, chop: recorded });
+	const sent = terminals.sendPrompt(request.session!, request.repository, request.worktree, text, recorded);
 	if (sent.outcome !== "pasted") return sent;
 	const target = terminals.sessionById(request.session!);
 	return target === null ? { outcome: "gone", message: "The session has ended." } : { outcome: "sent", session: target };

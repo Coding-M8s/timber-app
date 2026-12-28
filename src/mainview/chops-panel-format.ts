@@ -2,6 +2,7 @@ import { type ArrangedChop, type ChopArrangement, type ChopRename, NO_CHOP_ARRAN
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type ChopKind, type ChopList, type ChopSource, type ListedChop, chopAsks, listedChops } from "../shared/chops";
 import { recentChopsOf, renameInRecentChops } from "../shared/recent-chops";
+import { runningChopSession } from "../shared/session-chop";
 import { type ChopAction, chopButtonLabel } from "./chop-format";
 import { type FoundPanelChop, chopMatch, searchChops } from "./chop-search";
 import { chopActionNow, promptAgentWords, whyCopied } from "./chop-target";
@@ -129,6 +130,16 @@ export const CHOPS_NO_MOVE_SEARCHING = "Clear the search to move a chop.";
 /** And on a recent chop's row, which is not its place. */
 export const CHOPS_NO_MOVE_RECENT = "Recent chops are in the order they ran.";
 
+/** The word of a chop's button while it runs: it goes to its session (issue 1455). */
+export const CHOP_SHOW = "Show";
+/** What a screen reader hears for the dot of a running chop, and its tooltip. */
+export const CHOP_RUNNING = "Running";
+
+/** What a chop's row or tile is called, with that it runs while it does. */
+export function withRunning(label: string, running: ChopsPanelRow["running"]): string {
+	return running === null ? label : `${label}, ${CHOP_RUNNING.toLowerCase()}`;
+}
+
 /** The visible word of a row's button. Its accessible name is `chopButtonLabel`, which names the chop. */
 export function chopRunWord(action: ChopAction): string {
 	switch (action) {
@@ -147,8 +158,12 @@ export interface ChopsPanelRow extends FoundPanelChop {
 	/** The button's visible word, and its accessible name. */
 	word: string;
 	label: string;
-	/** Why it cannot be chosen now, or null. */
+	/** Why it cannot be chosen now, or null. Showing where it runs is never blocked. */
 	blocked: string | null;
+	/** The session of the selected worktree it runs in now, which its button shows, or null (issue 1455). */
+	running: { id: string; name: string } | null;
+	/** Why it cannot be run now, also while it runs already, or null. */
+	runBlocked: string | null;
 }
 
 export interface ChopsPanelModel {
@@ -211,7 +226,11 @@ function chopCounts(chops: readonly ListedChop[]): Record<ChopKind, number> {
 /** One row of the panel: the chop, its button for what choosing it does now, and why it cannot be chosen. */
 function chopsPanelRow(state: AppState, { chop, favorite, match }: FoundPanelChop): ChopsPanelRow {
 	const { action } = chopActionNow(state, chop);
-	return { chop, favorite, match, action, word: chopRunWord(action), label: chopButtonLabel(chop.name, action), blocked: chopBlockedReason(action, chopPlace(state)) };
+	const runBlocked = chopBlockedReason(action, chopPlace(state));
+	const session = state.selection === null ? null : runningChopSession(state.terminals, state.selection.worktree, chop);
+	const row = { chop, favorite, match, action, runBlocked };
+	if (session !== null) return { ...row, word: CHOP_SHOW, label: `${CHOP_SHOW} ${chop.name}`, blocked: null, running: { id: session.id, name: session.name } };
+	return { ...row, word: chopRunWord(action), label: chopButtonLabel(chop.name, action), blocked: runBlocked, running: null };
 }
 
 /** What the search box offers and holds the rows to: with few chops there is no box, and with one kind no button for it, so neither hides a chop. */
@@ -296,8 +315,8 @@ function chopGoes(state: AppState, row: ChopsPanelRow): ChopCardLine {
 	const term = row.chop.kind === "command" ? "Runs in" : "Goes to";
 	const selection = selectedWorktree(state);
 	if (row.blocked !== null || selection === null) return { term, text: row.blocked ?? NO_WORKTREE_SELECTED, note: null };
-	if (row.action === "copy") return { term, text: `the clipboard: ${whyCopied(chopActionNow(state, row.chop).copied)}`, note: null };
-	const what = row.chop.kind === "command" ? "a new terminal" : promptAgentWords(state, row.chop);
+	if (row.running === null && row.action === "copy") return { term, text: `the clipboard: ${whyCopied(chopActionNow(state, row.chop).copied)}`, note: null };
+	const what = row.running !== null ? row.running.name : row.chop.kind === "command" ? "a new terminal" : promptAgentWords(state, row.chop);
 	return { term, text: `${what}, in ${worktreeLabel(selection.worktree)}`, note: null };
 }
 
@@ -327,7 +346,7 @@ export function chopsNewBlockedReason(model: Pick<ChopsPanelModel, "repository" 
 	return null;
 }
 
-export type ChopRowMenuId = "favorite" | "edit" | "delete" | "view" | "copy";
+export type ChopRowMenuId = "again" | "favorite" | "edit" | "delete" | "view" | "copy";
 
 /** What a row's menu opens in the panel; the others open nothing. */
 export type ChopOpenMode = Extract<ChopRowMenuId, "edit" | "delete" | "view">;
@@ -347,7 +366,7 @@ export function chopRowMenuLabel(name: string): string {
 	return `Actions for ${name}`;
 }
 
-interface ChopRowMenuItem {
+export interface ChopRowMenuItem {
 	id: ChopRowMenuId;
 	label: string;
 	disabled: boolean;
@@ -355,15 +374,24 @@ interface ChopRowMenuItem {
 	description: string | null;
 }
 
+/** The menu's way to run a chop that runs already, or null for one that does not run, or that could only be copied. */
+export function runAgainItem({ chop, action, running, runBlocked }: Pick<ChopsPanelRow, "chop" | "action" | "running" | "runBlocked">): ChopRowMenuItem | null {
+	if (running === null || action === "copy") return null;
+	const description = chop.kind === "command" ? "Start it once more, in another terminal." : "Send it to an agent once more.";
+	return { id: "again", label: `${chopRunWord(action)} again`, disabled: runBlocked !== null, note: null, description: runBlocked ?? description };
+}
+
 /**
- * The entries of a row's menu: its star and Copy for every chop, Edit and
+ * The entries of a row's menu: running it once more while it runs, as its
+ * button shows its session then, its star and Copy for every chop, Edit and
  * Delete for the person's own, and View for a chop from the repository file,
  * which the app never changes. What changes something is off with the reason
  * while changes are blocked.
  */
-export function chopRowMenuItems({ chop, favorite }: ArrangedChop, editBlocked: string | null): ChopRowMenuItem[] {
+export function chopRowMenuItems({ chop, favorite, again = null }: ArrangedChop & { again?: ChopRowMenuItem | null }, editBlocked: string | null): ChopRowMenuItem[] {
 	const off = editBlocked !== null;
 	const always: ChopRowMenuItem[] = [
+		...(again === null ? [] : [again]),
 		{ id: "favorite", label: favoriteChopLabel(favorite), disabled: off, note: editBlocked, description: off ? null : "Favorites are at the top of the list." },
 		{ id: "copy", label: copyChopLabel(chop.kind), disabled: false, note: null, description: "Put its text on the clipboard." },
 	];

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopCardLines, chopListed, chopsPanelModel, describeChopsPanelEmpty,
-	isChopsPanelShortcut, takesChopsPanelKey,
+	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopCardLines, chopListed, chopRowMenuItems, chopsPanelModel, describeChopsPanelEmpty,
+	isChopsPanelShortcut, runAgainItem, takesChopsPanelKey,
 } from "../src/mainview/chops-panel-format";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
 import { worktreeLabel } from "../src/mainview/format";
@@ -512,5 +512,64 @@ describe("the chops panel as drawn, with runs", () => {
 		expect(panel).toMatch(new RegExp(`aria-label="Run Test" aria-disabled="true" aria-describedby="[^"]+-text-0 [^"]+-footer" title="${NO_WORKTREE_SELECTED}"`));
 		expect(panel).not.toMatch(/chop-row-run"[^>]* disabled=""/);
 		expect(panel).toContain(`class="chops-panel-footer" title="${NO_WORKTREE_SELECTED}">${NO_WORKTREE_SELECTED}</p>`);
+	});
+});
+
+describe("a chop that runs (issue 1455)", () => {
+	const ask = { ...chop, name: "Ask", kind: "prompt" as const, text: "What changed?" };
+
+	async function shown(...chops: object[]) {
+		const { engine, store } = await startedStore();
+		await store.savePreferences({ chops: chops as never });
+		const { path: repository, worktrees } = store.getState().repositories.find(each => each.path === "/work/timber")!;
+		store.select(worktrees[1]!.id);
+		store.toggleChopsPanel();
+		await store.readChops(repository);
+		await settle();
+		const row = (name: string) => chopsPanelModel(store.getState(), null, "").rows.find(each => each.chop.name === name)!;
+		return { engine, store, row, repository, worktrees };
+	}
+
+	test("its button is Show, never blocked, and its menu runs it again; both are Run again once the command ended", async () => {
+		const { engine, store, row, repository, worktrees } = await shown(chop, ask);
+		expect(row("Test")).toMatchObject({ word: "Run", running: null });
+		expect(runAgainItem(row("Test"))).toBeNull();
+		const ran = await engine.runChop({ repository, worktree: worktrees[1]!.path, chop: "Test", cols: 80, rows: 24 });
+		if (ran.outcome !== "opened") throw new Error(JSON.stringify(ran));
+		await settle();
+		expect(row("Test")).toMatchObject({ word: "Show", label: "Show Test", blocked: null, running: { id: ran.session.id, name: "Test" } });
+		expect(runAgainItem(row("Test"))).toMatchObject({ id: "again", label: "Run again", disabled: false });
+		expect(runAgainItem({ ...row("Test"), runBlocked: "The worktree is being removed." })).toMatchObject({ disabled: true, description: "The worktree is being removed." });
+		expect(chopRowMenuItems({ ...row("Test"), again: runAgainItem(row("Test")) }, null)[0]?.label).toBe("Run again");
+		expect(row("Ask").running).toBeNull();
+		const html = render(store);
+		expect(html).toContain('aria-label="Test, command, running"');
+		expect(html).toContain('aria-label="Show Test"');
+		// The dot is on its row and on the chip of its session, which a screen reader hears too.
+		expect(html.split('class="chop-running-dot"')).toHaveLength(3);
+		expect(html).toContain(", its chop is running</span>");
+		// Another worktree does not run it.
+		store.select(worktrees[0]!.id);
+		await settle();
+		expect(row("Test")).toMatchObject({ word: "Run", running: null });
+		store.select(worktrees[1]!.id);
+		await settle();
+		engine.endChop(ran.session.id);
+		await settle();
+		expect(row("Test")).toMatchObject({ word: "Run", running: null });
+		expect(render(store)).not.toContain('class="chop-running-dot"');
+	});
+
+	test("a prompt that could be sent says Send again", async () => {
+		const { row } = await shown(chop, ask);
+		expect(runAgainItem({ ...row("Ask"), action: "send", running: { id: "s1", name: "Codex" }, runBlocked: null })?.label).toBe("Send again");
+		expect(runAgainItem({ ...row("Ask"), action: "copy", running: { id: "s1", name: "Codex" } })).toBeNull();
+	});
+
+	test("its card says which session it is in", async () => {
+		const { engine, store, row, repository, worktrees } = await shown(chop);
+		await engine.runChop({ repository, worktree: worktrees[1]!.path, chop: "Test", cols: 80, rows: 24 });
+		await settle();
+		expect(chopCardLines(store.getState(), row("Test"), null, "timber")[0]?.text).toStartWith("Test, in ");
 	});
 });

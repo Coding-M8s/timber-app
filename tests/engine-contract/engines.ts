@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { dirname, join } from "node:path";
 import { windows } from "../support/runtime";
 import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
+import { createChops } from "../../src/bun/chops";
 import { createBackupCommands } from "../../src/bun/backups";
 import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/bun/secret-store";
@@ -55,7 +56,7 @@ export type ContractEngine = Pick<Engine,
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
-	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits"
+	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 >;
 
 /** The name of the shell that sleeps in the linked worktree. */
@@ -424,7 +425,18 @@ function bunEngineBy(by: By): EngineFactory {
 		const planLimits = createShownLimits(() => {});
 		const usage = createUsageReader({ agents: async () => [], locate: () => ({ state: "not-found" }), signIn: async () => null });
 		const phoneReports = createPhoneReports({ folder: phoneReportsFolder(settingsFile), version: "0.0.0" });
+		// The person's own chops, as the app builds them; the scene has no chops file.
+		const chops = createChops({
+			findRepository: path => repositories.findRecent(path),
+			personal: async () => (await preferences.load()).chops,
+			openTerminal: (request, chop) => sessionParts.terminals.open(request, chop),
+			sendPrompt: (id, repository, worktree, text, chop) => sessionParts.terminals.sendPrompt(id, repository, worktree, text, chop),
+			session: id => sessionParts.terminals.list().find(session => session.id === id) ?? null,
+			agents: async () => machineAgents,
+			locate: agent => sessionParts.terminals.locateAgent(agent),
+		});
 		const parts = fakeEngineParts({
+			reads: { listChops: request => chops.list(request), runChop: request => chops.run(request) },
 			...sessionParts,
 			phoneReports,
 			planLimits,

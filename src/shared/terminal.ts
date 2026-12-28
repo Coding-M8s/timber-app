@@ -161,6 +161,26 @@ export interface TerminalSession {
 	 * `workingSince`. Left out until a spell ends. Kept by `withWorkingSince`.
 	 */
 	worked?: number;
+	/**
+	 * The chop that started the session, or whose prompt was last sent to its
+	 * agent (issue 1455). It stays once the chop ended. Left out for every
+	 * other session, and on the shell an agent that ended goes on as.
+	 */
+	chop?: SessionChop;
+}
+
+/** The chop a session records (see ./session-chop.ts, which says whether it runs and which listed chop it is). */
+export interface SessionChop {
+	name: string;
+	kind: "command" | "prompt";
+	/** Tells its text apart from another's (`chopTextMark`): the chop's own, also when it was edited for the one run. */
+	mark: string;
+	/**
+	 * "running" once the shell took the command, or the agent began to work on
+	 * the prompt, and "sent" for a prompt before that. Left out once it ended,
+	 * and for a command where the app cannot tell whether it still runs.
+	 */
+	state?: "sent" | "running";
 }
 
 /** An agent typed into a Terminal chip: the agent of the registry, and the name it was typed as. */
@@ -958,8 +978,8 @@ const PENDING_LIMIT = 64;
  * between two parts is read whole. A full reset (`ESC c`) turns it off.
  */
 export interface PasteModeScanner {
-	/** Read the next part of what the program printed. */
-	scan(text: string): void;
+	/** Read the next part of what the program printed. Answers each time it turned bracketed paste on (true) or off (false) in it, in order, also when it was so already. */
+	scan(text: string): boolean[];
 	/** Whether bracketed paste is on now. */
 	on(): boolean;
 	/** Back to off, for a program that ended. */
@@ -976,16 +996,17 @@ export function createPasteModeScanner(initial = false): PasteModeScanner {
 			const all = pending + text;
 			pending = "";
 			SEQUENCE.lastIndex = 0;
+			const turns: boolean[] = [];
 			for (const match of all.matchAll(SEQUENCE)) {
-				if (match[2] === undefined) {
-					on = false;
-					continue;
-				}
-				if (match[1]!.split(";").includes("2004")) on = match[2] === "h";
+				// A full reset names no mode.
+				if (match[2] === undefined) turns.push(false);
+				else if (match[1]!.split(";").includes("2004")) turns.push(match[2] === "h");
 			}
+			on = turns.at(-1) ?? on;
 			// An escape near the end may be the start of a sequence that ends in the next part.
 			const last = all.lastIndexOf("\x1b");
 			if (last >= 0 && all.length - last <= PENDING_LIMIT && /^\x1b(?:\[(?:\?[0-9;]*)?)?$/.test(all.slice(last))) pending = all.slice(last);
+			return turns;
 		},
 		on: () => on,
 		reset() {

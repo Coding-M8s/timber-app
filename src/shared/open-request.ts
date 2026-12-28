@@ -13,7 +13,7 @@ import { loginCommandLine } from "./agent-sign-in";
 import { type ArenaLaunch, isArenaName, isAttemptLabel } from "./arenas";
 import { describeCommandLine } from "./command-line";
 import type { TimberStatus } from "./model";
-import { type OpenTerminalRequest, type OpenTerminalResult, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, type SessionChop, cleanSessionName, pasteProblem, sessionKindName, typedCommandProblem } from "./terminal";
 import { hasChoice, readModelChoice } from "./agent-model";
 import { readPlan } from "./orchestrator";
 import { type WorkflowAgent, type WorkflowList, isWorkflowName, withWorkflowPrompt } from "./workflows";
@@ -100,15 +100,16 @@ export function workflowRequestReadable(request: OpenTerminalRequest): boolean {
  * ./agent-prompt.ts).
  */
 export type ChopInput =
-	/** `name` names the session. `text` is as `pasteProblem` accepts it. */
-	| { kind: "command"; name: string; text: string }
+	/** `name` names the session. `text` is as `pasteProblem` accepts it. `chop` is what the session records of the chop (issue 1455). */
+	| { kind: "command"; name: string; text: string; chop?: SessionChop }
 	/**
 	 * `text` is as `pasteProblem` accepts it. The session is named as any
 	 * agent's. With `review`, the text is a review from the window
 	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `brief`, it is
-	 * a quick fix's brief from Dispatch (issue 1233).
+	 * a quick fix's brief from Dispatch (issue 1233). `chop` is as for a
+	 * command, left out for a prompt that is no chop of the person's.
 	 */
-	| { kind: "prompt"; text: string; review?: boolean; orchestrator?: true; brief?: true };
+	| { kind: "prompt"; text: string; chop?: SessionChop; review?: boolean; orchestrator?: true; brief?: true };
 
 const failed = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "failed", message } });
 

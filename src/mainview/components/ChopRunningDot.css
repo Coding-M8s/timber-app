@@ -1,0 +1,31 @@
+/* The dot of a chop that runs (ChopIcons.tsx, issue 1455): in the chops panel, and on the chip of the session it runs in. */
+.chop-running-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--ahead);
+	animation: chop-running-pulse 1.4s ease-in-out infinite;
+}
+
+/* As wide as the icon whose place it takes, so the name does not move. */
+.chop-row > .chop-running-dot,
+.chop-tile > .chop-running-dot {
+	margin: 0 3px;
+}
+
+@keyframes chop-running-pulse {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chop-running-dot {
+		animation: none;
+	}
+}
+
+:root[data-away] .chop-running-dot {
+	animation: none;
+}

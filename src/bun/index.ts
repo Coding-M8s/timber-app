@@ -813,7 +813,7 @@ const chops = createChops({
 		events.tell("chopsChanged", { repository });
 	},
 	openTerminal: (request, chop) => terminals.open(request, chop),
-	sendPrompt: (id, repository, worktree, text) => terminals.sendPrompt(id, repository, worktree, text),
+	sendPrompt: (id, repository, worktree, text, chop) => terminals.sendPrompt(id, repository, worktree, text, chop),
 	session: id => terminals.list().find(session => session.id === id) ?? null,
 	// A prompt chop's agent comes from the saved Settings only, as any agent's does.
 	agents: async () => (await preferences.load()).agents,

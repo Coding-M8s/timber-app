@@ -66,6 +66,7 @@ const terminalsOver = (sessions: () => TerminalSession[], close: (id: string) =>
 	rename: () => null,
 	sessionStarts: async () => ({ agents: [], multiplexers: [] }),
 	locateAgents: async () => [],
+	chopsSaved: () => {},
 });
 
 /** Issue 458: what a phone's removal asks beside Done and Discard, with nothing unsaved and nothing told. */

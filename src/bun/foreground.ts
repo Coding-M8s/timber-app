@@ -118,6 +118,15 @@ function statAt(proc: string, pid: number | string): ReturnType<typeof readStat>
 	return text === null ? null : readStat(text);
 }
 
+/**
+ * Whether a shell itself has its terminal's foreground, so it runs nothing in
+ * front of it, or null where that cannot be read, as on macOS and Windows.
+ */
+export function shellInFront(leader: number, proc = "/proc"): boolean | null {
+	const stat = statAt(proc, leader);
+	return stat === null || stat.foreground <= 0 ? null : stat.foreground === stat.group;
+}
+
 /** The leader that each foreground group is in front of. A shell at its prompt, or one that cannot be read, has none. */
 function foregroundGroups(proc: string, leaders: readonly number[]): Map<number, number> {
 	const groups = new Map<number, number>();

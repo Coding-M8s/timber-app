@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FOREGROUND_FIRST_REREAD_MS, FOREGROUND_REFRESH_MS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat } from "../src/bun/foreground";
+import { FOREGROUND_FIRST_REREAD_MS, FOREGROUND_REFRESH_MS, bootTimeOf, createForegroundWatch, pickEnvironment, readForeground, readStat, shellInFront } from "../src/bun/foreground";
 import { type FakeProcess, makeFakeProc, makeProcess, statLine } from "./support/fake-proc";
 
 let proc: string;
@@ -236,5 +236,14 @@ describe.skipIf(process.platform === "win32")("the programs in front of a shell,
 		const found = read([100, 200]);
 		expect(argvOf(found, 100)).toEqual([["claude"]]);
 		expect(argvOf(found, 200)).toEqual([["codex"]]);
+	});
+});
+
+describe("whether the shell itself is in front (issue 1455)", () => {
+	test("it is when the foreground group is its own, and null where it cannot be read", () => {
+		make(100, { name: "bash", group: 100, foreground: 100 });
+		make(200, { name: "bash", group: 200, foreground: 250 });
+		make(300, { name: "bash", group: 300, foreground: -1 });
+		expect([100, 200, 300, 999].map(pid => shellInFront(pid, proc))).toEqual([true, false, null, null]);
 	});
 });

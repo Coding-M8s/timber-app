@@ -55,6 +55,84 @@ describe.skipIf(browserPath === null || process.platform === "win32")("tiles, re
 		expect(await page.evaluate<string>(RECENT)).toBe("Logs");
 	}, 30_000);
 
+	test("a running chop has a dot in place of its icon, one click shows its session, and the menu runs it again (issue 1455)", async () => {
+		await open([...several("Deploy", 9), ...several("Seed", 9), chop("Logs")], ["Logs"]);
+		const names = `${STORE}.getState().terminals.map(session => session.name).join()`;
+		const showsLogs = `Object.values(${STORE}.getState().shownSessions).includes(${STORE}.getState().terminals.find(session => session.name === "Logs").id)`;
+		const tile = `document.querySelector(${JSON.stringify(TILE("Logs"))})`;
+		await page.click(TILE("Logs"));
+		await page.until(`${tile}.querySelector(".chop-running-dot") !== null`, "the tile has the dot");
+		expect(await page.evaluate<number>(`${tile}.querySelectorAll("svg").length`)).toBe(0);
+		expect(await page.evaluate<string>(`${tile}.getAttribute("aria-label")`)).toBe("Show Logs, running");
+		// It pulses; that it stands still under reduced motion is endless-animations.test.ts's.
+		expect(await page.evaluate<string>(`getComputedStyle(${tile}.querySelector(".chop-running-dot")).animationName`)).toBe("chop-running-pulse");
+
+		// An open group leaves the dot to its row, a closed one says that one of its chops runs.
+		const heading = `[...document.querySelectorAll("#chops-panel .chop-group")].find(group => group.textContent.startsWith("Deploy"))`;
+		await page.evaluate(`${heading}.click()`);
+		await page.until(`document.querySelector('#chops-panel [data-chop-run="Deploy 1"]') !== null`, "the group opened");
+		await page.click('#chops-panel [data-chop-run="Deploy 1"]');
+		await page.until(`document.querySelector('#chops-panel [data-chop-run="Deploy 1"]')?.textContent === "Show"`, "its button is Show");
+		expect(await page.evaluate<boolean>(`${heading}.querySelector(".chop-running-dot") === null`)).toBe(true);
+		await page.evaluate(`${heading}.click()`);
+		await page.until(`${heading}.querySelector('.chop-running-dot[aria-label="Running"]') !== null`, "the closed group has the dot");
+
+		// Deploy 1 shows now, and another tab is over it: one click goes back to Logs and starts nothing.
+		expect(await page.evaluate<boolean>(showsLogs)).toBe(false);
+		await page.evaluate(`${STORE}.showTab("pull-request")`);
+		await page.click(TILE("Logs"));
+		await page.until(`${STORE}.getState().tab === "workspace" && ${showsLogs}`, "its session showed");
+		expect(await page.evaluate<string>(names)).toBe("Logs,Deploy 1");
+		// The keyboard stays in the panel, as when a chop runs.
+		await Bun.sleep(200);
+		expect(await page.evaluate<string>(ON)).toBe("Logs");
+
+		// The menu starts another.
+		await focus("Logs");
+		await page.press("F10", "shift");
+		const again = `[...document.querySelectorAll('[role^="menuitem"]')].find(item => item.textContent.includes("Run again"))`;
+		await page.until(`${again} !== undefined`, "the menu offers it");
+		await page.evaluate(`${again}.click()`);
+		await page.until(`${names} === "Logs,Deploy 1,Logs 2"`, "it ran once more");
+		expect(await page.evaluate<boolean>(STILL)).toBe(true);
+	}, 30_000);
+
+	test("a chop that ends disturbs neither an open menu, card, or form, nor the keyboard (issue 1455)", async () => {
+		await open([chop("Logs"), chop("Lint")], ["Logs"]);
+		const dots = `document.querySelectorAll("#chops-panel .chop-running-dot").length`;
+		const end = (name: string) => page.evaluate(`${STORE}.writeTerminal(${STORE}.getState().terminals.findLast(session => session.name.startsWith(${JSON.stringify(name)})).id, "\\x03")`);
+		const runsAgain = async () => {
+			await page.click(TILE("Logs"));
+			await page.until(`${dots} === 1`, "Logs ran");
+		};
+		await runsAgain();
+		await focus("Logs");
+		await page.press("F10", "shift");
+		await page.until(`document.activeElement?.getAttribute("role")?.startsWith("menuitem") === true`, "the menu has the keyboard");
+		await end("Logs");
+		await page.until(`${dots} === 0`, "it ended");
+		expect(await page.evaluate<boolean>(`document.activeElement?.getAttribute("role")?.startsWith("menuitem") === true`)).toBe(true);
+		await page.press("Escape");
+		await page.until(`document.querySelector('[role="menu"]') === null`, "the menu closed");
+
+		await runsAgain();
+		await focus("Logs");
+		await page.press(" ");
+		await page.until(`document.querySelector(".chop-card") !== null`, "its card shows");
+		await end("Logs");
+		await page.until(`${dots} === 0`, "it ended");
+		expect(await page.evaluate<boolean>(`document.querySelector(".chop-card") !== null`)).toBe(true);
+		expect(await page.evaluate<string>(ON)).toBe("Logs");
+
+		await runsAgain();
+		await page.click(`#chops-panel [aria-label="New chop"]`);
+		await page.until(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true`, "the form has the keyboard");
+		await page.type("Half");
+		await end("Logs");
+		await page.until(`${dots} === 0`, "it ended");
+		expect(await page.evaluate<boolean>(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true && document.activeElement.value === "Half"`)).toBe(true);
+	}, 30_000);
+
 	test("on a tile Enter runs its chop once, and Space shows its card and runs nothing", async () => {
 		await open([chop("Logs"), chop("Lint")], ["Logs"]);
 		await focus("Logs");

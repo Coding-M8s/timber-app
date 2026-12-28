@@ -17,8 +17,8 @@ import { type ChopDrag, type ChopDropMark, type ChopSlot, chopDropMark, chopDrop
 import { type PlacedChop, type PlacedGroup, chopsPanelLayout, groupKeyOpens, groupWith, listMove, panelSections } from "../chops-panel-layout";
 import {
 	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_NEW_LABEL, CHOPS_ALL_HEADING, CHOPS_NO_MOVE_RECENT, CHOPS_NO_MOVE_SEARCHING, CHOPS_PANEL_ID, CHOPS_RECENT_HEADING, CHOPS_REST_HEADING, CHOPS_SEARCH_KEYS, CHOPS_SEARCH_LABEL, CHOPS_WITH_NEW_ROW,
-	type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopCardLines, chopListed, chopRowMenuItems, chopRowMenuLabel, chopsNewBlockedReason, chopsPanelModel,
-	listedChopArrangement, newNamedChopLabel, onlyKindLabel, pendingChopRenames, rowAfterArrow, searchFooterReason, searchPlaceholder, takesChopsPanelKey,
+	type ChopOpenMode, type ChopRowMenuId, type ChopRowMenuItem, type ChopsPanelModel, type ChopsPanelRow, chopCardLines, chopListed, chopRowMenuItems, chopRowMenuLabel, chopsNewBlockedReason, chopsPanelModel,
+	listedChopArrangement, newNamedChopLabel, onlyKindLabel, pendingChopRenames, rowAfterArrow, runAgainItem, searchFooterReason, searchPlaceholder, takesChopsPanelKey,
 } from "../chops-panel-format";
 import { CHOP_CARD_DELAYS } from "../hover-card";
 import { type Press, dragsNow, moveStep } from "../repository-drag";
@@ -129,6 +129,8 @@ interface ChopMenu {
 	key: string;
 	at: { left: number; top: number };
 	byKey: boolean;
+	/** Its way to run the chop once more, as when it opened: the chop's end must not take an entry, and the keyboard on it, away. */
+	again: ChopRowMenuItem | null;
 }
 
 /** A drag's state and the refs it reads its place from. */
@@ -378,7 +380,22 @@ function focusAim(p: Panel): void {
 	p.card.focusQuietly(target);
 }
 
+/** Go to the session a chop runs in. Shown with the worktree, whatever is over it; the keyboard stays, as when a chop runs. */
+function showRunning(p: Panel, worktree: string, session: string): void {
+	p.card.close();
+	p.store.select(worktree);
+	p.store.showTab("workspace");
+	p.store.showSession(session);
+}
+
+/** Do what a chop's button says: show where it runs, or run it. */
 function choose(p: Panel, row: ChopsPanelRow, clicks: number): void {
+	const { selection } = p.state;
+	if (row.running !== null && selection !== null) showRunning(p, selection.worktree, row.running.id);
+	else runChosen(p, row, clicks);
+}
+
+function runChosen(p: Panel, row: ChopsPanelRow, clicks: number): void {
 	// Not `disabled`, so the button keeps the keyboard while a session starts, and says why with its tooltip and the footer.
 	// A double click chooses once: a prompt to a running agent waits for nothing, so a second click would send it again.
 	const repository = chopRunRepository(row, p.model.repository, clicks);
@@ -423,6 +440,7 @@ async function copyChop(p: Panel, chop: ListedChop): Promise<void> {
 /** A row's menu entry: its star and Copy act at once; the others open the chop in the panel. */
 function chooseFromMenu(p: Panel, placed: PlacedChop, id: ChopRowMenuId): void {
 	if (id === "copy") void copyChop(p, placed.row.chop);
+	else if (id === "again") runChosen(p, { ...placed.row, blocked: placed.row.runBlocked }, 1);
 	else if (id === "favorite") toggleFavorite(p, placed, "actions");
 	else openChop(p, placed, id);
 }
@@ -884,7 +902,8 @@ function editor(p: Panel): ReactNode {
 
 function openMenuAt(p: Panel, key: string, at: { left: number; top: number }, byKey: boolean): void {
 	p.card.close();
-	p.setMenu({ key, at, byKey });
+	const opened = p.layout.drawn.find(drawn => drawn.key === key);
+	p.setMenu({ key, at, byKey, again: opened === undefined ? null : runAgainItem(opened.row) });
 }
 
 /** The class of the list item of a chop drawn: while it is dragged, and where a drag would land. */
@@ -1364,7 +1383,7 @@ function rowMenu(p: Panel) {
 	return (
 		<WorktreeMenu<ChopRowMenuId>
 			label={chopRowMenuLabel(menuFor.row.chop.name)}
-			items={chopRowMenuItems(menuFor.row, p.editBlocked)}
+			items={chopRowMenuItems({ ...menuFor.row, again: menu.again }, p.editBlocked)}
 			at={menu.at}
 			onClose={backToRow => {
 				p.setMenu(null);

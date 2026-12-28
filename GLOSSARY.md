@@ -43,6 +43,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.
 - **Tile.** A favorite chop as the chops panel draws it: a button that one
   click runs (issue 1453). src/mainview/components/ChopTile.tsx.
+- **Running chop.** A chop whose command still runs in a session of the
+  selected worktree, or whose prompt an agent there works on now (issue 1455).
+  The session records which chop it is, and the chops panel marks it with a dot.
+  `chopRuns` in src/shared/session-chop.ts.
 - **Recent chop.** One of the last three chops run in a repository, from
   anywhere, that are no favorites. The chops panel lists them above its groups
   from 13 chops, and in their own place too. `recentOf` in

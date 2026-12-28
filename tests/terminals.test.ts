@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { sessionChopOf } from "../src/shared/session-chop";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1048,6 +1049,65 @@ while :; do sleep 0.02; done
 			const session = await openedChop("Pasted", "echo one-$((0 + 1)) && \\\necho two-$((1 + 1))");
 			await shows(session.id, "one-1");
 			await shows(session.id, "two-2");
+		});
+
+		describe("whether it runs (issue 1455)", () => {
+			const bash = Bun.which("bash");
+			const recorded = (text: string) => sessionChopOf({ name: "Chop", kind: "command", text });
+			/** Every state its session told, in order, each once. */
+			const states = (id: string) => changes.filter(change => change.id === id).map(change => change.session?.chop?.state ?? null).filter((state, index, all) => state !== all[index - 1]);
+			const state = (id: string) => sessions.list().find(listed => listed.id === id)?.chop?.state ?? null;
+
+			async function runs(text: string, overrides: Partial<TerminalDependencies> = {}) {
+				start({ environment: { PATH: process.env.PATH, HOME: root, SHELL: bash!, PS1: "$ ", LANG: "C.UTF-8", INPUTRC: "/dev/null" }, ...overrides });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24 }, { kind: "command", name: "Chop", text, chop: recorded(text) });
+				if (result.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(result)}`);
+				expect(result.session.chop).toEqual(recorded(text));
+				return result.session.id;
+			}
+
+			test.skipIf(bash === null || !linux)("it does from when the shell takes it until the shell reads a line again, over every command in it", async () => {
+				const id = await runs("sleep 0.3 && sleep 0.3\nsleep 0.3; echo last-$((1 + 1))");
+				expect(await until(() => state(id) === "running", 4000)).toBe(true);
+				await shows(id, "last-2");
+				expect(await until(() => state(id) === null, 4000)).toBe(true);
+				expect(states(id)).toEqual([null, "running", null]);
+				expect(sessions.list()[0]?.state).toEqual({ kind: "running" });
+				// What is typed later is not the chop.
+				await run(id, "sleep 0.2; echo later-$((1 + 2))", "later-3");
+				expect(states(id)).toEqual([null, "running", null]);
+			});
+
+			test.skipIf(bash === null || !linux)("a command that ends at once leaves no dot behind, also when its shell said all of it in one part", async () => {
+				const id = await runs("true");
+				await run(id, "echo after-$((2 + 2))", "after-4");
+				expect(await until(() => state(id) === null, 4000)).toBe(true);
+			});
+
+			test.skipIf(bash === null || !linux)("a program that turns bracketed paste on itself still runs, and Ctrl+C ends it", async () => {
+				const id = await runs("sh -c 'printf \"\\033[?2004h\"; echo in-$((3 + 3)); sleep 30'");
+				await shows(id, "in-6");
+				await Bun.sleep(200);
+				expect(state(id)).toBe("running");
+				sessions.write(id, "\x03");
+				expect(await until(() => state(id) === null, 4000)).toBe(true);
+			});
+
+			test("a shell without bracketed paste never says it runs, as the app cannot tell when it ends", async () => {
+				startPlainShell({ chopWaitMilliseconds: 100 });
+				const result = await sessions.open({ repository, worktree, cols: 80, rows: 24 }, { kind: "command", name: "Chop", text: "echo plain-$((4 + 4))", chop: recorded("x") });
+				if (result.outcome !== "opened") throw new Error("Not opened");
+				await shows(result.session.id, "plain-8");
+				expect(states(result.session.id)).toEqual([null]);
+			});
+
+			test.skipIf(bash === null || !linux)("a chop saved under another name is still the one that runs", async () => {
+				const id = await runs("sleep 30");
+				expect(await until(() => state(id) === "running", 4000)).toBe(true);
+				const saved = { name: "Chop", kind: "command" as const, text: "sleep 30", description: "", agent: null, repository: null, sound: null };
+				sessions.chopsSaved([saved], [{ ...saved, name: "Renamed" }]);
+				expect(sessions.list()[0]?.chop).toEqual({ ...recorded("sleep 30"), name: "Renamed", state: "running" });
+			});
 		});
 
 		test("a shell that prints its prompt without asking for bracketed paste gets the chop once it is quiet, not after the longest wait", async () => {
