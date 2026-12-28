@@ -4098,7 +4098,8 @@ plan, has a "Race" box.
   not unstage" with the command and Git's message, and the list is as it
   was. Base is review only and has no write buttons.
 - **Merge conflicts (issue 1416):** with Uncommitted, each conflicted file
-  has Ours, Theirs, and Mark resolved on a line under its name, always shown,
+  has Ours, Theirs, and Mark resolved on a line under its name, starting
+  where the name does, always shown (they wrap in a narrow panel),
   and under the group's heading a line says what Ours and Theirs are, which
   depends on what stopped (during a rebase, Ours is the base). A submodule's
   Ours and Theirs are off, with the reason as their tooltip. While a merge,

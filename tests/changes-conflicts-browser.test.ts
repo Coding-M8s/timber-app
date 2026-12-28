@@ -156,18 +156,42 @@ describe.skipIf(browserPath === null || process.platform === "win32")("merge con
 		expect(await page.evaluate<boolean>(`document.querySelector('[data-side], .changes-finish, .change-sides') === null`)).toBe(true);
 	}, 30_000);
 
-	test("the row's buttons show without hover, on a line of their own that leaves the name whole", async () => {
+	/** Every conflicted row's buttons: shown, under the name, uncut, ending no further than the file row's content, each line starting where the name does. */
+	const BUTTONS_IN_PLACE = `[...document.querySelectorAll(".change-row:has([data-side])")].every(row => {
+		const name = row.querySelector(".change-file-name").getBoundingClientRect();
+		const file = row.querySelector(".change-file").getBoundingClientRect();
+		const bounds = row.getBoundingClientRect();
+		const buttons = [...row.querySelectorAll(".change-file-action")];
+		const boxes = buttons.map(button => button.getBoundingClientRect());
+		return buttons.length === 3 && buttons.every((button, index) => {
+			const box = boxes[index];
+			const startsLine = index === 0 || box.top >= boxes[index - 1].bottom;
+			return getComputedStyle(button).visibility === "visible" && button.scrollWidth <= button.clientWidth
+				&& box.top >= file.bottom && box.left >= bounds.left && box.right <= file.right - 8 + 0.5
+				&& (!startsLine || Math.abs(box.left - name.left) < 0.5);
+		});
+	})`;
+
+	test("the row's buttons show without hover, on a line of their own that starts where the name does", async () => {
 		await page.resize(1000, 700);
-		const [first] = await paths() as [string];
+		expect(await page.evaluate<boolean>(BUTTONS_IN_PLACE)).toBe(true);
+	}, 30_000);
+
+	test("at the panel's narrowest, with a scrollbar, the row's buttons wrap and stay whole", async () => {
+		await page.resize(1000, 700);
+		// Enough files that the list scrolls, so its scrollbar takes from the width.
+		await relist(`${ENGINE}.setFileChanges(window.stoppedPath, ${JSON.stringify(Array.from({ length: 30 }, (_, index) => conflicted(`src/file-${index}.ts`)))});`);
+		await page.evaluate(`${STORE}.resizeChopsPanel(0)`);
+		await page.until(`document.querySelectorAll(".change-row").length === 30 && document.querySelector(".changes-panel").getBoundingClientRect().width <= 260`, "the panel went to its narrowest");
+		expect(await page.evaluate<boolean>(`(() => { const list = document.querySelector(".change-groups"); return list.clientWidth < list.offsetWidth && list.scrollWidth <= list.clientWidth; })()`)).toBe(true);
+		expect(await page.evaluate<boolean>(BUTTONS_IN_PLACE)).toBe(true);
+		// A wider label, so that they need a second line whatever the font.
 		expect(await page.evaluate<boolean>(`(() => {
-			const row = ${ROW(first)};
-			const name = row.querySelector(".change-file").getBoundingClientRect();
-			const bounds = row.getBoundingClientRect();
-			return [...row.querySelectorAll(".change-file-action")].every(button => {
-				const box = button.getBoundingClientRect();
-				return getComputedStyle(button).visibility === "visible" && box.top >= name.bottom && box.left >= bounds.left && box.right <= bounds.right;
-			});
+			const buttons = document.querySelector(".change-row").querySelectorAll(".change-file-action");
+			buttons[2].textContent = "Mark resolved, at length";
+			return buttons[2].getBoundingClientRect().top >= buttons[0].getBoundingClientRect().bottom;
 		})()`)).toBe(true);
+		expect(await page.evaluate<boolean>(BUTTONS_IN_PLACE)).toBe(true);
 	}, 30_000);
 
 	test("keeping a side leaves an open tab's unsaved edits", async () => {
