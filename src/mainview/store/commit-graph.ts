@@ -2,20 +2,20 @@ import type { CommitFile, CommitFilesResult, CommitHistoryResult, CommitSummary 
 import type { Engine, RepositoryRemote } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type FoldingSection, type Layout, chooseSectionFolded } from "../../shared/layout";
-import type { TrialSectionsResult } from "../../shared/trial-sections";
+import type { FactsProblem, LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "../../shared/repository-facts";
 import { changesSectionShown } from "../changes-sections-format";
 import type { DocTabs } from "./doc-tabs";
 import type { AppState, CommitDiffTab, GraphChoice } from "./state";
 
 /**
- * The Changes view's commit graph and trial sections in the store (issue
+ * The Changes view's commit graph, and the sections under it, in the store (issue
  * 836): where each worktree's graph reads from, which parts are folded (kept
  * in the saved layout), the reads themselves, and the commits' diff tabs.
  * The pages of the graph are the component's own: only what should outlast
  * it is kept here.
  */
 export interface CommitGraphDeps {
-	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTrialSections" | "listRemotes">;
+	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listRemotes">;
 	state: () => AppState;
 	update: (patch: Partial<AppState>) => void;
 	/** Show this layout and save it, unless it is the one shown. */
@@ -31,7 +31,7 @@ export interface CommitGraphDeps {
 export interface CommitGraphStore {
 	/** Read the graph of a worktree from somewhere else: This branch, All, or one branch. */
 	setGraphChoice(worktreeId: string, choice: GraphChoice): void;
-	/** Read one branch into a worktree's graph, as a click in the trial sections does. The graph unfolds, and a hidden one shows again, so the branch is seen. */
+	/** Read one branch into a worktree's graph, as a click in Branches does. The graph unfolds, and a hidden one shows again, so the branch is seen. */
 	showBranchInGraph(worktreeId: string, ref: string): void;
 	/** Fold or unfold a part of the Changes view, for every worktree. */
 	setSectionFolded(section: FoldingSection, folded: boolean): void;
@@ -39,8 +39,11 @@ export interface CommitGraphStore {
 	readHistory(worktreeId: string, choice: GraphChoice, tips: string[] | null, skip: number): Promise<CommitHistoryResult>;
 	/** The message and files of one commit. Never throws. */
 	readCommitFiles(worktreeId: string, commit: string): Promise<CommitFilesResult>;
-	/** What the trial sections show, and the repository's remotes. Never throws. */
-	readTrialSections(worktreeId: string): Promise<{ sections: TrialSectionsResult; remotes: RepositoryRemote[] }>;
+	/** What Branches, Stashes, Remotes, and Repository show, each read by itself. They never throw. */
+	readLocalBranches(worktreeId: string): Promise<LocalBranchesResult>;
+	readStashes(worktreeId: string): Promise<StashesResult>;
+	readRemotes(worktreeId: string): Promise<{ outcome: "read"; remotes: RepositoryRemote[] } | FactsProblem>;
+	readRepositoryCounts(worktreeId: string): Promise<RepositoryCountsResult>;
 	/**
 	 * Open one file of a commit in a commit's diff tab and show it: the tab
 	 * that shows it already, else `into`, else the preview tab a single click
@@ -104,6 +107,13 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 		showLayout(chooseSectionFolded(state().layout, section, folded));
 	}
 
+	/** One section's read in the worktree; a call that failed is a problem to show. */
+	async function readFacts<Read>(worktreeId: string, read: (place: RepositoryFactsRequest) => Promise<Read>): Promise<Read | FactsProblem> {
+		const place = worktreeOf(worktreeId);
+		if (!place) return { outcome: "not-listed", message: GONE };
+		return guarded<Read | FactsProblem>(() => read({ repository: place.repository, worktree: place.path }), message => ({ outcome: "failed" as const, message }));
+	}
+
 	return {
 		setGraphChoice,
 		showBranchInGraph(worktreeId, ref) {
@@ -125,15 +135,10 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 			if (!place) return { outcome: "not-listed", message: GONE };
 			return guarded(() => engine.readCommitFiles({ repository: place.repository, worktree: place.path, commit }), message => ({ outcome: "failed" as const, message }));
 		},
-		async readTrialSections(worktreeId) {
-			const place = worktreeOf(worktreeId);
-			if (!place) return { sections: { outcome: "not-listed", message: GONE }, remotes: [] };
-			const [sections, remotes] = await Promise.all([
-				guarded(() => engine.readTrialSections({ repository: place.repository, worktree: place.path }), message => ({ outcome: "failed" as const, message })),
-				guarded(() => engine.listRemotes(place.repository), () => [] as RepositoryRemote[]),
-			]);
-			return { sections, remotes };
-		},
+		readLocalBranches: id => readFacts(id, place => engine.readLocalBranches(place)),
+		readStashes: id => readFacts(id, place => engine.readStashes(place)),
+		readRepositoryCounts: id => readFacts(id, place => engine.readRepositoryCounts(place)),
+		readRemotes: id => readFacts(id, async ({ repository }) => ({ outcome: "read" as const, remotes: await engine.listRemotes(repository) })),
 		openCommitFile,
 		async stepCommitFile(id, by) {
 			const tab = state().commitDiffs[id];

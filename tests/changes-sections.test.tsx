@@ -1,23 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { changesSectionEntries, changesSectionShown } from "../src/mainview/changes-sections-format";
+import { CHANGES_SECTIONS, changesSectionEntries, changesSectionShown } from "../src/mainview/changes-sections-format";
 import { reviewButtonLabel } from "../src/mainview/changes-panel-format";
 import { sectionMenuEntries, sectionPanelItems } from "../src/mainview/components/ChangesSectionMenu";
-import { LayoutSection } from "../src/mainview/components/settings/LayoutSection";
 import { PanelMenuEntry } from "../src/mainview/components/SidePanelStates";
 import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { settingsSearch } from "../src/mainview/settings-search-format";
-import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
+import { CHANGES_SECTION_ORDER } from "../src/shared/changes-sections";
 import { sectionFolded } from "../src/shared/layout";
 import { defaultPreferences } from "../src/shared/preferences";
 
 /**
- * Showing and hiding Graph and Review at the foot of the Changes view (issue
- * 1110), without a window: the list both menus draw, the choice in the
- * store, and what the view, the menus, and Settings draw for each choice.
+ * Showing and hiding the six sections at the foot of the Changes view
+ * (issues 1110 and 1215), without a window: the list both menus draw, the
+ * choice in the store, and what the view and the menus draw for each choice.
  * The mouse, the keyboard, and the room the files take are in
  * ./changes-sections-browser.test.ts, and a restart in ./preferences.test.ts.
  */
@@ -41,7 +40,11 @@ async function started() {
 type Store = Awaited<ReturnType<typeof started>>["store"];
 
 const draw = (store: Store) => renderToStaticMarkup(<App store={store} />);
-const parts = (markup: string) => ["side-panel-footer", "graph-panel", "trial-sections", "review-panel"].filter(name => markup.includes(`class="${name}"`));
+/** The headings at the foot, top to bottom. */
+const heads = (markup: string) => [...markup.matchAll(/data-section-head="(\w+)"/g)].map(match => match[1]);
+/** The sections whose heading says they are open. */
+const opened = (markup: string) => [...markup.matchAll(/data-section-head="(\w+)"><h3[^>]*><button[^>]* aria-expanded="true"/g)].map(match => match[1]);
+const ALL_HIDDEN = { changesGraph: false, changesBranches: false, changesStashes: false, changesRemotes: false, changesRepository: false, changesReview: false };
 
 const saved = (change: Partial<ReturnType<typeof defaultPreferences>> = {}) => {
 	const preferences = { ...defaultPreferences(), ...change };
@@ -49,17 +52,22 @@ const saved = (change: Partial<ReturnType<typeof defaultPreferences>> = {}) => {
 };
 
 describe("the list of sections", () => {
-	test("both are checked by default, and a hidden one is not", () => {
-		expect(changesSectionEntries(saved(), 0)).toEqual([{ id: "graph", label: "Graph", checked: true }, { id: "review", label: "Review", checked: true }]);
-		expect(changesSectionEntries(saved({ changesGraph: false }), 0).map(entry => entry.checked)).toEqual([false, true]);
+	test("all six are checked by default, in the view's order, and a hidden one is not", () => {
+		const entries = changesSectionEntries(saved(), 0);
+		expect(entries.map(entry => entry.label)).toEqual(["Graph", "Branches", "Stashes", "Remotes", "Repository", "Review"]);
+		expect(entries.map(entry => entry.id)).toEqual([...CHANGES_SECTION_ORDER]);
+		expect(entries.every(entry => entry.checked)).toBe(true);
+		for (const id of CHANGES_SECTION_ORDER) {
+			const hidden = changesSectionEntries(saved({ [CHANGES_SECTIONS[id].preference]: false }), 0).filter(entry => !entry.checked);
+			expect(hidden.map(entry => entry.id)).toEqual([id]);
+		}
 	});
 
 	test("only a hidden Review with notes says how many there are", () => {
-		expect(changesSectionEntries(saved(), 2)[1]).not.toHaveProperty("count");
-		expect(changesSectionEntries(saved({ changesReview: false }), 0)[1]).not.toHaveProperty("count");
-		expect(changesSectionEntries(saved({ changesReview: false, changesGraph: false }), 2)).toEqual([
-			{ id: "graph", label: "Graph", checked: false }, { id: "review", label: "Review", checked: false, count: { count: 2, spoken: "2 review notes" } },
-		]);
+		const counts = (change: Parameters<typeof saved>[0], notes: number) => changesSectionEntries(saved(change), notes).filter(entry => entry.count !== undefined);
+		expect(counts({}, 2)).toEqual([]);
+		expect(counts({ changesReview: false }, 0)).toEqual([]);
+		expect(counts(ALL_HIDDEN, 2)).toEqual([{ id: "review", label: "Review", checked: false, count: { count: 2, spoken: "2 review notes" } }]);
 	});
 
 	test("nothing shows until the saved choice was read, so a hidden graph never reads as the app starts", () => {
@@ -95,7 +103,7 @@ describe("the choice in the store", () => {
 		expect(store.getState().preferences.changesGraph).toBe(false);
 	});
 
-	test("a branch of the trial sections unfolds the graph and keeps it open, and shows a hidden one again, also on the branch it read last", async () => {
+	test("a branch of Branches unfolds the graph and keeps it open, and shows a hidden one again, also on the branch it read last", async () => {
 		const { engine, store } = await started();
 		store.setSectionFolded("graph", true);
 		store.showBranchInGraph(FEATURE.id, "spare");
@@ -122,17 +130,23 @@ describe("the choice in the store", () => {
 });
 
 describe("the Changes view, drawn", () => {
-	test("its foot holds what is not hidden, and goes with the last of it; the trial sections stay by their own setting", async () => {
+	test("on a first start all six show, Graph and Review open and the four between them folded, and those read nothing", async () => {
+		const { engine, store } = await started();
+		const markup = draw(store);
+		expect(heads(markup)).toEqual([...CHANGES_SECTION_ORDER]);
+		expect(opened(markup)).toEqual(["graph", "review"]);
+		expect(engine.factsRequests()).toEqual([]);
+	});
+
+	test("its foot holds what is not hidden, each by its own choice, and goes with the last of it", async () => {
 		const { store } = await started();
-		const shows = async (change: Parameters<Store["savePreferences"]>[0]) => {
-			await store.savePreferences(change);
-			return parts(draw(store));
-		};
-		expect(parts(draw(store))).toEqual(["side-panel-footer", "graph-panel", "review-panel"]);
-		expect(await shows({ changesGraph: false })).toEqual(["side-panel-footer", "review-panel"]);
-		expect(await shows({ changesReview: false })).toEqual([]);
-		expect(await shows({ changesTrialSections: true })).toEqual(["side-panel-footer", "trial-sections"]);
-		expect(await shows({ changesGraph: true })).toEqual(["side-panel-footer", "graph-panel", "trial-sections"]);
+		await store.savePreferences(ALL_HIDDEN);
+		expect(draw(store)).not.toContain('class="side-panel-footer"');
+		for (const section of CHANGES_SECTION_ORDER) {
+			await store.setChangesSectionShown(section, true);
+			expect(heads(draw(store))).toEqual([section]);
+			await store.setChangesSectionShown(section, false);
+		}
 	});
 
 	test("the menu entries are checkboxes that say whether they are on, and how many notes a hidden Review holds", () => {
@@ -140,7 +154,7 @@ describe("the Changes view, drawn", () => {
 		const panel = renderToStaticMarkup(<>{entries.map(entry => <PanelMenuEntry key={entry.id} item={{ ...entry, onSelect: () => {} }} close={() => {}} />)}</>);
 		const heading = renderToStaticMarkup(<WorktreeMenuView label="Sections" items={sectionMenuEntries(entries)} at={{ left: 0, top: 0 }} idBase="m" />);
 		for (const markup of [panel, heading]) {
-			expect(markup.match(/role="menuitemcheckbox"[^>]* aria-checked="(true|false)"|aria-checked="(true|false)"/g)).toHaveLength(2);
+			expect(markup.match(/role="menuitemcheckbox"[^>]* aria-checked="(true|false)"|aria-checked="(true|false)"/g)).toHaveLength(6);
 			expect(markup).toContain('<span class="session-menu-label">Graph</span><span class="worktree-menu-check" aria-hidden="true">✓</span>');
 			expect(markup).toContain('<span class="session-menu-label">Review</span><span class="worktree-menu-count" aria-hidden="true">3</span><span class="visually-hidden">3 review notes</span></button>');
 		}
@@ -158,24 +172,9 @@ describe("the Changes view, drawn", () => {
 	});
 });
 
-describe("Settings, Layout, Changes", () => {
-	const switches = (store: Store) => {
-		const markup = renderToStaticMarkup(<StoreProvider store={store}><LayoutSection /></StoreProvider>);
-		return ["Show Graph", "Show Review"].map(label => new RegExp(`<input type="checkbox"( checked="")?/><span class="check-text">${label}<`).exec(markup)?.[1] !== undefined);
-	};
-
-	test("has a switch for each, which follows a choice made in the menu", async () => {
-		const { store } = await started();
-		expect(switches(store)).toEqual([true, true]);
-		sectionPanelItems(store, 0)[1]!.onSelect();
-		await settle();
-		expect(switches(store)).toEqual([true, false]);
-	});
-
-	test("the Settings search finds both, by name and by what they hold", () => {
-		const labels = (text: string) => settingsSearch(text)!.map(result => result.label);
-		expect(labels("show graph")).toContain("Show Graph");
-		expect(labels("history")).toContain("Show Graph");
-		expect(labels("review notes")).toContain("Show Review");
+describe("Settings", () => {
+	test("its search no longer lists a section's switch; the ⋯ menu is the only place to choose", () => {
+		const labels = ["graph", "review", "show", "branches", "stashes", "trial"].flatMap(text => settingsSearch(text) ?? []).map(result => result.label);
+		for (const label of ["Show Graph", "Show Review", "Show trial sections under the graph"]) expect(labels).not.toContain(label);
 	});
 });

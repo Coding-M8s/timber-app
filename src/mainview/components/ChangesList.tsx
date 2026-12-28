@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { readCommentCounts, speakCommentCount } from "../review-comments-format";
 import { CommentCount, ReviewCommentsLine } from "./ReviewComments";
 import { type FileChange, sameFileChange } from "../../shared/file-changes";
@@ -27,11 +27,12 @@ import { CommitBox, CommitFromBase } from "./CommitBox";
 import { useHandHeight } from "./fitted-message-box";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
-import { type ChangesSection, changesSectionShown } from "../changes-sections-format";
+import { CHANGES_SECTION_ORDER, type ChangesSection } from "../../shared/changes-sections";
+import { changesSectionShown } from "../changes-sections-format";
 import { type SectionHeadProps, sectionPanelItems, useSectionMenu } from "./ChangesSectionMenu";
 import { CommitGraph } from "./CommitGraph";
 import { LineCounts } from "./LineCounts";
-import { TrialSections } from "./TrialSections";
+import { FactsSection } from "./FactsSection";
 import { PanelEmpty, PanelError, PanelMenu } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { worktreeLabel } from "../format";
@@ -632,7 +633,7 @@ function moreMenu({ store, repository, worktree, look, notes }: ChangesParts) {
 	);
 }
 
-/** How many reads with a spinner, such as Refresh, ended since the view showed: the graph and the trial sections read again after each (issue 836). */
+/** How many reads with a spinner, such as Refresh, ended since the view showed: the graph and the sections under it read again after each (issue 836). */
 function useRefreshCount(refreshing: boolean): number {
 	const [count, setCount] = useState(0);
 	const [was, setWas] = useState(refreshing);
@@ -645,31 +646,30 @@ function useRefreshCount(refreshing: boolean): number {
 }
 
 /**
- * The foot of the view: the commit graph, the trial sections when turned on,
- * and Review, each of the first and last unless hidden (issue 1110). A hidden
- * graph is not drawn, so it reads nothing. With none there is no foot, and
- * the files take its room.
+ * The foot of the view: each section that is not hidden, in the one order the
+ * menus list them in (issue 1215). A hidden one is not drawn, so it reads
+ * nothing. With none there is no foot, and the files take its room.
  */
-function changesFooter({ repository, worktree, list }: ChangesParts, state: AppState, refreshed: number, head: (section: ChangesSection) => SectionHeadProps): ReactNode {
-	const shown = [
-		changesSectionShown(state, "graph") && <CommitGraph key="graph" repository={repository} worktree={worktree} refreshed={refreshed} head={head("graph")} />,
-		state.preferences.changesTrialSections && <TrialSections key="trial" repository={repository} worktree={worktree} refreshed={refreshed} />,
-		changesSectionShown(state, "review") && (
+function changesFooter({ repository, worktree, list }: ChangesParts, state: AppState, refreshed: number, head: (section: ChangesSection) => SectionHeadProps): ReactNode[] {
+	const draw = (section: ChangesSection) => {
+		if (section === "graph") return <CommitGraph key={section} repository={repository} worktree={worktree} refreshed={refreshed} head={head(section)} />;
+		if (section !== "review") return <FactsSection key={section} section={section} repository={repository} worktree={worktree} refreshed={refreshed} head={head(section)} />;
+		return (
 			<ReviewSection
-				key="review"
+				key={section}
 				worktree={worktree.id}
-				head={head("review")}
+				head={head(section)}
 				onGone={() => {
 					// The section goes back to its hint with its last note: the keyboard goes to the list.
 					setTimeout(() => (list.current?.querySelector<HTMLElement>('.change-file[tabindex="0"]') ?? document.getElementById(CHOPS_PANEL_ID))?.focus());
 				}}
 			/>
-		),
-	].filter(Boolean);
-	return shown.length > 0 ? shown : null;
+		);
+	};
+	return CHANGES_SECTION_ORDER.filter(section => changesSectionShown(state, section)).map(draw);
 }
 
-/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and the commit graph, the trial sections when turned on, and Review at its foot. */
+/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and its sections, Graph to Review, at its foot. */
 function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
 	const state = useAppState();
@@ -690,6 +690,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const look = describeWorktreeChanges(state, worktree, overList);
 	const waits = look.view !== null && writesWait(state, look.view);
 	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits, notes };
+	const footer = changesFooter(parts, state, refreshed, sections.head);
 	const toolbar = (
 		<>
 			{compareSwitch(parts)}
@@ -697,7 +698,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 		</>
 	);
 	return (
-		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={changesFooter(parts, state, refreshed, sections.head)} extra={sections.menu}>
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} footer={footer.length > 0 ? footer : null} style={{ "--sections": footer.length } as CSSProperties} extra={sections.menu}>
 			<div className="changes">{changesFiles(parts)}</div>
 		</SidePanelShell>
 	);

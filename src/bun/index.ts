@@ -1098,10 +1098,10 @@ const quitAfterTakeover = createTakeoverQuit({
 /*
  * The file changes and their writes, the terminals, and what reads a worktree's Git, built as the engine contract suites
  * build them (see ./engine-parts.ts). Staging, unstaging, and committing run in the repository's turn, and the window
- * reads the repository again (see ./git-writes.ts). The Changes view's commit graph and its trial sections (issue 836),
+ * reads the repository again (see ./git-writes.ts). The Changes view's commit graph and the sections under it (issue 836),
  * and the search in files box, read Git with the last listing; the phones have their own history and search (issues 818 and 915).
  */
-const { fileChanges, terminals, crew, commitHistory, trialSections, textSearch: worktreeTextSearch, fileOverlaps, phone: phoneParts } = createSessionParts({ repositories }, {
+const { fileChanges, terminals, crew, commitHistory, repositoryFacts, textSearch: worktreeTextSearch, fileOverlaps, phone: phoneParts } = createSessionParts({ repositories }, {
 	turns,
 	onWritten: heard,
 	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
@@ -1283,7 +1283,7 @@ const engineParts: EngineCoreParts = {
 	usage,
 	// The window asks again, without `fresh`, and is answered from this read.
 	readLimitsAgain: name => readAnew(shownLimits, () => usage.read(name === undefined ? { fresh: true } : { fresh: true, name }), () => events.tell("agentUsageChanged", {})),
-	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, trialSections, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
+	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, repositoryFacts, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
 	baseRefs,

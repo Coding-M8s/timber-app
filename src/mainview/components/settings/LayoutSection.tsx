@@ -4,8 +4,7 @@ import { reviewTextSizeChoices } from "../../../shared/review-text-size";
 import { zoomChoices, zoomLabel } from "../../../shared/zoom";
 import { REMEMBER_DIALOGS_TEXT } from "../../dialog-memory-format";
 import { FILES_IGNORED_LABEL } from "../../files-panel-format";
-import { CHANGES_SECTIONS, CHANGES_SECTION_ORDER } from "../../changes-sections-format";
-import { COMMIT_DETAILS_LABEL, TRIAL_SECTIONS_LABEL } from "../../commit-graph-format";
+import { COMMIT_DETAILS_LABEL } from "../../commit-graph-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
 import { SidePanelOrderField } from "./SidePanelOrderField";
@@ -27,7 +26,7 @@ const COPY_ON_SELECT_LABEL = "Copy text when it is selected";
 const COPY_ON_SELECT_IN_FILES_LABEL = "Copy text when it is selected in file tabs";
 
 /** The preferences Layout sets. */
-type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize" | "changesTrialSections" | "rememberDialogs">;
+type LayoutChoice = Pick<Preferences, "sidebarSide" | "agentChipsPlace" | "planLimitsPlace" | "showIgnoredFiles" | "focusAfterStartWork" | "copyOnSelect" | "copyOnSelectInFiles" | "zoom" | "reviewTextSize" | "rememberDialogs">;
 
 /** Whether any choice in the draft differs from what is saved, so there is something to save. */
 function differsFromSaved(draft: Partial<LayoutChoice>, saved: Preferences): boolean {
@@ -94,29 +93,7 @@ function DialogsGroup({ rememberDialogs, choose }: Pick<LayoutChoice, "rememberD
 	);
 }
 
-/**
- * Changes: the switch of each section at the foot of the Changes view (issue
- * 1110). Like Side panel side they are saved at once, as the view's ⋯ menu
- * saves them, so Settings and the menu are the one setting.
- */
-function ChangesSectionSwitches() {
-	const store = useStore();
-	const { preferences } = useAppState();
-	return CHANGES_SECTION_ORDER.map(section => {
-		const { label, hint, preference } = CHANGES_SECTIONS[section];
-		return (
-			<label key={section} className="check">
-				<input type="checkbox" checked={preferences[preference]} onChange={event => void store.setChangesSectionShown(section, event.target.checked)} />
-				<span className="check-text">
-					{label}
-					<span className="check-hint">{hint}</span>
-				</span>
-			</label>
-		);
-	});
-}
-
-/** Changes: the commit card's switch (issue 1214), saved at once, as the sections' switches are. */
+/** Changes: the commit card's switch (issue 1214), saved at once, as Side panel side is. */
 function CommitDetailsSwitch() {
 	const store = useStore();
 	const { commitDetailsOnHover } = useAppState().preferences;
@@ -184,7 +161,7 @@ export function LayoutSection() {
 	const { draft, save, change, commit } = useDraftSection<Partial<LayoutChoice>>({});
 	const {
 		sidebarSide: side, agentChipsPlace: chipsPlace, planLimitsPlace: place, showIgnoredFiles: showIgnored,
-		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize, changesTrialSections: trialSections, rememberDialogs,
+		focusAfterStartWork: focusAfterStart, copyOnSelect, copyOnSelectInFiles, zoom, reviewTextSize, rememberDialogs,
 	}: LayoutChoice = { ...saved, ...draft };
 	const chipsHintId = useId();
 	const zoomId = useId();
@@ -279,17 +256,7 @@ export function LayoutSection() {
 			</SettingsGroup>
 			<SettingsGroup title="Changes">
 				<SettingsRows>
-					<ChangesSectionSwitches />
 					<CommitDetailsSwitch />
-					<label className="check">
-						<input type="checkbox" checked={trialSections} onChange={event => choose({ changesTrialSections: event.target.checked })} />
-						<span className="check-text">
-							{TRIAL_SECTIONS_LABEL}
-							<span className="check-hint">
-								Branches, Stashes, Remotes, and Repository, each folding, under the Changes view's graph. A trial, to learn which earn a place.
-							</span>
-						</span>
-					</label>
 				</SettingsRows>
 			</SettingsGroup>
 			<SettingsGroup title="Issues board">

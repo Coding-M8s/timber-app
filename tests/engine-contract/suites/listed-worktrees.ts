@@ -24,7 +24,9 @@ const requests: [name: string, consequence: string, ask: (engine: ContractEngine
 	["readCommitHistory", "The history was not read.", (engine, target) => engine.readCommitHistory({ ...target, scope: "branch", ref: null, tips: null, skip: 0 })],
 	["readCommitFiles", "Its files were not read.", (engine, target) => engine.readCommitFiles({ ...target, commit })],
 	["readCommitFileDiff", "The diff was not read.", (engine, target) => engine.readCommitFileDiff({ ...target, commit, file: committed })],
-	["readTrialSections", "The sections were not read.", (engine, target) => engine.readTrialSections(target)],
+	["readLocalBranches", "The branches were not read.", (engine, target) => engine.readLocalBranches(target)],
+	["readStashes", "The stashes were not read.", (engine, target) => engine.readStashes(target)],
+	["readRepositoryCounts", "The repository's counts were not read.", (engine, target) => engine.readRepositoryCounts(target)],
 	["openTerminal", "No terminal was started.", (engine, target) => engine.openTerminal({ ...target, cols: 80, rows: 24 })],
 ];
 

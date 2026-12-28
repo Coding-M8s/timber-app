@@ -1660,7 +1660,7 @@ export function createMockEngine(
 	const branchLists = new Map<string, BranchSuggestion[] | null>();
 	const listedBranches = (repository: Repository) =>
 		branchLists.has(repository.path) ? branchLists.get(repository.path)! : branchesOf(repository, options.spareBranches ?? sampleSpareBranches);
-	// The commit graph and its trial sections (issue 836), over pretend commits made from each repository's worktrees.
+	// The commit graph and the sections under it (issue 836), over pretend commits made from each repository's worktrees.
 	const mockHistory = createMockHistory({
 		listed: listedForChanges,
 		repository: path => current.find(candidate => candidate.path === path),

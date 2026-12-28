@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCommitHistory } from "../src/bun/commit-history";
-import { createTrialSections } from "../src/bun/trial-sections";
+import { createRepositoryFacts } from "../src/bun/repository-facts";
 import {
 	type CommitHistoryRequest, HISTORY_PAGE, commitFileDiffArguments, commitFileProblem, historyArguments, historyRequestProblem, parseHistory,
 	parseRefTips, parseRefs, parseWorktreeHeads, readCommitMessage,
 } from "../src/shared/commit-history";
 import type { Repository } from "../src/shared/model";
-import { parseObjectSize, parseRefDates, parseStashes } from "../src/shared/trial-sections";
+import { parseObjectSize, parseRefDates, parseStashes } from "../src/shared/repository-facts";
 import { windows } from "./support/runtime";
 import { fingerprint, git, gitWith } from "./support/timber";
 
@@ -98,7 +98,7 @@ describe("the rules for a page of history", () => {
 	});
 });
 
-describe("the rules for the trial sections", () => {
+describe("the rules for Branches, Stashes, and Repository", () => {
 	test("counts branches, remote branches without their HEAD, and tags, with each branch's commit time", () => {
 		const parsed = parseRefDates("refs/heads/main\x001700000000\nrefs/heads/spare\x001700000100\nrefs/remotes/origin/HEAD\x001\nrefs/remotes/origin/main\x001\nrefs/tags/v1\x001\n");
 		expect(parsed).toEqual({ dates: new Map([["main", 1_700_000_000_000], ["spare", 1_700_000_100_000]]), localBranches: 2, remoteBranches: 1, tags: 1 });
@@ -233,21 +233,44 @@ describe.skipIf(windows)("the history of a real repository", () => {
 		expect(lines).toEqual(["removed line 1", "added line 2"]);
 	});
 
-	test("the trial sections: every branch with its time, the stash, counts, and nothing written", async () => {
+	test("Branches, Stashes, and Repository: every branch with its time, the stash, counts, and nothing written", async () => {
 		const before = fingerprint(primary) + fingerprint(linked);
-		const read = await createTrialSections({ findRepository }).read({ repository: primary, worktree: linked });
+		const facts = createRepositoryFacts({ findRepository });
+		const place = { repository: primary, worktree: linked };
+		const [branches, stashes, counts] = await Promise.all([facts.branches(place), facts.stashes(place), facts.counts(place)]);
 		expect(fingerprint(primary) + fingerprint(linked)).toBe(before);
-		if (read.outcome !== "read") throw new Error(read.outcome);
-		expect(read.branches.map(branch => branch.name).sort()).toEqual(["feat/x", "main", "spare"]);
-		expect(read.branches.find(branch => branch.name === "main")?.sync).toEqual({ kind: "unpublished" });
-		expect(read.stashes).toEqual([expect.objectContaining({ index: 0, message: "On main: try it" })]);
-		expect(read.counts).toMatchObject({ localBranches: 3, remoteBranches: 0, tags: 1, fetchedAt: null });
-		expect(read.counts.sizeKib).toBeGreaterThan(0);
+		if (branches.outcome !== "read" || counts.outcome !== "read") throw new Error("The sections were not read");
+		expect(branches.branches.map(branch => branch.name).sort()).toEqual(["feat/x", "main", "spare"]);
+		expect(branches.branches.find(branch => branch.name === "main")?.sync).toEqual({ kind: "unpublished" });
+		expect(stashes).toEqual({ outcome: "read", stashes: [expect.objectContaining({ index: 0, message: "On main: try it" })] });
+		expect(counts.counts).toMatchObject({ localBranches: 3, remoteBranches: 0, tags: 1, fetchedAt: null });
+		expect(counts.counts.sizeKib).toBeGreaterThan(0);
 		// A fetch in a linked worktree writes its own FETCH_HEAD, which counts as the last fetch.
 		const own = git(linked, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD").trim();
 		await Bun.write(own, "");
-		const after = await createTrialSections({ findRepository }).read({ repository: primary, worktree: primary });
+		const after = await facts.counts({ repository: primary, worktree: primary });
 		expect(after.outcome === "read" && after.counts.fetchedAt).toBeGreaterThan(0);
 		rmSync(own);
+	});
+
+	// A shell script stands in for Git, so it does not run on Windows.
+	test.skipIf(process.platform === "win32")("each section runs only its own Git, and a Git that fails is its problem to show (issue 1215)", async () => {
+		const log = join(root, "asked.txt");
+		const spy = join(root, "git-spy");
+		await Bun.write(spy, `#!/bin/sh\necho "$*" >> '${log}'\nexec git "$@"\n`);
+		chmodSync(spy, 0o755);
+		const facts = createRepositoryFacts({ findRepository, git: spy });
+		const place = { repository: primary, worktree: linked };
+		const asked = async (read: Promise<{ outcome: string }>) => {
+			expect((await read).outcome).toBe("read");
+			const lines = (await Bun.file(log).text()).trim().split("\n");
+			rmSync(log);
+			return lines.map(line => /for-each-ref|stash list|count-objects|rev-parse/.exec(line)?.[0]).sort();
+		};
+		expect(await asked(facts.stashes(place))).toEqual(["stash list"]);
+		expect(await asked(facts.branches(place))).toEqual(["for-each-ref", "for-each-ref"]);
+		expect(await asked(facts.counts(place))).toEqual(["count-objects", "for-each-ref", "rev-parse"]);
+		const missing = createRepositoryFacts({ findRepository, git: join(root, "no-git") });
+		for (const read of [missing.branches(place), missing.stashes(place), missing.counts(place)]) expect((await read).outcome).toBe("failed");
 	});
 });

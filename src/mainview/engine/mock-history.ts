@@ -5,11 +5,11 @@ import {
 import type { Engine } from "../../shared/engine";
 import { isCommitHash, readDiffOutput } from "../../shared/file-changes";
 import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
-import type { Stash, TrialBranch, TrialSectionsResult } from "../../shared/trial-sections";
+import type { LocalBranch, RepositoryFactsRequest, Stash } from "../../shared/repository-facts";
 
 /**
- * The commit graph's history and the trial sections (issue 836), acted out
- * over pretend commits. Each repository gets a sample history made from its
+ * The commit graph's history and what Branches, Stashes, and Repository
+ * show (issue 836), acted out over pretend commits. Each repository gets a sample history made from its
  * worktrees unless a test gives one with `setHistory`: a long line of
  * commits on the default branch, a branch from it for each linked worktree,
  * a merged branch, a tag, and an incoming commit on the first worktree's
@@ -43,9 +43,13 @@ export interface MockHistoryControls {
 	setHistory(repository: string, history: MockHistory): void;
 	/** The history requests so far, oldest first. */
 	historyRequests(): CommitHistoryRequest[];
+	/** The reads of Branches, Stashes, and Repository so far, oldest first. */
+	factsRequests(): FactsRequest[];
 }
 
-export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readTrialSections">;
+type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts";
+
+export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | FactsRequest>;
 
 type Listed = { ok: true; worktree: Worktree } | { ok: false; outcome: "not-listed" | "failed"; message: string };
 
@@ -183,6 +187,7 @@ function patchOf(file: Pick<CommitFile, "kind" | "path">, subject: string): stri
 export function createMockHistory({ listed, repository, branches, now = Date.now }: MockHistoryDependencies): MockHistoryCapabilities & MockHistoryControls {
 	const histories = new Map<string, MockHistory>();
 	const asked: CommitHistoryRequest[] = [];
+	const factsAsked: FactsRequest[] = [];
 
 	const historyOf = (path: string): MockHistory => {
 		const known = histories.get(path);
@@ -192,6 +197,15 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 		histories.set(path, made);
 		return made;
 	};
+
+	/** Where a section's read acts, noted for `factsRequests`: the listed repository's history, worktrees, and branches. */
+	function facts(read: FactsRequest, request: RepositoryFactsRequest, consequence: string) {
+		factsAsked.push(read);
+		const found = listed(request.repository, request.worktree, consequence);
+		if (!found.ok) return { ok: false as const, refusal: { outcome: found.outcome, message: found.message } };
+		const place = repository(request.repository);
+		return { ok: true as const, history: historyOf(request.repository), worktrees: place?.worktrees ?? [], known: place ? branches(place) : [] };
+	}
 
 	/** The commit the worktree's HEAD is on: its branch's, or the default branch's tip for a detached one. */
 	const headOf = (history: MockHistory, worktree: Worktree): MockCommit | undefined =>
@@ -210,6 +224,7 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 			histories.set(path, structuredClone(history));
 		},
 		historyRequests: () => structuredClone(asked),
+		factsRequests: () => [...factsAsked],
 		async readCommitHistory(request) {
 			asked.push(structuredClone(request));
 			const problem = historyRequestProblem(request);
@@ -245,23 +260,25 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 			if (!commit || !file) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
 			return { outcome: "read", file: null, diff: readDiffOutput(commit.patches?.[file.path] ?? patchOf(file, commit.subject), false) };
 		},
-		async readTrialSections(request) {
-			const found = listed(request.repository, request.worktree, "The sections were not read.");
-			if (!found.ok) return { outcome: found.outcome, message: found.message } as TrialSectionsResult;
-			const listedRepository = repository(request.repository);
-			const history = historyOf(request.repository);
-			const known = listedRepository ? branches(listedRepository) : [];
-			const local = known.filter(branch => branch.kind === "local").map(branch => branch.selector);
-			const syncOf = (name: string) => listedRepository?.worktrees.find(worktree => worktree.branch === name)?.sync ?? null;
+		async readLocalBranches(request) {
+			const found = facts("readLocalBranches", request, "The branches were not read.");
+			if (!found.ok) return found.refusal;
+			const { history, worktrees, known } = found;
+			const syncOf = (name: string) => worktrees.find(worktree => worktree.branch === name)?.sync ?? null;
 			const tipAt = (name: string) => history.commits.find(commit => commit.branches?.includes(name))?.at ?? now();
-			const trial: TrialBranch[] = local.map(name => ({ name, sync: syncOf(name), at: tipAt(name) })).sort((one, other) => other.at - one.at);
-			const remoteBranches = known.filter(branch => branch.kind === "remote").length;
-			return {
-				outcome: "read",
-				branches: trial,
-				stashes: structuredClone(history.stashes ?? []),
-				counts: { localBranches: local.length, remoteBranches, tags: history.commits.reduce((sum, commit) => sum + (commit.tags?.length ?? 0), 0), sizeKib: 18_432, fetchedAt: now() - 6 * 60_000 },
-			};
+			const local: LocalBranch[] = known.filter(branch => branch.kind === "local").map(({ selector: name }) => ({ name, sync: syncOf(name), at: tipAt(name) }));
+			return { outcome: "read", branches: local.sort((one, other) => other.at - one.at) };
+		},
+		async readStashes(request) {
+			const found = facts("readStashes", request, "The stashes were not read.");
+			return found.ok ? { outcome: "read", stashes: structuredClone(found.history.stashes ?? []) } : found.refusal;
+		},
+		async readRepositoryCounts(request) {
+			const found = facts("readRepositoryCounts", request, "The repository's counts were not read.");
+			if (!found.ok) return found.refusal;
+			const count = (kind: BranchSuggestion["kind"]) => found.known.filter(branch => branch.kind === kind).length;
+			const tags = found.history.commits.reduce((sum, commit) => sum + (commit.tags?.length ?? 0), 0);
+			return { outcome: "read", counts: { localBranches: count("local"), remoteBranches: count("remote"), tags, sizeKib: 18_432, fetchedAt: now() - 6 * 60_000 } };
 		},
 	};
 }

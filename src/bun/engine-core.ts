@@ -40,7 +40,7 @@ import type { SessionLayout } from "./session-layout";
 import type { SidebarTagStore } from "./sidebar-tags";
 import type { TerminalRecordings } from "./terminal-recordings";
 import type { TerminalSessions } from "./terminals";
-import type { TrialSections } from "./trial-sections";
+import type { RepositoryFacts } from "./repository-facts";
 import type { WindowPick } from "./window-pick";
 import type { WorktreeCommands } from "./worktree-commands";
 import { editPlaceOf } from "./worktree-edits";
@@ -57,7 +57,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readTrialSections" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -112,7 +112,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	textSearch: Pick<WorktreeTextSearch, "search">;
 	fileOverlaps: Pick<FileOverlaps, "read">;
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
-	trialSections: TrialSections;
+	repositoryFacts: RepositoryFacts;
 	botOverviews: Pick<BotOverviews, "share" | "read">;
 	/** A bot's switch, as each side may press it (see ./bot-overviews.ts). */
 	botSwitch: {
@@ -224,7 +224,9 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		readCommitHistory: request => parts.commitHistory.read(request),
 		readCommitFiles: request => parts.commitHistory.files(request),
 		readCommitFileDiff: request => parts.commitHistory.fileDiff(request),
-		readTrialSections: request => parts.trialSections.read(request),
+		readLocalBranches: request => parts.repositoryFacts.branches(request),
+		readStashes: request => parts.repositoryFacts.stashes(request),
+		readRepositoryCounts: request => parts.repositoryFacts.counts(request),
 		listTerminals: async () => terminals.list(),
 		// A saved session opened again, by whoever asks, starts once, and the quit save hears what came of it (see ../shared/session-wakes.ts).
 		openTerminal: request => parts.wakes.open(request),

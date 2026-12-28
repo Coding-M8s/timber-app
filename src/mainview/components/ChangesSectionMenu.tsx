@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from "react";
-import { type ChangesSection, changesSectionEntries, changesSectionShown } from "../changes-sections-format";
+import type { ChangesSection } from "../../shared/changes-sections";
+import { changesSectionEntries, changesSectionShown } from "../changes-sections-format";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";

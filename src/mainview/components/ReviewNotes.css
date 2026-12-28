@@ -297,9 +297,9 @@
 }
 
 /*
- * In the footer the review gives way first (issue 757): its heading keeps
- * its line, and its body, the hint or the notes, scrolls in what is left,
- * so nothing of it runs out of the panel.
+ * In the footer the review is a row of the grid (ChangesList.css): its
+ * heading keeps its line, and its body, the hint or the notes, scrolls in
+ * what the row gets, so nothing of it runs out of the panel.
  */
 .changes-panel .side-panel-footer .review-panel {
 	flex: 0 1 auto;
@@ -308,6 +308,11 @@
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
+}
+
+/* With notes it keeps room for one and the buttons under them, however many sections are open. */
+.changes-panel .side-panel-footer .review-panel:has(> .review-body:not([hidden]) .review-item) {
+	min-height: 140px;
 }
 
 .changes-panel .side-panel-footer .review-head {

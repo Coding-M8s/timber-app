@@ -20,7 +20,7 @@ import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns"
 import type { SettingsHolder } from "./settings";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
 import { type CrewAsks, type CrewAsksDependencies, type CrewSession, createCrewAsks } from "./crew";
-import { type TrialSections, createTrialSections } from "./trial-sections";
+import { type RepositoryFacts, createRepositoryFacts } from "./repository-facts";
 import { type WorktreeTextSearch, createWorktreeTextSearch } from "./worktree-text-search";
 
 /*
@@ -90,7 +90,7 @@ export interface SessionParts {
 	terminals: TerminalSessions;
 	crew: CrewAsks;
 	commitHistory: CommitHistory;
-	trialSections: TrialSections;
+	repositoryFacts: RepositoryFacts;
 	textSearch: WorktreeTextSearch;
 	/** The files the workers of the Orchestration board both change (issue 1234). */
 	fileOverlaps: FileOverlaps;
@@ -132,7 +132,7 @@ export function createSessionParts({ repositories }: Pick<ListParts, "repositori
 		fileChanges: createFileChanges({ ...attemptBase && { attemptBase }, findRepository: find, writes }),
 		terminals: sessions,
 		commitHistory: createCommitHistory({ findRepository: find }),
-		trialSections: createTrialSections({ findRepository: find }),
+		repositoryFacts: createRepositoryFacts({ findRepository: find }),
 		textSearch: createWorktreeTextSearch({ findRepository: find }),
 		fileOverlaps: createFileOverlaps({ findRepository: find }),
 		phone: { commitHistory: createCommitHistory({ findRepository: find }), textSearch: createWorktreeTextSearch({ findRepository: find }) },
