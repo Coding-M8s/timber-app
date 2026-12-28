@@ -543,7 +543,9 @@ Timber) and runs `tests/desktop-restart.test.ts` and
 display in DISPLAY and the second is skipped. Linux only so far. The
 `desktop` CI job runs it on `ubuntu-24.04`, with WebKitGTK, the tray
 library, the XTEST library, and xvfb installed by apt, and `check` requires
-it.
+it. It and the `webkit` job install those through
+`.github/actions/apt-install`, which keeps the downloaded packages in the
+Actions cache, so a slow Ubuntu mirror matters only when a package changes.
 
 - **The sandbox.** `tests/support/desktop-app.ts` starts the build's
   launcher with HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME,
