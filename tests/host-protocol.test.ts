@@ -173,6 +173,13 @@ describe("what the host says", () => {
 		}
 	});
 
+	test("a handoff keeps the session it came from, and loses one that is not a session's id (issue 1475)", () => {
+		const frame = (header: Record<string, unknown>) => ({ header, body: new Uint8Array() });
+		const handoff = { repository: "/r", worktree: "/r-w", agent: true };
+		expect(parseHostMessage(frame({ type: "handoff", handoff: { ...handoff, session: "session-1" } }))).toEqual({ type: "handoff", handoff: { ...handoff, session: "session-1" } });
+		for (const session of ["", "../one", 7, null]) expect(parseHostMessage(frame({ type: "handoff", handoff: { ...handoff, session } }))).toEqual({ type: "handoff", handoff });
+	});
+
 	test("a hello of a version this app does not speak is read from its frozen part alone, as a count", () => {
 		const frame = (header: Record<string, unknown>) => ({ header, body: new Uint8Array() });
 		expect(parseHostMessage(frame({ type: "hello", version: PROTOCOL_VERSION + 1, sessions: [{ id }, { whatever: true }], novel: 1 }))).toEqual({ type: "foreign", version: PROTOCOL_VERSION + 1, count: 2 });

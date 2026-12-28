@@ -239,7 +239,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   the repository, the worktree, whether Timber wanted its agent, the setup
   it left to the app, and the `--workflow` it was given. The app opens the
   worktree's session as the New worktree dialog does: the named workflow's
-  own agent when that workflow sets one, else the default agent. Not an
+  own agent when that workflow sets one, else the default agent. It adds
+  which session the record came from, and when an agent runs there the view
+  stays where it is and the sessions start in the background. Not an
   agent's `resolve_handoff`, nor the handover code. src/shared/handoff.ts,
   src/bun/handoffs.ts, src/mainview/handoff-format.ts.
 - **Handover code.** The one-time code a phone paired in the browser gives the

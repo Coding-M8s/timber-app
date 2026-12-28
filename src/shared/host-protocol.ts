@@ -375,11 +375,14 @@ function readCarry(value: unknown): KeptCarry | null {
 }
 
 const isHandoff = (value: unknown): value is WorktreeHandoff => isObject(value) && isText(value.repository) && isText(value.worktree) && typeof value.agent === "boolean";
-/** A handoff as the host passed it on, without a `workflow` (issue 1106) that is not a name Timber would accept, as `parseHandoff` reads it. */
+/**
+ * A handoff as the host passed it on, without a `workflow` (issue 1106) that
+ * is not a name Timber would accept, as `parseHandoff` reads it, or a
+ * `session` (issue 1475) that is not a session's id.
+ */
 function readHandoff(value: WorktreeHandoff): WorktreeHandoff {
-	if (value.workflow === undefined || isWorkflowName(value.workflow)) return value;
-	const { workflow: _dropped, ...rest } = value;
-	return rest;
+	const { workflow, session, ...rest } = value;
+	return { ...rest, ...(isWorkflowName(workflow) ? { workflow } : {}), ...(isSessionId(session) ? { session } : {}) };
 }
 const isStatusLine = (value: unknown): value is StatusLine => isObject(value) && isText(value.agent) && isText(value.event);
 const isSignal = (value: unknown): value is string | null => isTextOrNull(value);

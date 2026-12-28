@@ -288,3 +288,104 @@ describe("timber new --workflow typed in an app terminal (issue 1106)", () => {
 		]);
 	});
 });
+
+describe("timber new from a session an agent runs in (issue 1475)", () => {
+	const made = (branch: string, agent?: string) => `An agent made ${branch} with timber new. It is in the sidebar.${agent === undefined ? "" : ` ${agent} starts in the new worktree in the background.`}`;
+	const toasts = (store: Awaited<ReturnType<typeof started>>["store"]) => store.getState().toasts.map(toast => toast.text);
+
+	/** `started`, with the worktree it is typed in selected, on another tab. `how` is where the agent runs: in a session of its own, or typed into the terminal. */
+	async function watching(how: "agent session" | "typed into a terminal" | "plain shell") {
+		const opened = await started();
+		const { engine, store, typedIn, typing } = opened;
+		store.select(typedIn.id);
+		let from = typing;
+		if (how === "agent session") {
+			await store.openTerminal({ repository: TIMBER, worktree: typedIn.path, cols: 80, rows: 24, agent: "Claude Code" });
+			await settle();
+			from = store.getState().terminals.find(session => session.kind === "agent")!;
+		}
+		if (how === "typed into a terminal") {
+			await engine.writeTerminal(typing.id, "claude\r");
+			await settle();
+			expect(store.getState().terminals[0]!.typed?.program).toBe("claude");
+		}
+		takeTerminalFocus(typedIn.id);
+		store.showTab("pull-request");
+		const shown = store.getState().shownSessions[typedIn.id];
+		/** Nothing the person looks at moved, and the new worktree's sessions are there, without the keyboard. */
+		const stayed = (path: string) => {
+			const state = store.getState();
+			const added = state.repositories.find(repository => repository.path === TIMBER)!.worktrees.find(worktree => worktree.path === path)!;
+			expect(selectedWorktree(state)!.worktree.id).toBe(typedIn.id);
+			expect(state.tab).toBe("pull-request");
+			expect(state.shownSessions[typedIn.id]).toBe(shown);
+			expect(takeTerminalFocus(added.id)).toBe(false);
+			return state.terminals.filter(session => session.worktree === added.id);
+		};
+		return { ...opened, from, stayed };
+	}
+
+	for (const how of ["agent session", "typed into a terminal"] as const) {
+		test(`from an agent's ${how}, stays put, starts the agent in the background, and names the worktree`, async () => {
+			const { engine, store, from, stayed } = await watching(how);
+			const handoff = engine.typeTimberNew(TIMBER, "feat/behind", true, { session: from.id })!;
+			await settle();
+			expect(stayed(handoff.worktree).map(session => [session.kind, session.name])).toEqual([["agent", "Claude Code"]]);
+			expect(toasts(store)).toEqual([made("feat/behind", "Claude Code")]);
+		});
+	}
+
+	test("with Timber's agent off, starts a shell in the background", async () => {
+		const { engine, store, from, stayed } = await watching("agent session");
+		const handoff = engine.typeTimberNew(TIMBER, "feat/behind-shell", false, { session: from.id })!;
+		await settle();
+		expect(stayed(handoff.worktree).map(session => session.kind)).toEqual(["terminal"]);
+		expect(toasts(store)).toEqual([made("feat/behind-shell")]);
+	});
+
+	test("with setup left to the app, runs setup and the agent in the background", async () => {
+		const { engine, store, from, stayed } = await watching("agent session");
+		const handoff = engine.typeTimberNew(TIMBER, "feat/behind-setup", true, { session: from.id, setup: { workflow: null } })!;
+		await settle();
+		expect(stayed(handoff.worktree).map(session => [kindOf(session), session.name])).toEqual([["ended setup", "Setup"], ["agent", "Claude Code"]]);
+		expect(toasts(store)).toEqual([made("feat/behind-setup", "Claude Code")]);
+	});
+
+	test("with no saved agent, starts a shell in the background and says why", async () => {
+		const { engine, store, from, stayed } = await watching("typed into a terminal");
+		await store.savePreferences({ agents: [] });
+		const handoff = engine.typeTimberNew(TIMBER, "feat/behind-none", true, { session: from.id })!;
+		await settle();
+		expect(stayed(handoff.worktree).map(session => session.kind)).toEqual(["terminal"]);
+		expect(toasts(store)).toEqual([made("feat/behind-none"), HANDOFF_NO_AGENT["none-saved"]]);
+	});
+
+	for (const [agent, name] of [[true, "Claude Code"], [false, "The terminal"]] as const) {
+		test(`says when ${agent ? "the agent" : "the shell"} did not start`, async () => {
+			const { engine, store, from, stayed } = await watching("agent session");
+			engine.openTerminal = async () => ({ outcome: "failed", message: "It could not start." });
+			const handoff = engine.typeTimberNew(TIMBER, "feat/behind-fails", agent, { session: from.id })!;
+			await settle();
+			expect(stayed(handoff.worktree)).toEqual([]);
+			expect(toasts(store)).toEqual([made("feat/behind-fails", agent ? name : undefined), `${name} did not start in feat/behind-fails. Open the worktree to see why.`]);
+		});
+	}
+
+	const shown = async (from: "plain shell" | "typed agent that quit" | "session the window does not know") => {
+		const { engine, store, typing } = await watching(from === "typed agent that quit" ? "typed into a terminal" : "plain shell");
+		if (from === "typed agent that quit") {
+			await engine.writeTerminal(typing.id, "exit\r");
+			await settle();
+			expect(store.getState().terminals[0]!.typed).toBeUndefined();
+		}
+		const handoff = engine.typeTimberNew(TIMBER, "feat/shown", true, { session: from === "session the window does not know" ? "gone" : typing.id })!;
+		await settle();
+		expect(selectedWorktree(store.getState())!.worktree.path).toBe(handoff.worktree);
+		expect(store.getState().tab).toBe("workspace");
+		expect(takeTerminalFocus(selectedWorktree(store.getState())!.worktree.id)).toBe(true);
+		expect(toasts(store)).toEqual([]);
+	};
+	for (const from of ["plain shell", "typed agent that quit", "session the window does not know"] as const) {
+		test(`from a ${from}, shows the new worktree`, () => shown(from));
+	}
+});

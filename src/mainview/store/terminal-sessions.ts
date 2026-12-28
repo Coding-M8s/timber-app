@@ -713,7 +713,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		} : null;
 		// One request at a time per worktree, so what follows is asked for once the setup session is there. Setup keeps running.
 		if (agent !== null) void startAgentWithSetup(request, worktreeLabel(worktree), agent, { open: openSetup, workflow }, started);
-		else void setupThenAgent({ openSetup, hold: null, start: async () => { if (sessions.shell === true) await openTerminalInTurn(request); } });
+		else void setupThenAgent({ openSetup, hold: null, start: async () => { if (sessions.shell === true) started(await openTerminalInTurn(request), "the terminal"); } });
 		return true;
 	}
 

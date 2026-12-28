@@ -89,7 +89,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type KeptSessionsPlan, type OpenTerminalRequest, type PasteResult, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, pasteProblem } from "../../shared/terminal";
+import { type KeptSessionsPlan, type OpenTerminalRequest, type PasteResult, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, agentRuns, pasteProblem } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -119,7 +119,7 @@ import { installStepOf } from "../app-update-format";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { describePickedEnded } from "../sidebar-picks";
 import { describeOpenedInEditor } from "../editor-format";
-import { describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
+import { type HandoffOpening, describeHandoffInBackground, describeHandoffNotListed, handoffSession, handoffSessions } from "../handoff-format";
 import { describeAdded, describeRemoved, folderName, worktreeLabel } from "../format";
 import type { SetupWait } from "../../shared/setup-wait";
 import { describeFetched, describeNothingFetched } from "../fetch-format";
@@ -153,6 +153,7 @@ import { createFileOverlapReads } from "./file-overlaps";
 import { type NewArenaOutcome, createArenaSessions } from "./arena-sessions";
 import type { PasteStart } from "./prompted-starts";
 import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
+import { backgroundAgentToast, sessionAgentLabel } from "../setup-format";
 import type { OrchestratorPlan } from "../../shared/orchestrator";
 import { choiceOf } from "../../shared/agent-model";
 import { ORCHESTRATOR_TEXT, type OrchestratorTarget } from "../orchestrator-format";
@@ -5018,6 +5019,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return engine.listWorkflows(handoff.repository).catch(() => null);
 	}
 
+	/** Start what a handoff opens, in front of the person, or, with `stay`, behind what they look at (issue 1475) with a toast that names it. */
+	function openHandedOff(repository: string, worktree: Worktree, opening: HandoffOpening, stay: boolean): void {
+		const reported = { id: worktree.id, path: worktree.path, branch: worktree.branch };
+		if (!stay) {
+			if (opening.kind === "shell") openTerminalIn(repository, worktree.path);
+			else startSessionsIn(repository, reported, opening.sessions);
+			return;
+		}
+		const sessions = opening.kind === "shell" ? { setup: false, agent: null, shell: true } : opening.sessions;
+		const made = describeHandoffInBackground(worktreeLabel(worktree));
+		showToast(sessions.agent === null ? made : backgroundAgentToast(made, sessionAgentLabel(sessions.agent)));
+		startSessionsIn(repository, reported, sessions, { stay });
+	}
+
 	/**
 	 * Open the session of a worktree that `timber new` in a terminal handed
 	 * over, as the New worktree dialog does: select it, show the Workspace
@@ -5030,8 +5045,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 * the dialog's does, then the agent or the shell.
 	 * Only a worktree in the list opens; otherwise a toast says how to open it.
 	 * The terminal it was typed in is left alone.
+	 *
+	 * From a session an agent runs in (issue 1475), nothing is selected and the
+	 * tab and the keyboard stay: the sessions start in the background, and a
+	 * toast names the worktree.
 	 */
 	async function takeHandoff(handoff: WorktreeHandoff): Promise<void> {
+		// Asked before the reads, since the agent may end while they run.
+		const stay = state.terminals.some(session => session.id === handoff.session && agentRuns(session));
 		// The agents are looked for again beside the read, so the default agent is the one there now, and a named workflow's agent is read beside both.
 		const listed = state.repositories.some(repository => repository.path === handoff.repository);
 		const [, , workflows] = await Promise.all([
@@ -5045,9 +5066,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return;
 		}
 		const session = handoffSession(handoff, state.preferences.agents, state.agentLocations, repositoryPick(state, handoff.repository), workflows);
-		const opening = handoffSessions(handoff, session);
-		if (opening.kind === "shell") openTerminalIn(handoff.repository, worktree.path);
-		else startSessionsIn(handoff.repository, { id: worktree.id, path: worktree.path, branch: worktree.branch }, opening.sessions);
+		openHandedOff(handoff.repository, worktree, handoffSessions(handoff, session), stay);
 		if (session.kind === "terminal" && session.toast !== null) showToast(session.toast, true);
 	}
 

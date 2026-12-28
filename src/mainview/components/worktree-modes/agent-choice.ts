@@ -10,7 +10,7 @@ import { worktreeSetupArguments } from "../../../shared/worktree-commands";
 import type { SessionAgent } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import type { SubmissionOutcome } from "../../store/submission";
-import { agentAfterSetupNote } from "../../setup-format";
+import { agentAfterSetupNote, backgroundAgentToast } from "../../setup-format";
 import type { WorkflowOptions } from "./workflow-choice";
 
 /**
@@ -378,16 +378,6 @@ export function followUps(agent: Pick<StartingAgent, "label" | "command" | "prom
 		if (agent.prompt !== undefined) lines.push({ note: `Then sends the ${workflow === null ? "" : `${workflow} `}workflow's prompt to ${agent.label} once it is ready, with Enter:`, command: agent.prompt });
 	}
 	return lines;
-}
-
-/**
- * A toast with the agent that starts in the background after it: a sentence
- * of its own, whether the toast ends with a period or not. It does not say
- * when: an agent that waits for setup says so in a toast of its own.
- */
-export function backgroundAgentToast(toast: string, agent: string): string {
-	const name = `${agent.charAt(0).toUpperCase()}${agent.slice(1)}`;
-	return `${toast}${toast.endsWith(".") ? "" : "."} ${name} starts in the new worktree in the background.`;
 }
 
 /**

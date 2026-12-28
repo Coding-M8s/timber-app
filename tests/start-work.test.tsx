@@ -4,7 +4,7 @@ import { App } from "../src/mainview/App";
 import { WorktreeDialogFrame } from "../src/mainview/components/NewWorktreeDialog";
 import { startWorkMode } from "../src/mainview/components/StartWorkDialog";
 import { issueMentionHint } from "../src/mainview/pull-request-create-format";
-import { backgroundAgentToast } from "../src/mainview/components/worktree-modes/agent-choice";
+import { backgroundAgentToast } from "../src/mainview/setup-format";
 import { createWorktreeDialogController } from "../src/mainview/components/worktree-modes/dialog-controller";
 import { createStartWorkModel } from "../src/mainview/components/worktree-modes/start-work-model";
 import { createMockEngine } from "../src/mainview/engine/mock";

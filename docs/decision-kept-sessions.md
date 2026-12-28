@@ -316,7 +316,9 @@ made for each run and removed at quit (`src/bun/handoffs.ts`, passed as
 session gets a folder of the host's instead: made by the host with `mkdtemp`
 and mode 0700 inside the host's own folder (`src/bun/host-paths.ts`, which is
 private to the person and refused when others can open it),
-named in the host's hello, and removed when the host ends. Never a fixed
+named in the host's hello, and removed when the host ends. Each session
+gets a folder of its own in it, made by the host as it starts the program,
+so a record says which session it came from (issue 1475). Never a fixed
 name another user could make first. The host watches its own folder, always,
 and queues the records it finds for the next attach; the app gets them in
 the hello, outside the burst limit (`BURST_LIMIT` in `src/bun/handoffs.ts`),
