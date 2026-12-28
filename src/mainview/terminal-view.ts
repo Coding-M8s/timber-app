@@ -24,6 +24,7 @@ import { SCROLLBACK_LIMIT } from "../shared/terminal";
 import { createPaneSizes, drawsWholeScreen, redrawsAfter } from "../shared/terminal-redraw";
 import { isMac } from "./platform";
 import { type TerminalFind, type TerminalFindOptions, createTerminalFind } from "./terminal-find";
+import { createWordSelect } from "./terminal-word-select";
 import { requestTerminalFind, takesTerminalFindKey } from "./terminal-find-format";
 import { type TerminalPress, forcesSelection, pressMadeSelection, terminalCopies, textToCopy } from "./copy-on-select";
 import { WEBGL_CONTEXT_BUDGET, createWebglLender } from "./webgl-lender";
@@ -251,6 +252,8 @@ function createView(store: AppStore, id: string): TerminalView {
 	// The pane's own size, as the window asks it of the session (`fit`).
 	let own = { cols: terminal.cols, rows: terminal.rows };
 	const thisSession = () => store.getState().terminals.find(session => session.id === id);
+	// On macOS, Option+Shift+Left and Right select by word when the tiling keys left the chord alone (issue 1379).
+	const selectWord = createWordSelect();
 	terminal.attachCustomKeyEventHandler(event => {
 		const appKeys = [
 			() => tilingKeyHook.current?.(event),
@@ -259,6 +262,11 @@ function createView(store: AppStore, id: string): TerminalView {
 			() => handleSessionKey(store, id, event, mac),
 			() => handleFindKey(store, id, terminal, event, mac),
 			() => handleNewLineKey(terminal, event),
+			() => {
+				if (!selectWord(terminal, event, mac)) return false;
+				event.preventDefault();
+				return true;
+			},
 		];
 		const took = appKeys.some(takes => takes()) || handleClipboardKey(store, terminal, event, mac);
 		return !took;

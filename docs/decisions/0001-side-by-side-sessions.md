@@ -79,7 +79,7 @@ and resize only inside it, never into the sidebar or other tabs.
 | Ctrl+Shift+D / Cmd+D | New terminal in a new pane to the right |
 | Alt+Shift+D / Cmd+Shift+D | New terminal in a new pane below |
 | Ctrl+Shift+W | Merge this pane's tabs into the pane beside it (ends nothing) |
-| Alt+Shift+Arrow / Option+Shift+Arrow | Focus the pane that way |
+| Alt+Shift+Arrow / Option+Shift+Arrow | Focus the pane that way, when there is one. With no pane that way the key is left alone, so on macOS Option+Shift+Left and Right select a word in the terminal |
 | Ctrl+Alt+Shift+Arrow / Ctrl+Option+Shift+Arrow | Swap this pane with the one that way |
 | Alt+Shift+= and Alt+Shift+- / Option+Shift+= and Option+Shift+- | Grow or shrink the pane |
 | Alt+Shift+0 / Option+Shift+0 | Make every split equal |

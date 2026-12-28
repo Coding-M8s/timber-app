@@ -16,7 +16,7 @@ export function tilingKeys(mac: boolean): TilingKey[] {
 		{ keys: mac ? "Cmd+D" : "Ctrl+Shift+D", words: "New terminal in a new pane to the right" },
 		{ keys: mac ? "Cmd+Shift+D" : "Alt+Shift+D", words: "New terminal in a new pane below" },
 		{ keys: "Ctrl+Shift+W", words: "Merge this pane's tabs into the pane beside it (ends nothing)" },
-		{ keys: `${alt}+Shift+Arrow`, words: "Focus the pane that way" },
+		{ keys: `${alt}+Shift+Arrow`, words: mac ? "Focus the pane that way, when there is one. With no pane that way, Option+Shift+Left and Right select a word in the terminal" : "Focus the pane that way, when there is one" },
 		{ keys: `Ctrl+${alt}+Shift+Arrow`, words: "Swap this pane with the one that way" },
 		{ keys: `${alt}+Shift+= and ${alt}+Shift+-`, words: "Grow or shrink the pane" },
 		{ keys: `${alt}+Shift+0`, words: "Make every split equal" },
