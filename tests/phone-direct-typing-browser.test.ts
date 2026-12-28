@@ -434,15 +434,16 @@ describe.skipIf(browserPath === null)("typing straight into the terminal (issue 
 		expect(await phone!.evaluate(`document.body.textContent.includes("Type straight into the terminal")`)).toBe(false);
 	});
 
-	test("opening the attach sheet ends listening, so the words are typed before the picture and one Return sends both", async () => {
-		await openSession(startBridge().link, agentId, `localStorage.setItem("timber-phone-dictation", JSON.stringify({ whenQuiet: "send", quietSeconds: 0.5 }));`);
+	test("the paperclip ends listening, so the words are typed before the picture and one Return sends both", async () => {
+		// The paperclip opens the phone's picker itself (issue 1494), which headless Chrome is kept from doing.
+		await openSession(startBridge().link, agentId, `localStorage.setItem("timber-phone-dictation", JSON.stringify({ whenQuiet: "send", quietSeconds: 0.5 }));
+			document.addEventListener("click", event => { if (event.target.type === "file") event.preventDefault(); }, true);`);
 		await phone!.tap(".mic");
 		await phone!.evaluate(`window.say("what is this")`);
 		await phone!.tap(".attach");
 		await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "false"`, "listening ended");
 		await wrote(0, "\x1b[200~what is this\x1b[201~");
 		await pick("shot.png");
-		await phone!.tap("[data-sheet=attach] [data-action=cancel]");
 		await phone!.until(`document.querySelectorAll("[data-attachment]").length === 0`, "the picture went in");
 		await phone!.tap("[data-key=enter]");
 		for (let round = 0; round < 300 && !typed[0]!.includes("\r"); round += 1) await Bun.sleep(20);

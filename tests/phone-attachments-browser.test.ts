@@ -20,6 +20,7 @@ import { phonePageFolder } from "./support/phone-page-build";
  * Issue 866 end to end: the phone page as it ships, served by the real bridge on 127.0.0.1, over the real store of
  * attached files in a temporary folder and the main process's own terminal sessions with a stand-in pseudo terminal
  * that records what is typed. Files are put in the page's own inputs, since headless Chrome has no file picker.
+ * The page says it is an iPhone's, so the paperclip opens an input itself; the tests of the sheet say Android.
  */
 
 setDefaultTimeout(60_000);
@@ -128,8 +129,22 @@ function startBridge(options: { port?: number; pairing?: PhonePairing } = {}) {
 const onScreen = (name: string) => phone!.until(`document.querySelector("[data-screen=${name}]")`, `the ${name} screen showed`);
 const keysOn = () => phone!.until(`document.querySelector("[data-key=enter]:not(:disabled)")`, "the keys turned on");
 
+/** Notes which file input a click reached, in `window.openedPickers`, and keeps the phone's picker from opening. */
+const NOTE_PICKERS = `window.openedPickers = [];
+	document.addEventListener("click", event => {
+		const input = event.target;
+		if (!(input instanceof HTMLInputElement) || input.type !== "file") return;
+		event.preventDefault();
+		window.openedPickers.push(input.dataset.attachInput);
+	}, true);`;
+/** The same phone as an Android one. */
+const ANDROID = `Object.defineProperty(Navigator.prototype, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36" });`;
+
+const openedPickers = () => phone!.evaluate<string[]>(`window.openedPickers`);
+const inputKinds = () => phone!.evaluate<[string, string, string | null, boolean][]>(`[...document.querySelectorAll("[data-attach-input]")].map(input => [input.dataset.attachInput, input.accept, input.getAttribute("capture"), input.multiple])`);
+
 async function openAgent(link: string, before = ""): Promise<void> {
-	phone = await openPhonePage(link, { before });
+	phone = await openPhonePage(link, { before: NOTE_PICKERS + before });
 	await onScreen("confirm");
 	await phone.tap(".button-main");
 	await onScreen("workspace");
@@ -177,15 +192,39 @@ async function waitFor(check: () => boolean, what: string): Promise<void> {
 }
 
 describe.skipIf(browserPath === null)("attaching files on the phone", () => {
-	test("every file goes into the prompt as it is ready, saved whole outside the worktree, and one Enter sends the text and the files", async () => {
+	test("on an iPhone the paperclip opens the input for any file itself, with no sheet, and a Return waits while its menu is open (issue 1494)", async () => {
 		await openAgent(startBridge().link);
-		// The sheet offers the three ways, and the row fits a 390px phone.
+		await phone!.tap(".attach");
+		expect(await openedPickers()).toEqual(["files"]);
+		// No `accept`, so Apple's menu offers any file, and no `capture`, so it does not go straight to the camera.
+		expect((await inputKinds()).find(([name]) => name === "files")).toEqual(["files", "", null, true]);
+		expect(await phone!.evaluate(`document.querySelector("[data-sheet=attach]")`)).toBeNull();
+		await phone!.tap("[data-key=enter]");
+		await phone!.until(`document.querySelector("[data-direct=note]")?.textContent === ${JSON.stringify(RETURN_WAITS)}`, "the Return waited");
+		expect(typed).toEqual([]);
+		// Closed with nothing chosen.
+		await phone!.evaluate(`document.querySelector('[data-attach-input="files"]').dispatchEvent(new Event("cancel"))`);
+		await waitFor(() => typed.length === 1, "the Return went");
+		expect(typed).toEqual(["\r"]);
+	});
+
+	test("on an Android phone the paperclip opens the sheet, and each choice opens its own input", async () => {
+		await openAgent(startBridge().link, ANDROID);
 		await phone!.tap(".attach");
 		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-attach-choice]")].map(button => button.textContent)`)).toEqual(["Take photo", "Photo library", "Files"]);
-		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-attach-input]")].map(input => [input.accept, input.getAttribute("capture"), input.multiple])`))
-			.toEqual([["image/*", "environment", false], ["image/*", null, true], ["", null, true]]);
+		expect(await inputKinds()).toEqual([["camera", "image/*", "environment", false], ["library", "image/*", null, true], ["files", "", null, true]]);
+		expect(await openedPickers()).toEqual([]);
 		await phone!.tap(`[data-sheet="attach"] [data-action="cancel"]`);
+		for (const name of ["camera", "library", "files"]) {
+			await phone!.tap(".attach");
+			await phone!.tap(`[data-attach-choice="${name}"]`);
+		}
+		expect(await openedPickers()).toEqual(["camera", "library", "files"]);
+		expect(await phone!.evaluate(`document.querySelector("[data-sheet=attach]")`)).toBeNull();
+	});
 
+	test("every file goes into the prompt as it is ready, saved whole outside the worktree, and one Enter sends the text and the files", async () => {
+		await openAgent(startBridge().link);
 		// Held by the first part, so both files are in the tray together.
 		let failing = true;
 		partHeld = () => {
@@ -357,7 +396,8 @@ describe.skipIf(browserPath === null)("attaching files on the phone", () => {
 	});
 
 	test("turned sideways, the files stay on a line over the keys, clear of the notch, and the terminal keeps room with the keyboard up", async () => {
-		await openAgent(startBridge().link);
+		// As Android, whose sheet is measured too.
+		await openAgent(startBridge().link, ANDROID);
 		// Every file fails, so all of them stay in the tray with Retry and Remove.
 		partHeld = () => {
 			throw new Error("Held by the test.");
