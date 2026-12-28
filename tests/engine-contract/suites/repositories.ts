@@ -92,6 +92,11 @@ export function repositorySuite(engineName: string, factory: EngineFactory): voi
 			});
 		});
 
+		test("readAlign fails, and reads nothing else, for a branch with no upstream on a remote or a repository not in the list", async () => {
+			expect(await readOnly(() => engine().readAlign({ repository: scene().primary, worktree: scene().linked }))).toEqual({ outcome: "failed", message: `The branch of ${scene().linked} has no upstream on a remote.` });
+			expect(await readOnly(() => engine().readAlign({ repository: scene().unlisted, worktree: scene().linked }))).toMatchObject({ outcome: "failed" });
+		});
+
 		test("readChopOptions answers chops in use, with nothing arranged and one new agent or the reason there is none", async () => {
 			const options = await readOnly(() => engine().readChopOptions(scene().primary));
 			expect(chopOptionsPart(options)).toEqual({ use: true, arrangement: { favorites: [], rest: [] }, newAgent: true });

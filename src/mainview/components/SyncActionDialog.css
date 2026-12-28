@@ -1,0 +1,15 @@
+/* The commits Align keeps on a backup branch: a list that scrolls by itself, so the commands stay in view. */
+.align-commits {
+	position: relative;
+	max-height: 132px;
+	margin: 0;
+	padding: 6px 10px;
+	overflow-y: auto;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg-pane);
+	list-style: none;
+	font-size: 12px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}

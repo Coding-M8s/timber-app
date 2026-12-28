@@ -234,7 +234,7 @@ describe.skipIf(windows)("Start from any ref, and Sync base, against real reposi
 		await refs.sync(offer.request);
 		commitOnSide();
 		const undone = await refs.undo({ repository: mine, branch: "side", commit: head(theirs, "side"), backup: offer.request.backup!, backupCommit: own, checkout: null });
-		expect(undone).toEqual({ outcome: "refused", message: "side moved since Sync base. Nothing was changed." });
+		expect(undone).toEqual({ outcome: "refused", message: "side moved since then. Nothing was changed." });
 		expect(head(mine, `refs/heads/${offer.request.backup}`)).toBe(own);
 	});
 

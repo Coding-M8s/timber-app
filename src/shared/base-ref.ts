@@ -1,3 +1,4 @@
+import { deleteBackupArguments, makeBackupArguments, moveCheckoutArguments } from "./backup-branch";
 import { describeCommandLine } from "./command-line";
 import { isCommitHash } from "./file-changes";
 import type { FetchFailure } from "./git-fetch";
@@ -198,22 +199,6 @@ export function whyNoSync(read: Extract<BaseRead, { kind: "local" }>): string | 
 }
 
 /**
- * The name of the backup branch of a base's own commits, made before Sync base
- * moves it: `backup/<branch>-<YYYYMMDD-HHMMSS>`, in local time.
- */
-export function backupBranchName(branch: string, at: Date): string {
-	const two = (value: number) => String(value).padStart(2, "0");
-	const day = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}`;
-	const time = `${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
-	return `backup/${branch}-${day}-${time}`;
-}
-
-/** Whether a name is one `backupBranchName` makes for this branch. Only such a branch is made, or deleted by Undo. */
-export function isBackupBranchOf(name: string, branch: string): boolean {
-	return name.startsWith(`backup/${branch}-`) && /^\d{8}-\d{6}$/.test(name.slice(`backup/${branch}-`.length));
-}
-
-/**
  * Ask to bring a local base up to its upstream. Everything here is what the
  * shown commands named: the main process reads the branch again and refuses
  * when it moved, or when its checkout or its upstream changed.
@@ -242,9 +227,9 @@ export interface SyncBaseRequest {
 export function syncBaseSteps(request: Omit<SyncBaseRequest, "commit">): BaseStep[] {
 	const { repository, branch, remote, upstreamRef, checkout, backup } = request;
 	const fetch: BaseStep = { args: ["fetch", remote], folder: repository, network: true };
-	const keep: BaseStep[] = backup === null ? [] : [{ args: ["branch", "--no-track", backup, `refs/heads/${branch}`], folder: repository, network: false }];
+	const keep: BaseStep[] = backup === null ? [] : [{ args: makeBackupArguments(backup, branch), folder: repository, network: false }];
 	const move: BaseStep = checkout !== null
-		? { args: backup === null ? ["merge", "--ff-only", "--no-autostash", upstreamRef] : ["reset", "--keep", upstreamRef], folder: checkout, network: false }
+		? { args: backup === null ? ["merge", "--ff-only", "--no-autostash", upstreamRef] : moveCheckoutArguments(upstreamRef), folder: checkout, network: false }
 		: { args: backup === null ? ["fetch", ".", `${upstreamRef}:refs/heads/${branch}`] : ["branch", "--force", branch, upstreamRef], folder: repository, network: false };
 	return [fetch, ...keep, move];
 }
@@ -274,9 +259,9 @@ export interface UndoSyncBaseRequest {
 export function undoSyncBaseSteps(request: UndoSyncBaseRequest): BaseStep[] {
 	const { repository, branch, backup, backupCommit, checkout } = request;
 	const move: BaseStep = checkout !== null
-		? { args: ["reset", "--keep", backupCommit], folder: checkout, network: false }
+		? { args: moveCheckoutArguments(backupCommit), folder: checkout, network: false }
 		: { args: ["branch", "--force", branch, backupCommit], folder: repository, network: false };
-	return [move, { args: ["update-ref", "-d", `refs/heads/${backup}`, backupCommit], folder: repository, network: false }];
+	return [move, { args: deleteBackupArguments(backup, backupCommit), folder: repository, network: false }];
 }
 
 export type UndoSyncBaseResult = { outcome: "undone"; branch: string } | Exclude<SyncBaseResult, { outcome: "synced" }>;

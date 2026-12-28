@@ -2927,7 +2927,7 @@ the remote's configured refspecs and may also fetch tags and write
 
 A sync action brings a worktree's branch and its upstream together from the
 worktree's row: Pull for a branch that is behind, Push for one that is
-ahead. Each is one entry in each table below, with its runner, on one
+ahead, Align for one whose upstream was rewritten. Each is one entry in each table below, with its runner, on one
 engine call, one dialog, and one kind of row control.
 
 - **The table (`src/shared/sync-actions.ts`).** Pure. `SYNC_ACTIONS` gives,
@@ -3006,11 +3006,47 @@ engine call, one dialog, and one kind of row control.
   Timber's diagnostic, which says what to do, such as signing in outside
   the app. A missing or unreadable record is a failure whose effect is
   unknown.
-- **When it is offered.** Pull is offered for a branch that is behind and not
+- **Align (`src/bun/align.ts`, issue 1458).** Plain Git, as Pull and Sync
+  base are: Timber has no command for it. `Engine.readAlign` reads what the
+  dialog shows: the branch's commit, the commits that were never on the
+  upstream, and whether files Git tracks have uncommitted changes. The
+  request's target (`AlignTarget`) names the branch, that commit, and the
+  backup branch or null. In the repository's turn, the run refuses with
+  uncommitted changes, or when the branch is not at that commit, then:
+  1. `git fetch <remote>`, as Pull's. Unlike Pull, a fetch that fails ends
+     it: nothing moves, and the failure has Git's words.
+  2. The branch and its own commits are read again. Commits to keep that the
+     shown commands do not name a backup for end it. Then `git branch
+     --no-track <backup> refs/heads/<branch>`, when a backup is named.
+  3. `git reset --keep <upstream ref>` in the worktree, which refuses to
+     lose a change. One that fails deletes the backup again, only while the
+     branch is still where it was.
+  The result's `aligned` names the backup, and Undo is Sync base's
+  (`undoSyncBase`). The names and arguments both share are in
+  `src/shared/backup-branch.ts`. As with every checkout, Git may replace a
+  file it ignores when the upstream has one of that name.
+- **Who rewrote it (`src/bun/upstream-history.ts`).** For each listed branch
+  with commits its upstream does not have, the list reads the reflogs of
+  both (`git log --walk-reflogs`, at most 500 entries, and the first entry's
+  old commit, which is all a clone leaves of the commit it started at) into
+  `rewrittenBy` on `SyncState`. "them": the upstream was at the branch's
+  commit once. "you": the branch was at the upstream's commit once, and then
+  moved to a commit it had not been at before, so a branch that Undo put back
+  is not taken for one you rebased. Both, or neither, is absent: nothing is
+  suggested. A branch that is only ahead can only be "them", when its
+  upstream dropped commits. It does not read the force-pushed mark, which
+  goes once seen. The commits of a branch's own are those reachable from
+  nothing the upstream is at or was at, so a missing reflog only makes more
+  of them count, and be kept.
+- **When it is offered.** `applicableSyncActions` lists Align for a diverged
+  branch, whoever rewrote it, and the row keeps it only when `suggestsAlign`
+  says "them". A phone is offered, and may ask for, only
+  `PHONE_SYNC_ACTIONS`. Pull is offered for a branch that is behind and not
   ahead, Push for one that is ahead and not behind, each only when the
   upstream is a remote-tracking branch that was not marked force-pushed.
   Push is offered too for a branch never published that has commits no
-  remote has (`isPublishable`). Neither for a diverged, force-pushed, or
+  remote has (`isPublishable`), and not for one whose upstream dropped commits
+  (`rewrittenBy` "them"). Neither for a diverged, force-pushed, or
   gone branch, an unpublished one with no commits of its own, or a detached
   HEAD, nor while Timber removes the worktree. The one exception is the
   Pull that takes Rebase's place on a primary checkout whose base is its
@@ -3097,7 +3133,7 @@ reads the text first, to say what it names, and gives Timber an exact name.
   worktree.
 - **The engine.** `readBase`, `fetchBaseBranch`, `syncBase`, and
   `undoSyncBase` are in the built handler set (`createEngineCore`), window
-  only. The repositories contract suite runs `readBase` and the refusals of
+  only, as `readAlign` is. The repositories contract suite runs `readBase` and the refusals of
   the other three on both engines; the contract scene has no remote, so
   their runs are tested on real repositories with a bare remote in
   tests/base-refs.test.ts. A move that fails after the backup was made
@@ -3270,7 +3306,10 @@ on. For Pull: `"pulled"` (the start), `"fetch-failed"`, `"diverged"`, or
 the ending. For Push: `"pushed"` (the start), `"push-up-to-date"`,
 `"remote-moved"`, `"offline"`, or `"sign-in"`, with Timber's wording; a
 branch that is behind is refused as moved on whatever the ending.
-`"failed"` decides both. In `/work/timber`, `main` offers Pull and
+For Align: `"aligned"` (the start), `"fetch-failed"`, or `"local-changes"`.
+An ending that several have, such as `"failed"`, decides each of them.
+`timberMock.rewriteUpstream(path, branch, by)` acts out a diverged branch
+that `"them"`, `"you"`, or nobody known (`null`) rewrote. In `/work/timber`, `main` offers Pull and
 `feat/github-issue-lookup` offers Push.
 `timberMock.endPullRequestResults(ending)` chooses how `timber pr` ends from
 then on: `"created"` (the start), `"created-reviewer-failed"` (the first

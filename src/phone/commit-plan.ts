@@ -6,7 +6,7 @@ import type { Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { fitsOneMessage } from "../shared/phone/protocol";
 import { confirmsPull, type PullConfirmSetting } from "../shared/pull-confirm-setting";
-import { type SyncActionKind, type SyncActionRequest, type SyncActionResult, SYNC_ACTION_KINDS, actionTargetOf, describeSyncStep, isPublishable, syncActionApplies, syncActionSteps } from "../shared/sync-actions";
+import { type PhoneSyncAction, type SyncActionRequest, type SyncActionResult, PHONE_SYNC_ACTIONS, actionTargetOf, describeSyncStep, isPublishable, syncActionApplies, syncActionSteps } from "../shared/sync-actions";
 import { AREA_TITLES, fileKey, groupFileChanges } from "../mainview/changes-format";
 import { worktreeLabel } from "../mainview/format";
 import { describeSyncRefusalNote, presentPublishResult, presentSyncResult } from "../mainview/sync-action-format";
@@ -159,13 +159,13 @@ export function committedNote(message: string): string {
 
 /** A Pull or Push button under Commit. Push reads Publish on a branch never published, since it runs `timber publish` then. */
 export interface SyncButton {
-	action: SyncActionKind;
+	action: PhoneSyncAction;
 	label: string;
 }
 
 /** The buttons the branch's sync state offers, Pull then Push, each only when `syncActionApplies`. */
 export function syncButtons(worktree: Worktree): SyncButton[] {
-	return SYNC_ACTION_KINDS
+	return PHONE_SYNC_ACTIONS
 		.filter(action => syncActionApplies(action, worktree.sync))
 		.map(action => ({ action, label: action === "pull" ? "Pull" : isPublishable(worktree.sync) ? "Publish" : "Push" }));
 }
@@ -178,7 +178,7 @@ export interface SyncSheet {
 }
 
 /** The sheet for an action, or null when the branch names nothing to sync with. */
-export function syncSheet(action: SyncActionKind, repository: string, worktree: Worktree, label: string): SyncSheet | null {
+export function syncSheet(action: PhoneSyncAction, repository: string, worktree: Worktree, label: string): SyncSheet | null {
 	const target = actionTargetOf(action, worktree.sync);
 	if (target === null) return null;
 	return {
@@ -189,7 +189,7 @@ export function syncSheet(action: SyncActionKind, repository: string, worktree: 
 }
 
 /** Whether a Pull opens its sheet first, by the desktop's Pull setting. Push always does: it runs a Timber command. */
-export const asksFirst = (action: SyncActionKind, setting: PullConfirmSetting, repository: string) => action === "push" || confirmsPull(setting, repository);
+export const asksFirst = (action: PhoneSyncAction, setting: PullConfirmSetting, repository: string) => action === "push" || confirmsPull(setting, repository);
 
 /** How an action ended, in words: `done` in `untracked`, `refused` with its own note, `failed` with Git's or Timber's text in `error`. */
 export interface SyncOutcome {

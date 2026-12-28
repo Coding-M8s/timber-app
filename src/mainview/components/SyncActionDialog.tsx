@@ -7,10 +7,10 @@ import { useAppState, useStore, useSubmission } from "../store/react";
 import type { AppState, DialogRequest } from "../store/state";
 import type { AppStore } from "../store/store";
 import type { Submission, SubmissionOutcome, SubmissionState } from "../store/submission";
-import { SYNC_ACTION_WORDS, actionTargetOfWorktree, describeSyncIntro, presentPublishResult, presentSyncResult } from "../sync-action-format";
+import { SYNC_ACTION_WORDS, actionTargetOfWorktree, describeOwnCommits, describeSyncIntro, presentPublishResult, presentSyncResult } from "../sync-action-format";
 import { OperationDialog } from "./OperationDialog";
 import {
-	type SyncDialogLook, describeSyncDialog, findListedWorktree, syncDialogOffersRebase, syncDialogSubmission, trackedUpstream,
+	type Alignment, type SyncDialogLook, alignBlocker, alignmentOf, describeSyncDialog, findListedWorktree, syncDialogOffersRebase, syncDialogSubmission, targetOf, trackedUpstream, undoOfAlign, withUndo,
 } from "./sync-action-dialog-parts";
 import { focusWorktreeRow } from "../sidebar-focus";
 
@@ -25,6 +25,8 @@ export interface SyncActionDialogViewProps {
 	/** False for a primary checkout whose base is its own upstream, where Pull is offered in place of Rebase: a refusal then does not point to Rebase. */
 	rebaseOffered?: boolean;
 	submission: SubmissionState;
+	/** For Align: what was read of the branch, or that it is being read. */
+	alignment?: Alignment | null;
 	/**
 	 * The "Don't ask before pulling" box, for a Pull dialog opened to ask
 	 * first. Ticked when Pull is submitted, it turns on the repository's
@@ -38,12 +40,12 @@ export interface SyncActionDialogViewProps {
 /**
  * What a sync action's dialog shows for a given state. It holds no state of
  * its own. It shows every command before it runs, worded from the same
- * table the main process runs them from: Git's for Pull, Timber's for Push.
+ * table the main process runs them from: Git's for Pull and Align, Timber's for Push.
  */
-export function SyncActionDialogView({ action, worktree, path, result, rebaseOffered = true, submission, skipChoice, onSubmit, onClose }: SyncActionDialogViewProps) {
+export function SyncActionDialogView({ action, worktree, path, result, rebaseOffered = true, submission, alignment = null, skipChoice, onSubmit, onClose }: SyncActionDialogViewProps) {
 	const words = SYNC_ACTION_WORDS[action];
 	const skipHintId = useId();
-	const look = describeSyncDialog({ action, worktree, path, result, rebaseOffered });
+	const look = describeSyncDialog({ action, worktree, path, result, rebaseOffered, alignment });
 	return (
 		<OperationDialog
 			kind="sync-action"
@@ -60,21 +62,42 @@ export function SyncActionDialogView({ action, worktree, path, result, rebaseOff
 			onSubmit={onSubmit}
 			onClose={onClose}
 		>
-			{syncDialogLead(action, worktree, look)}
+			{syncDialogLead(action, worktree, look, alignment)}
 			{skipChoice && look.canSubmit && skipBox(skipChoice, skipHintId)}
 		</OperationDialog>
 	);
 }
 
 /** What the dialog says above its box: that the worktree left the list, that it lost its upstream, or the action's intro. */
-function syncDialogLead(action: SyncActionKind, worktree: Worktree | null, { target, ran }: SyncDialogLook) {
+function syncDialogLead(action: SyncActionKind, worktree: Worktree | null, { target, ran }: SyncDialogLook, alignment: Alignment | null) {
 	if (worktree === null) {
 		return <p className="dialog-note">{ran ? "This worktree left the list." : "This worktree left the list while the dialog was open. Nothing was run."}</p>;
 	}
+	if (alignment !== null && actionTargetOfWorktree(action, worktree) !== null) return alignLead(worktree, alignment);
 	if (target === null) {
 		return <p className="dialog-note">The branch of {worktreeLabel(worktree)} has no upstream on a remote now, so there is nothing to {SYNC_ACTION_WORDS[action].label.toLowerCase()}.{ran ? "" : " Nothing was run."}</p>;
 	}
 	return describeSyncIntro(action, worktree).map(line => <p key={line} className="dialog-note">{line}</p>);
+}
+
+/** Align's intro, what stops it, and the commits it keeps. */
+function alignLead(worktree: Worktree, alignment: Alignment) {
+	const blocker = alignBlocker(alignment);
+	const name = worktreeLabel(worktree);
+	const own = alignment.state === "read" ? describeOwnCommits(alignment.read.own, name, trackedUpstream(worktree) ?? "its upstream", alignment.target.backup) : null;
+	return (
+		<>
+			{describeSyncIntro("align", worktree).map(line => <p key={line} className="dialog-note">{line}</p>)}
+			{blocker !== null && <p className="field-error" role="alert">{blocker}</p>}
+			<p className="dialog-note" role="status">{alignment.state === "reading" ? `Reading which commits only ${name} has.` : own?.text}</p>
+			{own !== null && own.lines.length > 0 && (
+				<ul className="align-commits" aria-label={`Commits only ${name} has`} tabIndex={0}>
+					{own.lines.map(line => <li key={line.commit}><code>{line.short}</code> {line.subject}</li>)}
+					{own.more !== null && <li>{own.more}</li>}
+				</ul>
+			)}
+		</>
+	);
 }
 
 /** The "Don't ask before pulling" box with its hint. */
@@ -91,7 +114,7 @@ function skipBox(skipChoice: NonNullable<SyncActionDialogViewProps["skipChoice"]
 }
 
 /**
- * The dialog of a sync action, Pull or Push, for one worktree. Submitting
+ * The dialog of a sync action, Pull, Push, or Align, for one worktree. Submitting
  * runs the commands shown, with the remote and upstream they name, or with
  * no upstream yet for a Push that publishes the branch; the main process
  * runs nothing when those changed since. One that worked closes the
@@ -118,6 +141,8 @@ export function SyncActionDialog({ request }: { request: Extract<DialogRequest, 
 	const skip = useSkipChoice(request, state.preferences.pull);
 	const { submission, state: submissionState } = useSubmission(() => closeAndFocusRow(store, path));
 
+	const alignment = useAlignment(request, worktree, submissionState.running);
+
 	useEffect(() => {
 		// A dialog for a worktree that was never in the list has nothing to show.
 		if (!worktree && path === "") store.closeDialog();
@@ -125,7 +150,7 @@ export function SyncActionDialog({ request }: { request: Extract<DialogRequest, 
 
 	if (!worktree && path === "") return null;
 
-	const run = syncRunner({ store, request, worktree, repositoryName, skip, setResult, setEnded, submission });
+	const run = syncRunner({ store, request, worktree, alignment, repositoryName, skip, setResult, setEnded, submission });
 	const { offerSkip, skipTicked, setSkipTicked } = skip;
 
 	return (
@@ -136,6 +161,7 @@ export function SyncActionDialog({ request }: { request: Extract<DialogRequest, 
 			result={result}
 			rebaseOffered={syncDialogOffersRebase(repository, worktree)}
 			submission={syncDialogSubmission(ended, submissionState)}
+			alignment={alignment}
 			{...(offerSkip ? { skipChoice: { repository: repositoryName, checked: skipTicked, onChange: setSkipTicked } } : {})}
 			onSubmit={run}
 			onClose={() => request.ended === undefined ? store.closeDialog() : closeAndFocusRow(store, path)}
@@ -144,6 +170,30 @@ export function SyncActionDialog({ request }: { request: Extract<DialogRequest, 
 }
 
 type SyncRequest = Extract<DialogRequest, { kind: "sync-action" }>;
+
+/**
+ * What Align's dialog knows of the branch, or null for another action. Read as
+ * the dialog opens, and again when the list shows the branch or its changes
+ * differ, so a commit or a stash made meanwhile counts. Never while Align
+ * runs: the commands shown stay the ones that run.
+ */
+function useAlignment(request: SyncRequest, worktree: Worktree | null, running: boolean): Alignment | null {
+	const store = useStore();
+	const [alignment, setAlignment] = useState<Alignment>({ state: "reading" });
+	const path = request.action === "align" ? worktree?.path ?? null : null;
+	const seen = worktree === null ? "" : JSON.stringify([worktree.head, worktree.sync, worktree.changes]);
+	useEffect(() => {
+		if (path === null || running) return;
+		let latest = true;
+		void store.readAlign({ repository: request.repository, worktree: path }).then(read => {
+			if (latest) setAlignment(alignmentOf(read, new Date()));
+		});
+		return () => {
+			latest = false;
+		};
+	}, [store, request.repository, path, seen, running]);
+	return request.action === "align" ? alignment : null;
+}
 
 /** The "Don't ask before pulling" box's state: whether it is offered, ticked, and what it last saved. */
 function useSkipChoice(request: SyncRequest, pull: AppState["preferences"]["pull"]) {
@@ -176,10 +226,11 @@ function saveSkipChoice(store: AppStore, repository: string, repositoryName: str
 }
 
 /** What submitting the dialog does: saves a changed tick of the box, then runs the action shown. */
-function syncRunner({ store, request, worktree, repositoryName, skip, setResult, setEnded, submission }: {
+function syncRunner({ store, request, worktree, alignment, repositoryName, skip, setResult, setEnded, submission }: {
 	store: AppStore;
 	request: SyncRequest;
 	worktree: Worktree | null;
+	alignment: Alignment | null;
 	repositoryName: string;
 	skip: ReturnType<typeof useSkipChoice>;
 	setResult: (result: SyncActionResult | null) => void;
@@ -187,7 +238,7 @@ function syncRunner({ store, request, worktree, repositoryName, skip, setResult,
 	submission: Submission;
 }) {
 	const run = () => {
-		const target = actionTargetOfWorktree(request.action, worktree);
+		const target = targetOf(request.action, worktree, alignment);
 		if (!worktree || !target) return;
 		const label = worktreeLabel(worktree);
 		const upstream = trackedUpstream(worktree);
@@ -201,7 +252,8 @@ function syncRunner({ store, request, worktree, repositoryName, skip, setResult,
 				// The list was read again after the push, so it names the upstream Timber set.
 				return presentPublishResult(label, trackedUpstream(findListedWorktree(store.getState().repositories, request.repository, request.worktree)), ended);
 			}
-			return presentSyncResult(request.action, label, upstream, ended);
+			const presented = presentSyncResult(request.action, label, upstream, ended);
+			return withUndo(presented, undoOfAlign(request.repository, worktree.path, ended), store.undoAction);
 		});
 	};
 	return run;

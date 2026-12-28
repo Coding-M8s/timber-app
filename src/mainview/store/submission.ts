@@ -1,13 +1,15 @@
 import type { TimberFailure } from "../../shared/model";
+import type { ToastAction } from "./state";
 
 /** What a dialog's operation came to. */
 export type SubmissionOutcome =
 	/**
 	 * It worked. `toast` is the short note to show, for example "Worktree
 	 * created". `problem` marks a toast that also says something went wrong on
-	 * the way, such as a pull whose fetch failed.
+	 * the way, such as a pull whose fetch failed. `action` is what the toast
+	 * offers, such as Undo.
 	 */
-	| { ok: true; toast: string; problem?: boolean }
+	| { ok: true; toast: string; problem?: boolean; action?: ToastAction }
 	| { ok: false; failure: TimberFailure };
 
 export interface SubmissionState {
@@ -38,8 +40,8 @@ export interface Submission {
 
 const idle: SubmissionState = { running: false, failure: null };
 
-/** `onSuccess` gets the toast text of every run that worked, and whether it points at a problem, after the running state has ended. */
-export function createSubmission(onSuccess: (toast: string, problem: boolean) => void): Submission {
+/** `onSuccess` gets the toast text of every run that worked, whether it points at a problem, and what it offers, after the running state has ended. */
+export function createSubmission(onSuccess: (toast: string, problem: boolean, action?: ToastAction) => void): Submission {
 	let state = idle;
 	const listeners = new Set<() => void>();
 
@@ -69,7 +71,7 @@ export function createSubmission(onSuccess: (toast: string, problem: boolean) =>
 				return false;
 			}
 			update(idle);
-			onSuccess(outcome.toast, outcome.problem === true);
+			onSuccess(outcome.toast, outcome.problem === true, outcome.action);
 			return true;
 		},
 		clearFailure() {

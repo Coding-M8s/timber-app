@@ -21,6 +21,8 @@ export const REQUEST_TIME_LIMITS = {
 	openWorktree: Infinity,
 	// A fetch and Git hooks take as long as they take.
 	rebaseWorktree: Infinity,
+	// The main process lists the repository again first, and stops a stuck read after 30 seconds.
+	readAlign: 60_000,
 	// A fetch, a fast-forward, and Git hooks take as long as they take.
 	runSyncAction: Infinity,
 	setWorktreeBase: Infinity,

@@ -47,6 +47,7 @@ import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, C
 import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { Layout } from "./layout";
+import type { AlignRead, AlignReadRequest } from "./align";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "./base-ref";
 import type { AddRepositoryResult, BranchSuggestion, IssueTracker, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ShowInFileManagerRequest, ShowInFileManagerResult, RemoveRepositoryResult, ReorderRepositoriesResult, ReorderWorktreesResult, Repository, RepositoryGroupsResult, SaveLayoutResult, SavePreferencesResult, TimberStatus, WorktreeCommandResult } from "./model";
 import type { Preferences } from "./preferences";
@@ -554,12 +555,23 @@ export interface Engine extends EngineEventSubscriptions {
 	 * result file, never beside a fetch; Timber decides what may be pushed and
 	 * never force-pushes. A Push whose `request.target` is `NO_UPSTREAM`
 	 * publishes a branch with no upstream yet: Timber picks the remote and
-	 * sets the upstream. Nothing runs when the branch's remote or upstream is
+	 * sets the upstream. Align fetches, keeps the commits that were never on
+	 * the upstream on the backup branch the request names, and moves the
+	 * branch to its upstream; nothing moves when the fetch fails, or with
+	 * uncommitted changes. `undoSyncBase` puts the branch back from the
+	 * backup. Nothing runs when the branch's remote or upstream is
 	 * no longer the one in `request.target`, such as a branch shown with no
 	 * upstream that has one now. It runs once and is never retried here. Read
 	 * the list after every outcome.
 	 */
 	runSyncAction(request: SyncActionRequest): Promise<SyncActionResult>;
+	/**
+	 * What Align shows before it runs, for a worktree Timber lists: the
+	 * branch's commit, the commits that were never on its upstream as far as
+	 * Git's reflog tells, and whether uncommitted changes stop it. Read-only,
+	 * and it fetches nothing.
+	 */
+	readAlign(request: AlignReadRequest): Promise<AlignRead>;
 	/**
 	 * Save a worktree's base by running `timber base --set <ref>
 	 * --result-file` in a repository from the list, and answer how it ended as
@@ -596,7 +608,7 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	syncBase(request: SyncBaseRequest): Promise<SyncBaseResult>;
 	/**
-	 * Undo a Sync base that kept a backup branch: move the branch back to the
+	 * Undo a Sync base or an Align that kept a backup branch: move the branch back to the
 	 * backup's commit and delete the backup, with `undoSyncBaseSteps` in
 	 * ./base-ref.ts. Nothing runs when either branch moved since.
 	 */

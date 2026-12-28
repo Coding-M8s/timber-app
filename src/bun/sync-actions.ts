@@ -1,10 +1,11 @@
 import { messageOf } from "../shared/error-message";
 import type { TimberStatus, Worktree } from "../shared/model";
 import {
-	type ActionTarget, type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncStepRun, NO_UPSTREAM, isNoUpstream, isPublishable, isSyncActionKind,
+	type ActionTarget, type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncStepRun, NO_UPSTREAM, isAlignTarget, isNoUpstream, isPublishable, isSyncActionKind,
 	readPullRuns, syncActionSteps, syncNotRun, syncTargetOf,
 } from "../shared/sync-actions";
 import { publishResultArguments, readPublishResult } from "../shared/timber-publish";
+import { createAlign } from "./align";
 import { FETCH_MILLISECONDS, type GitRun, type RunGit } from "./fetch-git";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import type { RepositoryTurns } from "./repository-turns";
@@ -40,11 +41,11 @@ export interface SyncActionsOptions {
 }
 
 /**
- * Sync actions, Pull and Push, for a worktree Timber lists (see
+ * Sync actions, Pull, Push, and Align, for a worktree Timber lists (see
  * ../shared/sync-actions.ts). Git and Timber run as an executable plus
  * arguments with nothing that can prompt, in the same turn as every other
  * command that changes the repository. Pull's Git runs in the worktree's
- * folder; Push's `timber publish` runs in the primary checkout, as every
+ * folder; Align's run is in ./align.ts; Push's `timber publish` runs in the primary checkout, as every
  * Timber command does. What either printed is private: it goes back in the
  * result and is never logged here.
  */
@@ -59,12 +60,18 @@ interface ActionRun {
 	target: ActionTarget;
 }
 
-/** Whether a target from the bridge is one of the two shapes a request can name, so only text becomes an argument. */
+/** Whether a target from the bridge is one of the shapes a request can name, so only text becomes an argument. */
 function isActionTarget(target: unknown): target is ActionTarget {
 	if (typeof target !== "object" || target === null) return false;
 	const fields = target as Record<string, unknown>;
 	if (fields.kind === "no-upstream") return Object.keys(fields).length === 1;
-	return fields.kind === undefined && typeof fields.remote === "string" && typeof fields.upstreamRef === "string";
+	if (fields.kind !== undefined || typeof fields.remote !== "string" || typeof fields.upstreamRef !== "string") return false;
+	return fields.backup === undefined || namesBackup(fields);
+}
+
+/** Whether what Align adds to a target is complete: the branch, its commit, and the backup branch or null. */
+function namesBackup({ branch, commit, backup }: Record<string, unknown>): boolean {
+	return typeof branch === "string" && typeof commit === "string" && (backup === null || typeof backup === "string");
 }
 
 /**
@@ -148,8 +155,13 @@ export function createSyncActions(options: SyncActionsOptions): SyncActions {
 		return readPublishResult(run, worktree.path);
 	}
 
+	const runAlign = createAlign({ runGit, fetch, now });
+	async function align({ repository, worktree, target }: ActionRun): Promise<SyncActionResult> {
+		return isAlignTarget(target) ? runAlign({ repository, worktree, target }) : syncNotRun("align", "The request does not say which commit Align moves the branch from.");
+	}
+
 	/** Each action's runner. */
-	const runners: Record<SyncActionKind, (run: ActionRun) => Promise<SyncActionResult>> = { pull, push };
+	const runners: Record<SyncActionKind, (run: ActionRun) => Promise<SyncActionResult>> = { pull, push, align };
 
 	async function run(request: SyncActionRequest): Promise<SyncActionResult> {
 		const { action, repository, worktree, target } = (request ?? {}) as Partial<SyncActionRequest>;
@@ -169,7 +181,9 @@ export function createSyncActions(options: SyncActionsOptions): SyncActions {
 				const mismatch = targetMismatch({ ...listed, branch: listed.branch }, target);
 				if (mismatch !== null) return syncNotRun(action, mismatch);
 				// The target as Git reads it now, which matched, not the request's object as it came over the bridge.
-				return await runners[action]({ repository, worktree: listed, target: isNoUpstream(target) ? NO_UPSTREAM : syncTargetOf(listed.sync)! });
+				const now = isNoUpstream(target) ? NO_UPSTREAM : syncTargetOf(listed.sync)!;
+				const named = isAlignTarget(target) && !isNoUpstream(now) ? { ...now, branch: target.branch, commit: target.commit, backup: target.backup } : now;
+				return await runners[action]({ repository, worktree: listed, target: named });
 			} catch (error) {
 				return { outcome: "failed", action, ran: true, failure: { command: null, diagnostic: `The sync action stopped: ${messageOf(error)}. Check the worktree before trying again.`, output: null } };
 			}

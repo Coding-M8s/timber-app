@@ -83,7 +83,7 @@ describe("the Pull control on a row", () => {
 			{ ...behind, branch: null, detached: true, sync: null },
 		];
 		for (const worktree of cases) {
-			expect(describeSyncControls(worktree)).toEqual([]);
+			expect(describeSyncControls(worktree).filter(control => control.action !== "align")).toEqual([]);
 			expect(renderRow(worktree)).not.toContain("row-sync");
 		}
 		expect(renderRow(behind, true, true)).not.toContain("row-sync");
@@ -99,7 +99,7 @@ describe("Pull in the worktree menu", () => {
 
 	test("is not listed when it does not apply, and is off while Timber removes the worktree", () => {
 		const diverged = { ...behind, sync: tracking(1, 3) };
-		expect(worktreeMenuItems(diverged).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "start-workflow", "done"]);
+		expect(worktreeMenuItems(diverged).map(item => item.id)).toEqual(["rebase", "sync:align", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "start-workflow", "done"]);
 		expect(worktreeMenuChoice("/work/app", diverged, "sync:pull")).toBeNull();
 		expect(worktreeMenuItems(behind, true)[1]).toMatchObject({ id: "sync:pull", disabled: true, note: BEING_REMOVED_REASON });
 		expect(worktreeMenuChoice("/work/app", behind, "sync:pull", true)).toBeNull();
@@ -256,7 +256,7 @@ describe("Push in the worktree menu", () => {
 	test("is not listed for a branch that is behind or diverged, and is off while Timber removes the worktree", () => {
 		expect(worktreeMenuItems(behind).map(item => item.id)).toEqual(["rebase", "sync:pull", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "start-workflow", "done"]);
 		expect(worktreeMenuChoice("/work/app", behind, "sync:push")).toBeNull();
-		expect(worktreeMenuItems({ ...behind, sync: tracking(1, 3) }).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "start-workflow", "done"]);
+		expect(worktreeMenuItems({ ...behind, sync: tracking(1, 3) }).map(item => item.id)).toEqual(["rebase", "sync:align", "copy-path", "show-in-file-manager", "open-terminal", "run-setup", "start-workflow", "done"]);
 		expect(worktreeMenuItems(ahead, true)[1]).toMatchObject({ id: "sync:push", disabled: true, note: BEING_REMOVED_REASON });
 		expect(worktreeMenuChoice("/work/app", ahead, "sync:push", true)).toBeNull();
 	});

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseBranchSync } from "../src/shared/git-parse";
 import type { SyncState } from "../src/shared/model";
 import {
-	SYNC_ACTION_KINDS, applicableSyncActions, describeSyncStep, isSyncActionKind, readPullRuns, readSyncRefusal, syncActionApplies, syncActionSteps, syncNotRun, syncTargetOf,
+	SYNC_ACTION_KINDS, applicableSyncActions, describeSyncStep, isSyncActionKind, suggestsAlign, readPullRuns, readSyncRefusal, syncActionApplies, syncActionSteps, syncNotRun, syncTargetOf,
 } from "../src/shared/sync-actions";
 
 const target = { remote: "origin", upstreamRef: "refs/remotes/origin/feat/login" };
@@ -24,10 +24,11 @@ describe("parseBranchSync, for sync actions", () => {
 });
 
 describe("the sync action table", () => {
-	test("knows pull and push, and nothing else", () => {
-		expect(SYNC_ACTION_KINDS).toEqual(["pull", "push"]);
+	test("knows pull, push, and align, and nothing else", () => {
+		expect(SYNC_ACTION_KINDS).toEqual(["pull", "push", "align"]);
 		expect(isSyncActionKind("pull")).toBe(true);
 		expect(isSyncActionKind("push")).toBe(true);
+		expect(isSyncActionKind("align")).toBe(true);
 		expect(isSyncActionKind("shove")).toBe(false);
 		expect(isSyncActionKind(undefined)).toBe(false);
 	});
@@ -39,6 +40,27 @@ describe("the sync action table", () => {
 			{ program: "git", args: ["merge", "--ff-only", "--no-autostash", "refs/remotes/origin/feat/login"], network: false },
 		]);
 		expect(steps.map(describeSyncStep)).toEqual(["git fetch origin", "git merge --ff-only --no-autostash refs/remotes/origin/feat/login"]);
+	});
+
+	test("align is a fetch, the backup of the branch's own commits when it has some, then a reset that keeps uncommitted changes", () => {
+		const align = { ...target, branch: "feat/login", commit: "a".repeat(40), backup: null };
+		expect(syncActionSteps("align", align, worktreePath).map(describeSyncStep)).toEqual(["git fetch origin", "git reset --keep refs/remotes/origin/feat/login"]);
+		expect(syncActionSteps("align", { ...align, backup: "backup/feat/login-20261228-101112" }, worktreePath).map(describeSyncStep)).toEqual([
+			"git fetch origin",
+			"git branch --no-track backup/feat/login-20261228-101112 refs/heads/feat/login",
+			"git reset --keep refs/remotes/origin/feat/login",
+		]);
+		expect(syncActionSteps("align", target, worktreePath)).toEqual([]);
+	});
+
+	test("align applies to a diverged branch, whoever rewrote it, and is suggested only when someone else did", () => {
+		const by = (rewrittenBy: "them" | "you", ahead = 1, behind = 1): SyncState => ({ ...tracking(ahead, behind), rewrittenBy } as SyncState);
+		expect([tracking(1, 1), by("them"), by("you"), by("them", 1, 0)].map(sync => syncActionApplies("align", sync))).toEqual([true, true, true, true]);
+		expect([tracking(1, 1), by("them"), by("you"), by("them", 1, 0)].map(suggestsAlign)).toEqual([false, true, false, true]);
+		expect([tracking(0, 2), tracking(2, 0), tracking(0, 0), { kind: "gone", upstream: "origin/x" } as SyncState, null].map(sync => syncActionApplies("align", sync))).toEqual([false, false, false, false, false]);
+		// An upstream that only dropped commits: a push would bring them back.
+		expect(syncActionApplies("push", by("them", 1, 0))).toBe(false);
+		expect(syncActionApplies("push", tracking(1, 0))).toBe(true);
 	});
 
 	test("shows a remote or a ref with a space quoted, while the arguments keep it as it is", () => {
@@ -79,8 +101,6 @@ describe("the sync action table", () => {
 		expect(applicableSyncActions(tracking(0, 3))).toEqual(["pull"]);
 		const notOffered: (SyncState | null)[] = [
 			tracking(0, 0),
-			// Diverged: Rebase is the way on.
-			tracking(1, 3),
 			tracking(0, 3, { forcePushed: { at: 1 } }),
 			{ kind: "gone", upstream: "origin/feat/login" },
 			{ kind: "unpublished" },
@@ -89,6 +109,8 @@ describe("the sync action table", () => {
 			null,
 		];
 		for (const sync of notOffered) expect(applicableSyncActions(sync)).toEqual([]);
+		// Diverged: Rebase or Align is the way on.
+		expect(applicableSyncActions(tracking(1, 3))).toEqual(["align"]);
 		// Ahead and not behind is Push's, never Pull's.
 		expect(syncActionApplies("pull", tracking(2, 0))).toBe(false);
 	});

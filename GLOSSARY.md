@@ -4,6 +4,12 @@ The words this app uses for its own things, as the code and the docs use
 them. Each entry names the main types and files. When a change adds a term,
 or gives an old one a new meaning, add or fix its entry here in the same PR.
 
+- **Align.** Move a worktree's branch to its upstream after the upstream was
+  rewritten: fetch, keep the commits that were never on the upstream on a
+  base backup, then `git reset --keep`. The row offers it only when they
+  rewrote the branch (see Rewritten by); the menu and the palette for every
+  diverged branch. Not Pull, which only fast-forwards, nor Sync base, which
+  is for a Start from base. src/bun/align.ts.
 - **Arena.** A beta feature that gives two or more agents the same task from
   the same commit, each in its own worktree, and keeps one. Timber owns its
   rules. `Arena` in src/shared/arenas.ts; `listArenas` on the `Engine`;
@@ -14,9 +20,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   `codex-1`. A sidebar row is matched to it by path, never by branch.
   `ArenaAttempt` and `AttemptState` in src/shared/arenas.ts.
 - **Base backup.** The branch `backup/<branch>-<YYYYMMDD-HHMMSS>` Sync base
-  makes of a local base's own commits before it moves the base, and Undo
-  deletes. Not a Timber backup (`timber backup`), which snapshots a
-  worktree. `backupBranchName` in src/shared/base-ref.ts.
+  makes of a local base's own commits before it moves the base, and Align
+  of a worktree's branch, and Undo deletes. Not a Timber backup (`timber
+  backup`), which snapshots a worktree. `backupBranchName` in
+  src/shared/backup-branch.ts.
 - **Bot.** A file in a repository's `.timber/bots/` that watches its tracker
   and takes issues with a label or in a status. A bot needs approval and has
   an on and off switch, which a phone can press too. src/shared/bots.ts,
@@ -550,6 +557,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Speech model.** The 672 MB of files the speech engine reads clips with. Not
   part of the app: downloaded when asked for in Settings, Speech.
   `SPEECH_MODEL` in src/shared/speech.ts, src/bun/speech-model.ts.
+- **Rewritten by.** Who rewrote a branch, from Git's reflogs: "them" when the
+  upstream was once at the branch's commit, "you" when the branch was once
+  at the upstream's, and nothing when the reflogs cannot tell. Not the
+  force-pushed mark, which a fetch sets and which goes once seen.
+  `rewrittenBy` in src/shared/model.ts, src/bun/upstream-history.ts.
 - **Speech to text.** Turning a clip into words on this computer, by the speech
   engine, a process of its own. Off until turned on in Settings, Speech.
   src/shared/speech-service.ts, src/bun/speech-engine.ts.

@@ -3,11 +3,12 @@ import { NOTHING_CONFIGURED, fallbackBaseOf, mayFallBackToUpstream } from "../sh
 import { type BaseCounts, type Repository, type SetupState, type SyncState, type TimberStatus, type Worktree, type WorktreeConflicts, worktreeId } from "../shared/model";
 import type { ListedWorktree } from "../shared/timber-ls";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
-import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readRemoteNames, readUnpushedCount } from "./git-engine";
+import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readRemoteNames, readRewriter, readUnpushedCount } from "./git-engine";
 import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
 import { readSetupState } from "./setup-state";
 import { describeTimberStatus } from "./timber";
 import { listWorktrees } from "./timber-ls";
+import type { ApartBranch } from "./upstream-history";
 
 /** What came of reading the repository that owns a folder. */
 export type RepositoryRead =
@@ -110,6 +111,31 @@ export async function countUnpushed(
 	});
 }
 
+/** Whether a branch could have been rewritten: it has commits its upstream, a branch of a remote, does not. */
+function apartBranch({ branch, head, sync }: { branch: string | null; head: string | null; sync: SyncState | null }): ApartBranch | null {
+	if (branch === null || head === null || sync?.kind !== "tracking" || sync.ahead === 0 || sync.upstreamRef === undefined) return null;
+	return { branch, head, upstreamRef: sync.upstreamRef, behind: sync.behind };
+}
+
+/**
+ * The sync states with who rewrote each branch that has commits its upstream
+ * does not (`rewrittenBy`), in the order given. Only such a branch has its
+ * reflogs read, and at most `atOnce` reads run at the same time.
+ */
+export async function findRewritten(
+	commonGitDir: string,
+	listed: readonly { branch: string | null; head: string | null; sync: SyncState | null }[],
+	read: typeof readRewriter = readRewriter,
+	atOnce = BASE_COUNTS_AT_ONCE,
+): Promise<(SyncState | null)[]> {
+	const apart = listed.map(apartBranch);
+	const answers = await countEach(apart, item => item?.branch ?? "", async item => item === null ? null : read(commonGitDir, item), atOnce);
+	return listed.map(({ sync }, index) => {
+		const by = answers[index] ?? null;
+		return by === null || sync?.kind !== "tracking" ? sync : { ...sync, rewrittenBy: by };
+	});
+}
+
 /**
  * The files in conflict in every listed worktree, and the operation that
  * stopped on them, in the order listed (issue 839). Git is asked only about a
@@ -200,7 +226,8 @@ export function createRepositoryReader(
 			readRemoteNames(commonGitDir),
 		]);
 		const branches = upstreams?.sync ?? null;
-		const syncs = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
+		const counted = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
+		const syncs = await findRewritten(commonGitDir, listing.worktrees.map(({ branch, head }, index) => ({ branch, head, sync: counted[index] ?? null })));
 		const reviews = await readReviews(commonGitDir, primaryWorktreeRoot, setup, status.path, listing.worktrees);
 		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => {
 			const review = listed.branch === null ? undefined : reviews?.get(listed.branch);

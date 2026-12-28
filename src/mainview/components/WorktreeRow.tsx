@@ -320,11 +320,14 @@ interface WorktreeRowProps {
 	pickedMenu?: { label: string; items: readonly WorktreeMenuItem[]; onChoose: (id: WorktreeMenuItemId) => void } | undefined;
 }
 
-/** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. */
-export const syncMarker: Record<SyncActionKind, RowMarkerKind> = { pull: "behind", push: "ahead" };
+/** The marker each sync action's control takes the place of: Pull the behind count, Push the ahead count. Align stands beside both counts. */
+export const syncMarker = { pull: "behind", push: "ahead", align: null } as const satisfies Record<SyncActionKind, RowMarkerKind | null>;
 
-/** The arrow each sync action's control draws, as its marker does. */
-const syncArrow: Record<SyncActionKind, "up" | "down"> = { pull: "down", push: "up" };
+/** The look of each sync action's control: its marker's, or, for Align, that of the rewritten state it answers. */
+const syncClass: Record<SyncActionKind, string> = { pull: markerClass.behind, push: markerClass.ahead, align: "sync align" };
+
+/** The arrow each sync action's control draws, as its marker does. Align is a word. */
+const syncArrow: Record<SyncActionKind, "up" | "down" | null> = { pull: "down", push: "up", align: null };
 
 /**
  * A sync action's control: the arrow and count of the marker it replaces, as a
@@ -334,10 +337,11 @@ const syncArrow: Record<SyncActionKind, "up" | "down"> = { pull: "down", push: "
 export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: SyncControl; onChoose: () => void; onFocus: () => void; onBlur: (event: FocusEvent) => void }) {
 	// Only Pull runs from here. The phone's Push is busy while it is not connected, which runs nothing.
 	const pulling = control.action === "pull" && control.busy;
+	const arrow = syncArrow[control.action];
 	return (
 		<button
 			type="button"
-			className={`${markerClass[syncMarker[control.action]]} row-sync-button`}
+			className={`${syncClass[control.action]} row-sync-button`}
 			aria-haspopup={control.opensDialog ? "dialog" : undefined}
 			// Marked, not disabled, while it runs, so the keyboard stays on it.
 			aria-disabled={control.busy ? true : undefined}
@@ -350,7 +354,7 @@ export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { contr
 			onFocus={onFocus}
 			onBlur={onBlur}
 		>
-			{pulling ? <StatusGlyph status={{ kind: "working", progress: null }} /> : <Arrow direction={syncArrow[control.action]} />}
+			{pulling ? <StatusGlyph status={{ kind: "working", progress: null }} /> : arrow !== null && <Arrow direction={arrow} />}
 			{control.text}
 		</button>
 	);
@@ -426,17 +430,20 @@ function describeAwakeRow(p: ResolvedRowProps) {
 		// After the row's state, which matters more.
 		description: [describeRow(markers), portClash, describeBotBadge(bot), running.sentence, editing && `${editing.sentence}.`, `${describeTag(tag)}.`].filter(Boolean).join(" "),
 		// A marker whose control is beside the row is not drawn twice. Its sentence stays in the row's description.
-		replaced: new Set(syncControls.filter(isCounted).map(control => syncMarker[control.action])),
+		replaced: new Set<RowMarkerKind>(syncControls.filter(isCounted).flatMap(control => syncMarker[control.action] ?? [])),
 		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
 		...rowNaming(p, linked && issueTitlePart(linked)),
-		itemClass: withPullRoom(p, syncControls, rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
+		itemClass: withPullRoom(p, syncControls, alignRoom(syncControls) + rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
 	};
 }
 
-/** Whether a control holds a count, and so takes its marker's place. A running pull's mark alone does not. */
+/** Whether a control holds a count or a word, and so needs the room of one, and takes its marker's place. A running pull's mark alone does not. */
 function isCounted(control: SyncControl): boolean {
 	return control.text !== "";
 }
+
+/** Align's word is wider than a count, so its row keeps more room. */
+const alignRoom = (controls: readonly SyncControl[]) => controls.some(control => control.action === "align") ? "with-align " : "";
 
 /**
  * The item's classes, with `with-pull-room` where the first line keeps room

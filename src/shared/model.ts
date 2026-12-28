@@ -60,6 +60,15 @@ export type SyncState =
 		 * names the mark, for saying that the person saw it. Absent otherwise.
 		 */
 		forcePushed?: { at: number };
+		/**
+		 * Who rewrote the branch, so it and its upstream no longer agree, as
+		 * Git's reflogs tell (see src/bun/upstream-history.ts): "them" when the
+		 * upstream was at the branch's commit once and left it, "you" when the
+		 * branch was at the upstream's commit once and left it for a new one.
+		 * Absent when nobody did or the reflogs cannot tell, so nothing is
+		 * suggested. It does not need `forcePushed`, which goes once seen.
+		 */
+		rewrittenBy?: "them" | "you";
 	};
 
 /**

@@ -269,6 +269,11 @@
 	color: var(--ahead);
 }
 
+/* Amber, as the rewritten state it answers. */
+.sync.align {
+	color: var(--behind);
+}
+
 .sync-note {
 	flex: none;
 	font-size: 11px;
@@ -366,6 +371,12 @@
 
 .row-item.with-sync.with-actions > .row > .row-line {
 	padding-right: 26px;
+}
+
+/* Align is a word, wider than a count. */
+.row-item.with-sync.with-align > .row,
+.row-item.with-sync.with-align > .row-meta {
+	padding-right: 56px;
 }
 
 .row-sync {

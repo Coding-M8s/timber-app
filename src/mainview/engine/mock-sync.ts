@@ -1,13 +1,15 @@
+import { ALIGN_BLOCKED, type AlignRead } from "../../shared/align";
+import { isBackupBranchOf } from "../../shared/backup-branch";
 import type { SyncState, Worktree } from "../../shared/model";
 import {
-	type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncTarget, describeSyncStep, isNoUpstream, isPublishable, syncActionSteps, syncNotRun, syncTargetOf,
+	type ActionTarget, type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncTarget, describeSyncStep, isAlignTarget, isNoUpstream, isPublishable, syncActionSteps, syncNotRun, syncTargetOf,
 } from "../../shared/sync-actions";
 
 /**
  * How the mock engine acts out a sync action, for the browser build and for
  * tests. Chosen with `timberMock.endSyncActions(...)`. An ending of Pull's
- * decides how pulls end from then on, one of Push's how pushes end, and
- * "failed" decides both.
+ * decides how pulls end from then on, one of Push's how pushes end, one of
+ * Align's how aligns end, and one that several have decides each of them.
  */
 export const pullEndings = {
 	"pulled": "The fetch works and the branch fast-forwards",
@@ -27,7 +29,14 @@ export const pushEndings = {
 	"failed": "Timber leaves no result, so what it did is unknown",
 } as const;
 
-export const syncEndings = { ...pullEndings, ...pushEndings } as const;
+export const alignEndings = {
+	"aligned": "The fetch works and the branch moves to its upstream",
+	"fetch-failed": "The fetch cannot reach the remote, and nothing moves",
+	"local-changes": "Git refuses: a file that is not committed would be overwritten",
+	"failed": "Git does not finish",
+} as const;
+
+export const syncEndings = { ...pullEndings, ...pushEndings, ...alignEndings } as const;
 
 export type SyncEnding = keyof typeof syncEndings;
 
@@ -35,7 +44,7 @@ export const isSyncEnding = (value: unknown): value is SyncEnding => typeof valu
 
 /** The actions an ending decides. */
 export function actionsOfEnding(ending: SyncEnding): SyncActionKind[] {
-	return [...(Object.hasOwn(pullEndings, ending) ? ["pull" as const] : []), ...(Object.hasOwn(pushEndings, ending) ? ["push" as const] : [])];
+	return [...(Object.hasOwn(pullEndings, ending) ? ["pull" as const] : []), ...(Object.hasOwn(pushEndings, ending) ? ["push" as const] : []), ...(Object.hasOwn(alignEndings, ending) ? ["align" as const] : [])];
 }
 
 /** The mock's sample data names upstreams on `origin` only, so their remote and full ref follow from the short name. */
@@ -170,5 +179,64 @@ function actOutPublish(worktree: Worktree, branch: string, ending: SyncEnding, _
 	}
 }
 
+/** Whether a pretend worktree has uncommitted changes, as Align asks: untracked files do not count. */
+const hasChanges = ({ changes }: Worktree) => changes.kind !== "known" || changes.modified.length > 0;
+
+/**
+ * What the Align dialog reads. The pretend repository keeps no history: a
+ * branch whose upstream someone else rewrote has no commits of its own, and
+ * any other has as many as it is ahead.
+ */
+export function readMockAlign(worktree: Worktree, commitOf: (name: string) => string): AlignRead {
+	const { branch, head, sync } = worktree;
+	const target = syncTargetOf(sync);
+	if (branch === null || head === null || target === null || sync?.kind !== "tracking") return { outcome: "failed", message: `The branch of ${worktree.path} has no upstream on a remote.` };
+	const count = sync.rewrittenBy === "them" ? 0 : sync.ahead;
+	const listed = Array.from({ length: count }, (_, index) => ({ commit: commitOf(`${branch}~${index}`), subject: `Work on ${branch}, part ${count - index}` }));
+	return { outcome: "read", branch, commit: head, ...target, own: { count, listed }, changed: hasChanges(worktree) };
+}
+
+/** Why the shown align cannot run on the pretend branch, as the main process says it, or null. */
+function alignMismatch(worktree: Worktree, target: ActionTarget): string | null {
+	const branch = worktree.branch ?? "";
+	if (!isAlignTarget(target)) return "The request does not say which commit Align moves the branch from.";
+	if (target.branch !== branch || target.commit !== worktree.head) return `${target.branch} moved since the commands were shown. Look at them again.`;
+	return target.backup !== null && !isBackupBranchOf(target.backup, branch) ? `${target.backup} is not a backup branch name for ${branch}.` : null;
+}
+
+/** What an align comes to for this worktree, refused and failed in the words the main process uses. */
+export function actOutAlign(worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, at: number): Acted {
+	const checked = checkedTarget(worktree, request);
+	if ("result" in checked) return checked;
+	const { sync } = checked;
+	const target = request.target;
+	const branch = worktree.branch ?? "";
+	const mismatch = alignMismatch(worktree, target);
+	if (mismatch !== null || !isAlignTarget(target)) return { result: syncNotRun("align", mismatch ?? ""), sync: null };
+	const refused = (command: string | null, diagnostic: string): Acted => ({ result: { outcome: "refused", action: "align", reason: "local-changes", fetchFailure: null, failure: { command, diagnostic, output: null } }, sync: null });
+	if (hasChanges(worktree)) return refused(null, `${ALIGN_BLOCKED} Nothing was run.`);
+	const steps = syncActionSteps("align", target, worktree.path).map(describeSyncStep);
+	const failed = (command: string, diagnostic: string): Acted => ({ result: { outcome: "failed", action: "align", ran: true, failure: { command, diagnostic, output: null } }, sync: null });
+	switch (ending) {
+		case "fetch-failed":
+			return failed(steps[0]!, `fatal: unable to access 'https://example.com/timber.git/': Could not resolve host: example.com. ${branch} did not move.`);
+		case "local-changes":
+			return refused(steps.at(-1)!, `error: Untracked working tree file 'notes.md' would be overwritten by merge. ${branch} did not move.`);
+		case "failed":
+			return failed(steps.at(-1)!, "Git did not finish. Check the worktree before trying again.");
+		case "aligned": {
+			const { forcePushed: _seen, rewrittenBy: _by, ...rest } = sync;
+			const backup = target.backup === null ? null : { branch: target.backup, commit: target.commit };
+			return { result: { outcome: "done", action: "align", moved: true, fetchFailure: null, aligned: { branch, commit: target.commit, backup } }, sync: { ...rest, ahead: 0, behind: 0 } };
+		}
+		default:
+			// An ending of another action's never decides an align.
+			return actOutAlign(worktree, request, "aligned", at);
+	}
+}
+
+/** Whether an align kept a backup branch, so its Undo puts the branch back as it was. */
+export const keptBackup = (result: SyncActionResult): boolean => result.outcome === "done" && (result.aligned?.backup ?? null) !== null;
+
 /** What the mock acts out for each sync action. */
-export const actOutSyncAction: Readonly<Record<SyncActionKind, typeof actOutPull>> = { pull: actOutPull, push: actOutPush };
+export const actOutSyncAction: Readonly<Record<SyncActionKind, typeof actOutPull>> = { pull: actOutPull, push: actOutPush, align: actOutAlign };

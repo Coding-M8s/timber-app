@@ -60,6 +60,7 @@ const NOT_STEADY_IN_CI = "passes on WebKit here, but CI runs on WebKit only the 
 export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/agent-marks-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/agent-sign-in-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/align-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/arena-compare-start-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/arena-form-width-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/arena-header-color-browser.test.ts": "a click on an arena header's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it (CI's webkit job, the first run of issue 891)",

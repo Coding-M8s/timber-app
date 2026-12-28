@@ -21,7 +21,7 @@ import type { FileChange } from "../src/shared/file-changes";
 import { describeGitCommand } from "../src/shared/index-writes";
 import type { Repository, Worktree } from "../src/shared/model";
 import { PHONE_METHODS, type PhoneEngineMethod } from "../src/shared/phone/methods";
-import { type SyncActionKind, actionTargetOf, describeSyncStep, syncActionSteps } from "../src/shared/sync-actions";
+import { type PhoneSyncAction, actionTargetOf, describeSyncStep, syncActionSteps } from "../src/shared/sync-actions";
 import { phoneTable } from "./support/engine-parts";
 import { otherReads } from "./support/phone";
 import { windows } from "./support/runtime";
@@ -276,7 +276,7 @@ describe.skipIf(windows)("the phone pulls and pushes as the window does", () => 
 	}
 
 	/** The phone's sheet for a branch's action: its request must be the window's, and its commands the window's strings. */
-	async function sheetFor(action: SyncActionKind, branch: string) {
+	async function sheetFor(action: PhoneSyncAction, branch: string) {
 		const worktree = await listedBranch(branch);
 		const sheet = syncSheet(action, mine, worktree, action === "pull" ? "Pull" : "Push");
 		if (sheet === null) throw new Error("The branch names nothing to sync with.");

@@ -1,5 +1,6 @@
+import { backupBranchName } from "../shared/backup-branch";
 import {
-	type BaseFetchRequest, type BaseFetchResult, type BaseRead, type BaseStep, type SyncBaseRequest, type SyncBaseResult, type UndoSyncBaseRequest, type UndoSyncBaseResult, backupBranchName, canSyncBase, describeBaseStep,
+	type BaseFetchRequest, type BaseFetchResult, type BaseRead, type BaseStep, type SyncBaseRequest, type SyncBaseResult, type UndoSyncBaseRequest, type UndoSyncBaseResult, canSyncBase, describeBaseStep,
 	remoteFetchStep, syncBaseSteps, undoSyncBaseSteps, whyNoSync,
 } from "../shared/base-ref";
 import { shortCommit } from "../shared/file-changes";

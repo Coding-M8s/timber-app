@@ -11,6 +11,7 @@ import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDec
 import type { AddDraft, KeptPlanDraft } from "../crew-plan-format";
 import { type AgentSkillAction, type AgentSkillResult, agentSkillCommand } from "../../shared/agent-skill";
 import type { SaveRecordingResult } from "../../shared/terminal-recording";
+import type { AlignRead, AlignReadRequest } from "../../shared/align";
 import type { BaseFetchRequest, BaseFetchResult, BaseRead, BaseReadRequest, SyncBaseRequest, SyncBaseResult, UndoSyncBaseRequest, UndoSyncBaseResult } from "../../shared/base-ref";
 import { describeSynced, describeUndone, undoCommands } from "../base-read-format";
 import { createReviewComments } from "./review-comments";
@@ -1256,6 +1257,10 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * kept, offers Undo. Reads the repository again either way. Never throws.
 	 */
 	syncBase(request: SyncBaseRequest): Promise<SyncBaseResult>;
+	/** The Undo a toast offers after Sync base or Align kept a branch's own commits on a backup branch: its commands are its tooltip, and it runs once chosen. */
+	undoAction(request: UndoSyncBaseRequest): ToastAction;
+	/** What the Align dialog shows before it runs (see `Engine.readAlign`). Never throws: a read that is not answered is a failure. */
+	readAlign(request: AlignReadRequest): Promise<AlignRead>;
 	/**
 	 * Read a repository's named workflows into `workflowLists`, for the
 	 * Workflows view. The latest read of each repository wins. Never throws.
@@ -1400,7 +1405,7 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	rebaseWorktree(request: RebaseRequest): Promise<RebaseResult>;
 	/**
-	 * Run a sync action, Pull or Push, and answer how it ended (see
+	 * Run a sync action, Pull, Push, or Align, and answer how it ended (see
 	 * `SyncActionResult`). The engine is asked once. The repository is read
 	 * again after every outcome, so the row's counts follow at once.
 	 */
@@ -2339,10 +2344,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		}
 		const said = describeSynced(result, request);
 		const undo = said.undo;
-		showToast(said.text, said.problem, undo === null ? undefined : { label: "Undo", title: `Runs ${undoCommands(undo).join(", then ")}`, run: () => void undoSyncBase(undo) });
+		showToast(said.text, said.problem, undo === null ? undefined : undoAction(undo));
 		await reloadOne(request.repository);
 		return result;
 	}
+
+	/** The Undo a toast offers for a branch that was kept on a backup branch. */
+	const undoAction = (request: UndoSyncBaseRequest): ToastAction => ({ label: "Undo", title: `Runs ${undoCommands(request).join(", then ")}`, run: () => void undoSyncBase(request) });
 
 	async function undoSyncBase(request: UndoSyncBaseRequest): Promise<void> {
 		let result: UndoSyncBaseResult;
@@ -5646,6 +5654,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		syncBase: request => syncBase(request),
+		undoAction,
+		readAlign: request => engine.readAlign(request),
 		listWorkflows: repository => engine.listWorkflows(repository),
 		async readWorkflowList(repository) {
 			const reading = workflowListReads.begin(repository);
