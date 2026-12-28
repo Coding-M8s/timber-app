@@ -63,7 +63,7 @@ import { type ListedChop, commandChops, findListedChop, listedChops } from "../.
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShownViews } from "../../shared/side-panel-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
@@ -3242,7 +3242,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 		editorJumps.opened(worktreeId, jump);
 		update(patch);
+		if (relative !== null) recordOpened(worktree.path, relative);
 		if (!open && wanted !== null) void fileViewer.read(id);
+	}
+
+	/** Remember a file of a worktree as the one opened last; only once the saved layout was read, so a default one is never saved over it. */
+	function recordOpened(worktree: string, path: string): void {
+		if (savedLayout !== null) showLayout(rememberRecentFile(state.layout, worktree, path));
 	}
 
 	function closeFile(id: string): void {

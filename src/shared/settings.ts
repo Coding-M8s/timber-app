@@ -419,6 +419,11 @@ function writeGroup({ id, name, parent, color }: RepositoryGroup) {
 	return { id, name, ...(parent === undefined ? {} : { parent }), ...(isTagColor(color) ? { color } : {}) };
 }
 
+/** The files opened lately, only once there is one, so an older file stays as it was. */
+function writeRecentFiles(recentFiles: Layout["recentFiles"]) {
+	return recentFiles.length > 0 ? { recentFiles: recentFiles.map(([worktree, paths]) => [worktree, [...paths]]) } : {};
+}
+
 /** The layout as written to a settings file, its later parts only when they differ from the defaults. */
 function writeLayout(layout: Layout) {
 	return {
@@ -454,6 +459,8 @@ function writeLayout(layout: Layout) {
 		...recordWhenAny("reviewLogins", layout.reviewLogins),
 		// Written only once a part of the Changes view was folded or opened, so an older file stays as it was.
 		...recordWhenAny("foldedSections", layout.foldedSections),
+		// Written only once a file was opened, so an older file stays as it was.
+		...writeRecentFiles(layout.recentFiles),
 	};
 }
 

@@ -71,7 +71,7 @@ export interface PhonePlatform {
 		set(value: string): void;
 		clear(): void;
 	};
-	/** The files opened lately in each worktree, as `src/phone/recent-files.ts` writes them, or null when none is kept (issue 915). */
+	/** The files opened lately in each worktree, as `src/shared/recent-files.ts` writes them, or null when none is kept (issue 915). */
 	recentFiles: {
 		get(): string | null;
 		set(value: string): void;

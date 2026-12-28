@@ -2,7 +2,13 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { CurrentDesktop } from "./current-desktop";
 import type { PhonePlatform } from "./platform";
 import { useKept } from "./use-kept";
-import { type RecentFiles, type RecentFilesView, readRecentFiles, serializeRecentFiles, withRecentFile } from "./recent-files";
+import { type RecentFiles, readRecentFiles, serializeRecentFiles, withRecentFile } from "../shared/recent-files";
+
+/** What the worktree screen is given: the files remembered and a way to remember another. */
+export interface RecentFilesView {
+	files: RecentFiles;
+	record: (worktree: string, path: string) => void;
+}
 
 /** The recent files a desktop's phone keeps, and the demo's own, which are never saved. */
 interface SavedAndDemo {

@@ -117,6 +117,65 @@ describe("what quick open says", () => {
 	});
 });
 
+describe("the files opened lately", () => {
+	const listed = { outcome: "listed" as const, files: files("README.md", "docs/plan.md", "src/app.ts", "src/palette.ts"), complete: true };
+	const recorded = (store: ReturnType<typeof createAppStore>) => store.getState().layout.recentFiles;
+
+	test("with nothing typed they head the list, newest first, and a gone one is not shown", () => {
+		const model = quickOpenModel(listed, "", "feat/x", ["src/palette.ts", "gone.ts", "docs/plan.md"]);
+		expect(paths(model.rows)).toEqual(["src/palette.ts", "docs/plan.md", "README.md", "src/app.ts"]);
+		expect(model.recentRows).toBe(2);
+		// A line to go to is nothing typed too.
+		expect(quickOpenModel(listed, ":12", "feat/x", ["src/app.ts"])).toMatchObject({ recentRows: 1, at: { line: 12, column: null } });
+		expect(quickOpenModel(listed, "", "feat/x", ["gone.ts"]).recentRows).toBe(0);
+		expect(quickOpenModel(listed, "", "feat/x").recentRows).toBe(0);
+	});
+
+	test("while typing the recent matches come first, with no heading", () => {
+		expect(paths(quickOpenModel(listed, "p", "feat/x").rows)[0]).not.toBe("src/app.ts");
+		const model = quickOpenModel(listed, "p", "feat/x", ["src/app.ts", "README.md"]);
+		expect(paths(model.rows)[0]).toBe("src/app.ts");
+		expect(paths(model.rows)).not.toContain("README.md");
+		expect(model.recentRows).toBe(0);
+	});
+
+	test("opening a file of the worktree records it, and it is there after a restart", async () => {
+		const { engine, store } = await startedStore();
+		store.select(FEATURE.id);
+		store.openFile(FEATURE.id, "README.md");
+		store.openFile(FEATURE.id, `${FEATURE.path}/report.txt`);
+		// Open already: it is still the one opened last.
+		store.openFile(FEATURE.id, "README.md");
+		// Outside the worktree: not one of its files.
+		store.openFile(FEATURE.id, "/etc/hosts");
+		await settle();
+		expect(recorded(store)).toEqual([[FEATURE.path, ["README.md", "report.txt"]]]);
+
+		const again = createAppStore(engine, () => () => {});
+		again.start();
+		await settle();
+		expect(recorded(again)).toEqual([[FEATURE.path, ["README.md", "report.txt"]]]);
+	});
+
+	test("a file opened before the saved layout was read saves nothing over it", async () => {
+		const engine = createMockEngine();
+		engine.loadLayout = () => new Promise<never>(() => {});
+		let saves = 0;
+		engine.saveLayout = async () => {
+			saves += 1;
+			return { outcome: "saved" };
+		};
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		store.select(FEATURE.id);
+		store.openFile(FEATURE.id, "README.md");
+		await settle();
+		expect(recorded(store)).toEqual([]);
+		expect(saves).toBe(0);
+	});
+});
+
 describe("the keys in quick open's box", () => {
 	test("Enter alone opens, once for a held key, and not while an input method composes", () => {
 		expect(quickOpenStep(key("Enter"), "a", 3, 0)).toEqual({ kind: "open" });

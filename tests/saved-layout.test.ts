@@ -62,7 +62,7 @@ describe("the saved layout", () => {
 	});
 
 	test("is still there after a restart", async () => {
-		const layout = { sidebarWidth: 344, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, issueViews: { "/work/x": "list" as const }, quickFilters: { "/work/x": { text: "header", label: "bug", blocked: true, people: ["octo-sam", null] } }, collapsedGroups: ["g-work"], openAgentLists: [`${primary}-worktrees/feature`], pinnedWorktrees: { [primary]: [`${primary}-worktrees/feature`] }, sidebarFilters: { hideSnoozed: true, hidePrimary: true, onlyFromTimber: false, onlyDetached: false }, chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const, reviewLogins: { [primary]: "octo-sam" }, foldedSections: { graph: true, branches: false } };
+		const layout = { sidebarWidth: 344, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, issueMilestones: { "/work/x": { tracker: "github" as const, id: "16", name: "16 Notifications" } }, savedIssueFilters: { "/work/x": [{ id: "10174", name: "Needs My attention" }] }, issueFilters: { "/work/x": [{ id: "101", name: "To Do" }, { id: "104", name: "Needs my attention" }] }, issueViews: { "/work/x": "list" as const }, quickFilters: { "/work/x": { text: "header", label: "bug", blocked: true, people: ["octo-sam", null] } }, collapsedGroups: ["g-work"], openAgentLists: [`${primary}-worktrees/feature`], pinnedWorktrees: { [primary]: [`${primary}-worktrees/feature`] }, sidebarFilters: { hideSnoozed: true, hidePrimary: true, onlyFromTimber: false, onlyDetached: false }, chopsOpen: true, chopsWidth: 400, sidePanel: "files" as const, diffLayout: "split" as const, reviewLogins: { [primary]: "octo-sam" }, foldedSections: { graph: true, branches: false }, recentFiles: [[`${primary}-worktrees/feature`, ["src/app.ts", "README.md"]] as [string, string[]]] };
 		const first = appOn();
 		expect(await first.layout.save(layout)).toEqual({ outcome: "saved" });
 		expect(await first.layout.load()).toEqual(layout);
@@ -72,16 +72,24 @@ describe("the saved layout", () => {
 		expect(await appOn().layout.load()).toEqual(layout);
 	});
 
+	test("the files opened lately are not written until there is one, and a wrongly shaped list is none", async () => {
+		const { layout } = appOn();
+		await layout.save({ ...defaultLayout(), sidebarWidth: 300 });
+		expect(onDisk().layout).not.toHaveProperty("recentFiles");
+		expect(readLayout({ recentFiles: [["/w", ["a.ts", "a.ts"]]] }).recentFiles).toEqual([["/w", ["a.ts"]]]);
+		for (const value of [undefined, null, 7, {}, [["/w", "a.ts"]]]) expect(readLayout({ recentFiles: value }).recentFiles).toEqual([]);
+	});
+
 	test("the latest save wins, and no temporary file is left behind", async () => {
 		const { layout } = appOn();
-		await Promise.all([280, 300, 320, 340].map(sidebarWidth => layout.save({ sidebarWidth, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} })));
+		await Promise.all([280, 300, 320, 340].map(sidebarWidth => layout.save({ sidebarWidth, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] })));
 		expect(onDisk().layout).toEqual({ sidebarWidth: 340, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {} });
 		expect(readdirSync(join(settingsFile, ".."))).toEqual(["settings.json"]);
 	});
 
 	test("checks what the interface sent before saving it", async () => {
 		const { layout } = appOn();
-		await layout.save({ sidebarWidth: 99_999, collapsed: [primary, primary, 7 as unknown as string], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		await layout.save({ sidebarWidth: 99_999, collapsed: [primary, primary, 7 as unknown as string], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 		expect(onDisk().layout).toEqual({ sidebarWidth: MAX_SIDEBAR_WIDTH, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {} });
 	});
 
@@ -95,7 +103,7 @@ describe("the saved layout", () => {
 		// Reading alone leaves the older file exactly as it was.
 		expect(onDisk()).toEqual({ version: 1, repositories: [saved(primary), saved(other)] });
 
-		await layout.save({ sidebarWidth: 300, collapsed: [other], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		await layout.save({ sidebarWidth: 300, collapsed: [other], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 		expect(onDisk()).toEqual({ version: 1, repositories: [saved(primary), saved(other)], layout: { sidebarWidth: 300, collapsed: [other], setupDismissed: [], baseChanges: [], issueLists: {} } });
 		expect((await appOn().repositories.list()).map(repository => repository.path)).toEqual([primary, other]);
 	});
@@ -105,7 +113,7 @@ describe("the saved layout", () => {
 		writeFileSync(settingsFile, JSON.stringify({ version: 1, repositories: [saved(primary)], layout: { sidebarWidth: "wide", collapsed: 3 } }));
 		const warnings: string[] = [];
 		const settings = createSettingsHolder(settingsFile, message => warnings.push(message));
-		expect(await createSavedLayout(settings).load()).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		expect(await createSavedLayout(settings).load()).toEqual({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 		expect((await settings.current()).repositories).toEqual([saved(primary)]);
 		expect(warnings).toEqual([]);
 		expect(readdirSync(join(settingsFile, ".."))).toEqual(["settings.json"]);
@@ -116,9 +124,9 @@ describe("the saved layout", () => {
 		// All asked for at once, as a person who drags the sidebar while a repository is being added.
 		const results = await Promise.all([
 			repositories.addFolder(primary),
-			layout.save({ sidebarWidth: 310, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} }),
+			layout.save({ sidebarWidth: 310, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] }),
 			repositories.addFolder(other),
-			layout.save({ sidebarWidth: 330, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} }),
+			layout.save({ sidebarWidth: 330, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] }),
 		]);
 		expect(results.map(result => result.outcome)).toEqual(["added", "saved", "added", "saved"]);
 		expect(onDisk()).toEqual({
@@ -135,10 +143,10 @@ describe("the saved layout", () => {
 		const { layout, repositories } = appOn();
 		await repositories.addFolder(primary);
 		await repositories.addFolder(other);
-		await layout.save({ sidebarWidth: 310, collapsed: [primary, other], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		await layout.save({ sidebarWidth: 310, collapsed: [primary, other], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 
 		expect(await repositories.remove(primary)).toEqual({ outcome: "removed" });
-		expect(await layout.load()).toEqual({ sidebarWidth: 310, collapsed: [other], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		expect(await layout.load()).toEqual({ sidebarWidth: 310, collapsed: [other], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 		expect(onDisk().layout).toEqual({ sidebarWidth: 310, collapsed: [other], setupDismissed: [], baseChanges: [], issueLists: {} });
 		expect(onDisk().repositories.map((entry: { path: string }) => entry.path)).toEqual([other]);
 	});
@@ -157,12 +165,12 @@ describe("the saved layout", () => {
 	// Skipped on Windows, where chmod only sets the read-only flag, so the folder stays writable. Also skipped for root, who can write anywhere.
 	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a save of the layout that is already saved does not write the file again", async () => {
 		const { layout } = appOn();
-		await layout.save({ sidebarWidth: 310, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		await layout.save({ sidebarWidth: 310, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 		const folder = join(settingsFile, "..");
 		// With the folder read-only a write would fail, so "saved" shows that none was tried.
 		chmodSync(folder, 0o500);
 		try {
-			expect(await layout.save({ sidebarWidth: 310, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} })).toEqual({ outcome: "saved" });
+			expect(await layout.save({ sidebarWidth: 310, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] })).toEqual({ outcome: "saved" });
 		} finally {
 			chmodSync(folder, 0o700);
 		}
@@ -170,25 +178,25 @@ describe("the saved layout", () => {
 
 	// Skipped on Windows, where chmod only sets the read-only flag, so the folder stays writable. Also skipped for root, who can write anywhere.
 	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a save that fails says so, and leaves the file and the remembered layout as they were", async () => {
-		await writeSettings(settingsFile, { repositories: [saved(primary)], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} } });
+		await writeSettings(settingsFile, { repositories: [saved(primary)], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] } });
 		const { layout } = appOn();
 		const folder = join(settingsFile, "..");
 		chmodSync(folder, 0o500);
 		let result;
 		try {
-			result = await layout.save({ sidebarWidth: 400, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+			result = await layout.save({ sidebarWidth: 400, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 		} finally {
 			chmodSync(folder, 0o700);
 		}
 		expect(result.outcome).toBe("failed");
 		expect(result).toMatchObject({ message: expect.stringContaining(`Could not save settings to ${settingsFile}`) });
-		expect(await layout.load()).toEqual({ sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
-		expect(await readSettings(settingsFile)).toEqual({ repositories: [saved(primary)], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} } });
+		expect(await layout.load()).toEqual({ sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
+		expect(await readSettings(settingsFile)).toEqual({ repositories: [saved(primary)], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] } });
 		expect(readdirSync(folder)).toEqual(["settings.json"]);
 
 		// And the next save works again.
-		expect(await layout.save({ sidebarWidth: 400, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} })).toEqual({ outcome: "saved" });
-		expect(await appOn().layout.load()).toEqual({ sidebarWidth: 400, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {} });
+		expect(await layout.save({ sidebarWidth: 400, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] })).toEqual({ outcome: "saved" });
+		expect(await appOn().layout.load()).toEqual({ sidebarWidth: 400, collapsed: [primary], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [] });
 	});
 
 	test("remembers whether the chops panel shows and how wide it is across a restart", async () => {

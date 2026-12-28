@@ -4,6 +4,7 @@ import { BOARD_FILTER_LIMIT, FILTER_NAME_LIMIT, type FilterRef, isFilterId } fro
 import { SAVED_FILTER_LIMIT } from "./saved-filters";
 import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
 import { ISSUE_TRACKERS } from "./issue-trackers";
+import { type RecentFileEntries, recentFilesFrom, withRecentFile } from "./recent-files";
 import { type SidebarFilters, noSidebarFilters, readSidebarFilters, sameSidebarFilters } from "./sidebar-filters";
 import { isMilestoneFilter } from "./issue-milestones";
 import type { IssueTracker } from "./model";
@@ -116,6 +117,11 @@ export interface Layout {
 	 * chosen; `sectionFolded` says how it shows.
 	 */
 	foldedSections: Partial<Record<FoldingSection, boolean>>;
+	/**
+	 * The files opened lately in the window, by the path of each worktree
+	 * (issue 1417), which quick open lists first. The phone keeps its own.
+	 */
+	recentFiles: RecentFileEntries;
 }
 
 /** A part of the Changes view that folds: the graph or a trial section. */
@@ -189,6 +195,7 @@ export function defaultLayout(): Layout {
 		diffLayout: "unified",
 		reviewLogins: {},
 		foldedSections: {},
+		recentFiles: [],
 	};
 }
 
@@ -216,7 +223,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -237,6 +244,7 @@ export function readLayout(value: unknown): Layout {
 	layout.sidebarFilters = readSidebarFilters(sidebarFilters);
 	layout.reviewLogins = readReviewLogins(reviewLogins);
 	layout.foldedSections = readFoldedSections(foldedSections);
+	layout.recentFiles = [...recentFilesFrom(recentFiles)];
 	return layout;
 }
 
@@ -385,6 +393,20 @@ function readPathsByPath(value: unknown): Record<string, string[]> {
 const samePathsByPath = (one: Readonly<Record<string, readonly string[]>>, other: Readonly<Record<string, readonly string[]>>) =>
 	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, paths]) => other[path] !== undefined && samePaths(paths, other[path]!));
 
+const sameRecentFiles = (one: RecentFileEntries, other: RecentFileEntries) =>
+	one.length === other.length && one.every(([worktree, paths], index) => other[index]![0] === worktree && samePaths(paths, other[index]![1]));
+
+/** The layout with this file the one opened last in the worktree; the same layout when it was already. */
+export function rememberRecentFile(layout: Layout, worktree: string, path: string): Layout {
+	const last = layout.recentFiles.at(-1);
+	if (last?.[0] === worktree && last[1][0] === path) return layout;
+	return { ...layout, recentFiles: [...withRecentFile(new Map(layout.recentFiles), worktree, path)] };
+}
+
+/** Whether the side panel stands the same: shown or not, how wide, and with what. */
+const sameSidePanel = (one: Layout, other: Layout) =>
+	one.chopsOpen === other.chopsOpen && one.chopsWidth === other.chopsWidth && one.sidePanel === other.sidePanel;
+
 export function sameLayout(one: Layout, other: Layout): boolean {
 	return one.sidebarWidth === other.sidebarWidth
 		&& samePaths(one.collapsed, other.collapsed)
@@ -400,12 +422,11 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& samePaths(one.openAgentLists, other.openAgentLists)
 		&& samePathsByPath(one.pinnedWorktrees, other.pinnedWorktrees)
 		&& sameSidebarFilters(one.sidebarFilters, other.sidebarFilters)
-		&& one.chopsOpen === other.chopsOpen
-		&& one.chopsWidth === other.chopsWidth
-		&& one.sidePanel === other.sidePanel
+		&& sameSidePanel(one, other)
 		&& one.diffLayout === other.diffLayout
 		&& sameByPath(one.reviewLogins, other.reviewLogins)
-		&& sameByPath<boolean>(one.foldedSections, other.foldedSections);
+		&& sameByPath<boolean>(one.foldedSections, other.foldedSections)
+		&& sameRecentFiles(one.recentFiles, other.recentFiles);
 }
 
 /** Whether a part of the Changes view shows only its heading: the graph starts open, and the trial sections folded, so they read nothing until opened. */

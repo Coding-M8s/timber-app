@@ -84,3 +84,31 @@ export function findFiles(files: readonly ListedFile[], search: string, limit = 
 		|| a.order - b.order);
 	return found.slice(0, limit).map(item => rowOf(item.file, item.hit.positions));
 }
+
+/** The heading over the recent files while nothing is typed. */
+export const RECENT_HEADING = "Recently opened";
+
+/**
+ * The rows for typed text, at most `limit`: the recent files that match, in the order they were opened, then the
+ * other matches as `findFiles` orders them, no path twice. A recent file that is not among `files` is left out, as
+ * is one that was deleted. With nothing typed, every recent file that is listed comes first.
+ */
+export function recentFirst(files: readonly ListedFile[], recent: readonly string[], text: string, limit: number): QuickOpenRow[] {
+	// Only the recent files that are listed are ranked for the recency part, and `limit` plus their count of the rest, so a row is never built for every file.
+	const wanted = new Set(recent);
+	const listedRecent = files.filter(file => wanted.has(file.path));
+	const ranked = new Map(findFiles(listedRecent, text, listedRecent.length).map(row => [row.path, row] as const));
+	const rows: QuickOpenRow[] = [];
+	const seen = new Set<string>();
+	for (const path of recent) {
+		const row = ranked.get(path);
+		if (row === undefined || seen.has(path)) continue;
+		seen.add(path);
+		rows.push(row);
+	}
+	for (const row of findFiles(files, text, limit + rows.length)) {
+		if (rows.length >= limit) break;
+		if (!seen.has(row.path)) rows.push(row);
+	}
+	return rows.slice(0, limit);
+}
