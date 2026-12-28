@@ -11,6 +11,11 @@ Run on Linux x86_64 with Bun 1.5.0. Browser tests ran on Chrome for Testing 159 
 - The pre-push hook's `bun run check:audit` first refused the push: every test passed, but two handlers that only browser tests reach were too complex. The scroll during a drag is now one tested function (`scrollForPointer`), shared with the chops panel, and the menu's handler is simpler.
 - `bun run test tests/changes-sections-browser.test.ts tests/side-panel-order.test.ts tests/changes-sections.test.tsx tests/chop-order.test.tsx tests/chops-panel-browser.test.ts tests/side-panel-rail-browser.test.ts`: 138 pass, 0 fail. `bun run typecheck` and `bun run check:fallow:quick`: no errors.
 
+## After a rebase and the first CI run
+
+- Rebased onto `68cfe420` (issue 1452); the one conflict was an import list in `ChopsPanel.tsx`. The nine test files nearest to both changes: 240 pass, 0 fail.
+- CI's build job failed: `check:build` warned that the largest chunk was over 3,000 kB. It was 3,238 kB, against 2,970 on `main`, because `order-drag` was the first import of `ChopsPanel.tsx`, and that order made the bundler fold the shared chunks into it. With the import among its neighbors the chunk is 2,973 kB, and `bun run check:build` prints no warning. The limit was not changed.
+
 ## What the new cases cover
 
 - `tests/changes-sections-browser.test.ts`: a folded and an open section dragged by the text that folds them, with the line, the order saved and shown in another worktree, and every fold as it was; a drop back in place; Escape; a press on the graph's switch; Move up and Move down with the keyboard on the moved heading and the words a screen reader hears; the ⋯ menu's order and Reset order; a hidden section coming back to its place; two other orders with every section open at 900, 768, 700, 600, and 420 pixels; and a drag that scrolls the foot at 600.
