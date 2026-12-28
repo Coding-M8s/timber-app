@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fileLines, shownSections } from "../src/mainview/diff-unchanged";
-import { type DiffPlan, foundPlace, liveDiff, noHosts, pairLines, planDiff } from "../src/mainview/diff-plan";
+import { type PlanItem, type PlanLine, foundPlace, liveDiff, noHosts, pairLines, planDiff } from "../src/mainview/diff-plan";
 import { diffMatches } from "../src/mainview/diff-search";
 import { mockPatch } from "../src/mainview/engine/mock-patch";
 import type { DiffLayout } from "../src/shared/layout";
@@ -18,21 +18,33 @@ function plan(doc: readonly string[] = AFTER, { layout = "unified", open = [] }:
 	return { input, lines, plan: planDiff(input, lines) };
 }
 
+type Planned = ReturnType<typeof plan>;
+
+/** The text of a line of the diff, or nothing for an empty cell. */
+const textAt = ({ input }: Planned, hunk: number, index: number | null) => index === null ? "" : input.sections[0]!.hunks[hunk]!.lines[index]!.text;
+
+/** What goes before a line, as one word a row. */
+function itemWord(planned: Planned, item: PlanItem): string {
+	if (item.kind === "row") return `- ${textAt(planned, item.hunk, item.old)}`;
+	if (item.kind === "host") return `[${item.key}]`;
+	return item.kind === "hunk-header" ? "@@" : item.kind;
+}
+
+/** A line of the text with its marker, and in Split the line it was edited from. */
+function lineWord(planned: Planned, line: PlanLine, text: string): string {
+	if (line.kind !== "added") return `${line.tail ? "~" : " "} ${text}`;
+	const beside = planned.input.layout === "split" && line.left !== null;
+	return beside ? `+ ${text} < ${textAt(planned, line.hunk, line.left)}` : `+ ${text}`;
+}
+
 /** The plan as it draws, one word a row. */
-function drawn({ input, lines, plan: { lines: planned, before, closed } }: { input: ReturnType<typeof plan>["input"]; lines: string[]; plan: DiffPlan }): string[] {
-	const rows: string[] = [];
-	const textAt = (hunk: number, index: number | null) => index === null ? "" : input.sections[0]!.hunks[hunk]!.lines[index]!.text;
-	for (let at = 0; at <= planned.length; at++) {
-		for (const item of before.get(at) ?? []) {
-			if (item.kind === "row") rows.push(`- ${textAt(item.hunk, item.old)}`);
-			else rows.push(item.kind === "hunk-header" ? "@@" : item.kind === "host" ? `[${item.key}]` : item.kind);
-		}
-		const line = planned[at];
-		const gap = closed.find(gap => gap.from === at);
-		if (gap) rows.push(`... ${gap.count}`);
-		if (line) rows.push(`${line.kind === "added" ? "+" : line.tail ? "~" : " "} ${lines[at]}${input.layout === "split" && line.left !== null && line.kind === "added" ? ` < ${textAt(line.hunk, line.left)}` : ""}`);
-	}
-	return rows;
+function drawn(planned: Planned): string[] {
+	const { lines, plan: { lines: shown, before, closed } } = planned;
+	return Array.from({ length: shown.length + 1 }, (_, at) => [
+		...(before.get(at) ?? []).map(item => itemWord(planned, item)),
+		...closed.filter(gap => gap.from === at).map(gap => `... ${gap.count}`),
+		...[shown[at]].flatMap(line => line ? [lineWord(planned, line, lines[at]!)] : []),
+	]).flat();
 }
 
 describe("pairLines", () => {
