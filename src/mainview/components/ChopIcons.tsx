@@ -1,6 +1,5 @@
 import type { ChopKind } from "../../shared/chops";
 import { CHOP_RUNNING } from "../chops-panel-format";
-import "./ChopRunningDot.css";
 
 /*
  * The small line icons of the chops panel's rows, search box, and card. Each
