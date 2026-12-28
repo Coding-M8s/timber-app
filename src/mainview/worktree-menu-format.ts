@@ -6,7 +6,7 @@ import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "./d
 import { worktreeLabel } from "./format";
 import { ADOPT_LABEL, adoptHint } from "./adopt-format";
 import { notFromTimber } from "../shared/worktree-origin";
-import { RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
+import { RUN_SETUP_LABEL, runSetupHint, setsUp } from "./setup-format";
 import { type Tag, type TagColor, tagOf } from "../shared/worktree-tags";
 import type { DialogRequest } from "./store/state";
 import { type SyncActionKind, isSyncActionKind } from "../shared/sync-actions";
@@ -88,8 +88,7 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 		description: `Choose the tag of ${worktreeLabel(worktree)}. It is ${tagOf(tags.tags, tags.current).name} now.`,
 		submenu: { label: `Tag of ${worktreeLabel(worktree)}`, items: tagMenuItems(tags.tags, tags.current) },
 	}];
-	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
-	const setup = worktree.primary ? [] : [runSetupMenuItem(worktree, removing)];
+	const setup = setsUp(worktree) ? [runSetupMenuItem(worktree, removing)] : [];
 	const folder = folderMenuEntries(worktree, removing, windowFileManager());
 	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, startWorkflowMenuItem(worktree, removing), ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
 }

@@ -6,7 +6,7 @@ import type { Workflow, WorkflowList } from "../../shared/workflows";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { messageOf } from "../../shared/error-message";
 import { worktreeLabel } from "../format";
-import { agentAfterSetupNote } from "../setup-format";
+import { PRIMARY_NO_SETUP, agentAfterSetupNote, setsUp } from "../setup-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
 import { type AppState, type DialogRequest, type SessionAgent, isBeingRemoved, repositoryPick } from "../store/state";
 import type { SubmissionState } from "../store/submission";
@@ -15,9 +15,6 @@ import { type DefaultAgentWords, WORKFLOWS_EMPTY, defaultAgentWords } from "../w
 import { OperationDialog } from "./OperationDialog";
 import { useListedWorktree } from "./listed-worktree";
 import { setupCommand } from "./worktree-modes/agent-choice";
-
-/** Why setup is off for a primary checkout: it has no Run setup either. */
-export const PRIMARY_NO_SETUP = "Timber sets up linked worktrees only, so setup scripts do not run in a primary checkout.";
 
 /** Whether it is known which agents are installed: still being looked for, or the look failed. */
 export type AgentLook = "looking" | "failed";
@@ -34,7 +31,7 @@ export interface StartWorkflowFacts {
 
 /** The dialog's plan of one workflow: the shared plan with the window's words and the saved agent's command. */
 export function startWorkflowPlan(worktree: Worktree, workflow: Workflow, { setup, fallback, agents, wait }: StartWorkflowFacts): WorkflowSheetPlan {
-	const withSetup = setup && !worktree.primary;
+	const withSetup = setup && setsUp(worktree);
 	const waits = wait === undefined ? null : waitsForSetup(wait, workflow.name);
 	const agentStep = (name: string, own: string | null): RunStep => {
 		const saved = own === null ? findAgent(agents, name) : null;
@@ -110,10 +107,10 @@ function StartWorkflowFields({ worktree, chosen, plan, blocker, ...props }: Star
 				</select>
 			</label>
 			<label className="done-check">
-				<input type="checkbox" name="setup" checked={facts.setup && !worktree.primary} disabled={worktree.primary} onChange={event => onSetup(event.target.checked)} />
+				<input type="checkbox" name="setup" checked={facts.setup && setsUp(worktree)} disabled={!setsUp(worktree)} onChange={event => onSetup(event.target.checked)} />
 				<span>Run setup scripts</span>
 			</label>
-			{worktree.primary && <p className="dialog-note">{PRIMARY_NO_SETUP}</p>}
+			{!setsUp(worktree) && <p className="dialog-note">{PRIMARY_NO_SETUP}</p>}
 			{plan.notes.map(note => <p key={note} className="dialog-note">{note}</p>)}
 			{blocker !== null && <p className="dialog-note" role="alert">{blocker}</p>}
 			<LookAgain look={agentLook} blocker={blocker} onLookAgain={onLookAgain} />
@@ -232,7 +229,7 @@ export function StartWorkflowDialog({ request }: { request: Extract<DialogReques
 		const chosen = chosenOf(list, pick);
 		if (worktree === null || chosen === null) return;
 		const label = worktreeLabel(worktree);
-		const sessions = { setup: setup && !worktree.primary, workflow: chosen.name, agent: workflowSessionAgent(chosen, fallback) };
+		const sessions = { setup: setup && setsUp(worktree), workflow: chosen.name, agent: workflowSessionAgent(chosen, fallback) };
 		void submission.submit(async () => {
 			const started = store.startSessionsIn(request.repository, { id: worktree.id, path: worktree.path, branch: worktree.branch }, sessions);
 			return started

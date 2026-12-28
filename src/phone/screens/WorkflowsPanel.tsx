@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
+import { PRIMARY_NO_SETUP, setsUp } from "../../mainview/setup-format";
 import { describeWorkflowAgent, workflowsPanelModel } from "../../mainview/workflows-panel-format";
 import type { ActionOutcome, NewWorktreeRun } from "../action-plan";
 import { useBackCloses } from "../use-back-closes";
@@ -145,11 +146,15 @@ function useWorkflowRun({ engine, repository, worktree, chosen, onSession, onWor
 export function WorkflowSheet(props: WorkflowSheetProps) {
 	const { picked, version, setup, setSetup, running, outcome, run } = useWorkflowRun(props);
 	const sheet = workflowSheet(props.worktree, picked.workflow, picked.fallback, setup);
+	const takesSetup = setsUp(props.worktree);
 	const fields = (
-		<label className="switch-row" data-switch="setup">
-			<input type="checkbox" checked={setup} disabled={running} onChange={event => setSetup(event.target.checked)} />
-			<span>Run setup scripts</span>
-		</label>
+		<>
+			<label className="switch-row" data-switch="setup">
+				<input type="checkbox" checked={setup && takesSetup} disabled={running || !takesSetup} onChange={event => setSetup(event.target.checked)} />
+				<span>Run setup scripts</span>
+			</label>
+			{!takesSetup && <p className="sheet-note">{PRIMARY_NO_SETUP}</p>}
+		</>
 	);
 	return <ActionSheet key={version} name="workflow" title={sheet.title} notes={sheet.notes} fields={fields} command={sheet.steps} blocker={sheet.blocker} outcome={outcome} running={running} onRun={() => void run()} onCancel={props.onCancel} />;
 }

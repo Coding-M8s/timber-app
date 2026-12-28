@@ -4760,7 +4760,9 @@ New and Open can offer them, without parsing Timber's TOML for them.
   starts, its steps, and why it cannot run are planned by
   `planWorkflowStart` (`src/mainview/workflow-start-format.ts`), which the
   phone's sheet uses too; each passes the setup command and its own words for
-  the agent's step. Start calls `startSessionsIn`, so setup, the agent, and
+  the agent's step. A primary checkout runs no setup (`setsUp` and
+  `PRIMARY_NO_SETUP` in `src/mainview/setup-format.ts`, issue 1446), in the
+  dialog and on the phone. Start calls `startSessionsIn`, so setup, the agent, and
   the wait go through `setupThenAgent`. The agent's request carries `shown`,
   so a workflow that changed since it was shown starts no agent.
 
@@ -16004,10 +16006,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   [docs/phone.md](phone.md#issue-823-editing-a-file).
 - **Actions (issue 455, placed by issues 807 and 950).** The Sessions tab's
   plus opens the start sheet (`StartSheets` in
-  `src/phone/screens/StartSheet.tsx`, rows from `startRows` and `setupRow`):
+  `src/phone/screens/StartSheet.tsx`, rows from `startRows` and `setupRows`):
   a typed command, Terminal, each found agent with its icon, each saved
   multiplexer (`useSessionStarts` reads them with `listSessionStarts`), and,
-  apart, Run setup; `startSession` sends one `openTerminal` for each. "Rebase",
+  apart, Run setup (not on a primary checkout: `setsUp` in
+  `src/mainview/setup-format.ts`, issue 1446); `startSession` sends one
+  `openTerminal` for each. "Rebase",
   "New branch from this one" (issue 820), "Open pull request", and "Done"
   (issue 458) are in the Branch sheet (`BranchSheet`, rows from
   `branchSheetRows`), which the Worktree screen owns and draws over its own and

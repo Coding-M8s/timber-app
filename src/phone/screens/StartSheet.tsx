@@ -3,7 +3,7 @@ import { AgentIcon } from "../../mainview/components/AgentIcon";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { COMMAND_TEXT_LIMIT, type TerminalSession, typedCommandProblem } from "../../shared/terminal";
-import { NO_AGENT_FOUND, type StartRow, commandBlocker, setupRow, startOfRow, startRows } from "../action-plan";
+import { NO_AGENT_FOUND, type StartRow, commandBlocker, setupRows, startOfRow, startRows } from "../action-plan";
 import { runTooSoon } from "../run-guard";
 import { useSessionStarts } from "../use-agents";
 import { useSheets } from "../use-sheets";
@@ -95,6 +95,7 @@ function StartSheet({ engine, repository, worktree, onSession, onSetup, onCancel
 	const [drawnAt] = useState(() => performance.now());
 	const settled = () => !runTooSoon(drawnAt, performance.now());
 	const blocker = commandBlocker(worktree);
+	const setup = setupRows(worktree);
 	const ready = blocker === null && typedCommandProblem(command) === null;
 	const run = (event: FormEvent) => {
 		event.preventDefault();
@@ -138,10 +139,14 @@ function StartSheet({ engine, repository, worktree, onSession, onSetup, onCancel
 					<ActionRows rows={startRows(worktree, starts)} busy={shell.opening} onChoose={choose} icon={row => <StartIcon row={row} />} />
 				</div>
 				{read && starts.agents.length === 0 && <p className="note" data-note="no-agent">{NO_AGENT_FOUND}</p>}
-				<div className="group-name sheet-group">Set up</div>
-				<div className="sheet-rows" data-rows="setup">
-					<ActionRows rows={[setupRow(worktree)]} busy={shell.opening} onChoose={() => settled() && onSetup()} />
-				</div>
+				{setup.length > 0 && (
+					<>
+						<div className="group-name sheet-group">Set up</div>
+						<div className="sheet-rows" data-rows="setup">
+							<ActionRows rows={setup} busy={shell.opening} onChoose={() => settled() && onSetup()} />
+						</div>
+					</>
+				)}
 				<button type="button" className="button-second" data-action="cancel" disabled={shell.opening} onClick={onCancel}>Cancel</button>
 			</div>
 		</div>

@@ -8,7 +8,7 @@ import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./edito
 import { CLEAN_UP_LABEL, CLEAN_UP_TITLE, GROUP_CLEAN_UP_TITLE, cleanUpRepositories, cleanUpUnavailableReason, describeGroupCleanUpLabel, mergedCandidates } from "./clean-up-format";
 import { groupLabel, itemsInGroup, preorder } from "../shared/repository-groups";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "./done-format";
-import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
+import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint, setsUp } from "./setup-format";
 import { ADOPT_LABEL, adoptHint } from "./adopt-format";
 import { notFromTimber } from "../shared/worktree-origin";
 import { fetchUnavailable } from "./fetch-format";
@@ -431,8 +431,7 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 		actionEntry(inWorktree("done", repository), "done", "Done", `Opens Done for ${name}, which shows the Timber command before it runs.`, worktree.primary ? DONE_PRIMARY_NOTE : null,
 			{ kind: "dialog", request: { kind: "done-worktree", repository: repository.path, worktree: worktree.id } }, ["remove", "finish", "delete"]),
 	];
-	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
-	if (!worktree.primary) {
+	if (setsUp(worktree)) {
 		entries.splice(entries.length - 1, 0, actionEntry(inWorktree("terminal", repository), "run-setup", RUN_SETUP_LABEL, runSetupHint(name), isBeingRemoved(state, repository.path, worktree.path) ? BEING_REMOVED_REASON : worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING,
 			{ kind: "dialog", request: { kind: "run-setup", repository: repository.path, worktree: worktree.id } }, ["setup", "hooks", "post_create", "install"]));
 	}

@@ -1123,9 +1123,9 @@ first.
 
 The phone can now start a shell, run setup, rebase, and open a pull request.
 Since issue 950 a shell, each saved agent, each saved multiplexer, a typed
-command, and Run setup are in the start sheet behind the Sessions tab's plus
-(see "Issue 950" below); since issue 807 there are "Rebase…" and "Open pull
-request…" in the Branch sheet, with "New branch from this one…" since issue
+command, and Run setup (not on a primary checkout) are in the start sheet behind
+the Sessions tab's plus (see "Issue 950" below); since issue 807 there are
+"Rebase…" and "Open pull request…" in the Branch sheet, with "New branch from this one…" since issue
 820; each is a row at least 44px high.
 Everything runs through Timber with the desktop's own handlers, and every
 action that runs a Timber command shows it first, from the shared builders
@@ -3250,6 +3250,8 @@ in them. In their place:
     multiplexer, as the desktop's + lists them. Each row is at least 56px.
   - Under a "Set up" heading, apart from what starts a session, "Run setup",
     which replaces the sheet with the Run setup sheet: its command, then Run.
+    A primary checkout has neither the heading nor the row, as the window's
+    menus have no Run setup there: Timber sets up linked worktrees only.
   - Cancel. A tap on the dimmed backdrop cancels too, and so does the back
     gesture; the start sheet and the Run setup sheet share one history entry.
   A press in the first 400ms after the sheet drew is ignored (`runTooSoon`), so
@@ -4653,7 +4655,10 @@ and editing workflows stays on the desktop.
   --setup --workflow <name>` for the worktree's path, and then the workflow's
   agent. "Run setup scripts" is on at first, since a workflow is its scripts
   and its agent, and the sheet says that scripts not safe to run twice may fail
-  or change files. With it off, only the agent starts. The agent waits for
+  or change files. With it off, only the agent starts. On a primary checkout it
+  is off and disabled, with the sentence the desktop's dialog says
+  (`PRIMARY_NO_SETUP`, issue 1446), and no setup runs: the rule is `setsUp` in
+  `src/mainview/setup-format.ts`, which the window uses too. The agent waits for
   setup when Timber's `wait_for_setup` says so for that workflow, as after New
   worktree: only while the page stays open and connected, which the step says.
   What came of the wait shows on Workspace, with the other waits, while the

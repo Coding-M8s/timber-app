@@ -59,6 +59,13 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		expect(gone.match(/disabled=""/g)).toHaveLength(4);
 	});
 
+	test("the start sheet of a primary checkout has no Set up group and no Run setup", () => {
+		const markup = drawStart("start", { ...worktree, primary: true });
+		expect(markup).toContain('data-action-row="shell"');
+		expect(markup).not.toContain('data-action-row="setup"');
+		expect(markup).not.toContain(">Set up<");
+	});
+
 	test("Run setup replaces the start sheet with its own, which shows the command first", () => {
 		const markup = drawStart("setup");
 		expect(markup).toContain('data-sheet="setup"');

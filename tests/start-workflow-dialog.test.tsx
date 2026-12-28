@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PRIMARY_NO_SETUP, StartWorkflowDialogView, type StartWorkflowDialogViewProps, chosenOf, startWorkflowPlan, workflowSessionAgent } from "../src/mainview/components/StartWorkflowDialog";
+import { PRIMARY_NO_SETUP } from "../src/mainview/setup-format";
+import { StartWorkflowDialogView, type StartWorkflowDialogViewProps, chosenOf, startWorkflowPlan, workflowSessionAgent } from "../src/mainview/components/StartWorkflowDialog";
 import { AGENTS_NOT_KNOWN, WORKFLOW_SETUP_NOTE } from "../src/mainview/workflow-start-format";
 import { WORKFLOWS_EMPTY } from "../src/mainview/workflows-panel-format";
 import type { Worktree } from "../src/shared/model";
@@ -125,6 +126,8 @@ describe("Start workflow's dialog", () => {
 		expect(startOff(gone)).toBe(true);
 		const primary = render({ worktree: { ...worktree, primary: true } });
 		expect(primary).toContain(PRIMARY_NO_SETUP);
+		expect(primary).toContain('<input type="checkbox" disabled="" name="setup"/>');
+		expect(startWorkflowPlan({ ...worktree, primary: true }, review, facts).steps.map(step => step.command)).not.toContainEqual(expect.stringContaining("--setup"));
 	});
 
 	test("offers another look for the agents once one failed", () => {
