@@ -3,9 +3,9 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 
 /**
  * Showing and hiding the sections at the foot of the Changes view in a real
- * browser, over the mock engine (issues 1110 and 1215): from ⋯ and from a
+ * browser, over the mock engine (issues 1110, 1215, and 1216): from ⋯ and from a
  * heading's menu, by mouse and by keyboard, where the menus and the keyboard
- * go, the room the files take and the open sections share, that a hidden or
+ * go, the person's own order of them (issue 1216), the room the files take and the open sections share, that a hidden or
  * folded section reads nothing, and the ways back. What is drawn for each choice is tested without a window in
  * ./changes-sections.test.tsx. Skipped where no browser is installed.
  */
@@ -131,7 +131,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await page.press("Enter");
 		await page.until(shown(".side-panel-menu"), "⋯ opened its menu");
 		await page.press("End");
-		await page.until(focusedEntry(".side-panel-menu", "Review"), "End went to Review");
+		await page.until(`document.activeElement?.textContent === "Reset order"`, "End went to Reset order");
+		await page.press("ArrowUp");
+		await page.until(focusedEntry(".side-panel-menu", "Review"), "Up went to Review");
 		for (const label of LABELS.toReversed().slice(1)) {
 			await page.press("ArrowUp");
 			await page.until(focusedEntry(".side-panel-menu", label), `Up went to ${label}`);
@@ -161,7 +163,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 			await page.press("Escape");
 			await page.until(`!${shown(".side-panel-menu")}`, "the menu closed");
 			const at = await rightClick(".graph-head");
-			await page.until(focusedEntry(".worktree-menu", "Graph"), "the heading's menu took the keyboard and stayed");
+			await page.until(focusedEntry(".worktree-menu", "Move down"), "the heading's menu took the keyboard and stayed");
 			const list = await box(".worktree-menu");
 			expect(Math.abs(list.left - at.left)).toBeLessThanOrEqual(1);
 			expect(Math.abs(list.top - at.top)).toBeLessThanOrEqual(1);
@@ -187,6 +189,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await page.press("Enter");
 		await page.until(`!${shown(".review-panel")} && document.activeElement?.closest(".graph-head") != null`, "Review went and Graph's heading had the keyboard");
 		await rightClick(".graph-head");
+		await page.press("ArrowDown");
+		await page.until(focusedEntry(".worktree-menu", "Graph"), "Down went to Graph");
 		await page.press("Enter");
 		await page.until(`!${shown(".graph-panel")} && document.activeElement === document.querySelector('${MORE}')`, "Graph went and ⋯ had the keyboard");
 	}, 30_000);
@@ -194,7 +198,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 	test("Shift+F10 on a heading opens its list under the heading's button, and a contextmenu event after it moves nothing", async () => {
 		await page.evaluate(`document.querySelector(".review-fold").focus()`);
 		await page.press("F10", "shift");
-		await page.until(focusedEntry(".worktree-menu", "Graph"), "the menu opened with the keyboard on Graph");
+		await page.until(focusedEntry(".worktree-menu", "Move up"), "the menu opened with the keyboard on its first entry");
 		const before = await box(".worktree-menu");
 		expect(Math.abs(before.left - (await box(".review-fold")).left)).toBeLessThanOrEqual(1);
 		await page.evaluate(`document.querySelector(".review-head").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 700, clientY: 300 }))`);
@@ -308,6 +312,161 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await page.wheelAt(await over(".graph-head"), 120);
 		await page.until(`document.querySelector(".side-panel-footer").scrollTop > 0`, "the wheel scrolled the foot");
 		expect((await scrolls()).rows).toBe(rows);
+	}, 30_000);
+
+	const ORDER = `[...document.querySelectorAll("[data-section-head]")].map(head => head.dataset.sectionHead).join()`;
+	const orderIs = (order: readonly string[], what: string) => page.until(`${ORDER} === "${order.join()}"`, what);
+	const DEFAULT = ["graph", ...FACTS, "review"];
+	const MARKS = `document.querySelector("[data-dragging], [data-drop]") !== null`;
+	/** The middle of what folds a section, where a drag starts. */
+	const grip = async (section: string) => {
+		const at = await box(`${head(section)} button[aria-expanded]`);
+		return { x: Math.round(at.left) + 20, y: Math.round((at.top + at.bottom) / 2) };
+	};
+	const folds = () => page.evaluate<Record<string, string>>(`Object.fromEntries([...document.querySelectorAll("[data-section-head]")].map(head => [head.dataset.sectionHead, head.querySelector("[aria-expanded]").getAttribute("aria-expanded")]))`);
+	const focusedFold = (section: string) => `document.activeElement === document.querySelector('${head(section)} button[aria-expanded]')`;
+
+	test("dragging a heading moves its section, open or folded, with a line where it lands, and folds nothing; every worktree and a restart have the order (issue 1216)", async () => {
+		await page.click(".review-fold");
+		const before = await folds();
+		expect(before).toMatchObject({ graph: "true", stashes: "false", review: "false" });
+		// A folded one, to the top.
+		const review = await grip("review");
+		await page.dragTo(review, { x: review.x, y: (await box(head("graph"))).top + 4 });
+		await page.until(`${shown(`${head("graph")}[data-drop="before"]`)} && ${shown(`${head("review")}[data-dragging]`)}`, "the line showed over Graph");
+		const line = await page.evaluate<{ top: string; height: string }>(`(() => { const { top, height } = getComputedStyle(document.querySelector(".graph-panel"), "::after"); return { top, height }; })()`);
+		expect(line).toEqual({ top: "0px", height: "2px" });
+		expect(await page.evaluate<string>(ORDER)).toBe(DEFAULT.join());
+		await page.release();
+		await orderIs(["review", "graph", ...FACTS], "Review went to the top");
+		expect(await page.evaluate<boolean>(MARKS)).toBe(false);
+		expect(await folds()).toEqual(before);
+		expect(await page.evaluate<string>(`document.querySelector('.changes-panel > [role="status"]').textContent`)).toBe("Review moved, 1 of 6");
+		// An open one, below them all.
+		const graph = await grip("graph");
+		await page.dragTo(graph, { x: graph.x, y: 895 });
+		await page.until(shown(`${head("repository")}[data-drop="after"]`), "the line showed under Repository");
+		await page.release();
+		const moved = ["review", ...FACTS, "graph"];
+		await orderIs(moved, "Graph went to the end");
+		expect(await folds()).toEqual(before);
+		// The next click is an ordinary one.
+		await page.click(`${head("graph")} button[aria-expanded]`);
+		await page.until(`document.querySelector('${head("graph")} button[aria-expanded]').getAttribute("aria-expanded") === "false"`, "a click folded Graph");
+		await page.until(`${STORE}.getState().preferences.changesSectionOrder.join() === "${moved.join()}"`, "the order was saved");
+		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[0].id)`);
+		await page.until(`${shown(head("graph"))} && ${ORDER} === "${moved.join()}"`, "another worktree had the order");
+		expect(await page.evaluate<boolean>(STILL)).toBe(true);
+	}, 30_000);
+
+	test("a drop back in place, a drag put away with Escape, and a press on a heading's own switch leave the order and the folds", async () => {
+		const before = await folds();
+		const stashes = await grip("stashes");
+		await page.dragTo(stashes, { x: stashes.x, y: stashes.y + 8 });
+		await page.until(shown(`${head("stashes")}[data-dragging]`), "the drag began");
+		expect(await page.evaluate<boolean>(shown("[data-drop]"))).toBe(false);
+		await page.release();
+		await page.until(`!${MARKS}`, "the drag ended");
+		await page.dragTo(stashes, { x: stashes.x, y: 895 });
+		await page.until(shown("[data-drop]"), "the line showed");
+		await page.press("Escape");
+		await page.until(`!${MARKS}`, "Escape put the drag away");
+		await page.moveTo(stashes);
+		await page.release();
+		const scope = await box(".graph-head .mode-option");
+		const at = { x: Math.round(scope.left) + 6, y: Math.round((scope.top + scope.bottom) / 2) };
+		await page.dragTo(at, { x: at.x, y: 895 });
+		expect(await page.evaluate<boolean>(MARKS)).toBe(false);
+		await page.release();
+		await Bun.sleep(50);
+		expect(await page.evaluate<string>(ORDER)).toBe(DEFAULT.join());
+		expect(await folds()).toEqual(before);
+		await page.click(`${head("stashes")} button[aria-expanded]`);
+		await page.until(`document.querySelector('${head("stashes")} button[aria-expanded]').getAttribute("aria-expanded") === "true"`, "the next click opened Stashes");
+	}, 30_000);
+
+	test("Move up and Move down in a heading's menu move it, which keeps the keyboard and is announced; ⋯ lists the order and resets it", async () => {
+		const move = async (section: string, label: string) => {
+			await page.press("F10", "shift");
+			await page.until(`document.activeElement?.closest(".worktree-menu") != null`, "the menu opened");
+			while (await page.evaluate<string>(`document.activeElement.textContent`) !== label) await page.press("ArrowDown");
+			await page.press("Enter");
+			await page.until(`!${shown(".worktree-menu")} && ${focusedFold(section)}`, "the heading had the keyboard");
+		};
+		const said = () => page.evaluate<string>(`document.querySelector('.changes-panel > [role="status"]').textContent`);
+		await page.evaluate(`document.querySelector('${head("graph")} button[aria-expanded]').focus()`);
+		await move("graph", "Move down");
+		await orderIs(["branches", "graph", "stashes", "remotes", "repository", "review"], "Graph went down");
+		expect(await page.evaluate<boolean>(focusedFold("graph"))).toBe(true);
+		expect(await said()).toBe("Graph moved, 2 of 6");
+		await move("graph", "Move down");
+		await orderIs(["branches", "stashes", "graph", "remotes", "repository", "review"], "Graph went down again");
+		await move("graph", "Move up");
+		const order = ["branches", "graph", "stashes", "remotes", "repository", "review"];
+		await orderIs(order, "Graph went up");
+		expect(await page.evaluate<boolean>(focusedFold("graph"))).toBe(true);
+		expect(await said()).toBe("Graph moved, 2 of 6");
+		await page.click(MORE);
+		await page.until(shown(".side-panel-menu"), "⋯ opened its menu");
+		expect((await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role="menuitemcheckbox"] .session-menu-label')].map(entry => entry.textContent.toLowerCase())`))).toEqual(order);
+		await page.press("End");
+		await page.press("Enter");
+		await orderIs(DEFAULT, "Reset order brought the default back");
+		await page.until(`!${shown(".side-panel-menu")} && document.activeElement === document.querySelector('${MORE}')`, "the menu closed and ⋯ had the keyboard");
+		expect(await said()).toBe("The default order is back");
+	}, 30_000);
+
+	test("a hidden section comes back to its place", async () => {
+		await page.evaluate(`${STORE}.arrangeChangesSections(["review", "stashes", "graph", "branches", "remotes", "repository"])`);
+		await choose("Stashes");
+		await orderIs(["review", "graph", "branches", "remotes", "repository"], "Stashes went");
+		const graph = await grip("graph");
+		await page.dragTo(graph, { x: graph.x, y: (await box(head("review"))).top + 2 });
+		await page.release();
+		await orderIs(["graph", "review", "branches", "remotes", "repository"], "Graph went over Review");
+		await choose("Stashes");
+		await orderIs(["graph", "stashes", "review", "branches", "remotes", "repository"], "Stashes came back second");
+	}, 30_000);
+
+	test("in any order every heading stays in sight, the files keep their room, and in a short window a drag scrolls the foot to the last section", async () => {
+		await openAll();
+		const files = new Map<number, number>();
+		for (const height of [900, 768, 700]) {
+			await page.resize(1400, height);
+			files.set(height, await filesHeight());
+		}
+		for (const order of [["review", ...FACTS, "graph"], ["stashes", "review", "repository", "graph", "remotes", "branches"]]) {
+			await page.evaluate(`${STORE}.arrangeChangesSections(${JSON.stringify(order)})`);
+			await orderIs(order, "the order showed");
+			for (const height of [900, 768, 700]) {
+				await page.resize(1400, height);
+				const foot = await box(".side-panel-footer");
+				let above = foot.top;
+				for (const section of order) {
+					const at = await box(head(section));
+					expect(at.top).toBeGreaterThanOrEqual(above - 1);
+					expect(at.bottom).toBeLessThanOrEqual(foot.bottom + 1);
+					above = at.bottom;
+				}
+				expect(await page.evaluate<boolean>(`(() => { const foot = document.querySelector(".side-panel-footer"); return foot.scrollHeight <= foot.clientHeight; })()`)).toBe(true);
+				expect(Math.abs(await filesHeight() - files.get(height)!)).toBeLessThanOrEqual(1);
+			}
+			for (const height of [600, 420]) {
+				await page.resize(1400, height);
+				expect(await filesHeight()).toBeGreaterThanOrEqual(72);
+				expect(await page.evaluate<boolean>(STILL)).toBe(true);
+			}
+		}
+		await page.resize(1400, 600);
+		await page.evaluate(`document.querySelector(".side-panel-footer").scrollTop = 0`);
+		const foot = await box(".side-panel-footer");
+		const stashes = await grip("stashes");
+		await page.dragTo(stashes, { x: stashes.x, y: Math.round(foot.bottom) - 2 });
+		await page.until(shown(`${head("branches")}[data-drop="after"]`), "the foot scrolled until the line was under the last section");
+		await page.release();
+		await orderIs(["review", "repository", "graph", "remotes", "branches", "stashes"], "Stashes went to the end");
+		const landed = await box(head("stashes"));
+		expect(landed.bottom).toBeLessThanOrEqual(foot.bottom + 1);
 	}, 30_000);
 
 	test("with Review hidden its notes stay, ⋯ counts them, and the diff's Review button shows the section again", async () => {

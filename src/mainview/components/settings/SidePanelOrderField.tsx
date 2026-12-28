@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { SIDE_PANEL_RAIL_ORDER, type SidePanelView } from "../../../shared/layout";
-import { sameSidePanelOrder, stepSidePanelView } from "../../../shared/side-panel-order";
+import { sameOwnOrder, stepInOwnOrder } from "../../../shared/own-order";
 import { RESET_SIDE_PANEL_ORDER_LABEL, SIDE_PANEL_ORDER_LABEL, describeRailMove } from "../../rail-order";
 import { SIDE_PANEL_VIEW_LABELS } from "../../side-panel-format";
 import { useAppState, useStore } from "../../store/react";
@@ -9,7 +9,7 @@ import { RAIL_ICONS } from "../SidePanelRail";
 
 /** One view's up or down button. At the end of the list it stays there, held, so the keyboard does not lose it. */
 function StepButton({ views, view, step, onMove }: { views: readonly SidePanelView[]; view: SidePanelView; step: -1 | 1; onMove: (view: SidePanelView, views: SidePanelView[]) => void }) {
-	const moved = stepSidePanelView(views, view, step);
+	const moved = stepInOwnOrder(views, view, step);
 	const label = `Move ${SIDE_PANEL_VIEW_LABELS[view]} ${step === -1 ? "up" : "down"}`;
 	return (
 		<button type="button" className="icon-button" aria-label={label} title={label} aria-disabled={moved === null} onClick={() => moved !== null && onMove(view, moved)}>
@@ -32,7 +32,7 @@ export function SidePanelOrderField() {
 	const hintId = useId();
 	const [said, setSaid] = useState("");
 	const views = offeredSidePanelViews(state);
-	const isDefault = sameSidePanelOrder(shownSidePanelOrder(state), SIDE_PANEL_RAIL_ORDER);
+	const isDefault = sameOwnOrder(shownSidePanelOrder(state), SIDE_PANEL_RAIL_ORDER);
 	const move = (view: SidePanelView, moved: SidePanelView[]) => {
 		setSaid(describeRailMove(moved, view));
 		void store.arrangeSidePanel(moved);

@@ -63,7 +63,7 @@ import type { ReviewSeen } from "../../shared/review-rounds";
 import { type ListedChop, commandChops, findListedChop, listedChops } from "../../shared/chops";
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
-import { reorderShownViews } from "../../shared/side-panel-order";
+import { reorderShown } from "../../shared/own-order";
 import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
@@ -180,7 +180,7 @@ import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-a
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
@@ -657,6 +657,16 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	savePreferences(change: Partial<Preferences>, repositoryAgents?: RepositoryAgentChange): Promise<SavePreferencesResult>;
 	/** Show or hide a section at the foot of the Changes view, for every worktree (issue 1110). A choice that was not saved changes nothing and says so in a toast. */
 	setChangesSectionShown(section: ChangesSection, shown: boolean): Promise<void>;
+	/**
+	 * Save the order of the Changes view's sections once those shown are in
+	 * this order, for every worktree, as the `changesSectionOrder` preference
+	 * (issue 1216). A hidden one keeps its place. Shown at once
+	 * (`changesSectionOrderAim`); when the latest save fails, the saved order
+	 * shows again and a toast says why.
+	 */
+	arrangeChangesSections(sections: readonly ChangesSection[]): Promise<void>;
+	/** Put the Changes view's sections back in the app's own order, saved and shown as `arrangeChangesSections` does. */
+	resetChangesSectionOrder(): Promise<void>;
 	/** Turn the commit graph's card on or off (issue 1214). A choice that was not saved changes nothing and says so in a toast. */
 	setCommitDetailsOnHover(on: boolean): Promise<void>;
 	/** Preview the plan limit colors immediately and save the latest choice. */
@@ -3019,12 +3029,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "failed") showToast(`Could not ${shown ? "show" : "hide"} ${title}. ${result.message}`, true);
 	}
 
+	const sectionOrderSaves = latestRead();
+
+	async function saveSectionOrder(changesSectionOrder: readonly ChangesSection[]): Promise<void> {
+		const save = sectionOrderSaves.begin();
+		update({ changesSectionOrderAim: changesSectionOrder });
+		const result = await savePreferences({ changesSectionOrder });
+		if (!save.latest()) return;
+		update({ changesSectionOrderAim: null });
+		if (result.outcome === "failed") showToast(`Could not save the order of the sections. ${result.message}`, true);
+	}
+
+	const arrangeChangesSections = (sections: readonly ChangesSection[]) => saveSectionOrder(reorderShown(shownSectionOrder(state), sections));
+	const resetChangesSectionOrder = () => saveSectionOrder([]);
+
 	async function setCommitDetailsOnHover(on: boolean): Promise<void> {
 		const result = await savePreferences({ commitDetailsOnHover: on });
 		if (result.outcome === "failed") showToast(`Could not turn commit details on hover ${on ? "on" : "off"}. ${result.message}`, true);
 	}
 
-	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShownViews(shownSidePanelOrder(state), views));
+	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShown(shownSidePanelOrder(state), views));
 	const resetSidePanelOrder = () => saveSidePanelOrder([]);
 
 	/** The dialogs' frames the latest move, resize, or reset asked for, until its save answers. */
@@ -5676,6 +5700,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		savePreferences,
 		setChangesSectionShown,
+		arrangeChangesSections,
+		resetChangesSectionOrder,
 		setCommitDetailsOnHover,
 		setPlanLimitsColors,
 		locateAgents,

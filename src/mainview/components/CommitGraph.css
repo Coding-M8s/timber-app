@@ -1,6 +1,6 @@
 /*
  * The Changes view's commit graph (CommitGraph.tsx, issue 836) and the
- * sections under it (FactsSection.tsx), in the footer above Review, and a commit's
+ * four sections drawn as it is (FactsSection.tsx), in the footer, and a commit's
  * diff tab (CommitDiffTab.tsx), drawn as the Changes diffs are (DiffView.css).
  */
 
@@ -16,16 +16,9 @@
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	background: var(--bg-main);
-}
-
-.graph-panel {
-	min-height: 29px;
-}
-
-.facts-panel {
 	min-height: 30px;
 	border-top: 1px solid var(--line);
+	background: var(--bg-main);
 }
 
 /* The headings fold as Review's does (ReviewNotes.css). */
@@ -74,7 +67,7 @@
 }
 
 .facts-panel:has(> .facts-body[hidden]) > .facts-head,
-.graph-panel:not(:last-child):has(> .graph-body[hidden]) > .graph-head {
+.graph-panel:has(> .graph-body[hidden]) > .graph-head {
 	border-bottom: 0;
 }
 
@@ -288,7 +281,7 @@
 
 /* In a window too short for the six headings and a row, an open section keeps two rows, and the footer scrolls to the sections that do not fit. */
 @media (max-height: 690px) {
-	.graph-panel:has(> .graph-body:not([hidden])),
+	.side-panel-footer > .graph-panel:has(> .graph-body:not([hidden])),
 	.facts-panel:has(> .facts-body:not([hidden])) {
 		min-height: 78px;
 	}
