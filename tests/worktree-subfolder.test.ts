@@ -29,7 +29,7 @@ describe("subfolderOf", () => {
 
 	test("follows links, so a link inside that leads outside is outside", () => {
 		mkdirSync(join(root, "elsewhere"));
-		symlinkSync(join(root, "elsewhere"), join(worktree, "out"));
+		symlinkSync(join(root, "elsewhere"), join(worktree, "out"), "junction");
 		expect(subfolderOf(worktree, join(worktree, "out"))).toBeNull();
 	});
 });
@@ -42,7 +42,7 @@ describe("subfolderIn", () => {
 	test("refuses one that is gone, a file, outside through a link, or not trusted", () => {
 		writeFileSync(join(worktree, "file"), "");
 		mkdirSync(join(root, "elsewhere"));
-		symlinkSync(join(root, "elsewhere"), join(worktree, "out"));
+		symlinkSync(join(root, "elsewhere"), join(worktree, "out"), "junction");
 		for (const subfolder of ["gone", "file", "out", "../work", "packages/../..", "/etc", ""]) expect(subfolderIn(worktree, subfolder)).toBeNull();
 	});
 });

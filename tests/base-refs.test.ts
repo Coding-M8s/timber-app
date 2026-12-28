@@ -9,10 +9,24 @@ import { createRepositoryTurns } from "../src/bun/repository-turns";
 import type { BaseRead } from "../src/shared/base-ref";
 import { syncBaseOffer } from "../src/mainview/base-read-format";
 import { windows } from "./support/runtime";
-import { fingerprint, git } from "./support/timber";
+import { fingerprint, git, makeRepository } from "./support/timber";
 
 /** Git with no configuration from the machine, as the `git` helper of the tests uses. */
 const testEnvironment = { ...process.env, GIT_CONFIG_GLOBAL: "", GIT_CONFIG_NOSYSTEM: "1", GIT_SSH_COMMAND: undefined, GIT_SSH: undefined };
+
+// On Windows too, where Git prints the folder with forward slashes and the rest of the app has backslashes (issue 1386).
+test("where a local branch is checked out is spelled as this system spells paths", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-base-checkout-")));
+	try {
+		const primary = makeRepository(root, "my sample");
+		const refs = createBaseRefs({ includes: async path => path === primary, runGit: createGitRunner("git", testEnvironment), turns: createRepositoryTurns(), fetch: async () => null });
+		const before = fingerprint(primary);
+		expect(await refs.read({ repository: primary, base: "main" })).toMatchObject({ kind: "local", branch: "main", checkout: { path: primary, changed: false } });
+		expect(fingerprint(primary)).toBe(before);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
 /*
  * Real repositories with a local bare remote (issue 847): `mine` is a clone on

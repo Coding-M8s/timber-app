@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import { createTimberSettings } from "../src/bun/timber-settings";
@@ -108,7 +108,10 @@ describe.skipIf(realTimber === null)("a repository set up with the installed Tim
 	test("timber new in a terminal runs the setup scripts in the new worktree, not in the primary checkout", () => {
 		timber(primary, "new", "feat/cli", "--no-editor", "--no-agent");
 		const worktree = join(root, "cli repo-worktrees", "feat-cli");
-		expect(readFileSync(join(worktree, "hook-ran"), "utf8").trim()).toBe(worktree);
+		// On Windows the scripts run in Git's shell, whose `pwd` names the temporary folder `/tmp`, so the path is compared from this test's own folder on.
+		const ran = readFileSync(join(worktree, "hook-ran"), "utf8").trim();
+		if (posix) expect(ran).toBe(worktree);
+		else expect(ran).toEndWith(`/${basename(root)}/cli repo-worktrees/feat-cli`);
 		expect(existsSync(join(primary, "hook-ran"))).toBe(false);
 	});
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { NOT_LISTED_TO_DISPATCH } from "../../../src/bun/phone-dispatch";
 import { type DispatchIssue, type DispatchRequest, crewRolesOf } from "../../../src/shared/dispatch";
+import { windows } from "../../support/runtime";
 import type { DispatchQueueRequest } from "../../../src/shared/dispatch-queue";
 import { type EngineFactory, onScene } from "../engines";
 
@@ -127,8 +128,8 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await fixes([{ ...fix, agent: "Nobody" }])).toEqual({ outcome: "refused", message: "There is no agent named Nobody in Settings, Agents. Nothing was started." });
 			expect(await fixes([{ ...fix, agent: "Cursor" }])).toEqual({ outcome: "refused", message: `Dispatch does not start Cursor. ${CURSOR_WHY} Nothing was started.` });
 			expect(await ask([issue({ agent: "Nobody" })])).toMatchObject({ outcome: "refused" });
-			// Each ask reads the repository before and after: 28 s of 30 on a Windows runner.
-		}, 60_000);
+			// Each ask reads the repository before and after: 28 s on a Windows runner, over 60 s on a busy Windows machine (issue 1386).
+		}, windows ? 180_000 : 60_000);
 
 		test("the limit is kept, and a change to a queue that cannot be made is refused with why", async () => {
 			const repository = scene().primary;

@@ -212,12 +212,20 @@ export function configFolderProblem(folder: string | undefined): string | null {
 	return isFullPath(folder) || folder.startsWith("~/") ? null : "The config folder must be a full path or start with ~/.";
 }
 
-/** A config folder as a full path: `~/` is the home folder. Null for none or one that cannot be used. */
+/** A home folder on Windows: on a drive or a share. */
+const WINDOWS_HOME = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+
+/**
+ * A config folder as a full path: `~/` is the home folder. In a Windows home
+ * the path has backslashes only, as Node's `join` spells the default folder it
+ * is compared with. Null for none or one that cannot be used.
+ */
 export function expandConfigFolder(folder: string | undefined, home: string): string | null {
 	if (folder === undefined || folder === "" || configFolderProblem(folder) !== null) return null;
 	if (!folder.startsWith("~/")) return folder;
 	const rest = folder.slice(2);
-	return home.endsWith("/") || home.endsWith("\\") ? `${home}${rest}` : `${home}/${rest}`;
+	const full = home.endsWith("/") || home.endsWith("\\") ? `${home}${rest}` : `${home}/${rest}`;
+	return WINDOWS_HOME.test(home) ? full.replaceAll("/", "\\") : full;
 }
 
 /**

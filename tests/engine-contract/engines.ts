@@ -5,6 +5,7 @@ import { createTerminalRecordings } from "../../src/bun/terminal-recordings";
 import { afterAll, beforeAll, expect } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { windows } from "../support/runtime";
 import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
 import { createBackupCommands } from "../../src/bun/backups";
 import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
@@ -145,6 +146,10 @@ export const CONTRACT_AGENTS: AgentSetting[] = [
 	// One Dispatch does not offer (issue 1232), not on disk, so no list of the agents that can start holds it.
 	{ name: "Cursor", command: "/no/such/cursor-agent" },
 ];
+/** `CONTRACT_AGENTS` for the main process's engine, which looks on this machine: Windows has no `/bin/sh`, so Plain is a program that is there. The mock acts out a POSIX computer everywhere. */
+const machineAgents: AgentSetting[] = windows
+	? CONTRACT_AGENTS.map(agent => agent.name === "Plain" ? { ...agent, command: join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe") } : agent)
+	: CONTRACT_AGENTS;
 export const CONTRACT_MULTIPLEXERS: MultiplexerSetting[] = [{ name: "tmux", command: "tmux new-session -A -s {session}" }];
 
 /**
@@ -327,7 +332,7 @@ function bunEngineBy(by: By): EngineFactory {
 				onChange: change => window?.terminalChanged(change),
 				environment: { PATH: `${bin}:/usr/bin:/bin`, HOME: environment.HOME, SHELL: "/bin/sh", PS1: "$ ", LANG: "C.UTF-8" },
 				closeMilliseconds: 500,
-				agents: async () => CONTRACT_AGENTS,
+				agents: async () => machineAgents,
 				multiplexers: async () => CONTRACT_MULTIPLEXERS,
 				workflows: async () => CONTRACT_WORKFLOWS,
 			},
@@ -364,7 +369,7 @@ function bunEngineBy(by: By): EngineFactory {
 			slack: createSlackTokens(slackTokensFilePath(settingsFile), keeper).secrets,
 		};
 		const keyPlaces = createKeyPlaces(dirname(settingsFile), keys);
-		const contractPreferences = { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) };
+		const contractPreferences = { ...preferences, load: async () => ({ ...await preferences.load(), agents: machineAgents }) };
 		const dispatched = createDispatchedWorkers(settings, environment);
 		const arenaCommands = createArenaCommands({ timber: async () => timber, isListed: path => repositories.includes(path), endSessionsIn: async () => [], runningIn: async () => [], environment });
 		// The reads, the refusals, and Pause: the scene has no tracker, so no issue can be dispatched there. What each runner does is
@@ -427,7 +432,7 @@ function bunEngineBy(by: By): EngineFactory {
 			// The scene has no remote, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			// The saved agents as the terminals have them, so what each runs is answered beside whether it was found.
-			preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: CONTRACT_AGENTS }) },
+			preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: machineAgents }) },
 			// For the model lists alone: no suite runs an arena.
 			arenas: arenaCommands,
 			speech: speech.service,

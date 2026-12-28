@@ -13,6 +13,9 @@ const ONE = "0b6f1c1e-7a52-4f0e-9d53-2f1f6f0c7a11";
 const TWO = "01a17995-a303-7160-8d6d-d7587e0d5d50";
 const THREE = "01a17995-a303-7160-8d6d-d7587e0d5d51";
 
+/** A clock that stands still, for a search that is not about its time budget: a busy machine must not spend it (issue 1386). */
+const STANDING = () => 0;
+
 let root: string;
 beforeEach(() => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-conversations-")));
@@ -151,7 +154,7 @@ describe("finding the Cursor CLI chat a session is in", () => {
 		work = join(root, "work", "feat");
 		mkdirSync(work, { recursive: true });
 	});
-	const find = (extra: Partial<Parameters<typeof findCursorConversation>[0]> = {}) => findCursorConversation({ folder: root, cwd: work, since, taken: new Set(), ...extra });
+	const find = (extra: Partial<Parameters<typeof findCursorConversation>[0]> = {}) => findCursorConversation({ folder: root, cwd: work, since, taken: new Set(), now: STANDING, ...extra });
 
 	test("the newest chat with a message, in the session's folder, from its start on", () => {
 		cursorChat(root, { id: ONE, cwd: work, at: since + 1_000 });
@@ -177,7 +180,7 @@ describe("finding the Cursor CLI chat a session is in", () => {
 
 	test("a session in a folder reached through a link finds the chat Cursor filed under the real folder", () => {
 		const link = join(root, "link");
-		symlinkSync(join(root, "work"), link);
+		symlinkSync(join(root, "work"), link, "junction");
 		cursorChat(root, { id: ONE, cwd: work, at: since + 1_000 });
 		expect(find({ cwd: join(link, "feat") })).toBe(ONE);
 	});
@@ -308,7 +311,7 @@ describe("whether a Codex conversation is there", () => {
 
 describe("the Codex conversation of a folder since a session started", () => {
 	const since = Date.parse("2026-11-20T12:00:00");
-	const find = (extra: Partial<Parameters<typeof findCodexConversation>[0]> = {}) => findCodexConversation({ folder: root, cwd: "/w/feat", since, taken: new Set(), ...extra });
+	const find = (extra: Partial<Parameters<typeof findCodexConversation>[0]> = {}) => findCodexConversation({ folder: root, cwd: "/w/feat", since, taken: new Set(), now: STANDING, ...extra });
 
 	test("the one started in the folder after the session started", () => {
 		rollout(root, { id: ONE, cwd: "/w/feat", at: since - 60_000 });
@@ -349,7 +352,7 @@ describe("the Codex conversation of a folder since a session started", () => {
 		realRollout(root, "tui-0.169.0-first-line.jsonl", { id: TWO, cwd: "/w/feat", at: since + 90_000 });
 		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: THREE, cwd: "/w/feat", at: since - 1_000 });
 		realRollout(root, "tui-0.177.4-first-line.jsonl", { id: "22222222-2222-4222-8222-222222222222", cwd: "/w/other", at: since + 2_000 });
-		const list = (extra: Partial<Parameters<typeof listCodexConversations>[0]> = {}) => listCodexConversations({ folder: root, cwd: "/w/feat", since, taken: new Set(), ...extra });
+		const list = (extra: Partial<Parameters<typeof listCodexConversations>[0]> = {}) => listCodexConversations({ folder: root, cwd: "/w/feat", since, taken: new Set(), now: STANDING, ...extra });
 		expect(list()?.sort((one, other) => one.startedAt - other.startedAt)).toEqual([{ id: ONE, startedAt: since + 1_000 }, { id: TWO, startedAt: since + 90_000 }]);
 		expect(list({ taken: new Set([ONE]) })).toEqual([{ id: TWO, startedAt: since + 90_000 }]);
 		let clock = 0;
@@ -421,7 +424,7 @@ describe("the Codex conversation of a folder since a session started", () => {
 
 describe("the Codex conversation when only one may fit", () => {
 	const since = Date.parse("2026-11-20T12:00:00");
-	const find = (extra: Partial<Parameters<typeof findCodexConversation>[0]> = {}) => findCodexConversation({ folder: root, cwd: "/w/feat", since, taken: new Set(), unique: true, ...extra });
+	const find = (extra: Partial<Parameters<typeof findCodexConversation>[0]> = {}) => findCodexConversation({ folder: root, cwd: "/w/feat", since, taken: new Set(), unique: true, now: STANDING, ...extra });
 
 	test("one conversation fits, so it is the answer", () => {
 		rollout(root, { id: ONE, cwd: "/w/feat", at: since - 60_000 });
@@ -465,7 +468,7 @@ describe("the Cursor CLI chat when only one may fit", () => {
 		work = join(root, "work", "feat");
 		mkdirSync(work, { recursive: true });
 	});
-	const find = (extra: Partial<Parameters<typeof findCursorConversation>[0]> = {}) => findCursorConversation({ folder: root, cwd: work, since, taken: new Set(), unique: true, ...extra });
+	const find = (extra: Partial<Parameters<typeof findCursorConversation>[0]> = {}) => findCursorConversation({ folder: root, cwd: work, since, taken: new Set(), unique: true, now: STANDING, ...extra });
 
 	test("one chat fits, so it is the answer", () => {
 		cursorChat(root, { id: ONE, cwd: work, at: since + 1_000 });
@@ -496,7 +499,7 @@ describe("finding the Grok Build conversation a session is in", () => {
 		work = join(root, "work", "feat");
 		mkdirSync(work, { recursive: true });
 	});
-	const find = (extra: Partial<Parameters<typeof findGrokConversation>[0]> = {}) => findGrokConversation({ folder: root, cwd: work, since, taken: new Set(), ...extra });
+	const find = (extra: Partial<Parameters<typeof findGrokConversation>[0]> = {}) => findGrokConversation({ folder: root, cwd: work, since, taken: new Set(), now: STANDING, ...extra });
 
 	test("the newest conversation of the folder, from the start on", () => {
 		grokStarted(root, work, ONE, since + 1_000);
@@ -537,7 +540,7 @@ describe("finding the Grok Build conversation a session is in", () => {
 
 	test("the folder may be named by a link to it", () => {
 		const link = join(root, "link");
-		symlinkSync(work, link);
+		symlinkSync(work, link, "junction");
 		grokStarted(root, work, ONE, since + 1_000);
 		expect(find({ cwd: link })).toBe(ONE);
 	});

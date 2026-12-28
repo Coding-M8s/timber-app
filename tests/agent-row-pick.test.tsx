@@ -68,6 +68,10 @@ describe("a row's agent and config folder in the settings file", () => {
 		expect(expandConfigFolder("~/.claude-personal", "/home/a")).toBe("/home/a/.claude-personal");
 		expect(expandConfigFolder("~/x", "/home/a/")).toBe("/home/a/x");
 		expect(expandConfigFolder("/srv/claude", "/home/a")).toBe("/srv/claude");
+		// A Windows home gives one spelling, the one Node's join gives (issue 1386).
+		expect(expandConfigFolder("~/.claude/work", "C:\\Users\\a")).toBe("C:\\Users\\a\\.claude\\work");
+		expect(expandConfigFolder("~/x", "C:/Users/a/")).toBe("C:\\Users\\a\\x");
+		expect(expandConfigFolder("~/x", "\\\\server\\share")).toBe("\\\\server\\share\\x");
 		expect(expandConfigFolder("relative", "/home/a")).toBeNull();
 		expect(expandConfigFolder(undefined, "/home/a")).toBeNull();
 	});

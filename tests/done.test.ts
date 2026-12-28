@@ -16,6 +16,7 @@ import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DonePreviewResult, doneApp
 /** The options the recorded Timber 0.1.1 previews are for: no review flag, which 0.1.1 did not have. */
 const RECORDED_OPTIONS: DoneOptions = { ...DEFAULT_DONE_OPTIONS, review: "default" };
 import { APPROVAL_FILE_PLACEHOLDER } from "../src/shared/timber-result";
+import { windows } from "./support/runtime";
 import { type StandInRun, REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber, recordedDone, recordedHere, standInResultTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
@@ -372,8 +373,8 @@ describe.skipIf(realTimber === null)("with the installed Timber, on real reposit
 			warn.mockRestore();
 			error.mockRestore();
 		}
-		// Five runs of Timber: more than the default five seconds on a slow machine.
-	}, 20_000);
+		// Five runs of Timber and their listings: 38 seconds alone on a busy Windows machine, over 60 beside other files (issue 1386).
+	}, windows ? 180_000 : REAL_TIMBER_TIMEOUT_MS);
 });
 
 describe("with a stand-in for Timber", () => {
@@ -711,7 +712,8 @@ describe("with a stand-in for Timber", () => {
 		expect(await apply(ids[0]!)).toMatchObject({ outcome: "failed", ran: false });
 		expect(ran()).toBe(false);
 		expect(await apply(ids[HELD_PREVIEWS]!)).toEqual({ outcome: "removed", review: null });
-	});
+		// 130 starts of the stand-in, each from 0.35 seconds to about one on a busy Windows machine (issue 1386).
+	}, windows ? 300_000 : REAL_TIMBER_TIMEOUT_MS);
 
 	test("enough previews are kept for a Clean up merged run that waits, beside a second one previewed twice, with room for Done dialogs", () => {
 		expect(HELD_PREVIEWS).toBeGreaterThanOrEqual(4 * CLEAN_UP_LIMIT);

@@ -8,8 +8,9 @@ import { type EngineFactory, onScene } from "../engines";
  * orchestrator's plan, and the follow-ups for workers. An asked question is
  * tests/crew.test.ts's, a proposed plan tests/crew-plan-runner.test.ts's, and
  * when a follow-up is typed tests/follow-up-runner.test.ts's.
+ * `noCrewFolders` skips what a session asks, for an engine whose sessions get no crew folder.
  */
-export function crewSuite(engineName: string, factory: EngineFactory): void {
+export function crewSuite(engineName: string, factory: EngineFactory, { noCrewFolders = false }: { noCrewFolders?: boolean } = {}): void {
 	describe(`${engineName}: questions agents ask`, () => {
 		const { scene, engine, readOnly, crewAdd } = onScene(factory);
 
@@ -110,7 +111,7 @@ export function crewSuite(engineName: string, factory: EngineFactory): void {
 		});
 
 		// Last: it leaves an approved plan behind.
-		test("any session asks to add a task, the person approves it, and the session hears (issue 1343)", async () => {
+		test.skipIf(noCrewFolders)("any session asks to add a task, the person approves it, and the session hears (issue 1343)", async () => {
 			const repository = scene().primary;
 			const open = async (more: object) => {
 				const opened = await engine().openTerminal({ repository, worktree: scene().linked, cols: 80, rows: 24, ...more });
