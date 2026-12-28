@@ -8,12 +8,12 @@ import {
 } from "../chop-format";
 import {
 	type ChopDrag, type Editing, type FormEditing, type PanelRepository, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, plainRowKey, pressDrags, sameDrag,
-	savedChopOrder, soundSaveSaid,
+	savedChopOrder, searchBoxKey, soundSaveSaid, startsSearch,
 } from "../chops-panel-steps";
 import {
-	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_SEARCH_LABEL, CHOPS_WITH_NEW_ROW,
+	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_NEW_LABEL, CHOPS_NO_MOVE_SEARCHING, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_SEARCH_KEYS, CHOPS_SEARCH_LABEL, CHOPS_WITH_NEW_ROW,
 	type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopCardLines, chopDropPlace, chopListed, chopRowMenuItems, chopRowMenuLabel, chopsDragScroll, chopsNewBlockedReason, chopsPanelModel,
-	listedChopArrangement, onlyKindLabel, pendingChopRenames, rowAfterArrow, searchPlaceholder, takesChopsPanelKey,
+	listedChopArrangement, newNamedChopLabel, onlyKindLabel, pendingChopRenames, rowAfterArrow, searchFooterReason, searchPlaceholder, takesChopsPanelKey,
 } from "../chops-panel-format";
 import { CHOP_CARD_DELAYS } from "../hover-card";
 import { dragsNow, moveStep } from "../repository-drag";
@@ -29,8 +29,9 @@ import { ChopKindIcon, PlusIcon } from "./ChopIcons";
 import { ChopRow } from "./ChopRow";
 import { useHoverCard } from "./HoverCard";
 import { estimateTerminalSize } from "../terminal-look";
+import { FooterKeys } from "./search-box-parts";
 import { WorktreeMenu } from "./WorktreeMenu";
-import { PanelEmpty, PanelError, PanelFilter, PanelLoading } from "./SidePanelStates";
+import { PanelEmpty, PanelError, PanelFilter, type PanelFilterInput, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { isMac } from "../platform";
 
@@ -137,16 +138,26 @@ function useFocusRefs() {
 	const cancelRef = useRef<HTMLButtonElement>(null);
 	const closeRef = useRef<HTMLButtonElement>(null);
 	const newRef = useRef<HTMLButtonElement>(null);
-	return { focusNext, nameRef, cancelRef, closeRef, newRef };
+	const searchRef = useRef<HTMLInputElement>(null);
+	return { focusNext, nameRef, cancelRef, closeRef, newRef, searchRef };
 }
 
 /** What the search box holds, the row the keyboard was on, and the list's card, which goes when what is listed changes. */
 function useListState(repository: string) {
 	/** The kind chosen in the search box, or null for both. */
-	const [kind, setKind] = useState<ChopKind | null>(null);
-	const [query, setQuery] = useState("");
-	/** The row the keyboard was on last: the list's one tab stop. */
+	const [kind, chooseKind] = useState<ChopKind | null>(null);
+	const [query, type] = useState("");
+	/** The row the keyboard was on last: the list's one tab stop, and while searching the result Enter runs. */
 	const [current, setCurrent] = useState<string | null>(null);
+	// Another search starts at its first result.
+	const setKind = (next: ChopKind | null) => {
+		chooseKind(next);
+		setCurrent(null);
+	};
+	const setQuery = (next: string) => {
+		type(next);
+		setCurrent(null);
+	};
 	const { parts, scrolled } = useHoverCard({ key: `${repository}\n${kind ?? ""}\n${query}`, rows: ROWS, delays: CHOP_CARD_DELAYS });
 	return { kind, setKind, query, setQuery, current, setCurrent, card: parts!, scrolled };
 }
@@ -206,10 +217,10 @@ export function editedParts(editing: Editing | null, chops: readonly PersonalCho
 	};
 }
 
-/** The rows in their two parts, and whether a drag would land after the rest's heading. Each row's ids count across both parts, so they stay unique. */
-export function rowParts(rows: readonly ChopsPanelRow[], drag: ChopDrag | null) {
-	const favoriteRows = rows.filter(row => row.favorite);
-	const otherRows = rows.filter(row => !row.favorite);
+/** The rows in their two parts, or all in one while searching, and whether a drag would land after the rest's heading. Each row's ids count across both parts, so they stay unique. */
+export function rowParts(rows: readonly ChopsPanelRow[], drag: ChopDrag | null, searching = false) {
+	const favoriteRows = rows.filter(row => row.favorite && !searching);
+	const otherRows = rows.filter(row => !row.favorite || searching);
 	return { favoriteRows, otherRows, dropAfterHeading: drag !== null && !drag.place.favorite && drag.place.before === null && otherRows.length === 0 };
 }
 
@@ -220,14 +231,17 @@ function panelOf(hooks: PanelHooks) {
 	const { menu } = hooks;
 	const edited = editedParts(hooks.editing, hooks.state.preferences.chops, model);
 	const names = model.rows.filter((_, index) => index !== edited.editedIndex).map(row => row.chop.name);
+	const tabStop = names.find(name => name === hooks.current) ?? names[0] ?? null;
 	return {
 		...hooks,
 		...listing,
 		...edited,
 		/** The rows that show, without the one the editor takes the place of. */
 		names,
-		tabStop: names.find(name => name === hooks.current) ?? names[0] ?? null,
-		...rowParts(model.rows, hooks.drag),
+		tabStop,
+		/** While searching, the result Enter runs, or null. */
+		picked: model.searching ? tabStop : null,
+		...rowParts(model.rows, hooks.drag, model.searching),
 		/** What a new chop's form starts as. */
 		newKind: model.kind ?? "command",
 		menuRow: menu === null ? null : model.rows.find(row => row.chop.name === menu.name) ?? null,
@@ -246,6 +260,15 @@ function setSaid({ setSaidState }: Pick<Panel, "setSaidState">, text: string): v
 
 function footerId(p: Panel): string {
 	return `${p.baseId}-footer`;
+}
+
+function resultsId(p: Panel): string {
+	return `${p.baseId}-results`;
+}
+
+/** The picked result's, by which the search box names it to a screen reader. */
+function pickedId(p: Panel): string {
+	return `${p.baseId}-picked`;
 }
 
 function textId(p: Panel, index: number): string {
@@ -350,10 +373,11 @@ function busyElsewhere(p: Panel): boolean {
 	return true;
 }
 
-function openNew(p: Panel): void {
+/** Open the form for a new chop, with the name typed in the search box when that found none. */
+function openNew(p: Panel, name = ""): void {
 	const { listedRepository } = p;
 	if (p.newBlocked !== null || listedRepository === null || busyElsewhere(p)) return;
-	start(p, { mode: "new", repository: listedRepository, form: blankChopForm(p.newKind, listedRepository.path) }, "form");
+	start(p, { mode: "new", repository: listedRepository, form: { ...blankChopForm(p.newKind, listedRepository.path), name } }, "form");
 }
 
 /** Put a chop's text on the clipboard, whatever its own button does, and say so. */
@@ -506,6 +530,10 @@ function toggleFavorite(p: Panel, name: string, control: RowControl): void {
 }
 
 function onRowStep(p: Panel, row: ChopsPanelRow, step: -1 | 1, from: EventTarget | null): void {
+	if (p.model.searching) {
+		setSaid(p, CHOPS_NO_MOVE_SEARCHING);
+		return;
+	}
 	// From the store, as `arrange` reads it: a second key can come before the panel is drawn again.
 	const now = chopsPanelModel(p.store.getState(), p.kind, p.query);
 	const at = stepChop(now.arranged, now.rows, row.chop.name, step);
@@ -527,7 +555,7 @@ function dropPlaceAt(p: Panel, name: string, y: number): ChopPlace {
 
 function onRowPointerDown(p: Panel, name: string, event: PointerEvent<HTMLDivElement>): void {
 	p.dragged.current = false;
-	if (!pressDrags(event, rowControlOf(event.target) !== "main", waitsOrBlocked(p))) return;
+	if (!pressDrags(event, rowControlOf(event.target) !== "main", p.model.searching || waitsOrBlocked(p))) return;
 	p.press.current = { name, pointerId: event.pointerId, startY: event.clientY, dragging: false };
 }
 
@@ -831,8 +859,17 @@ function toggleCard(p: Panel, name: string): void {
 	else p.card.open(name, "keys");
 }
 
-/** Move the keyboard from a row to another by an arrow key, Home, or End. Answers whether it did. */
+/** Up from the first row gives the search box the keyboard, when there is one. Answers whether it did. */
+function backToSearch(p: Panel, name: string, key: string): boolean {
+	const box = name === p.names[0] ? p.searchRef.current : null;
+	if (key !== "ArrowUp" || box === null) return false;
+	box.focus();
+	return true;
+}
+
+/** Move the keyboard from a row to another by an arrow key, Home, or End, or up from the first to the search box. Answers whether it did. */
 function moveToRow(p: Panel, name: string, key: string): boolean {
+	if (backToSearch(p, name, key)) return true;
 	const next = rowAfterArrow(key, p.names.indexOf(name), p.names.length);
 	if (next === null) return false;
 	controlsWith(ROWS)[next]?.focus();
@@ -844,6 +881,40 @@ function onRowKey(p: Panel, row: ChopsPanelRow, event: ReactKeyboardEvent<HTMLDi
 	if (event.target !== event.currentTarget) return;
 	const act = { card: () => toggleCard(p, row.chop.name), run: () => choose(p, row, 1), move: () => moveToRow(p, row.chop.name, event.key), nothing: () => false }[plainRowKey(event)];
 	if (act() !== false) event.preventDefault();
+}
+
+/** Pick the result after the picked one, or before it. The keyboard stays in the search box. */
+function pickNext(p: Panel, key: "ArrowDown" | "ArrowUp"): void {
+	const next = p.picked === null ? null : rowAfterArrow(key, p.names.indexOf(p.picked), p.names.length);
+	if (next !== null) p.setCurrent(p.names[next]!);
+}
+
+/** Run the picked result, or say why it cannot run, as nothing on screen changes then. */
+function runPicked(p: Panel): void {
+	const row = p.model.rows.find(row => row.chop.name === p.picked);
+	if (row === undefined) return;
+	if (row.blocked !== null) setSaid(p, row.blocked);
+	choose(p, row, 1);
+}
+
+function onSearchKey(p: Panel, event: ReactKeyboardEvent<HTMLInputElement>): void {
+	// An input method's own Enter and arrows choose what it writes.
+	if (event.nativeEvent.isComposing) return;
+	const key = searchBoxKey(event, p.model.searching);
+	if (key === "nothing") return;
+	event.preventDefault();
+	({ run: () => runPicked(p), next: () => pickNext(p, "ArrowDown"), previous: () => pickNext(p, "ArrowUp"), list: () => controlsWith(ROWS)[0]?.focus() })[key]();
+}
+
+/** Typing on a row, or on one of its buttons, starts a search with what was typed. */
+function onListKey(p: Panel, event: ReactKeyboardEvent<HTMLElement>): void {
+	const box = p.searchRef.current;
+	if (box === null || (event.target as Element).closest(ROWS) === null) return;
+	const taken = [event.defaultPrevented, event.nativeEvent.isComposing].includes(true);
+	if (!startsSearch(event, { taken, altGraph: event.getModifierState("AltGraph") })) return;
+	event.preventDefault();
+	p.setQuery(event.key);
+	box.focus();
 }
 
 /** Everything the panel listens for on a row: its card, its drag, its keys, and a double click to edit. */
@@ -908,9 +979,10 @@ function rowView(p: Panel, row: ChopsPanelRow, index: number) {
 		<>
 			<ChopRow
 				row={row}
-				ids={{ text: textId(p, index), actions: actionsId(p, index), footer: footerId(p) }}
+				ids={{ picked: pickedId(p), text: textId(p, index), actions: actionsId(p, index), footer: footerId(p) }}
 				open={p.card.shown === name}
 				menuOpen={p.menu?.name === name}
+				picked={p.picked === name}
 				current={p.tabStop === name}
 				// With no search box, the panel's shortcut gives the keyboard to the first chop.
 				focusTarget={!p.model.searches && p.names[0] === name}
@@ -993,11 +1065,33 @@ function newChopButton(p: Panel) {
 	);
 }
 
+/** What the search box does besides holding the text: its keys, and the picked result's card, which shows while the box has the keyboard. */
+function searchInput(p: Panel): PanelFilterInput {
+	const { picked } = p;
+	return {
+		ref: p.searchRef,
+		onKeyDown: event => onSearchKey(p, event),
+		onFocus: () => picked !== null && p.card.rest(picked),
+		onBlur: event => picked !== null && p.card.row(picked).onBlur(event),
+		"aria-controls": resultsId(p),
+		"aria-activedescendant": picked === null ? undefined : pickedId(p),
+	};
+}
+
 /** The search box, with a button for each kind in it, which shows only that kind until it is pressed again. */
 function panelTools(p: Panel) {
 	const { model } = p;
 	return (
-		<PanelFilter label={CHOPS_SEARCH_LABEL} placeholder={searchPlaceholder(model.total)} value={p.query} onChange={p.setQuery} focusTarget className={model.kinds ? "with-kinds" : ""}>
+		<PanelFilter
+			label={CHOPS_SEARCH_LABEL}
+			placeholder={searchPlaceholder(model.total)}
+			value={p.query}
+			onChange={p.setQuery}
+			focusTarget
+			className={model.kinds ? "with-kinds" : ""}
+			clearButton={false}
+			input={searchInput(p)}
+		>
 			{model.kinds && (
 				<span className="chops-panel-kinds">
 					{CHOP_KINDS.map(kind => {
@@ -1058,10 +1152,23 @@ function otherList(p: Panel) {
 	);
 }
 
+/** What the list says when nothing matches, with a button that makes a chop of the name typed. */
+function noMatchNote(p: Panel) {
+	const { noMatch, query } = p.model;
+	return noMatch !== null && (
+		<PanelEmpty title={noMatch} action={p.editing === null && (
+			<button type="button" className="button" aria-disabled={p.newBlocked !== null} title={p.newBlocked ?? undefined} onClick={() => openNew(p, query.trim())}>
+				{newNamedChopLabel(query)}
+			</button>
+		)} />
+	);
+}
+
 function rowLists(p: Panel) {
 	return (
-		<div>
-			<p className="dialog-note chops-panel-none" role="status">{p.model.noMatch ?? ""}</p>
+		<div id={resultsId(p)} role="group" aria-label={`Chops of ${p.repositoryName}`} onKeyDown={event => onListKey(p, event)}>
+			{/* Always drawn, so a screen reader hears it fill. */}
+			<div className="chops-panel-none" role="status">{noMatchNote(p)}</div>
 			{favoritesDrop(p)}
 			{favoritesList(p)}
 			{otherList(p)}
@@ -1127,6 +1234,13 @@ function rowMenu(p: Panel) {
 	);
 }
 
+/** The footer: while searching its keys, unless the picked result cannot run; else where the next run goes. */
+function panelFooter(p: Panel) {
+	const reason = p.model.searching ? searchFooterReason(p.model.rows, p.picked) : p.model.footer;
+	if (reason === null) return <FooterKeys keys={CHOPS_SEARCH_KEYS} className="chops-panel-keys" />;
+	return <p id={footerId(p)} className="chops-panel-footer" title={reason}>{reason}</p>;
+}
+
 function panelView(p: Panel) {
 	return (
 		<SidePanelShell
@@ -1136,7 +1250,7 @@ function panelView(p: Panel) {
 			closeLabel={CHOPS_CLOSE_LABEL}
 			actions={newChopButton(p)}
 			toolbar={p.listed && p.model.searches && panelTools(p)}
-			footer={p.listed && <p id={footerId(p)} className="chops-panel-footer" title={p.model.footer}>{p.model.footer}</p>}
+			footer={p.listed && panelFooter(p)}
 			onBodyScroll={p.scrolled}
 			extra={
 				<>
@@ -1151,12 +1265,26 @@ function panelView(p: Panel) {
 }
 
 /**
+ * While the search box has the keyboard, the picked result is in view and
+ * its card shows. After `useHoverCard`, whose effect closes the card of the
+ * search before; the card comes after a rest, which the scroll leaves be.
+ */
+function usePickedResult({ picked, query, kind, searchRef, card }: Pick<Panel, "picked" | "query" | "kind" | "searchRef" | "card">): void {
+	useEffect(() => {
+		if (picked === null || document.activeElement !== searchRef.current) return;
+		controlTarget({ control: "main", name: picked })?.scrollIntoView?.({ block: "nearest" });
+		card.rest(picked);
+	}, [picked, query, kind]);
+}
+
+/**
  * The chops panel, on the right of the workspace: the chops of the selected
  * worktree's repository, commands and prompts in one list, each on one line
  * (ChopRow.tsx). A chop's text, where it runs, and where it comes from are
  * in its card (ChopCard.tsx), which shows on hover or keyboard focus, so
  * what runs can be read before it runs. With more than a few chops a search
- * box finds them by name or text, and shows one kind only. Run, Send, or
+ * box finds them, best match first (chop-search.ts), and shows one kind
+ * only; the arrows pick a result and Enter runs it. Run, Send, or
  * Copy goes through the palette's path (`runChopIn`), which asks before a
  * repository chop's first run. The footer says where the next run goes, or
  * why nothing can run. Its Close button only hides it: the saved chops and
@@ -1176,6 +1304,7 @@ export function ChopsPanel() {
 	// The latest render's, for the frame loop in `scrollWhileDragging`, which outlives the render that started it.
 	p.showDropRef.current = (name, y) => showDropAt(p, name, y);
 	useDragRelease(p);
+	usePickedResult(p);
 	// A file chop shown that is no longer listed here closes, so nothing waits on a view that is not drawn.
 	const viewGone = p.editing?.mode === "view" && editor(p) === null;
 	useEffect(() => {

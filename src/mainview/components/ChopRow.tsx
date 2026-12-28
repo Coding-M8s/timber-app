@@ -4,21 +4,35 @@ import { MOVE_REPOSITORY_SHORTCUTS } from "../repository-drag";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import { ChopKindIcon } from "./ChopIcons";
 import { MoreIcon } from "./MoreIcon";
+import { Marked } from "./search-box-parts";
+
+/** A chop's name, with what the search found marked in it, or the part of its text it was found in under it. */
+function ChopRowWords({ row: { chop, match } }: { row: ChopsPanelRow }) {
+	return (
+		<span className="chop-row-words">
+			<span className="chop-row-name"><Marked text={chop.name} positions={match?.namePositions ?? []} className="chop-mark" /></span>
+			{match?.excerpt && <span className="chop-row-excerpt"><Marked {...match.excerpt} className="chop-mark" /></span>}
+		</span>
+	);
+}
 
 /**
  * One chop on one line (issue 1451): its kind's icon, its name, and, while
  * the row has the pointer or the keyboard or its card or menu is open, ⋯ and
  * Run. The row itself takes the keyboard; its card (ChopCard.tsx) is the
  * element after it. `current` is the list's one tab stop, `focusTarget` the
- * row the panel's shortcut gives the keyboard to. `on` is what the panel
+ * row the panel's shortcut gives the keyboard to, `picked` the search's
+ * result that Enter runs. What the search found is marked in the name, or
+ * shown under it when it is in the text (issue 1452). `on` is what the panel
  * listens for on the row.
  */
-export function ChopRow({ row, ids, open, menuOpen, current, focusTarget, on, onMenu, onRun }: {
+export function ChopRow({ row, ids, open, menuOpen, picked, current, focusTarget, on, onMenu, onRun }: {
 	row: ChopsPanelRow;
-	/** The ids of its text, its actions button, and the panel's footer. */
-	ids: { text: string; actions: string; footer: string };
+	/** The ids of the row while it is picked, its text, its actions button, and the panel's footer. */
+	ids: { picked: string; text: string; actions: string; footer: string };
 	open: boolean;
 	menuOpen: boolean;
+	picked: boolean;
 	current: boolean;
 	focusTarget: boolean;
 	on: HTMLAttributes<HTMLDivElement>;
@@ -29,7 +43,8 @@ export function ChopRow({ row, ids, open, menuOpen, current, focusTarget, on, on
 	const tabIndex = current ? 0 : -1;
 	return (
 		<div
-			className={open || menuOpen ? "chop-row open" : "chop-row"}
+			id={picked ? ids.picked : undefined}
+			className={["chop-row", (open || menuOpen) && "open", picked && "picked"].filter(Boolean).join(" ")}
 			role="group"
 			aria-label={`${chop.name}, ${chop.kind}`}
 			aria-describedby={ids.text}
@@ -40,7 +55,7 @@ export function ChopRow({ row, ids, open, menuOpen, current, focusTarget, on, on
 			{...on}
 		>
 			<ChopKindIcon kind={chop.kind} />
-			<span className="chop-row-name">{chop.name}</span>
+			<ChopRowWords row={row} />
 			{/* What runs is said with the row, whether its card shows or not. */}
 			<span id={ids.text} hidden>{chop.text}</span>
 			<span className="chop-row-actions">

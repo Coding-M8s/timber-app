@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopCardLines, chopMatches, chopsPanelModel, describeChopsPanelEmpty,
+	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopCardLines, chopListed, chopsPanelModel, describeChopsPanelEmpty,
 	isChopsPanelShortcut, takesChopsPanelKey,
 } from "../src/mainview/chops-panel-format";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
@@ -193,7 +193,7 @@ describe("the chops panel as drawn", () => {
 		store.toggleChopsPanel();
 		const markup = render(store);
 		const panel = markup.slice(markup.indexOf('id="chops-panel"'));
-		expect(panel).toMatch(/<span class="chop-row-name">Test<\/span><span id="[^"]+" hidden="">bun test<\/span>/);
+		expect(panel).toMatch(/<span class="chop-row-name">Test<\/span><\/span><span id="[^"]+" hidden="">bun test<\/span>/);
 		// Commands and prompts share the list. With three chops there is no search box, and New chop ends it.
 		expect(panel).toContain('<span class="chop-row-name">Review the diff</span>');
 		expect(panel).not.toContain('type="search"');
@@ -227,11 +227,14 @@ describe("the chops panel's list and filter", () => {
 		{ name: "Deploy", kind: "command" as const, text: "bun run deploy --preview", description: "", agent: null, source: "repository-file" as const },
 	];
 
-	test("the filter matches names and text, ignoring case and spaces around it, and not the description", () => {
-		expect(sample.filter(chop => chopMatches(chop, "")).map(chop => chop.name)).toEqual(["Typecheck", "Deploy"]);
-		expect(sample.filter(chop => chopMatches(chop, " typeCHECK ")).map(chop => chop.name)).toEqual(["Typecheck"]);
-		expect(sample.filter(chop => chopMatches(chop, "--preview")).map(chop => chop.name)).toEqual(["Deploy"]);
-		expect(chopMatches({ name: "A", text: "b" }, "description")).toBe(false);
+	const matches = (chop: Parameters<typeof chopListed>[0], query: string) => chopListed(chop, { kind: null, query });
+
+	test("the filter matches names, text, and descriptions, ignoring case and spaces around it", () => {
+		expect(sample.filter(chop => matches(chop, "")).map(chop => chop.name)).toEqual(["Typecheck", "Deploy"]);
+		expect(sample.filter(chop => matches(chop, " typeCHECK ")).map(chop => chop.name)).toEqual(["Typecheck"]);
+		expect(sample.filter(chop => matches(chop, "--preview")).map(chop => chop.name)).toEqual(["Deploy"]);
+		expect(matches({ ...sample[0]!, description: "Finds type errors" }, "ERRORS")).toBe(true);
+		expect(matches(sample[0]!, "errors")).toBe(false);
 	});
 
 });
@@ -291,7 +294,22 @@ describe("the chops panel's model (mock engine)", () => {
 		const prompts = chopsPanelModel(store.getState(), "prompt", "");
 		expect(prompts.rows.map(row => row.chop.name)).toEqual(["Review the diff"]);
 		expect(prompts.counts).toEqual({ command: 8, prompt: 1 });
-		expect(chopsPanelModel(store.getState(), "command", "nothing like it").noMatch).toBe('No commands match "nothing like it".');
+		expect(chopsPanelModel(store.getState(), "command", "nothing like it").noMatch).toBe("No command matches");
+	});
+
+	test("while searching, the rows are in the order they match, a favorite first only among equals", async () => {
+		const { store } = await panelStore();
+		await store.savePreferences({
+			chops: [...many(6), { ...chop, name: "Logs", text: "ssh dev@staging" }, { ...chop, name: "My dev box" }, { ...chop, name: "Dev tools" }],
+			chopOrder: { [TIMBER]: { favorites: ["Logs", "Dev tools"], rest: [] } },
+		});
+		await store.readChops(TIMBER);
+		const found = chopsPanelModel(store.getState(), null, "dev");
+		expect(found.searching).toBe(true);
+		expect(found.rows.map(row => [row.chop.name, row.favorite, row.match?.tier])).toEqual([
+			["Dev tools", true, "name-start"], ["Dev server", false, "name-start"], ["My dev box", false, "word-start"], ["Logs", true, "text"],
+		]);
+		expect(chopsPanelModel(store.getState(), null, " ")).toMatchObject({ searching: false, noMatch: null });
 	});
 
 	test("with chops of one kind only, there is no button for a kind, and one chosen before hides nothing", async () => {

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MenuCount } from "../changes-sections-format";
 import { onMenuKey } from "./menu-keys";
 import { MenuCheck, MenuCountMark, fixedOrigin } from "./WorktreeMenu";
@@ -43,13 +43,13 @@ export function PanelLoading({ rows = 8, label }: { rows?: number; label: string
 	);
 }
 
-/** An empty view: its icon, a short heading, one sentence of what goes here, and the one action that fills it. */
-export function PanelEmpty({ icon, title, text, action }: { icon: SidePanelView | "search"; title: string; text: ReactNode; action?: ReactNode }) {
+/** An empty view: its icon, a short heading, one sentence of what goes here, and the one action that fills it. A search that found nothing may be only the heading and the action. */
+export function PanelEmpty({ icon, title, text, action }: { icon?: SidePanelView | "search"; title: string; text?: ReactNode; action?: ReactNode }) {
 	return (
 		<div className="side-panel-empty">
-			<span className="side-panel-empty-icon" aria-hidden="true">{icon === "search" ? SEARCH_ICON : RAIL_ICONS[icon]}</span>
+			{icon && <span className="side-panel-empty-icon" aria-hidden="true">{icon === "search" ? SEARCH_ICON : RAIL_ICONS[icon]}</span>}
 			<h3>{title}</h3>
-			<p>{text}</p>
+			{text && <p>{text}</p>}
 			{action && <div className="side-panel-empty-actions">{action}</div>}
 		</div>
 	);
@@ -72,6 +72,9 @@ export function PanelError({ title, detail, onRetry, retryLabel = "Retry" }: { t
 	);
 }
 
+/** What a view gives the input of its filter besides the text. */
+export type PanelFilterInput = Pick<ComponentProps<"input">, "ref" | "onKeyDown" | "onFocus" | "onBlur" | "aria-controls" | "aria-activedescendant">;
+
 interface PanelFilterProps {
 	label: string;
 	/** What it says while empty, when that is not its label. */
@@ -81,16 +84,26 @@ interface PanelFilterProps {
 	disabled?: boolean;
 	focusTarget?: boolean;
 	className?: string;
+	/** Whether it has a button that clears it. */
+	clearButton?: boolean;
+	/** What else the view gives its input. A key `onKeyDown` takes, by `preventDefault`, is not the filter's. */
+	input?: PanelFilterInput;
 	/** Buttons at its end, after the one that clears it. */
 	children?: ReactNode;
 }
 
+/** Whether a key in a filter clears it: Escape, with something typed, that the view did not take. */
+export function clearsFilter(event: { key: string; defaultPrevented: boolean }, value: string): boolean {
+	return event.key === "Escape" && !event.defaultPrevented && value !== "";
+}
+
 /** A filter in a view's toolbar, with its search icon and a button that clears it. Escape in it clears it too. */
-export function PanelFilter({ label, placeholder = label, value, onChange, disabled = false, focusTarget = false, className = "", children }: PanelFilterProps) {
+export function PanelFilter({ label, placeholder = label, value, onChange, disabled = false, focusTarget = false, className = "", clearButton = true, input, children }: PanelFilterProps) {
 	return (
 		<div className="side-panel-search">
 			{SEARCH_ICON}
 			<input
+				{...input}
 				type="search"
 				className={`filter ${className}`.trim()}
 				placeholder={placeholder}
@@ -101,13 +114,14 @@ export function PanelFilter({ label, placeholder = label, value, onChange, disab
 				data-side-panel-focus={focusTarget ? "" : undefined}
 				onChange={event => onChange(event.target.value)}
 				onKeyDown={event => {
-					if (event.key !== "Escape" || value === "") return;
+					input?.onKeyDown?.(event);
+					if (!clearsFilter(event, value)) return;
 					event.preventDefault();
 					event.stopPropagation();
 					onChange("");
 				}}
 			/>
-			{value !== "" && (
+			{clearButton && value !== "" && (
 				<button type="button" className="icon-button side-panel-search-clear" aria-label="Clear the filter" title="Clear the filter" onClick={() => onChange("")}>
 					<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
 						<path d="M4 4l8 8M12 4l-8 8" />

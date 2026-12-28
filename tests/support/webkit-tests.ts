@@ -75,6 +75,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/chops-card-browser.test.ts": "not tried on WebKit yet: it makes the window 427 pixels wide, which MiniBrowser's window does not go below 447",
 	"tests/chops-order-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/chops-panel-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/chops-search-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/clean-up-merged-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/clean-up-merged-group-browser.test.ts": "a click on a row's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it (a group's More)",
 	"tests/commit-box-browser.test.ts": NOT_STEADY_IN_CI,

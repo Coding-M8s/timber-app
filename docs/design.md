@@ -582,11 +582,25 @@ change them here first when they change.
   and scrolling the list closes it. The arrows, Home, and End move between
   rows, Enter runs one, and Tab goes on through the row's ⋯ and Run into its
   card. With more than seven chops a search box ("Search 12 chops") sits
-  under the header. It finds by name and text, says when nothing matches,
-  and ends with a button for commands and one for prompts, each with its
-  count in its tooltip: pressed, it shows only its kind, and pressed again,
-  both. With seven or fewer there is no box, and the key gives the keyboard
-  to the first chop; with three or fewer a "New chop" row ends the list. The
+  under the header, which ends with a button for commands and one for
+  prompts, each with its count in its tooltip: pressed, it shows only its
+  kind, and pressed again, both. **Searching** (issue 1452) lists the best
+  match first, with no headings: names that start with what was typed, then
+  names with a word that does, names with it anywhere, names whose words'
+  first letters it is ("ds" finds "Deploy staging"), then a match in the
+  text, then in the description. Favorites come first among equals, then
+  the person's order. What matched is bold and underlined in the name; a
+  match in the text shows that part of it, in mono, under the name. The
+  first result is picked: Up and Down pick another, Enter runs it, and
+  Escape clears the search, all with the keyboard still in the box, and the
+  picked chop's card shows. The footer then names these keys, or says why
+  the picked chop cannot run. Typing a character on a row starts a search
+  with it; Down in the empty box goes to the first row, and Up from there
+  goes back. When nothing matches, the panel says "No chop matches" (or
+  "command" or "prompt" with only that kind shown) and offers New chop with
+  the name typed. Results are not moved: no drag starts, and Alt+Up and
+  Alt+Down tell a screen reader to clear the search first. With seven or
+  fewer there is no box, and the key gives the keyboard to the first chop; with three or fewer a "New chop" row ends the list. The
   header has New chop before Close. The footer is
   one line, cut with an ellipsis and whole in its tooltip, and says where
   the next command runs: the selected

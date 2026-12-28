@@ -18,6 +18,11 @@
 	background: var(--fill-hover);
 }
 
+/* The search's result that Enter runs, while the keyboard stays in the search box. */
+.chop-row.picked {
+	background: var(--fill-selected);
+}
+
 .chop-row:focus-visible,
 .chop-row-run:focus-visible {
 	outline: 2px solid var(--focus);
@@ -32,13 +37,43 @@
 	color: var(--text-3);
 }
 
-.chop-row-name {
+.chop-row-words {
 	flex: 1 1 auto;
 	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.chop-row-name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-size: 13px;
+}
+
+/* The part of the text the search found, under the name. */
+.chop-row-excerpt {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding-bottom: 5px;
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	line-height: 1.4;
+}
+
+.chop-row-name:has(+ .chop-row-excerpt) {
+	padding-top: 5px;
+}
+
+.chop-mark {
+	background: none;
+	color: inherit;
+	font-weight: 700;
+	text-decoration: underline;
+	text-decoration-color: var(--focus);
+	text-underline-offset: 3px;
 }
 
 .chop-row-actions {
@@ -52,7 +87,7 @@
  * and for a screen reader. No `hover` media query decides it: a touch opens
  * the row's card, which has Run and the rest.
  */
-.chop-row:not(:hover, :focus-within, .open) > .chop-row-actions {
+.chop-row:not(:hover, :focus-within, .open, .picked) > .chop-row-actions {
 	position: absolute;
 	right: 4px;
 	opacity: 0;

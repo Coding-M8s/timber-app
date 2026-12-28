@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { blankChopForm, chopDraftsOf, chopRenamesUndone, chopsSectionSave, editChopDraft } from "../src/mainview/chop-format";
 import {
-	type Editing, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, plainRowKey, pressDrags, sameDrag, savedChopOrder, soundSaveSaid,
+	type Editing, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, plainRowKey, pressDrags, sameDrag, savedChopOrder, searchBoxKey, soundSaveSaid, startsSearch,
 } from "../src/mainview/chops-panel-steps";
 import type { ChopArrangements } from "../src/shared/chop-order";
 import type { ListedChop, PersonalChop } from "../src/shared/chops";
@@ -170,5 +170,21 @@ describe("a press and a key on a row (issue 1451)", () => {
 		const press = (key: string, more = {}) => plainRowKey({ key, repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...more });
 		expect([press(" "), press("Enter"), press("Enter", { repeat: true }), press("ArrowDown")]).toEqual(["card", "run", "nothing", "move"]);
 		for (const modifier of ["altKey", "ctrlKey", "metaKey", "shiftKey"]) expect(press("Enter", { [modifier]: true })).toBe("nothing");
+	});
+
+	test("in the search box the arrows pick, Enter runs once however long it is held, and with nothing typed only Down leaves it", () => {
+		const press = (key: string, searching: boolean, more = {}) => searchBoxKey({ key, repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...more }, searching);
+		expect([press("ArrowDown", true), press("ArrowUp", true), press("Enter", true), press("Enter", true, { repeat: true })]).toEqual(["next", "previous", "run", "nothing"]);
+		expect([press("ArrowDown", false), press("ArrowUp", false), press("Enter", false)]).toEqual(["list", "nothing", "nothing"]);
+		for (const key of ["a", " ", "Home", "End", "ArrowLeft", "Escape"]) expect(press(key, true)).toBe("nothing");
+		for (const modifier of ["altKey", "ctrlKey", "metaKey", "shiftKey"]) expect(press("Enter", true, { [modifier]: true })).toBe("nothing");
+	});
+
+	test("a character typed on the list starts a search, also a capital or one AltGr makes; Space, a shortcut, and a key with a name do not", () => {
+		const starts = (key: string, more = {}, how = {}) => startsSearch({ key, altKey: false, ctrlKey: false, metaKey: false, ...more }, { taken: false, altGraph: false, ...how });
+		expect([starts("d"), starts("D"), starts("5"), starts("ł", { altKey: true, ctrlKey: true }, { altGraph: true })]).toEqual([true, true, true, true]);
+		expect([starts(" "), starts("Enter"), starts("Dead"), starts("F2")]).toEqual([false, false, false, false]);
+		for (const modifier of ["altKey", "ctrlKey", "metaKey"]) expect(starts("d", { [modifier]: true })).toBe(false);
+		expect(starts("d", {}, { taken: true })).toBe(false);
 	});
 });

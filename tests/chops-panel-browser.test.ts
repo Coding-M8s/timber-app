@@ -143,14 +143,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
 		await page.click(BUTTON);
 		await page.until(`document.querySelector('#chops-panel [aria-label="Run Hello"]') !== null`, "the panel listed Hello");
-		const NONE = `document.querySelector("#chops-panel .chops-panel-none").textContent`;
+		const NONE = `document.querySelector("#chops-panel .chops-panel-none h3")?.textContent`;
 		expect(await page.evaluate<string>(`document.querySelector('#chops-panel input[type="search"]').placeholder`)).toBe("Search 10 chops");
 		// The search matches text as well as names, and says so when nothing matches.
 		await page.click(`#chops-panel input[type="search"]`);
 		await page.type("dev:web");
 		await page.until(`${ROW_NAMES} === "Dev server"`, "the search narrowed the list");
 		await page.type(" and more");
-		await page.until(`${NONE} === 'No chops match "dev:web and more".'`, "the panel said nothing matches");
+		await page.until(`${NONE} === "No chop matches"`, "the panel said nothing matches");
 		await page.press("Escape");
 		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 10`, "Escape cleared the search");
 		// Each button shows only its kind, and shows both again when it is pressed again.

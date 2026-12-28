@@ -58,6 +58,12 @@ describe("the chops panel's parts", () => {
 		expect(rowParts([row("A", true)], { name: "A", place: { favorite: true, before: null } }).dropAfterHeading).toBe(false);
 	});
 
+	test("while searching the rows are one list, best match first, with the favorites among them", () => {
+		const parts = rowParts([row("B"), row("A", true)], null, true);
+		expect(parts.favoriteRows).toEqual([]);
+		expect(parts.otherRows.map(each => each.chop.name)).toEqual(["B", "A"]);
+	});
+
 	test("a row's class marks the chop dragged and where it would land", () => {
 		const favoriteRows = [row("A", true), row("B", true)];
 		const otherRows = [row("C")];
