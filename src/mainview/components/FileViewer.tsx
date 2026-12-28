@@ -1,18 +1,23 @@
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import type { Comparison, FileChange } from "../../shared/file-changes";
 import type { Worktree } from "../../shared/model";
 import { terminalFontStack } from "../../shared/terminal-appearance";
+import { NEXT_FILE, PREVIOUS_FILE, describeSteppedTo } from "../changes-format";
 import { type EditorAction, OPEN_IN_EDITOR } from "../editor-format";
+import { type FileSteps, fileSteps } from "../file-order";
 import { canTickTasks, describeFilePathCopy, describeImageSize, hasUnsavedEdits, tickRefusal } from "../file-view-format";
 import { COPY_PATH_LABEL } from "../folder-actions-format";
 import { useAppState, useStore } from "../store/react";
 import type { FileMode, FileView } from "../store/state";
 import type { AppStore } from "../store/store";
 import { terminalAppearance, watchTerminalAppearance } from "../terminal-look";
+import { focusSteppedPane } from "../tiling/focus-doc";
 import type { FileEditMemory } from "../text-editor-format";
-import { type FileViewerLook, describeFileViewer, fileViewerControls } from "./file-viewer-parts";
+import { type FileViewerLook, describeFileViewer, fileDiffEntry, fileViewerControls } from "./file-viewer-parts";
 import { MarkdownView } from "./MarkdownView";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
 import { TextEditor } from "./TextEditor";
+import { StepButtons } from "./StepButtons";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 
 /** The terminal's font and size from Settings, Terminal, following every change. */
@@ -40,6 +45,10 @@ interface FileViewerParts {
 	/** How the picture drew, for the picture that shows now, or null before it has. */
 	drawn: Drawn | null;
 	setDrawn: (drawn: Drawn) => void;
+	/** Where the file is in the list it was opened from, or null when there is nothing to step to. */
+	steps: FileSteps | null;
+	/** The file's entry in the Changes view's list, which Diff opens, and the comparison listed, or null. */
+	diff: { entry: FileChange; compared: Comparison | null } | null;
 }
 
 /** How a picture drew: its size in pixels, or that it could not be drawn. `address` names the picture, so a new one starts again. */
@@ -99,6 +108,39 @@ function saveButtons({ store, id, view, look }: FileViewerParts) {
 	);
 }
 
+/** Previous file and Next file through the list the file was opened from, with its place there in the tooltips. */
+function stepControls({ store, id, steps }: FileViewerParts) {
+	if (steps === null) return null;
+	const place = `(${steps.position} of ${steps.total})`;
+	return <StepButtons previous={steps.previous !== null} next={steps.next !== null} titles={[`${PREVIOUS_FILE} ${place}`, `${NEXT_FILE} ${place}`]} onStep={by => store.stepFile(id, by)} />;
+}
+
+function diffButton({ store, diff }: FileViewerParts) {
+	if (diff === null) return null;
+	return (
+		<button type="button" className="button quiet diff-editor" data-diff title={diff.compared === "base" ? "Show its changes since the base" : "Show its uncommitted changes"} onClick={() => void store.selectChangedFile(diff.entry)}>
+			Diff
+		</button>
+	);
+}
+
+/**
+ * After a step showed this tab, once its file is read: the keyboard goes into
+ * it, where the clicked button was lost with the file before, and a screen
+ * reader hears which file and where it is.
+ */
+function useSteppedTo(store: AppStore, view: FileView, steps: FileSteps | null): { pane: RefObject<HTMLElement | null>; stepped: string } {
+	const pane = useRef<HTMLElement>(null);
+	const [stepped, setStepped] = useState("");
+	useEffect(() => {
+		// Not before the file is read: what takes the keyboard is not drawn yet.
+		if (view.result === null || !store.takeFileStep(view.id)) return;
+		setStepped(steps === null ? "" : describeSteppedTo(view, steps.position, steps.total));
+		focusSteppedPane(pane.current!);
+	});
+	return { pane, stepped };
+}
+
 /** The path as the tab holds it: relative to the worktree, or complete for a file outside it. */
 async function copyPath(store: AppStore, path: string): Promise<void> {
 	const copied = await store.copyText(path);
@@ -109,11 +151,13 @@ function titleBar(parts: FileViewerParts) {
 	const { store, id, view, look, editor } = parts;
 	return (
 		<div className="diff-title file-viewer-title">
+			{stepControls(parts)}
 			<span className="diff-path" title={view.path}>{view.path}</span>
 			{modeControls(parts)}
 			{look.image !== null && <span className="diff-area file-image-size">{describeImageSize(look.image.bytes, parts.drawn?.broken === false ? parts.drawn : null)}</span>}
 			{look.unsaved && <span className="file-unsaved">Unsaved</span>}
 			{saveButtons(parts)}
+			{diffButton(parts)}
 			<button type="button" className="button quiet diff-editor" title={`Copy the path ${view.path}`} onClick={() => void copyPath(store, view.path)}>{COPY_PATH_LABEL}</button>
 			{view.result?.outcome === "read" && !view.outside && (
 				<button
@@ -254,7 +298,9 @@ function fileBody({ store, id, view, look, font, save, blame }: FileViewerParts,
  * task boxes, rendered, tick a task and save the file at once. A file
  * outside the worktree shows its complete path above it, and has no Save and
  * no Open in editor, which opens only files of the worktree. Copy path, in
- * the title, copies the path the title shows. An image shows
+ * the title, copies the path the title shows. Diff shows while the Changes
+ * view lists the file, and Previous file and Next file while the tab was opened
+ * from a list with more files (issue 1419). An image shows
  * as a picture, view-only, with its size in pixels and on disk.
  */
 export function FileViewer({ repository, worktree, view }: { repository: string; worktree: Worktree; view: FileView }) {
@@ -274,11 +320,17 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 	const [drawnAs, setDrawn] = useState<Drawn | null>(null);
 	// What drew is of the picture that shows now only: a new one, as after the file changed on disk, starts again.
 	const drawn = drawnAs !== null && drawnAs.address === look.image?.address ? drawnAs : null;
-	const blame = useAppState().preferences.showLineBlame && !view.outside ? { head: worktree.head } : null;
-	const parts: FileViewerParts = { store, id, view, look, editor, font, save, blame, drawn, setDrawn };
+	const { preferences, changes } = useAppState();
+	const blame = preferences.showLineBlame && !view.outside ? { head: worktree.head } : null;
+	const steps = view.from === undefined ? null : fileSteps(view.from.order, view.from.path);
+	const entry = fileDiffEntry(changes, view);
+	const diff = entry === null ? null : { entry, compared: changes?.compared ?? null };
+	const { pane, stepped } = useSteppedTo(store, view, steps);
+	const parts: FileViewerParts = { store, id, view, look, editor, font, save, blame, drawn, setDrawn, steps, diff };
 
 	return (
-		<section className="file-viewer" aria-label={`File ${view.path}`}>
+		<section ref={pane} className="file-viewer" aria-label={`File ${view.path}`}>
+			<span className="visually-hidden" role="status">{stepped}</span>
 			{titleBar(parts)}
 			{saveProblem(parts)}
 			{diskChangeNote(parts)}

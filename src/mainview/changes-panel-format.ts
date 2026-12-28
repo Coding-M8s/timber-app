@@ -46,15 +46,20 @@ export function takesFileStepKey(event: Keys, state: Pick<AppState, "dialog" | "
 
 /**
  * Whether the selected worktree's changes should be read now: the Changes
- * view shows, or a diff tab of the worktree shows in one of its Workspace
- * tab's panes (`visible`, the tabs active in its panes, see
+ * view shows, or a diff tab of the worktree, or a file tab of one of its
+ * files, which offers Diff when the file changed (issue 1419), shows in one of
+ * its Workspace tab's panes (`visible`, the tabs active in its panes, see
  * ./store/panes.ts).
  */
 export function changesWanted(state: AppState, on: OnScreen, visible: readonly string[] = []): boolean {
 	if (changesPanelShown(state)) return true;
 	const worktree = workspaceShown(on);
 	if (worktree === null) return false;
-	return [state.shownDocs[worktree], ...visible].some(id => id !== undefined && state.diffs[id]?.worktree === worktree);
+	return [state.shownDocs[worktree], ...visible].some(id => {
+		if (id === undefined) return false;
+		const file = state.files[id];
+		return state.diffs[id]?.worktree === worktree || (file?.worktree === worktree && !file.outside);
+	});
 }
 
 /** A diff tab's name: the file's name, without its folders. */

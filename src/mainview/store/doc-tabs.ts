@@ -31,7 +31,8 @@ export interface DocTabs {
 	shown(worktreeId: string, id: string): Partial<AppState>;
 	/**
 	 * Show a document in a tab: the one that shows it already, else `into`,
-	 * else the preview tab a single click replaces, else a new one. A double
+	 * else the preview tab a single click replaces (never one with unsaved
+	 * edits or one saving), else a new one. A double
 	 * click, or the setting Opening a file set to a new tab (issue 910), keeps
 	 * the tab, but not one stepped into. A kept tab stays kept. `open` is the
 	 * tab that showed the document before, if one did.
@@ -99,7 +100,7 @@ export function createDocTabs(state: () => AppState): DocTabs {
 /** Whether a single-click open may put another document in this tab. */
 function replaceable(doc: DocTab | null): boolean {
 	if (doc === null) return false;
-	return doc.kind === "file" ? doc.view.preview && !hasUnsavedEdits(doc.view) : doc.diff.preview;
+	return doc.kind === "file" ? doc.view.preview && !doc.view.saving && !hasUnsavedEdits(doc.view) : doc.diff.preview;
 }
 
 /** The file and diff tabs without `id`, each the same object when it did not hold it. */

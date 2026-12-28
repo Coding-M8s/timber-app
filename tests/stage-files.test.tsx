@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { AREA_TITLES, fileIndexAction, groupIndexAction, listStageAll, movedEntry } from "../src/mainview/changes-format";
+import { AREA_TITLES, fileIndexAction, groupIndexAction, listStageAll, firstEntry } from "../src/mainview/changes-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, answerMockIndexWrite, sampleNewFilePatch, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { createAppStore } from "../src/mainview/store/store";
@@ -76,8 +76,8 @@ describe("the words of Stage and Unstage", () => {
 
 	test("after a write the keyboard finds the file by path, first in the list's order", () => {
 		const after = [change("staged", "added", "a.ts"), change("unstaged", "modified", "b.ts"), change("staged", "modified", "b.ts")];
-		expect(movedEntry(after, "b.ts")).toEqual(change("staged", "modified", "b.ts"));
-		expect(movedEntry(after, "gone.ts")).toBeUndefined();
+		expect(firstEntry(after, "b.ts")).toEqual(change("staged", "modified", "b.ts"));
+		expect(firstEntry(after, "gone.ts")).toBeUndefined();
 	});
 });
 

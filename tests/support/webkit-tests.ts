@@ -88,6 +88,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/discard-files-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/done-dialog-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/file-image-browser.test.ts": "WebKit gives a 4000 by 1000 SVG without a fixed size a natural size of 951 by 237, so the test's sizes do not hold",
+	"tests/file-step-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/files-panel-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/focus-return-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/folder-actions-browser.test.ts": NOT_STEADY_IN_CI,

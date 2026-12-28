@@ -66,8 +66,8 @@ async function firstRun(storage: MockSessionStorage) {
 	store.select(FEATURE.id);
 	await store.openTerminal({ repository: TIMBER, worktree: FEATURE.path, cols: 80, rows: 24 });
 	await settle();
-	store.openFile(FEATURE.id, "a.md", undefined, undefined, true);
-	store.openFile(FEATURE.id, "b.txt", undefined, undefined, true);
+	store.openFile(FEATURE.id, "a.md", undefined, undefined, { sticky: true });
+	store.openFile(FEATURE.id, "b.txt", undefined, undefined, { sticky: true });
 	store.openFile(FEATURE.id, "c.txt");
 	await settle();
 	const shell = sessionsOf(store.getState(), FEATURE.id)[0]!.id;
@@ -76,7 +76,7 @@ async function firstRun(storage: MockSessionStorage) {
 	setLayout(FEATURE.id, single("first", [shell, a!, b!, c!], b!));
 	host.worktree = FEATURE.id;
 	splitTab(b!, "right");
-	store.openFile(FEATURE.id, "b.txt", undefined, undefined, true);
+	store.openFile(FEATURE.id, "b.txt", undefined, undefined, { sticky: true });
 	await quit();
 }
 
@@ -185,7 +185,7 @@ describe("kept file and diff tabs across a restart", () => {
 		const first = run(storage);
 		await settle();
 		first.store.select(FEATURE.id);
-		first.store.openFile(FEATURE.id, "a.md", undefined, undefined, true);
+		first.store.openFile(FEATURE.id, "a.md", undefined, undefined, { sticky: true });
 		await settle();
 		setLayout(FEATURE.id, single("only", [fileId(first.store, "a.md")!], fileId(first.store, "a.md")!));
 		await first.quit();

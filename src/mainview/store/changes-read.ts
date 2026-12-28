@@ -1,5 +1,5 @@
 import { type FileChange, type FileChangeTarget, type FileChangesResult, sameFileChange } from "../../shared/file-changes";
-import { movedEntry } from "../changes-format";
+import { firstEntry } from "../changes-format";
 import { listedOnly } from "../file-view-format";
 import type { AppState, ChangesView, DiffTab } from "./state";
 
@@ -25,7 +25,7 @@ export interface ChangesAfterRead {
 export function changesAfterRead(view: ChangesView, answer: Extract<FileChangesResult, { outcome: "read" }>, open: Pick<DiffTab, "file"> | undefined, moved: readonly string[], settledWrites: number): ChangesAfterRead {
 	const wanted = open?.file ?? null;
 	// A file just staged or unstaged keeps its diff tab, now on its new group's entry.
-	const kept = wanted === null ? undefined : answer.files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? movedEntry(answer.files, wanted.path) : undefined);
+	const kept = wanted === null ? undefined : answer.files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? firstEntry(answer.files, wanted.path) : undefined);
 	const selected = kept ? { area: kept.area, path: kept.path, previousPath: kept.previousPath } : null;
 	// The same file keeps its diff on screen until the new one answers, so it does not flicker.
 	const sameComparison = view.compared === answer.compared;
@@ -54,7 +54,7 @@ export function readChangedNothing(view: ChangesView, next: ChangesView): boolea
 
 /** The entry a diff tab's file has in a list read again: the same, or its new group's after a stage or unstage. */
 function keptEntry(files: readonly FileChange[], wanted: FileChangeTarget, moved: readonly string[]): FileChange | undefined {
-	return files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? movedEntry(files, wanted.path) : undefined);
+	return files.find(file => sameFileChange(file, wanted)) ?? (moved.includes(wanted.path) ? firstEntry(files, wanted.path) : undefined);
 }
 
 /**

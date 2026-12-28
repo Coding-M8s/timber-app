@@ -5,7 +5,7 @@ import type { WorktreeFileRequest, WorktreeFileResult } from "../../shared/workt
 import { type EditStart, baseOf, diskTextIn, draftAge, draftIsSaved, editProblem, startOfDraft } from "../edit-session";
 import { LINE_HEIGHT } from "../file-blocks";
 import type { FileDraft, FileDrafts } from "../file-drafts";
-import type { OpenTarget, FileSteps } from "../file-order";
+import type { OpenTarget, FileSteps } from "../../mainview/file-order";
 import { type FileNotice, fileView } from "../files-format";
 import type { BrowserClipboard } from "../clipboard";
 import type { TerminalDevice } from "../platform";

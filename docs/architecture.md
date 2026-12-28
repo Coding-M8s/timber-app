@@ -8547,9 +8547,11 @@ Comparing against a backup is a later step.
   stopped there, so the side panel stays, and the drag's Escape listener
   leaves keys from the bar alone.
 - **Refreshing.** `ChangesReader` reads the list while the Changes view
-  shows or a diff tab of the selected worktree does, as the shown tab or in
-  any pane (`changesWanted` in `src/mainview/changes-panel-format.ts`,
-  from `onScreen`), and again whenever the
+  shows, or a diff tab of the selected worktree does, or a file tab of one
+  of its files, which offers Diff when the list holds the file (issue 1419),
+  as the shown tab or in any pane (`changesWanted` in
+  `src/mainview/changes-panel-format.ts`, from `onScreen`), and again
+  whenever the
   worktree's status on screen is read again, which is whenever its
   repository reloads: the sidebar's Refresh, the view's own Refresh, or a
   reported change. It always asks with `{ follows: true }`. The open file's
@@ -9279,6 +9281,18 @@ edited and saved in a small editor.
   list, its file tabs close (`settleTabs`). The numbers and the text are two blocks side by
   side, not an element per line, so 20,000 lines draw quickly. The latest
   read of each tab's file wins.
+- **Diff, Previous, and Next (issue 1419).** `FileView.from` holds the list
+  the file was opened from (`ListedFrom` in `src/mainview/file-order.ts`, the
+  module the phone's File screen steps with too) and the path it is listed
+  under, which differs from `path` for a link that leads out. The Files tree,
+  its filter, quick open, and search in files pass it to `openFile`
+  (`OpenFileHow`); opened again from no list, a tab keeps the one it has.
+  `stepFile` opens the neighbor through `openFile` with the tab as `into`,
+  and `takeFileStep` lets the viewer that shows next take the keyboard
+  (`focusDocPane`, which the tiling uses too) and say its place. Diff is
+  `fileDiffEntry` over the store's `changes`, opened with
+  `selectChangedFile`. A file tab in sight therefore reads the worktree's
+  changes on every reload of its repository, as a diff tab does.
 - **Copy path.** The title line copies `FileView.path` as it is: relative to
   the worktree, or complete for a file outside it, a link's target included.
   It goes through the store's `copyText`, which answers whether the text is
@@ -12482,15 +12496,16 @@ and one diff tab per worktree.
   `openCommitFile` all open through its `showing` (issue 1401). It reuses
   the tab open on the same document; else the tab a step names (`into`);
   else a single click takes the worktree's preview tab without unsaved
-  edits (the shown doc first), in place, keeping its id, so its place in its
-  pane stays; else a new id joins the focused group through `reconcile`. A
+  edits and not saving (the shown doc first), in place, keeping its id, so
+  its place in its pane stays; else a new id joins the focused group through `reconcile`. A
   `sticky` open (a double click), or any open while `fileOpensIn` is `"tab"`
   (issue 910), never takes the preview and opens a kept tab. `keepTab` keeps a
   preview: a double click on its chip, typing (`changeDraft` once the file
   has unsaved edits), and a drag to another pane (`keepMoved` in
   `src/mainview/tiling/layout-state.ts`, through `host.keep`). A step to
-  the next or previous file (`stepChangedFile`) takes the shown diff tab
-  along, kept or not.
+  the next or previous file takes its tab along, kept or not:
+  `stepChangedFile` the shown diff tab, and `stepFile` a file tab, unless
+  that tab holds unsaved edits or is saving.
 - **Panes from the store.** `src/mainview/store/panes.ts` reads the
   layouts directly (`getLayout`): the focused group's tabs, each group's
   shown tab (`visibleTabs`, so a file in sight in any pane is checked for

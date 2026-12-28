@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TreeRow } from "../src/mainview/file-tree";
-import { fileSteps, nameOrder, textOrder, treeOrder } from "../src/phone/file-order";
-import { groupMatches } from "../src/phone/text-results";
+import { fileSteps, nameOrder, textOrder, treeOrder } from "../src/mainview/file-order";
 
 const entry = (path: string, kind: "file" | "folder" | "link", level = 1): TreeRow => ({ kind: "entry", id: path, entry: { name: path.split("/").at(-1)!, path, kind, ignored: false }, level, expanded: kind === "folder" ? true : null, position: 1, count: 1 });
 
@@ -14,7 +13,7 @@ describe("the files a list was opened from", () => {
 	test("the names and the text results' files, each at its first matching line", () => {
 		expect(nameOrder([{ path: "b" }, { path: "a" }])).toEqual([{ path: "b", line: null }, { path: "a", line: null }]);
 		const match = (path: string, line: number) => ({ path, line, column: 1, text: "needle", cutBefore: false, cutAfter: false });
-		expect(textOrder(groupMatches([match("b.ts", 9), match("a.ts", 2), match("b.ts", 20)], "needle", false))).toEqual([{ path: "b.ts", line: 9 }, { path: "a.ts", line: 2 }]);
+		expect(textOrder([match("b.ts", 9), match("a.ts", 2), match("b.ts", 20)])).toEqual([{ path: "b.ts", line: 9 }, { path: "a.ts", line: 2 }]);
 	});
 });
 

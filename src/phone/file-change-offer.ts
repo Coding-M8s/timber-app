@@ -1,5 +1,5 @@
 import { type FileChange, type FileChangeTarget, type FileChangesRequest, type FileChangesResult } from "../shared/file-changes";
-import { listedOrder } from "../mainview/changes-format";
+import { firstEntry } from "../mainview/changes-format";
 import { targetOf } from "./diff-neighbors";
 
 /**
@@ -24,9 +24,6 @@ export function listOf(request: FileChangesRequest, answer: FileChangesResult | 
 	return answer?.outcome === "read" ? { request: { ...request, compare: answer.compared }, files: answer.files } : null;
 }
 
-/** The file's first entry in the list's order, or undefined when it is not among the changes. */
-export const entryOf = (files: readonly FileChange[], path: string): FileChange | undefined => listedOrder(files).find(file => file.path === path);
-
 /**
  * The offer for a file: from the uncommitted list when the file is in it, otherwise from the list since the base. A
  * file with both staged and unstaged changes is offered its staged entry only (the first in the list's order); the
@@ -37,7 +34,7 @@ export const entryOf = (files: readonly FileChange[], path: string): FileChange 
 export function offerFor(uncommitted: ChangeList | null, base: ChangeList | null, path: string): ChangeOffer | null {
 	for (const list of [uncommitted, base]) {
 		if (list === null) continue;
-		const entry = entryOf(list.files, path);
+		const entry = firstEntry(list.files, path);
 		if (entry === undefined) continue;
 		return entry.kind === "deleted" ? null : { list, target: targetOf(entry) };
 	}
@@ -45,7 +42,7 @@ export function offerFor(uncommitted: ChangeList | null, base: ChangeList | null
 }
 
 /** Whether the list since the base still has to be read for this file: the uncommitted list is read and does not hold it. */
-export const needsBase = (uncommitted: ChangeList | null, path: string): boolean => uncommitted !== null && entryOf(uncommitted.files, path) === undefined;
+export const needsBase = (uncommitted: ChangeList | null, path: string): boolean => uncommitted !== null && firstEntry(uncommitted.files, path) === undefined;
 
 /** The two lists a worktree's changes are read as, and which reads have answered, whether they listed or failed. */
 export interface ChangeLists {

@@ -4,6 +4,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import { WorktreeMenu } from "../components/WorktreeMenu";
 import { useAppState, useStore } from "../store/react";
 import { requestTerminalFind } from "../terminal-find-format";
+import { focusDocPane } from "./focus-doc";
 import { useDrag } from "./drag";
 import { equalize, findLeaf, leaves, single as singleLayout, type Layout, type Node as TreeNode, type Split } from "./layout";
 import { focusLeaf, getLayout, handleKey, host, layoutFollowing, setLayout, stripOrder, useExpandedPane, useTabLayout } from "./layout-state";
@@ -52,9 +53,7 @@ const docPane = (id: string): HTMLElement | null => document.querySelector<HTMLE
 function focusTab(id: string): void {
 	const pane = docPane(id);
 	if (pane) {
-		// In this order, not the page's: a file's title line and a diff's step buttons come before the text.
-		const target = [".cm-content", ".file-viewer-rendered", ".diff-body", "button"].map(selector => pane.querySelector<HTMLElement>(selector)).find(found => found !== null);
-		return void (target ?? pane).focus();
+		return void focusDocPane(pane);
 	}
 	void import("../terminal-view").then(m => {
 		const terminal = m.sessionTerminal(id);

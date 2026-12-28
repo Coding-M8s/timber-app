@@ -1,10 +1,10 @@
-import type { TreeRow } from "../mainview/file-tree";
-import type { QuickOpenRow } from "../mainview/find-files";
-import type { MatchGroup } from "./text-results";
+import type { TreeRow } from "./file-tree";
+import type { QuickOpenRow } from "./find-files";
 
 /**
- * The files of the list a file was opened from, as that list was drawn (issue 915), for the File screen's Previous and
- * Next. Captured when the file opens, so the list changing behind the screen does not move the steps. Pure.
+ * The files of the list a file was opened from, as that list was drawn (issues 915 and 1419), for Previous and Next on
+ * the phone's File screen and in the window's file tab. Captured when the file opens, so the list changing afterwards
+ * does not move the steps. Pure.
  */
 
 /** A file to open, and the line to open it at, or null. */
@@ -13,7 +13,13 @@ export interface OpenTarget {
 	line: number | null;
 }
 
-/** The file on the File screen and the files of its list. */
+/** The list a file was opened from, and the path it is listed under there (a link that leads out shows another). */
+export interface ListedFrom {
+	order: readonly OpenTarget[];
+	path: string;
+}
+
+/** The file on the phone's File screen and the files of its list. */
 export interface Opened extends OpenTarget {
 	order: readonly OpenTarget[];
 }
@@ -25,9 +31,12 @@ export const treeOrder = (rows: readonly TreeRow[]): OpenTarget[] =>
 /** The files a search by name lists, in the order drawn. */
 export const nameOrder = (rows: readonly Pick<QuickOpenRow, "path">[]): OpenTarget[] => rows.map(row => ({ path: row.path, line: null }));
 
-/** The files of the text results, each at its first matching line. */
-export const textOrder = (groups: readonly MatchGroup[]): OpenTarget[] =>
-	groups.map(group => ({ path: group.path, line: group.lines[0]?.line ?? null }));
+/** The files of the text results, in the order each first appears, each at its first matching line. */
+export function textOrder(rows: readonly { path: string; line: number }[]): OpenTarget[] {
+	const first = new Map<string, number>();
+	for (const row of rows) if (!first.has(row.path)) first.set(row.path, row.line);
+	return [...first].map(([path, line]) => ({ path, line }));
+}
 
 export interface FileSteps {
 	previous: OpenTarget | null;

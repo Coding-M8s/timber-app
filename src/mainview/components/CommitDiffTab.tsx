@@ -2,13 +2,12 @@ import { useMemo, useState } from "react";
 import type { DiffSection } from "../../shared/file-changes";
 import { shortCommit } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
-import { NEXT_FILE, PREVIOUS_FILE } from "../changes-format";
 import { describeCommitDiffNotice } from "../commit-graph-format";
 import { useStore } from "../store/react";
 import type { CommitDiffTab as CommitDiffTabState } from "../store/state";
 import { LineCounts } from "./LineCounts";
 import { DiffSectionHeader, DiffText, markerOf, useDiffMarks } from "./DiffText";
-import { StepIcon } from "./DiffTab";
+import { StepButtons } from "./StepButtons";
 import { KindLetter } from "./KindLetter";
 
 const NO_SECTIONS: readonly DiffSection[] = [];
@@ -87,14 +86,7 @@ export function CommitDiffTab({ worktree, tab }: { repository: Repository; workt
 		<section className="changes-diff commit-diff" data-layout="unified" aria-label={`Diff of ${tab.file.path} in commit ${shortCommit(tab.commit.hash)}`} data-worktree={worktree.id}>
 			<span className="visually-hidden" role="status">{stepped}</span>
 			<div className="diff-title">
-				<span className="diff-steps">
-					<button type="button" className="icon-button" aria-label={PREVIOUS_FILE} title={PREVIOUS_FILE} disabled={!several} onClick={() => step(-1)}>
-						<StepIcon up />
-					</button>
-					<button type="button" className="icon-button" aria-label={NEXT_FILE} title={NEXT_FILE} disabled={!several} onClick={() => step(1)}>
-						<StepIcon up={false} />
-					</button>
-				</span>
+				<StepButtons previous={several} next={several} onStep={step} />
 				<KindLetter file={tab.file} />
 				<span className="diff-path" title={tab.file.path}>
 					{tab.file.previousPath !== null && <span className="diff-previous">{tab.file.previousPath} → </span>}

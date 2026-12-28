@@ -3112,8 +3112,8 @@ plan, has a "Race" box.
   - A single click on a file in Files, on a changed file in Changes, on a
     link in a terminal, or a pick in quick open or search in files, opens
     a preview tab: its name is in italics, and the next file opened that
-    way takes its place, in the same tab. A preview with unsaved edits is
-    never replaced.
+    way takes its place, in the same tab. A preview with unsaved edits, or
+    one saving, is never replaced.
   - Settings, Editor, "Opening a file" (issue 910) changes that for a
     single click: "Replace the preview tab" (the default, and everything
     above) or "Always open a new tab", which gives each file opened by a
@@ -3124,7 +3124,7 @@ plan, has a "Race" box.
     It is saved at once and applies to the next file opened, with no
     restart. Tabs already open stay as they are, except that a preview
     that is opened again becomes a kept tab. Next file and Previous file
-    still move on in the tab they are in.
+    still move on in the tab they are in, a diff tab's and a file tab's.
   - A preview becomes a kept tab, whose name is upright, by a double click
     on its file in Files or Changes, a double click on the tab itself,
     typing in it, or dragging it to another pane. A double click opens a
@@ -4145,6 +4145,27 @@ plan, has a "Race" box.
   "Copy path" in its title line copies the file's path, relative to the
   worktree, or complete for a file outside it, and a toast says whether it
   was copied.
+  Its title line also has "Diff" and, at its start, Previous file and
+  Next file, as a diff tab's does (issue 1419). Diff shows while the
+  Changes view lists the file, in whichever comparison the worktree has
+  chosen there, so a file changed only since the base has no Diff under
+  Uncommitted; it opens that file's diff, the first entry in the list's
+  order for a file both staged and edited again, and its tooltip names the
+  comparison. A deleted file open in a tab has it too. The phone differs:
+  its File screen looks in the uncommitted list and then in the list since
+  the base, and has no Diff for a deletion. Previous file and Next file
+  step through the files of the list the tab was opened from, as that list
+  was drawn then: the Files tree, "Filter files", quick open, or search in
+  files, which opens each file at its first match. They show only when that
+  list held more than one file, the list does not go round, and the tooltip
+  says where the file is ("Next file (2 of 7)"). A step moves on in the same
+  tab, which stays a preview or kept. A tab with unsaved edits, or one
+  saving, stays as it is instead, and the file opens in the preview tab or a
+  new one; nothing is asked, and stepping back shows the tab with its edits.
+  A file that is open already shows its own tab. After a step the keyboard
+  is in the file, and a screen reader hears its path and place. A tab opened
+  only from elsewhere, such as a terminal link, a Markdown link, or a
+  definition, has no such buttons, and the list is not kept across a restart.
   A file opens from "View file" beside the diff in a diff tab, or by
   a plain click on a file path in a terminal, read from the worktree's
   folder. A path with a line, such as `src/shared/engine.ts:45` or

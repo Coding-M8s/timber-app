@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ChangeKind, FileChange, FileChangesResult } from "../src/shared/file-changes";
-import { type ChangeList, NOTHING_READ, afterBase, afterUncommitted, baseAsked, entryOf, listOf, needsBase, offerFor } from "../src/phone/file-change-offer";
+import { type ChangeList, NOTHING_READ, afterBase, afterUncommitted, baseAsked, listOf, needsBase, offerFor } from "../src/phone/file-change-offer";
+import { firstEntry } from "../src/mainview/changes-format";
 
 const change = (path: string, area: FileChange["area"] = "unstaged", kind: ChangeKind = "modified"): FileChange => ({ area, kind, path, previousPath: null, added: 1, removed: 0, version: "v" });
 const list = (compare: "uncommitted" | "base", ...files: FileChange[]): ChangeList => ({ request: { repository: "/r", worktree: "/w", compare }, files });
@@ -20,7 +21,7 @@ describe("the Diff button's offer", () => {
 	test("with several entries the first in the list's order, staged before unstaged", () => {
 		const uncommitted = list("uncommitted", change("a.ts", "unstaged"), change("a.ts", "staged"));
 		expect(offerFor(uncommitted, null, "a.ts")?.target.area).toBe("staged");
-		expect(entryOf(uncommitted.files, "a.ts")?.area).toBe("staged");
+		expect(firstEntry(uncommitted.files, "a.ts")?.area).toBe("staged");
 	});
 
 	test("a deleted file has no button, and is not looked for in the other list", () => {

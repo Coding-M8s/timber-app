@@ -2,6 +2,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "r
 import type { Worktree } from "../../shared/model";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
 import { iconFor } from "../file-icons";
+import { nameOrder } from "../file-order";
 import { MAX_FILTERED_FILES, describeNoFilteredFiles, filteredFileRows } from "../files-panel-format";
 import { worktreeLabel } from "../format";
 import { filteredListKey } from "../side-panel-format";
@@ -81,7 +82,8 @@ export function FilteredFiles({ filter, worktree, openPath, appearance }: { filt
 	const { rows, more } = filteredFileRows(listing.files, filter.text);
 	const name = worktreeLabel(worktree);
 	if (rows.length === 0) return <PanelEmpty icon="search" title="No files match" text={describeNoFilteredFiles(name, filter.text)} />;
-	const open = (path: string) => store.openFile(worktree.id, path);
+	const order = nameOrder(rows.filter(row => !row.folder));
+	const open = (path: string) => store.openFile(worktree.id, path, undefined, undefined, { from: { order, path } });
 	const first = rows.find(row => !row.folder)?.path;
 	return (
 		<>

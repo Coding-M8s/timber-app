@@ -698,8 +698,8 @@ export function ChangesList() {
 }
 
 /**
- * Reads the selected worktree's changes while the Changes view or its diff
- * tab shows, and again whenever its status on screen is read again, which
+ * Reads the selected worktree's changes while the Changes view, its diff
+ * tab, or a file tab of its files shows, and again whenever its status on screen is read again, which
  * is when the repository reloads. It draws nothing. The store decides
  * whether that read shows a spinner (`follows`): not when the file watch
  * caused the reload.
