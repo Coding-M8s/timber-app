@@ -5,6 +5,7 @@ import type { Repository, SyncState, Worktree } from "../shared/model";
 import {
 	type ActionTarget, type SyncActionKind, type SyncActionResult, actionTargetOf, applicableSyncActions, describeSyncStep, isAlignTarget, isPublishable, suggestsAlign, syncActionSteps, syncTargetOf,
 } from "../shared/sync-actions";
+import type { SkippableSync } from "../shared/sync-confirm-setting";
 import { worktreeLabel } from "./format";
 import type { SubmissionOutcome } from "./store/submission";
 
@@ -46,29 +47,42 @@ export interface SyncControl {
 	label: string;
 	/** The tooltip. */
 	title: string;
-	/** Whether choosing it opens the dialog first. False for a Pull that runs at once. */
+	/** Whether choosing it opens the dialog first. False for a Pull or Push that runs at once. */
 	opensDialog: boolean;
-	/** True while this action runs for the worktree without a dialog: the control is off until it ends. */
+	/** The control is off: this action runs for the worktree without a dialog, or, on a phone, nothing can be asked now. */
 	busy: boolean;
+	/** True only while this action runs for the worktree without a dialog: the working mark takes the arrow's place. */
+	running: boolean;
+	/** The Timber command that choosing it runs at once, shown wherever it is offered since no dialog shows it, or null. */
+	command: string | null;
 }
 
 /**
- * How Pull behaves for one worktree, from the preferences and what runs:
- * `pullAsks` is false when the Pull setting skips the dialog in its
- * repository (`confirmsPull` in ../shared/pull-confirm-setting.ts), and
- * `pulling` is true while a pull without a dialog runs there.
+ * How Pull and Push behave for one worktree, from the preferences and what
+ * runs: `pullAsks` and `pushAsks` are false when the setting skips that dialog
+ * in its repository (`confirmsSync` in ../shared/sync-confirm-setting.ts), and
+ * `pulling` and `pushing` are true while one without a dialog runs there.
  */
 export interface SyncOptions {
 	pullAsks: boolean;
 	pulling: boolean;
+	pushAsks: boolean;
+	pushing: boolean;
 }
 
-export const ASKING_SYNC: SyncOptions = { pullAsks: true, pulling: false };
+export const ASKING_SYNC: SyncOptions = { pullAsks: true, pulling: false, pushAsks: true, pushing: false };
 
-/** Why Pull is off while a pull without a dialog runs in the worktree. */
+/** Why Pull is off while a pull without a dialog runs in the worktree, and Push while a push does. */
 export const PULLING_REASON = "Pulling now.";
+export const PUSHING_REASON = "Pushing now.";
 
-/** Push's control for a branch that was never published and has commits no remote has (`isPublishable`). */
+/** Why a menu or palette entry of this action is off while one without a dialog runs, or null. Align waits for either. */
+function busyReason(action: SyncActionKind, { pulling, pushing }: SyncOptions): string | null {
+	if (pulling && action !== "push") return PULLING_REASON;
+	return pushing && action !== "pull" ? PUSHING_REASON : null;
+}
+
+/** Push's control for a branch that was never published and has commits no remote has (`isPublishable`). It always asks: publishing makes a new branch on the remote Timber picks. */
 function publishControl(name: string, unpushed: number): SyncControl {
 	return {
 		action: "push",
@@ -77,6 +91,26 @@ function publishControl(name: string, unpushed: number): SyncControl {
 		title: `${counted(unpushed, "commit")} that no remote branch has, as of the last fetch. ${name} has not been published yet. Click to see the Timber command, then publish it and set its upstream.`,
 		opensDialog: true,
 		busy: false,
+		running: false,
+		command: null,
+	};
+}
+
+/** Push's control for a branch ahead of its upstream. One that runs at once has its command in the tooltip. */
+function pushControl(worktree: Worktree, { upstream, ahead }: { upstream: string; ahead: number }, { pushAsks, pushing }: SyncOptions): SyncControl {
+	const name = worktreeLabel(worktree);
+	const target = actionTargetOf("push", worktree.sync);
+	const command = pushAsks || target === null ? null : describeSyncCommands("push", target, worktree.path).command;
+	const click = command === null ? "Click to see the Timber command, then push." : `Click to push now, without asking first. Runs ${command}`;
+	return {
+		action: "push",
+		text: String(ahead),
+		label: `Push ${counted(ahead, "commit")} from ${name} to ${upstream}`,
+		title: pushing ? `Pushing ${name} to ${upstream}.` : `${counted(ahead, "commit")} to push to ${upstream}. ${click}`,
+		opensDialog: command === null,
+		busy: pushing,
+		running: pushing,
+		command,
 	};
 }
 
@@ -103,17 +137,11 @@ export function describeSyncControls(worktree: Worktree, options: SyncOptions = 
 						: `${counted(sync.behind, "commit")} to pull from ${sync.upstream}, as of the last fetch. ${options.pullAsks ? "Click to see the commands, then pull." : "Click to pull now, without asking first."}`,
 					opensDialog: options.pullAsks,
 					busy: options.pulling,
+					running: options.pulling,
+					command: null,
 				};
 			case "push":
-				return {
-					action,
-					text: String(sync.ahead),
-					label: `Push ${counted(sync.ahead, "commit")} from ${name} to ${sync.upstream}`,
-					title: `${counted(sync.ahead, "commit")} to push to ${sync.upstream}. Click to see the Timber command, then push.`,
-					// Push always asks: it runs a Timber command, shown before it runs.
-					opensDialog: true,
-					busy: false,
-				};
+				return pushControl(worktree, sync, options);
 			case "align":
 				return {
 					action,
@@ -122,31 +150,40 @@ export function describeSyncControls(worktree: Worktree, options: SyncOptions = 
 					title: `${sync.rewrittenBy === "them" ? `${sync.upstream} was rewritten since ${name} matched it. ` : ""}Click to see the commands, then move ${name} to ${sync.upstream}. Commits only ${name} has are kept on a backup branch.`,
 					// Align always asks: it takes commits off the branch.
 					opensDialog: true,
-					busy: options.pulling,
+					busy: busyReason(action, options) !== null,
+					running: false,
+					command: null,
 				};
 		}
 	});
 }
 
-/** The row's mark of a running pull where no count stands for it: no count, only the turning mark. */
-export function pullingControl(worktree: Worktree): SyncControl {
+/** The row's mark of a running pull or push where no count stands for it: no count, only the turning mark. */
+function runningMark(action: SkippableSync, worktree: Worktree): SyncControl {
 	const name = worktreeLabel(worktree);
-	// The list may be read again while the pull runs, and no longer name an upstream.
-	const from = worktree.sync?.kind === "tracking" ? `Pulling ${worktree.sync.upstream} into ${name}` : `Pulling into ${name}`;
-	return { action: "pull", text: "", label: from, title: `${from}.`, opensDialog: false, busy: true };
+	// The list may be read again while it runs, and no longer name an upstream.
+	const upstream = worktree.sync?.kind === "tracking" ? worktree.sync.upstream : null;
+	const label = action === "pull"
+		? `Pulling ${upstream === null ? "" : `${upstream} `}into ${name}`
+		: `Pushing ${name}${upstream === null ? "" : ` to ${upstream}`}`;
+	return { action, text: "", label, title: `${label}.`, opensDialog: false, busy: true, running: true, command: null };
+}
+
+/** The marks alone of the pull and push that run without a dialog in the worktree, all that a snoozed row shows of them. */
+export function runningMarks(worktree: Worktree, { pulling, pushing }: SyncOptions): SyncControl[] {
+	return [...(pulling ? [runningMark("pull", worktree)] : []), ...(pushing ? [runningMark("push", worktree)] : [])];
 }
 
 /**
- * `describeSyncControls`, plus the mark of a pull that runs where no Pull
- * control applies: one started from a menu or the palette, or one whose
- * branch caught up before the pull ended. Only the sidebar's row asks this,
+ * `describeSyncControls`, plus the mark of a pull or push that runs where no
+ * control of it applies: one started from a menu or the palette, or one whose
+ * branch caught up before it ended. Only the sidebar's row asks this,
  * so menus and the palette never list it. Align is left out unless Git says
- * someone else rewrote the upstream, and while a pull runs.
+ * someone else rewrote the upstream, and while a pull or push runs.
  */
 export function describeRowSyncControls(worktree: Worktree, options: SyncOptions = ASKING_SYNC): SyncControl[] {
-	const controls = describeSyncControls(worktree, options).filter(control => control.action !== "align" || (suggestsAlign(worktree.sync) && !options.pulling));
-	if (!options.pulling || controls.some(control => control.action === "pull")) return controls;
-	return [pullingControl(worktree), ...controls];
+	const controls = describeSyncControls(worktree, options).filter(control => control.action !== "align" || (suggestsAlign(worktree.sync) && !control.busy));
+	return [...runningMarks(worktree, options).filter(mark => !controls.some(control => control.action === mark.action)), ...controls];
 }
 
 /** One sync action offered in a menu or the palette. */
@@ -156,12 +193,15 @@ export interface SyncMenuEntry {
 	/** What it does, in a sentence or two. */
 	title: string;
 	opensDialog: boolean;
-	busy: boolean;
+	/** Why it is off while a pull or push runs without a dialog, or null when it is on. */
+	busyReason: string | null;
+	/** The Timber command that choosing it runs at once, which the entry shows, or null. */
+	command: string | null;
 }
 
 /** The menu entries a worktree's sync state offers. Never one that does not apply. */
 export function syncMenuEntries(worktree: Worktree, options: SyncOptions = ASKING_SYNC): SyncMenuEntry[] {
-	return describeSyncControls(worktree, options).map(control => ({ action: control.action, label: SYNC_ACTION_WORDS[control.action].label, title: control.title, opensDialog: control.opensDialog, busy: control.busy }));
+	return describeSyncControls(worktree, options).map(control => ({ action: control.action, label: SYNC_ACTION_WORDS[control.action].label, title: control.title, opensDialog: control.opensDialog, busyReason: busyReason(control.action, options), command: control.command }));
 }
 
 /**
@@ -187,7 +227,8 @@ export function pullInsteadOfRebase(repository: Pick<Repository, "fallbackBase">
 			? `Pulling ${sync.upstream} into ${name}.`
 			: `Fetches ${sync.upstream} and fast-forwards ${name} to it, never rewriting its commits. ${options.pullAsks ? "Shows the commands, then pulls." : "Pulls now, without asking first."}`,
 		opensDialog: options.pullAsks,
-		busy: options.pulling,
+		busyReason: busyReason("pull", options),
+		command: null,
 	};
 }
 

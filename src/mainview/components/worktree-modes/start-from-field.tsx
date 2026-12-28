@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { BaseRead } from "../../../shared/base-ref";
 import type { Repository } from "../../../shared/model";
-import { confirmsPull } from "../../../shared/pull-confirm-setting";
+import { confirmsSync } from "../../../shared/sync-confirm-setting";
 import type { BaseEntry } from "../../../shared/rebase-command";
 import { type SyncBaseOffer, type TypedBase, currentRead, describeBaseRead, isPending, syncBaseOffer } from "../../base-read-format";
 import { useAppState, useStore, useStoreIfAny } from "../../store/react";
@@ -122,7 +122,7 @@ function SyncBase({ offer, disabled, onSynced }: { offer: SyncBaseOffer; disable
 	const store = useStore();
 	const { preferences } = useAppState();
 	const [step, setStep] = useState<"offer" | "asking" | "running">("offer");
-	const asks = confirmsPull(preferences.pull, offer.request.repository);
+	const asks = confirmsSync(preferences.pull, offer.request.repository);
 	const run = async () => {
 		setStep("running");
 		await store.syncBase(offer.request);

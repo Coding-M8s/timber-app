@@ -97,9 +97,9 @@ import {
 import type { CredentialChanges, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
 import { type DoneApplyRequest, type DoneApplyResult, type DonePreviewRequest, type DonePreviewResult } from "../../shared/timber-done";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
-import { type SyncActionRequest, type SyncActionResult, syncTargetOf } from "../../shared/sync-actions";
+import { type SyncActionRequest, type SyncActionResult, syncActionApplies, syncTargetOf } from "../../shared/sync-actions";
 import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/repository-agents";
-import { confirmsPull, forgetPullRepository } from "../../shared/pull-confirm-setting";
+import { type SkippableSync, confirmsSync, forgetSkippedRepository, isSkippableSync } from "../../shared/sync-confirm-setting";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList } from "../../shared/timber-reviews";
 import { forgetReviewDeleteRepository } from "../../shared/review-delete-setting";
 import { forgetCrewRepository } from "../../shared/crews";
@@ -1286,11 +1286,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	saveTimberSettings(request: TimberSettingsSaveRequest): Promise<TimberSettingsSaveResult>;
 	/**
-	 * Open a dialog over the window, in place of the one that is open. Pull,
-	 * where the Pull setting skips its dialog, runs at once instead (see
+	 * Open a dialog over the window, in place of the one that is open. Pull or
+	 * Push, where its setting skips the dialog, runs at once instead (see
 	 * `syncOptionsOf` in ./state.ts): a toast says how it ended, and a refusal
-	 * or a failure opens the dialog on what Git said. Nothing happens while
-	 * such a pull already runs in the worktree.
+	 * or a failure opens the dialog on what Git or Timber said. Nothing happens
+	 * while the same one already runs so in the worktree. A Push that
+	 * publishes a branch always opens its dialog.
 	 */
 	openDialog(request: DialogRequest): void;
 	closeDialog(): void;
@@ -4256,14 +4257,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/**
 	 * Drop what this window remembers of a repository that left the list, as the engine dropped it from the file: its
-	 * collapsed group and dismissed setup prompt, its "Skip pull confirmation" and "Delete my review on Done" (so a Save of
+	 * collapsed group and dismissed setup prompt, its switches that skip the Pull and Push dialogs and "Delete my review on Done" (so a Save of
 	 * the Pull section cannot write them back), its default agent, its icon, and its port address.
 	 */
 	function forgetRepositoryHere(path: string): void {
 		if (savedLayout) savedLayout = forgetRepository(savedLayout, path);
 		update({
 			layout: forgetRepository(state.layout, path),
-			preferences: { ...state.preferences, pull: forgetPullRepository(state.preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path), crews: forgetCrewRepository(state.preferences.crews, path) },
+			preferences: { ...state.preferences, pull: forgetSkippedRepository(state.preferences.pull, path), push: forgetSkippedRepository(state.preferences.push, path), reviewDelete: forgetReviewDeleteRepository(state.preferences.reviewDelete, path), crews: forgetCrewRepository(state.preferences.crews, path) },
 			repositoryAgents: state.repositoryAgents && forgetRepositoryAgent(state.repositoryAgents, path),
 			sidebarIcons: withIcon(state.sidebarIcons, { kind: "repository", path }, null),
 			portAddresses: withPortAddress(state.portAddresses, path, null),
@@ -4652,33 +4653,47 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/**
-	 * Pull without the dialog, for a worktree whose repository skips it. The
-	 * same commands and checks as the dialog's Pull (`runSyncAction`). Worked:
-	 * the dialog's toast. Refused or failed: the dialog opens on the outcome,
-	 * with Git's words and the commands, unless another dialog is open, which
-	 * it would replace: then a toast says what Git said.
+	 * Pull or Push without the dialog, for a worktree whose repository skips
+	 * it. The same commands and checks as the dialog's (`runSyncAction`).
+	 * Worked: the dialog's toast. Refused or failed: the dialog opens on the
+	 * outcome, with Git's or Timber's words and the commands, unless another
+	 * dialog is open, which it would replace: then a toast says what was said.
+	 * Answers false, and runs nothing, when the dialog has to ask: the branch
+	 * has no upstream on a remote, as one never published, or Push is not
+	 * offered to it now, so nothing showed its command.
 	 */
-	function pullWithoutAsking(request: Extract<DialogRequest, { kind: "sync-action" }>, worktree: Worktree): boolean {
+	function syncWithoutAsking(action: SkippableSync, request: Extract<DialogRequest, { kind: "sync-action" }>, worktree: Worktree): boolean {
 		const target = syncTargetOf(worktree.sync);
 		if (target === null || worktree.sync?.kind !== "tracking") return false;
+		if (action === "push" && !syncActionApplies("push", worktree.sync)) return false;
 		const upstream = worktree.sync.upstream;
 		const label = worktreeLabel(worktree);
 		// The palette closes, as it does for every entry that is not a dialog.
 		if (state.dialog?.kind === "palette") update({ dialog: null });
-		void track({ kind: "pull-worktree", repository: request.repository, worktree: worktree.path }, async () => {
-			const ended = await runSyncAction({ action: "pull", repository: request.repository, worktree: worktree.path, target });
-			const presented = presentSyncResult("pull", label, upstream, ended);
+		void track({ kind: "sync-worktree", action, repository: request.repository, worktree: worktree.path }, async () => {
+			const ended = await runSyncAction({ action, repository: request.repository, worktree: worktree.path, target });
+			const presented = presentSyncResult(action, label, upstream, ended);
 			if (presented.ok) {
 				showToast(presented.toast, presented.problem === true);
 				return;
 			}
 			if (ended.outcome === "done") return;
-			// The dialog has nothing to show for a worktree that left the list, so the toast says what Git said then too.
+			// The dialog has nothing to show for a worktree that left the list, so the toast says what was said then too.
 			const free = (state.dialog === null || state.dialog.kind === "palette") && state.quitRequest === null;
 			if (free && worktreeOf(request.repository, request.worktree) !== null) update({ dialog: { ...request, ended } });
-			else showToast(`${SYNC_ACTION_WORDS.pull.failureTitle} into ${label}. ${presented.failure.diagnostic}`, true);
+			else showToast(`${SYNC_ACTION_WORDS[action].failureTitle}${action === "pull" ? " into" : ""} ${label}. ${presented.failure.diagnostic}`, true);
 		});
 		return true;
+	}
+
+	/** Whether a Pull or Push asked for needs no dialog: one without it already runs in the worktree, or its setting skips the dialog and it runs now. */
+	function syncNeedsNoDialog(request: Extract<DialogRequest, { kind: "sync-action" }>): boolean {
+		const { action, repository, ended } = request;
+		const worktree = worktreeOf(repository, request.worktree);
+		if (!isSkippableSync(action) || ended !== undefined || !worktree) return false;
+		const { pulling, pushing } = syncOptionsOf(state, repository, worktree.path);
+		if (action === "pull" ? pulling : pushing) return true;
+		return !confirmsSync(state.preferences[action], repository) && syncWithoutAsking(action, request, worktree);
 	}
 
 	async function setWorktreeBase(request: SetBaseRequest): Promise<SetBaseResult> {
@@ -5394,11 +5409,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (state.signInWait !== null) update({ signInWait: null });
 		// Neither Done, Rebase, Set base, a sync action, nor Set up with Timber starts on a worktree that Timber is removing.
 		if (offWhileRemoving(request) && removingId(request.repository, request.worktree)) return;
-		if (request.kind === "sync-action" && request.action === "pull" && request.ended === undefined) {
-			const worktree = worktreeOf(request.repository, request.worktree);
-			if (worktree && syncOptionsOf(state, request.repository, worktree.path).pulling) return;
-			if (worktree && !confirmsPull(state.preferences.pull, request.repository) && pullWithoutAsking(request, worktree)) return;
-		}
+		if (request.kind === "sync-action" && syncNeedsNoDialog(request)) return;
 		// "Open review link" with no link starts with one that arrived while another dialog showed.
 		if (request.kind === "open-review-link" && request.link === undefined) {
 			const waiting = reviewLinks.takeWaiting();

@@ -6,7 +6,7 @@ import { doneReason, pullReason, rebaseReason } from "../src/mainview/workspace-
 import type { Worktree } from "../src/shared/model";
 
 const worktree = (extra: Partial<Worktree>) => ({ primary: false, pathExists: true, ...extra }) as Worktree;
-const pull = (busy: boolean) => ({ label: "Pull", title: "Pull it", opensDialog: true, busy }) as SyncMenuEntry;
+const pull = (busy: boolean): SyncMenuEntry => ({ action: "pull", label: "Pull", title: "Pull it", opensDialog: true, busyReason: busy ? PULLING_REASON : null, command: null });
 
 describe("why a More menu entry is off", () => {
 	test("Done is off for a primary checkout first, then while the worktree is removed", () => {

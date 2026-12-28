@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useRef } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { FileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
@@ -10,6 +10,8 @@ import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { GenerateButton, GenerationOutcome, SparkIcon } from "./GenerateText";
 import type { ChangesView, CommitRun } from "../store/state";
+import { focusWorktreeRow } from "../sidebar-focus";
+import type { SyncControl } from "../sync-action-format";
 import { type CommitBoxLook, commitBoxLook } from "./commit-box-parts";
 import { type HandHeight, useFittedMessageBox } from "./fitted-message-box";
 
@@ -83,18 +85,45 @@ function commitDone({ store, repository, worktree, look: { committed, push } }: 
 	return committed !== null && (
 		<div className="commit-done">
 			<span role="status">{describeCommitted(committed.short)}</span>
-			{push && (
-				<button
-					type="button"
-					className="text-button"
-					title={push.title}
-					aria-haspopup="dialog"
-					onClick={() => store.openDialog({ kind: "sync-action", action: "push", repository: repository.path, worktree: worktree.id })}
-				>
-					Push
-				</button>
-			)}
+			{push && <CommitPush push={push} path={worktree.path} onPush={() => store.openDialog({ kind: "sync-action", action: "push", repository: repository.path, worktree: worktree.id })} />}
 		</div>
+	);
+}
+
+/**
+ * The row's Push, beside the commit. Where the Push setting skips the dialog
+ * it runs at once, with the command in its tooltip, and is off until the push
+ * ends. It goes once the branch is pushed: the keyboard then goes from it to
+ * the worktree's row, as it does after the dialog.
+ */
+function CommitPush({ push, path, onPush }: { push: SyncControl; path: string; onPush: () => void }) {
+	const button = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		const drawn = button.current;
+		return () => {
+			// Still in the page here, so this says whether the keyboard goes with it.
+			if (drawn === null || document.activeElement !== drawn) return;
+			setTimeout(() => {
+				if (document.activeElement === null || document.activeElement === document.body) focusWorktreeRow(path);
+			}, 0);
+		};
+	}, [path]);
+	return (
+		<button
+			ref={button}
+			type="button"
+			className="text-button"
+			title={push.title}
+			aria-haspopup={push.opensDialog ? "dialog" : undefined}
+			// Marked, not disabled, while it runs, so the keyboard stays on it.
+			aria-disabled={push.busy ? true : undefined}
+			aria-busy={push.running ? true : undefined}
+			onClick={() => {
+				if (!push.busy) onPush();
+			}}
+		>
+			Push
+		</button>
 	);
 }
 

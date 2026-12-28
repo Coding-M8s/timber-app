@@ -101,7 +101,7 @@ describe("the Settings search", () => {
 	});
 
 	test("finds sections by the list's group, and About, which has none", () => {
-		expect(rows("activity")).toEqual(["section: Notifications (Activity)", "section: Fetching (Activity)", "section: Pull (Activity)"]);
+		expect(rows("activity")).toEqual(["section: Notifications (Activity)", "section: Fetching (Activity)", "section: Pull and push (Activity)"]);
 		expect(rows("about")).toEqual(["section: About ()"]);
 		expect(settingsSearch("about")?.[0]?.place).toEqual([]);
 	});

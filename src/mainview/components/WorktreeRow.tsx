@@ -24,7 +24,7 @@ import { WorktreeMenu } from "./WorktreeMenu";
 import type { SyncActionKind } from "../../shared/sync-actions";
 import { PICKED_DESCRIPTION, PICK_SHORTCUTS, type PickMode, pickModeOf, rowKeyHandler } from "../sidebar-picks";
 import { isMac } from "../platform";
-import { ASKING_SYNC, type SyncControl, type SyncMenuEntry, type SyncOptions, describeRowSyncControls, pullingControl, syncMenuEntries } from "../sync-action-format";
+import { ASKING_SYNC, type SyncControl, type SyncMenuEntry, type SyncOptions, describeRowSyncControls, runningMarks, syncMenuEntries } from "../sync-action-format";
 
 export function Arrow({ direction }: { direction: "up" | "down" }) {
 	return (
@@ -331,12 +331,12 @@ const syncArrow: Record<SyncActionKind, "up" | "down" | null> = { pull: "down", 
 
 /**
  * A sync action's control: the arrow and count of the marker it replaces, as a
- * button of its own. While a pull runs without a dialog, the working mark
- * takes the arrow's place (issue 1390).
+ * button of its own. While a pull or push runs without a dialog, the working
+ * mark takes the arrow's place (issues 1390 and 1457).
  */
 export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { control: SyncControl; onChoose: () => void; onFocus: () => void; onBlur: (event: FocusEvent) => void }) {
-	// Only Pull runs from here. The phone's Push is busy while it is not connected, which runs nothing.
-	const pulling = control.action === "pull" && control.busy;
+	// The phone's Push is busy while it is not connected, which runs nothing, so only `running` turns the mark.
+	const { running } = control;
 	const arrow = syncArrow[control.action];
 	return (
 		<button
@@ -345,7 +345,7 @@ export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { contr
 			aria-haspopup={control.opensDialog ? "dialog" : undefined}
 			// Marked, not disabled, while it runs, so the keyboard stays on it.
 			aria-disabled={control.busy ? true : undefined}
-			aria-busy={pulling ? true : undefined}
+			aria-busy={running ? true : undefined}
 			aria-label={control.label}
 			title={control.title}
 			onClick={() => {
@@ -354,7 +354,7 @@ export function SyncActionButton({ control, onChoose, onFocus, onBlur }: { contr
 			onFocus={onFocus}
 			onBlur={onBlur}
 		>
-			{pulling ? <StatusGlyph status={{ kind: "working", progress: null }} /> : arrow !== null && <Arrow direction={arrow} />}
+			{running ? <StatusGlyph status={{ kind: "working", progress: null }} /> : arrow !== null && <Arrow direction={arrow} />}
 			{control.text}
 		</button>
 	);
@@ -433,11 +433,11 @@ function describeAwakeRow(p: ResolvedRowProps) {
 		replaced: new Set<RowMarkerKind>(syncControls.filter(isCounted).flatMap(control => syncMarker[control.action] ?? [])),
 		...layOutLead(worktree, markers, pull, progress, pullRequest, pullRequestHost),
 		...rowNaming(p, linked && issueTitlePart(linked)),
-		itemClass: withPullRoom(p, syncControls, alignRoom(syncControls) + rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
+		itemClass: withMarkRoom(p, syncControls, alignRoom(syncControls) + rowItemClass(p.selected, syncControls.some(isCounted), removal, progress, p.actions !== undefined, p.picked === true)),
 	};
 }
 
-/** Whether a control holds a count or a word, and so needs the room of one, and takes its marker's place. A running pull's mark alone does not. */
+/** Whether a control holds a count or a word, and so needs the room of one, and takes its marker's place. A running pull's or push's mark alone does not. */
 function isCounted(control: SyncControl): boolean {
 	return control.text !== "";
 }
@@ -446,16 +446,18 @@ function isCounted(control: SyncControl): boolean {
 const alignRoom = (controls: readonly SyncControl[]) => controls.some(control => control.action === "align") ? "with-align " : "";
 
 /**
- * The item's classes, with `with-pull-room` where the first line keeps room
- * for a running pull's mark: Pull can be chosen for the row, or runs, and no
- * count of its own holds the place. The room is kept before the pull starts,
- * so nothing moves when the mark comes or goes.
+ * The item's classes, with `with-mark-room` where the first line keeps room
+ * for the mark of a running pull or push: one that can show its mark can be
+ * chosen for the row, or runs, and no count of its own holds the place. The
+ * room is kept before it starts, so nothing moves when the mark comes or goes.
  */
-function withPullRoom(p: ResolvedRowProps, controls: readonly SyncControl[], itemClass: string): string {
+function withMarkRoom(p: ResolvedRowProps, controls: readonly SyncControl[], itemClass: string): string {
 	if (!p.onSyncAction || rowRemoving(p.removal)) return itemClass;
-	if (controls.some(control => control.action === "pull" && isCounted(control))) return itemClass;
-	const canPull = p.pullInstead != null || controls.some(control => control.action === "pull") || syncMenuEntries(p.worktree, p.syncOptions).some(entry => entry.action === "pull");
-	return canPull ? `${itemClass} with-pull-room` : itemClass;
+	const counted = new Set(controls.filter(isCounted).map(control => control.action));
+	const entries = syncMenuEntries(p.worktree, p.syncOptions);
+	// A Push that asks first never shows the mark, so it needs no room.
+	const marked = [...controls.filter(control => control.running), ...entries.filter(entry => entry.action === "pull" || (entry.action === "push" && !entry.opensDialog)), ...(p.pullInstead ? [p.pullInstead] : [])];
+	return marked.some(({ action }) => !counted.has(action)) ? `${itemClass} with-mark-room` : itemClass;
 }
 
 /** The row's tooltip, name, kind, and keys, awake or snoozed. `issue` is the linked issue's part of the tooltip, or null. */
@@ -473,8 +475,8 @@ function rowNaming(p: ResolvedRowProps, issue: string | null) {
 function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 	const { worktree } = p;
 	const removing = rowRemoving(p.removal);
-	// The row says nothing of its counts, but a pull chosen from a menu or the palette still shows that it runs.
-	const syncControls = p.onSyncAction && !removing && p.syncOptions.pulling ? [pullingControl(worktree)] : [];
+	// The row says nothing of its counts, but a pull or push chosen from a menu or the palette still shows that it runs.
+	const syncControls = p.onSyncAction && !removing ? runningMarks(worktree, p.syncOptions) : [];
 	return {
 		running: describeRowSessions([], p.seen),
 		editing: null,
@@ -487,7 +489,7 @@ function describeSnoozedRow(p: ResolvedRowProps): RowLook {
 		pullMarker: null,
 		lead: describeRowLead(worktree, null, undefined),
 		...rowNaming(p, null),
-		itemClass: withPullRoom(p, syncControls, `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined, p.picked === true)} snoozed`),
+		itemClass: withMarkRoom(p, syncControls, `${rowItemClass(p.selected, false, p.removal, null, p.actions !== undefined, p.picked === true)} snoozed`),
 	};
 }
 
@@ -584,7 +586,7 @@ function onRowKeyDown(parts: RowParts, event: KeyboardEvent<HTMLButtonElement>) 
 
 /**
  * Whether the keyboard was on a sync control. A control goes once its branch caught up, or a running
- * pull's mark once it ends, and the keyboard then goes to the row instead of nowhere, also while
+ * pull's or push's mark once it ends, and the keyboard then goes to the row instead of nowhere, also while
  * another control stays.
  */
 function useSyncControlFocus(controls: readonly SyncControl[], button: RefObject<HTMLButtonElement | null>) {

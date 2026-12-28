@@ -3070,27 +3070,37 @@ engine call, one dialog, and one kind of row control.
   words. The store reads the
   repository again after every outcome, so the row's counts follow without
   a refresh.
-- **Skipping the Pull dialog.** The `pull` preference
-  (`src/shared/pull-confirm-setting.ts`) holds "Ask before pulling", on by
-  default, and the primary checkouts whose "Skip pull confirmation" is on.
-  Pull asks only while the first is on and the repository is not listed
-  (`confirmsPull`); a saved value that cannot be read whole asks everywhere. The row, the
-  menu, and the palette all ask the store's `openDialog` for the Pull
-  dialog, so the choice is made there: a pull that skips it runs at once
-  through `runSyncAction`, with the same commands and checks, as a
-  `pull-worktree` operation that turns the row's control and the menu and
-  palette entries off until it ends. The row draws the working mark on that
-  control meanwhile; where no Pull control applies, `describeRowSyncControls`
+- **Skipping the Pull and Push dialogs.** The `pull` and `push` preferences
+  are two settings of one shape (`src/shared/sync-confirm-setting.ts`): an
+  Ask, on by default, and the primary checkouts that skip the dialog. They are
+  saved apart, so one never changes the other, and a file from before `push`
+  keeps its `pull` and asks for Push. An action asks only while its Ask is on
+  and the repository is not listed (`confirmsSync`); a saved value that cannot
+  be read whole asks everywhere. The row, the menu, the palette, and the commit
+  box all ask the store's `openDialog` for the dialog, so the choice is made
+  there: one that skips it runs at once through `runSyncAction`, with the same
+  commands and checks, as a `sync-worktree` operation that turns the row's
+  control and its menu and palette entries off until it ends. The row draws
+  the working mark on that control meanwhile (`running` on the control); where
+  no control applies, `describeRowSyncControls`
   (`src/mainview/sync-action-format.ts`) adds one that is the mark alone,
   which only the sidebar's row asks for. One that worked gives the dialog's
   toast. A refusal or a failure opens the dialog on that outcome (`ended`
-  on the request), with Git's words and the commands, unless another
-  dialog is open, which it would replace: a problem toast says what Git
-  said instead. The Pull dialog opened to ask first offers "Don't ask
-  before pulling in <repository>", saved when Pull is submitted, never on
-  Cancel. Settings, Pull holds both settings. Removing a repository drops
-  its entry, in the settings file and on screen. Push always asks: it runs
-  a Timber command, and every Timber command is shown before it runs.
+  on the request), with Git's or Timber's words and the commands, unless
+  another dialog is open, which it would replace: a problem toast says what
+  was said instead. A dialog opened to ask first offers "Don't ask before
+  pulling in <repository>", or "pushing", saved when it is submitted, never on
+  Cancel. Settings, Pull and push holds both settings. Removing a repository
+  drops its entries, in the settings file and on screen.
+- **A skipped Push still shows its command.** Push runs a Timber command, and
+  every Timber command is shown before it runs. `describeSyncControls` puts it
+  in `command`, worded by `describeSyncCommands` as the dialog words it, only
+  for a Push that runs at once: the control's tooltip ends with it, the
+  worktree menu draws it as the entry's note, and the palette's hint holds it,
+  on a line that wraps. `openDialog` opens the dialog anyway for a branch with
+  no upstream, which Push publishes, and for one Push is not offered to, where
+  nothing showed the command. The phone does not read the Push setting: its
+  Push always opens the sheet (`asksFirst` in `src/phone/commit-plan.ts`).
 
 ## The Start from base and Sync base
 
@@ -3160,7 +3170,7 @@ reads the text first, to say what it names, and gives Timber an exact name.
   being read (one Git could not read goes to Timber as typed), builds the footer's
   command (`newWorktreeCommand`), runs the fetch before `timber new`
   (`newWorktreeFrom`), and words Sync base and its toast. Sync base asks
-  first when Pull asks (`confirmsPull`). A toast may carry one action
+  first when Pull asks (`confirmsSync`). A toast may carry one action
   (`Toast.action`), drawn by `Toasts`, which runs it and dismisses the toast;
   such a toast stays `TOAST_ACTION_MILLISECONDS`.
 
@@ -9106,7 +9116,8 @@ Uncommitted with the box focused.
   and the repository again at once, so the row's ahead count moves. Made: the message clears and the
   box says "Committed a1b2c3d", with the row's Push when the row offers one
   (`describeSyncControls`), which opens the same Push dialog, showing
-  `timber publish` before it runs. Not made: an alert, "Could not commit",
+  `timber publish` before it runs, or, where the Push setting skips the
+  dialog, runs it at once with the command in its tooltip. Not made: an alert, "Could not commit",
   shows the command and the output, scrolled when long, and the message
   stays. Ctrl+Enter or Cmd+Enter in the box commits (`isCommitKey` in
   `src/mainview/commit-format.ts`). `CommitBox` in

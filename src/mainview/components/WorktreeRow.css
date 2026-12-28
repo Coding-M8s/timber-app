@@ -420,7 +420,7 @@
 	background: var(--fill-selected);
 }
 
-/* A running pull: the working mark at the arrow's width, in the control's color, and nothing to press. */
+/* A running pull or push: the working mark at the arrow's width, in the control's color, and nothing to press. */
 .row-sync-button .status-glyph {
 	width: 9px;
 	color: inherit;
@@ -452,17 +452,17 @@
 }
 
 /*
- * Room for a running pull's mark (issue 1390) on a row where Pull can be
- * chosen and no count holds its place. It is kept before the pull starts, and
+ * Room for the mark of a running pull or push (issues 1390 and 1457) on a row where it can be
+ * chosen and no count holds its place. It is kept before it starts, and
  * whether or not the row's controls show, so nothing moves when the mark
  * comes. Only the first line takes it: the second never rewraps for it.
  */
-.row-item.with-pull-room > .row {
+.row-item.with-mark-room > .row {
 	padding-right: 58px;
 }
 
-/* Beside a Push control, the mark stands left of it. */
-.row-item.with-pull-room.with-sync > .row {
+/* Beside a Push control, a pull's mark stands left of it. */
+.row-item.with-mark-room.with-sync > .row {
 	padding-right: 74px;
 }
 

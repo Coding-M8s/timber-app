@@ -77,7 +77,7 @@ import { type IconTarget, type SidebarIcons, emptyIcons } from "../../shared/sid
 import { type HeaderTarget, type SidebarTags, emptySidebarTags } from "../../shared/worktree-tags";
 import type { SyncActionKind, SyncActionResult } from "../../shared/sync-actions";
 import { type RepositoryAgents, pickOf } from "../../shared/repository-agents";
-import { confirmsPull } from "../../shared/pull-confirm-setting";
+import { type SkippableSync, confirmsSync } from "../../shared/sync-confirm-setting";
 import type { SyncOptions } from "../sync-action-format";
 import type { SetupWait } from "../../shared/setup-wait";
 import type { WorkflowList } from "../../shared/workflows";
@@ -116,8 +116,8 @@ export type Operation =
 	| { kind: "read-diff"; worktree: string }
 	/** Fetching a repository because the person asked, named by the path of its primary checkout. */
 	| { kind: "fetch-repository"; repository: string }
-	/** A pull that runs without its dialog, because the Pull setting skips it, in a worktree named by its registered path. */
-	| { kind: "pull-worktree"; repository: string; worktree: string };
+	/** A pull or push that runs without its dialog, because its setting skips it, in a worktree named by its registered path. */
+	| { kind: "sync-worktree"; action: SkippableSync; repository: string; worktree: string };
 
 /**
  * The changes of one worktree: its changed files as last read, and the diff
@@ -2017,11 +2017,14 @@ export function removalAt(state: Pick<AppState, "removals">, repository: string,
 	return state.removals.find(removal => removal.repository === repository && removal.worktree.path === path) ?? null;
 }
 
-/** How Pull behaves for a worktree: whether it asks first in its repository, and whether a pull without a dialog runs there now. */
+/** How Pull and Push behave for a worktree: whether each asks first in its repository, and whether one without a dialog runs there now. */
 export function syncOptionsOf(state: Pick<AppState, "preferences" | "operations">, repository: string, worktree: string): SyncOptions {
+	const runs = (action: SkippableSync) => state.operations.some(operation => operation.kind === "sync-worktree" && operation.action === action && operation.repository === repository && operation.worktree === worktree);
 	return {
-		pullAsks: confirmsPull(state.preferences.pull, repository),
-		pulling: state.operations.some(operation => operation.kind === "pull-worktree" && operation.repository === repository && operation.worktree === worktree),
+		pullAsks: confirmsSync(state.preferences.pull, repository),
+		pulling: runs("pull"),
+		pushAsks: confirmsSync(state.preferences.push, repository),
+		pushing: runs("push"),
 	};
 }
 

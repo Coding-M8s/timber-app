@@ -176,7 +176,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		...inGroup("Per state", ["When an agent"]),
 	],
 	fetch: inGroup("Background fetching", ["Fetch in the background", "Minutes between fetches"]),
-	pull: [...inGroup("Confirmation", ["Ask before pulling"]), { label: "Skip for these repositories" }],
+	pull: [...inGroup("Confirmation", ["Ask before pulling", "Ask before pushing"]), { label: "Skip for these repositories", keywords: ["pull", "push", "publish", "confirm", "don't ask"] }],
 	about: [{ label: "Version" }, { label: "Updates" }, { label: "Saved keys", keywords: ["keyring", "unlock", "locked"] }, { label: "Licenses" }, { label: "Uninstall" }],
 	executable: [{ label: "In use" }, ...inGroup("Which Timber", ["Path"])],
 	machine: timberItems("machine"),

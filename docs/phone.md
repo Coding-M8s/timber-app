@@ -1090,7 +1090,9 @@ first.
   has no upstream and has commits, since Push runs `timber publish` there. Each
   opens a bottom sheet with its steps (`syncActionSteps`, described by
   `describeSyncStep`) and a Run button. A Pull runs at once when the desktop's
-  Pull setting skips its dialog. The phone reads that one setting with the
+  Pull setting skips its dialog. Push always opens its sheet, whatever the
+  desktop's Push setting says, since a phone has no tooltip to show the Timber
+  command in. The phone reads that one setting with the
   read `readPullSetting`, which answers `Preferences.pull`. The phone never
   gets the whole preferences.
 - **Results.** A done action says in `untracked` what the desktop's toast

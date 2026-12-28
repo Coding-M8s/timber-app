@@ -63,6 +63,16 @@ describe("commitBoxLook", () => {
 		expect(look.problem).toBe(problem);
 	});
 
+	test("where Push skips its dialog, the offered Push shows its command and says while it runs", () => {
+		const committed = { [feature.id]: { running: false, problem: null, committed: { commit: "abc1234def", short: "abc1234" } } };
+		const preferences = { ...initialState.preferences, push: { ask: false, skip: [] } };
+		const { push } = commitBoxLook(stateWith({ commitRuns: committed, preferences }), repository, feature, view);
+		expect(push).toMatchObject({ opensDialog: false, busy: false });
+		expect(push!.title).toContain(`timber publish --result-file <temporary file> -- ${feature.path}`);
+		const operations = [{ kind: "sync-worktree" as const, action: "push" as const, repository: repository.path, worktree: feature.path }];
+		expect(commitBoxLook(stateWith({ commitRuns: committed, preferences, operations }), repository, feature, view).push).toMatchObject({ busy: true, running: true });
+	});
+
 	test("a running commit makes Generate wait", () => {
 		const state = stateWith({ commitRuns: { [feature.id]: { running: true, problem: null, committed: null } }, generations: { [feature.id]: { commit: generation() } } });
 		const look = commitBoxLook(state, repository, feature, view);

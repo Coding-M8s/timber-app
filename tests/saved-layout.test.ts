@@ -151,15 +151,16 @@ describe("the saved layout", () => {
 		expect(onDisk().repositories.map((entry: { path: string }) => entry.path)).toEqual([other]);
 	});
 
-	test("removing a repository drops its Skip pull confirmation and keeps the other repositories' and Ask before pulling", async () => {
+	test("removing a repository drops its switches that skip the Pull and Push dialogs, and keeps the other repositories' and each Ask", async () => {
 		const { preferences, repositories } = appOn();
 		await repositories.addFolder(primary);
 		await repositories.addFolder(other);
-		expect(await preferences.save({ pull: { ask: false, skip: [primary, other] } })).toMatchObject({ outcome: "saved" });
+		expect(await preferences.save({ pull: { ask: false, skip: [primary, other] }, push: { ask: true, skip: [primary, other] } })).toMatchObject({ outcome: "saved" });
 
 		expect(await repositories.remove(primary)).toEqual({ outcome: "removed" });
 		expect((await appOn().preferences.load()).pull).toEqual({ ask: false, skip: [other] });
 		expect(onDisk().preferences.pull).toEqual({ ask: false, skip: [other] });
+		expect(onDisk().preferences.push).toEqual({ ask: true, skip: [other] });
 	});
 
 	// Skipped on Windows, where chmod only sets the read-only flag, so the folder stays writable. Also skipped for root, who can write anywhere.

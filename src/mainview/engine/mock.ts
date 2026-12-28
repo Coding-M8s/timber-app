@@ -51,7 +51,7 @@ import { type EditorSetting, editorCommand, editorStartedResult, editorTarget, o
 import { notFoundOnPath } from "../../shared/search-path";
 import { type Preferences, applyPreferenceChange, defaultPreferences } from "../../shared/preferences";
 import { type RepositoryAgents, forgetRepositoryAgent, pickOf, readRepositoryAgentChange, repositoryAgentsOf, withRepositoryAgents } from "../../shared/repository-agents";
-import { forgetPullRepository } from "../../shared/pull-confirm-setting";
+import { forgetSkippedRepository } from "../../shared/sync-confirm-setting";
 import { forgetReviewDeleteRepository } from "../../shared/review-delete-setting";
 import {
 	type DoneApplyResult, type DoneOptions, type DonePreviewResult, DONE_PREVIEW_MINUTES, describeDoneApply, describeDonePreview, readDoneApply, readDonePreview,
@@ -2164,7 +2164,7 @@ export function createMockEngine(
 			savedDispatches.delete(path);
 			orchestration.repositoryRemoved(path);
 			layout = forgetRepository(layout, path);
-			preferences = { ...preferences, pull: forgetPullRepository(preferences.pull, path), reviewDelete: forgetReviewDeleteRepository(preferences.reviewDelete, path), crews: forgetCrewRepository(preferences.crews, path) };
+			preferences = { ...preferences, pull: forgetSkippedRepository(preferences.pull, path), push: forgetSkippedRepository(preferences.push, path), reviewDelete: forgetReviewDeleteRepository(preferences.reviewDelete, path), crews: forgetCrewRepository(preferences.crews, path) };
 			forgetIcon({ kind: "repository", path });
 			forgetPortAddress(path);
 			forgetTarget({ kind: "repository", path });

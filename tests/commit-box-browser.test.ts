@@ -77,6 +77,27 @@ describe.skipIf(browserPath === null || process.platform === "win32")("committin
 		expect(await page.evaluate<number>(`${ENGINE}.commits().length`)).toBe(1);
 	}, 30_000);
 
+	test("where Push skips its dialog, Push beside the commit shows its command and pushes once, and the keyboard goes to the row", async () => {
+		await page.evaluate(`window.timberTestStore.savePreferences({ push: { ask: false, skip: [] } })`);
+		await page.evaluate(`${ENGINE}.holdSyncActions()`);
+		await page.evaluate(`${BOX}.focus()`);
+		await page.type("Add the rules");
+		await page.press("Enter", "ctrl");
+		const push = `document.querySelector(".commit-done .text-button")`;
+		await page.until(`${push} !== null`, "Push showed");
+		expect(await page.evaluate<string>(`${push}.title`)).toContain("Runs timber publish --result-file <temporary file> -- ");
+		expect(await page.evaluate<string | null>(`${push}.getAttribute("aria-haspopup")`)).toBeNull();
+		await page.evaluate(`${push}.focus()`);
+		await page.click(".commit-done .text-button");
+		await page.until(`${push}.getAttribute("aria-busy") === "true"`, "Push said it runs");
+		await page.click(".commit-done .text-button");
+		expect(await page.evaluate<number>(`${ENGINE}.syncActionRequests().length`)).toBe(1);
+		await page.evaluate(`${ENGINE}.releaseSyncActions()`);
+		await page.until(`${push} === null`, "Push went once the branch was pushed");
+		expect(await page.evaluate<boolean>(`document.querySelector("dialog[open]") === null`)).toBe(true);
+		await page.until(`document.activeElement?.classList.contains("row") === true`, "the keyboard went to the row");
+	}, 30_000);
+
 	test("a failing hook's output shows, and the message stays to try again", async () => {
 		await page.evaluate(`${ENGINE}.failCommits("pre-commit: lint failed\\nsrc/rules.ts:1 unused variable")`);
 		await page.evaluate(`${BOX}.focus()`);

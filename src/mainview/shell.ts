@@ -27,7 +27,7 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
 	speech: "Speech",
 	notifications: "Notifications",
 	fetch: "Fetching",
-	pull: "Pull",
+	pull: "Pull and push",
 	about: "About",
 	executable: "Executable",
 	machine: "Machine",

@@ -1373,32 +1373,42 @@ change them here first when they change.
   beside the row. It opens a dialog that shows `git fetch <remote>` and
   `git merge --ff-only --no-autostash <upstream>` before they run. Pull is
   also in the row's menu and the command palette while it applies.
-- The Pull dialog can be skipped, because Pull runs Git, never a Timber
-  command. Its "Don't ask before pulling in <repository>" box, ticked when
-  Pull is submitted, turns on that repository's card under "Skip for these
-  repositories" in Settings, Pull; Cancel saves nothing. Settings, Pull has
-  "Ask before pulling", on by default, and each repository's switch. The
-  dialog shows only while the first is on and the repository's switch is
-  off. Otherwise Pull runs at
-  once from the row, the menu, and the palette, with a toast when it
-  worked; a refusal or a failure opens the dialog with what Git said and
-  the commands that ran. Push always shows its dialog.
-  While Ask is off the repositories' switches are disabled and keep what
-  they are set to.
-- While a pull runs without the dialog, the down arrow of the row's Pull
-  control is the working mark, turning, with the count beside it. The
+- The Pull and Push dialogs can be skipped, each with a setting of its own.
+  The "Don't ask before pulling in <repository>" box, or "pushing", ticked
+  when the dialog is submitted, turns on that switch on the repository's card
+  under "Skip for these repositories" in Settings, Pull and push; Cancel saves
+  nothing. The section has "Ask before pulling" and "Ask before pushing", both
+  on by default, and each repository's two switches. A dialog shows only while
+  its Ask is on and the repository's switch for it is off. Otherwise the
+  action runs at once from the row, the menu, the palette, and, for Push, the
+  commit box, with a toast when it worked; a refusal or a failure opens the
+  dialog with what Git or Timber said and the commands that ran. While an Ask
+  is off its switches are disabled and keep what they are set to.
+- Push runs a Timber command, which is always shown before it runs. Where the
+  dialog is skipped, the command, `timber publish --result-file <temporary
+  file> -- <worktree>`, is in the tooltip of the row's control and of Push in
+  the commit box, under Push in the row's menu, since a menu entry has no
+  tooltip, and in the line under the palette's list, which wraps so that the
+  command is never cut.
+- Push on a branch never published always opens its dialog, without the box:
+  it makes a new branch on the remote, and Timber picks which remote. Push on
+  a phone always opens its sheet, whatever the setting says, since a phone has
+  no tooltip to show the command in.
+- While a pull or push runs without the dialog, the arrow of the row's Pull or
+  Push control is the working mark, turning, with the count beside it. The
   control keeps its size and the keyboard, takes no click, has no hover
-  highlight, and says it is busy (`aria-busy`). A row with no Pull control,
+  highlight, and says it is busy (`aria-busy`). A row with no such control,
   such as a primary checkout that is not behind, or a snoozed row, shows
-  the mark alone where the control would be, only while the pull runs. Such
-  a row keeps room at the end of its first line whenever Pull can be chosen
-  for it, so nothing moves when the mark comes or goes. The mark stands
-  still as every working mark does (see Look). The pull ends as above: a
-  toast, or the dialog, and the mark goes.
+  the mark alone where the control would be, only while it runs. Such
+  a row keeps room at the end of its first line whenever Pull, or a Push that
+  skips its dialog, can be chosen for it, so nothing moves when the mark comes
+  or goes. The mark stands still as every working mark does (see Look). It
+  ends as above: a toast, or the dialog, and the mark goes. Push in the commit
+  box is off, and says it is busy, for as long.
 - A branch that is ahead and not behind gets a Push control in place of its
   up arrow and count, drawn the same way. It opens a dialog that shows
   `timber publish --result-file <temporary file> -- <worktree>` before it
-  runs. Push is also in the row's menu and the command palette while it
+  runs, unless the Push setting skips it. Push is also in the row's menu and the command palette while it
   applies. Neither control shows for a diverged or force-pushed branch, nor
   Push for one whose upstream dropped commits, which a push would bring back.
 - A branch whose upstream someone else rewrote gets an Align button, the word
@@ -1409,7 +1419,7 @@ change them here first when they change.
   the reflogs cannot tell, such as when they expired or the branch has
   commits of its own on top. The row's menu and the command palette list
   Align for every diverged branch.
-- Align always opens its dialog, whatever Settings, Pull says. The dialog
+- Align always opens its dialog, whatever Settings, Pull and push says. The dialog
   shows `git fetch <remote>` and `git reset --keep <upstream>`, and, when the
   branch has commits that were never on the upstream, lists them (up to 50,
   then "and N more", in a list that scrolls by itself) with `git branch
@@ -4956,7 +4966,7 @@ plan, has a "Race" box.
   a red line says "Sync base does not run while <path>, which has main
   checked out, has uncommitted changes. Commit or stash them first." Sync
   base asks first, "Run these commands?" with Sync base and Cancel, exactly
-  when Pull asks in this repository (Settings, Pull confirmation); it adds
+  when Pull asks in this repository (Settings, Pull and push); it adds
   no setting of its own, and Pull's hint in Settings says so. A toast says how it ended, "Synced main to
   origin/main.", and, when a backup was kept, "Its own commits
   are on backup/...", with an Undo text button whose tooltip names its
@@ -5531,7 +5541,7 @@ plan, has a "Race" box.
   a bar along the bottom while the rest scrolls.
   Settings layout rules (issue 588), for a section with more than one kind
   of setting; About, Agents, Chops, Editor, Executable, Fetching, Layout,
-  Machine, Notifications, Phone, Pull, Rendering, Repository, Shortcuts, Tags,
+  Machine, Notifications, Phone, Pull and push, Rendering, Repository, Shortcuts, Tags,
   Terminal, and Theme follow them, and each other section adopts them in
   its own issue:
   - Settings that belong together are a group (`SettingsGroup` in
@@ -5780,16 +5790,19 @@ plan, has a "Race" box.
   so none of them moves, and the switch is described by it too. When the
   grid's panel is 560px wide or less, each state's Play and Choose file go
   on a line under its sound, so the grid fits.
-  Settings, Pull (issue 600) has two groups: "Confirmation" ("Push always
-  shows its dialog."), with "Ask before pulling" and its hint under it,
-  then "Skip for these repositories", whose line is the hint for the list
-  ("Pull runs at once in each repository turned on here.", or while Ask is
-  off that no repository asks and these take effect when it is on again),
-  then a card per repository, in a list named "Repositories": a switch
-  with the repository's name and, under it, its path, so two repositories
-  with the same name are told apart. While Ask is off every card's switch
-  is disabled, its name and path dimmed, and each keeps what it is set to;
-  saving is as before. With no repositories the group has no
+  Settings, Pull and push (issues 600 and 1457) has two groups:
+  "Confirmation" ("Publishing a branch for the first time always shows its
+  dialog."), with "Ask before pulling" and "Ask before pushing", each with its
+  hint under it, then "Skip for these repositories", whose line is the hint
+  for the list ("Pull or Push runs at once in each repository where it is
+  turned on here.", or, while an Ask is off, that it asks in no repository and
+  its switches take effect when it is on again), then a card per repository,
+  in a list named "Repositories": the repository's name and, under it, its
+  path, then a Pull switch and a Push switch. The name and path are part of
+  each switch's name, so two repositories with the same name are told apart.
+  While an Ask is off its switches are disabled, their words dimmed, and each
+  keeps what it is set to. Save writes only the setting that changed, so a
+  Push choice never changes a Pull choice. With no repositories the group has no
   line and says "No repositories are in the app yet." in place of the list. The section's
   description is one sentence, what it changes and where it is kept, with
   nothing of a hint repeated.

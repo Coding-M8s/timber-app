@@ -1,8 +1,9 @@
 /*
- * Settings, Pull: a card per repository. While Ask before pulling is off the
- * switches are disabled, and each card's name and path are dimmed with them;
- * the card itself keeps its border, so it still reads as a card. A path is
- * long, so it wraps inside its card.
+ * Settings, Pull and push: a card per repository, with its name and path over
+ * a switch for Pull and one for Push. While an Ask is off its switches are
+ * disabled, and their words are dimmed with them; the card itself keeps its
+ * border, so it still reads as a card. A path is long, so it wraps inside its
+ * card.
  */
 .pull-cards .check:has(> input:disabled) > .check-text {
 	opacity: 0.55;
@@ -11,4 +12,10 @@
 .pull-cards .check-text {
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+.pull-card-switches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 24px;
 }

@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import type { Repository, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
-import type { PullConfirmSetting } from "../shared/pull-confirm-setting";
+import type { SyncConfirmSetting } from "../shared/sync-confirm-setting";
 import { type SyncButton, type SyncOutcome, type SyncSheet, asksFirst, runSync, syncSheet } from "./commit-plan";
 
 /** The pull setting when the desktop cannot say: ask first. */
-const ASKING: PullConfirmSetting = { ask: true, skip: [] };
+const ASKING: SyncConfirmSetting = { ask: true, skip: [] };
 
 export interface SyncActionsInput {
 	engine: PhoneEngine;
@@ -26,7 +26,7 @@ export function useSyncActions({ engine, repository, worktree, onChanged }: Sync
 	const [problem, setProblem] = useState<string | null>(null);
 	const [sheet, setSheet] = useState<SyncSheet | null>(null);
 	const [outcome, setOutcome] = useState<SyncOutcome | null>(null);
-	const setting = useRef<Promise<PullConfirmSetting> | null>(null);
+	const setting = useRef<Promise<SyncConfirmSetting> | null>(null);
 
 	const begin = () => {
 		setRunning(true);

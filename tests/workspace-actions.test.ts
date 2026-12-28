@@ -17,7 +17,7 @@ const primary = worktrees.find(worktree => worktree.primary)!;
 const linked = worktrees.find(worktree => !worktree.primary && worktree.pathExists)!;
 const missing: Worktree = { ...linked, pathExists: false };
 const timber = sampleRepositories[0]!;
-const asking = { pullAsks: true, pulling: false };
+const asking = { pullAsks: true, pulling: false, pushAsks: true, pushing: false };
 /** The folder's entries, between Rebase or Pull and Start workflow (issue 336). */
 const folder = (worktree: Worktree, removing = false) => folderMenuEntries(worktree, removing, windowFileManager());
 const done = <T>(items: readonly T[]) => items[items.length - 1];
@@ -85,9 +85,9 @@ describe("the workspace header's More menu", () => {
 	});
 
 	test("Pull is plain \"Pull\" when the Pull setting skips the dialog, and is off while it runs or Timber removes the worktree", () => {
-		const skipping = pullInsteadOfRebase(timber, primary, { pullAsks: false, pulling: false })!;
+		const skipping = pullInsteadOfRebase(timber, primary, { pullAsks: false, pulling: false, pushAsks: true, pushing: false })!;
 		expect(workspaceMenuItems(primary, false, skipping)[0]!.label).toBe("Pull");
-		const running = pullInsteadOfRebase(timber, primary, { pullAsks: false, pulling: true })!;
+		const running = pullInsteadOfRebase(timber, primary, { pullAsks: false, pulling: true, pushAsks: true, pushing: false })!;
 		expect(workspaceMenuItems(primary, false, running)[0]).toMatchObject({ id: "pull", disabled: true, note: PULLING_REASON, description: null });
 		expect(workspaceMenuChoice(TIMBER, primary, "pull", false, running)).toBeNull();
 		expect(workspaceMenuItems(primary, true, skipping)[0]).toMatchObject({ disabled: true, note: BEING_REMOVED_REASON });
