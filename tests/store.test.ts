@@ -19,6 +19,7 @@ import { createMockIssueMoves } from "../src/mainview/engine/mock-issue-moves";
 import { createMockIssueStatuses } from "../src/mainview/engine/mock-issue-statuses";
 import { createMockArenas } from "../src/mainview/engine/mock-arenas";
 import { createMockBots } from "../src/mainview/engine/mock-bots";
+import { listsOnly } from "./support/listed-worktree";
 import { createMockBackups } from "../src/mainview/engine/mock-backups";
 import { createMockPullRequests } from "../src/mainview/engine/mock-pull-requests";
 import { createMockPullRequestComments } from "../src/mainview/engine/mock-pull-request-comments";
@@ -145,7 +146,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		// Sign-in states as the mock acts them out, with no agents. Their own tests are in agent-sign-in.test.tsx.
 		...createMockSignIns(() => [], async () => []),
 		// Terminals as the mock acts them out. Their own tests are in terminal-store.test.ts.
-		...createMockTerminals(() => null),
+		...createMockTerminals(listsOnly()),
 		onShowSession: () => () => {},
 		onWorktreeHandedOff: () => () => {},
 		appUpdate: async () => ({ kind: "idle" }),
@@ -190,7 +191,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readMoveSupport: createMockIssueMoves(() => undefined, () => timber, () => []).readMoveSupport,
 		readIssueDetails: createMockIssueDetails(() => undefined, () => timber, () => null, () => true).readIssueDetails,
 		// Backups as the mock acts them out. Their own tests are in backups.test.ts.
-		...createMockBackups({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
+		...createMockBackups({ listed: () => undefined, listedWorktree: listsOnly(), timber: () => timber, addWorktree: () => {}, delay: () => 0 }),
 		// Arenas as the mock acts them out. Their own tests are in arenas.test.ts and arenas-view.test.tsx.
 		...createMockArenas({ listed: () => undefined, timber: () => timber, addWorktree: () => {}, removeWorktree: () => {}, endSessionsIn: async () => [], runningIn: async () => [], hasBranch: () => false, delay: () => 0 }),
 		// Bots as the mock acts them out, for no listed repository. Their own tests are in bots.test.ts.

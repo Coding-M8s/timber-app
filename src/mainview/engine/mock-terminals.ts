@@ -13,6 +13,7 @@ import type { Attention } from "../../shared/attention";
 import { describeCommandLine } from "../../shared/command-line";
 import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
+import type { ListedIn } from "../../shared/listed-worktree";
 import type { TimberStatus, Worktree } from "../../shared/model";
 import {
 	type EndedAgent, type OpenTerminalResult, type PromptDelivery, type QuitRequest, type Scrollback, type TerminalChange, type TerminalSession, type TypedMark, cleanSessionName, createScrollback, agentEndedNote, timberEndedNote, defaultSessionName, isWebLink, type SessionNaming, sessionNameBase, WORKTREE_SETUP_SESSION_NAME, type PasteModeScanner, CHOP_NOT_TYPED, type OpenTerminalRequest, type PasteResult, chopRunBytes, createPasteModeScanner, quitGroupsOf,
@@ -471,7 +472,7 @@ export function actedOf(
 const MOCK_RECORDING_PATH = "/home/dev/.config/timber-app/terminal-recordings/2026-01-05T09-00-00-000Z.cast";
 
 export function createMockTerminals(
-	findWorktree: (repository: string, path: string) => Worktree | null,
+	findWorktree: (repository: string, path: string, consequence: string) => ListedIn,
 	agents: () => readonly AgentSetting[] = () => [],
 	timber: () => TimberStatus = () => ({ state: "not-found", source: "path", path: null }),
 	sessionNaming: () => SessionNaming = () => "plain",
@@ -832,8 +833,9 @@ export function createMockTerminals(
 
 	/** The rest of `look`, once the plan says what may start: find the worktree, then what gets launched, as the main process works it out. */
 	function lookPlanned(request: OpenTerminalRequest, plan: SessionStartPlan, editor: AgentLaunch | undefined) {
-		const worktree = findWorktree(request.repository, request.worktree);
-		if (!worktree) return { ok: false, result: { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${plan.notStarted} Refresh the list.` } } satisfies OpenRefusal;
+		const found = findWorktree(request.repository, request.worktree, plan.notStarted);
+		if (!found.ok) return { ok: false, result: { outcome: "not-listed", message: found.message } } satisfies OpenRefusal;
+		const { worktree } = found;
 		const typed = plan.typedAgentMayReturn ? typedSavedFor(request) : null;
 		const launched = launchSessionStart(plan, { request, editor, branch: worktree.branch, typed, typedRows: agents() }, mockLaunchComputer(missing, goneConversations));
 		if (!launched.ok) return launched;
@@ -1027,10 +1029,7 @@ export function createMockTerminals(
 		terminals: { list: () => [...sessions.values()].map(acted => acted.session), close: closeTerminal },
 		start: (request, gate) => open(request, undefined, undefined, gate),
 		preview,
-		find: async ({ repository, worktree }) => {
-			const found = findWorktree(repository, worktree);
-			return found === null ? { ok: false, message: `Timber lists no worktree at ${worktree} in ${repository}. Nothing was started. Refresh the list.` } : { ok: true, worktree: found };
-		},
+		find: async ({ repository, worktree }) => findWorktree(repository, worktree, "Nothing was started."),
 		// As long as the main process's own, which the phone bridge takes only whole.
 		digest: text => (mockHash(text) + mockHash(`${text}#`)).slice(0, 64),
 	});

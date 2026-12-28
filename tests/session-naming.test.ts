@@ -5,6 +5,7 @@ import { applyPreferenceChange, defaultPreferences, readPreferences } from "../s
 import {
 	SESSION_NAME_LIMIT, type SessionNaming, WORKTREE_SETUP_SESSION_NAME, cleanSessionName, defaultSessionName, issueKeyOf, readSessionNaming, sessionNameBase,
 } from "../src/shared/terminal";
+import { listsOnly } from "./support/listed-worktree";
 
 describe("the issue key in a branch", () => {
 	test("is read from the start of the branch or of a part after a slash, uppercased", () => {
@@ -137,7 +138,7 @@ describe("the mock engine names sessions as Settings says", () => {
 	function mock() {
 		let naming: SessionNaming = "plain";
 		const terminals = createMockTerminals(
-			(_repository, path) => worktrees.find(candidate => candidate.path === path) ?? null,
+			listsOnly(...worktrees),
 			() => [{ name: "Codex", command: "codex" }],
 			() => ({ state: "ready", source: "path", path: "/usr/local/bin/timber", version: "0.1.1" }),
 			() => naming,

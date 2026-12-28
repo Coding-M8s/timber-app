@@ -2,6 +2,7 @@ import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { Repository, Worktree } from "../shared/model";
 import { messageOf } from "../shared/error-message";
+import { type ListedIn, listedIn } from "../shared/listed-worktree";
 
 /**
  * The repository in the app's list whose primary checkout is `path`. Null when
@@ -21,7 +22,7 @@ export interface LaunchFinders {
 	fresh: FindRepository;
 }
 
-function isFolder(path: string): boolean {
+export function isFolder(path: string): boolean {
 	try {
 		return statSync(path).isDirectory();
 	} catch {
@@ -54,7 +55,7 @@ export async function findListedWorktree(
 	worktreePath: string,
 	consequence: string,
 	{ listedOnly = false }: { listedOnly?: boolean } = {},
-): Promise<{ ok: true; worktree: Worktree } | { ok: false; message: string; unread?: boolean }> {
+): Promise<ListedIn> {
 	const refuse = (message: string) => ({ ok: false as const, message });
 	if (!listedOnly && !isAbsolute(worktreePath)) return refuse(`${worktreePath} is not a full path, so it cannot be a worktree Timber lists. ${consequence}`);
 	let fresh: FindRepository;
@@ -70,7 +71,7 @@ export async function findListedWorktree(
 	} catch (error) {
 		return { ...refuse(`Could not read the repository at ${repositoryPath}: ${messageOf(error)}. ${consequence}`), unread: true };
 	}
-	return listedIn(repository, repositoryPath, worktreePath, consequence, listedOnly);
+	return listedIn(repository, repositoryPath, worktreePath, consequence, () => listedOnly || isFolder(worktreePath));
 }
 
 /** The worktree the last listing has at `worktreePath`, when it is enough: listed, and its folder there unless `listedOnly`. */
@@ -78,28 +79,4 @@ async function knownWorktree(known: FindRepository, repositoryPath: string, work
 	const repository = await known(repositoryPath).catch(() => null);
 	const worktree = repository?.available && repository.failure === null ? repository.worktrees.find(candidate => candidate.path === worktreePath) : undefined;
 	return worktree && (listedOnly || isFolder(worktreePath)) ? worktree : undefined;
-}
-
-/**
- * The worktree a repository read again lists at `worktreePath`, or why
- * nothing may be done there, as `findListedWorktree` answers.
- */
-export function listedIn(
-	repository: Repository | null,
-	repositoryPath: string,
-	worktreePath: string,
-	consequence: string,
-	listedOnly: boolean,
-): { ok: true; worktree: Worktree } | { ok: false; message: string; unread?: boolean } {
-	const refuse = (message: string) => ({ ok: false as const, message });
-	if (repository === null) return refuse(`${repositoryPath} is not a repository in this app's list. ${consequence}`);
-	if (!repository.available) return { ...refuse(`Git cannot read the repository at ${repositoryPath}. ${consequence}`), unread: true };
-	if (repository.failure !== null) {
-		const ending = consequence.charAt(0).toLowerCase() + consequence.slice(1).replace(/\.$/, "");
-		return { ...refuse(`Timber could not list the worktrees of ${repositoryPath}, so ${ending}: ${repository.failure}`), unread: true };
-	}
-	const worktree = repository.worktrees.find(candidate => candidate.path === worktreePath);
-	if (!worktree) return refuse(`Timber lists no worktree at ${worktreePath} in ${repositoryPath}. ${consequence} Refresh the list.`);
-	if (!listedOnly && !isFolder(worktreePath)) return { ...refuse(`The folder ${worktreePath} is missing. ${consequence}`), unread: true };
-	return { ok: true, worktree };
 }

@@ -2,7 +2,8 @@ import { type FileChange, MAX_STATUS_BYTES, committedNamesArguments, contentSinc
 import { type FileOverlapsRequest, type FileOverlapsResult, changedPaths, fileOverlaps } from "../shared/file-overlaps";
 import type { Repository, Worktree } from "../shared/model";
 import { inBatches } from "./file-changes";
-import { type LaunchFinders, listedIn } from "./listed-worktree";
+import { listedIn } from "../shared/listed-worktree";
+import { type LaunchFinders, isFolder } from "./listed-worktree";
 import { readGit } from "./read-git";
 
 /** A Git command of this read is stopped after this long. */
@@ -96,7 +97,7 @@ export function createFileOverlaps({ findRepository, git = "git", timeoutMillise
 				return { ok: false, message: `Timber could not list the worktrees of ${request.repository}, so no files were compared.` };
 			}
 			const targets = [...new Set(request.worktrees)].flatMap(path => {
-				const found = listedIn(listed, request.repository, path, "No files were compared.", false);
+				const found = listedIn(listed, request.repository, path, "No files were compared.", () => isFolder(path));
 				return found.ok ? [found.worktree] : [];
 			});
 			const read = await inBatches(targets, async worktree => ({ worktree: worktree.path, paths: await pathsOf(worktree) }), WORKTREES_AT_ONCE);

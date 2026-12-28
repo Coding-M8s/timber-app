@@ -1,5 +1,5 @@
 import type { RemovalRow } from "../../shared/removals";
-import type { WorktreeFileResult } from "../../shared/worktree-files";
+import { NOT_SAVED } from "../../shared/worktree-files";
 import { dispatchAgentsOf } from "../../shared/dispatch";
 import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
 import type { WorktreeHandoff } from "../../shared/handoff";
@@ -24,7 +24,10 @@ import { createEngineEventHub } from "../../shared/engine-events";
 import { type CrewControls, createMockCrew } from "./mock-crew";
 import type { Engine } from "../../shared/engine";
 import type { IndexWriteRequest, IndexWriteResult } from "../../shared/index-writes";
-import { type FinishOperationRequest, type FinishOperationResult, NOT_RESOLVED, type ResolveConflictRequest, type ResolveConflictResult } from "../../shared/conflicts";
+import { type FinishOperationRequest, type FinishOperationResult, NOT_FINISHED, NOT_RESOLVED, type ResolveConflictRequest, type ResolveConflictResult } from "../../shared/conflicts";
+import { type ListedIn, listedIn } from "../../shared/listed-worktree";
+import { NOT_GENERATED } from "../../shared/generate-text";
+import { NOT_CREATED } from "../../shared/new-file";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED } from "../../shared/commit-staged";
 import { INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, writeRequestReadable } from "../../shared/change-writes";
@@ -852,6 +855,10 @@ const MOCK_FETCH_FAILURES: Record<FetchFailureKind, string> = {
 	failed: "fatal: 'origin' does not appear to be a git repository\nfatal: Could not read from remote repository.",
 };
 
+/** What ends a refusal of the Changes view's reads, and of a read of one file, in the main process's words. */
+const NO_CHANGES_READ = "No changes were read.";
+const FILE_NOT_READ = "The file was not read.";
+
 export const EDITOR_ENDINGS = ["opens", "not-found", "fails"] as const;
 export type EditorEnding = typeof EDITOR_ENDINGS[number];
 
@@ -861,25 +868,25 @@ export type EditorEnding = typeof EDITOR_ENDINGS[number];
  * app reads it, asked only for one that is listed and available.
  */
 export function editorListedProblem(request: OpenInEditorRequest, repository: Repository | undefined, read: (repository: Repository) => Repository): OpenInEditorResult | null {
-	const message = listedFolderProblem(request, repository, read, "No editor was started.");
-	return message === null ? null : { outcome: "not-listed", message };
+	const found = listedInMock(request.repository, request.worktree, repository, read, "No editor was started.");
+	return found.ok ? null : { outcome: "not-listed", message: found.message };
 }
 
 /**
- * Why nothing may be done in the request's worktree, as the main process says
- * it (`findListedWorktree` in src/bun/listed-worktree.ts), each sentence ended
- * by `consequence`, such as "No editor was started.". Null when it may.
+ * The app's own check of a listed worktree (`listedIn`), over the mock's
+ * repository. `read` is the repository as the app reads it, asked only for
+ * one that is listed and available. A pretend folder is there when the
+ * worktree says so, unless `folderThere` says otherwise.
  */
-export function listedFolderProblem(request: { repository: string; worktree: string }, repository: Repository | undefined, read: (repository: Repository) => Repository, consequence: string): string | null {
-	if (!repository) return `${request.repository} is not a repository in this app's list. ${consequence}`;
-	if (!repository.available) return `Git cannot read the repository at ${request.repository}. ${consequence}`;
-	const listed = read(repository);
-	const ending = consequence.charAt(0).toLowerCase() + consequence.slice(1).replace(/\.$/, "");
-	if (listed.failure !== null) return `Timber could not list the worktrees of ${request.repository}, so ${ending}: ${listed.failure}`;
-	const target = listed.worktrees.find(candidate => candidate.path === request.worktree);
-	if (!target) return `Timber lists no worktree at ${request.worktree} in ${request.repository}. ${consequence} Refresh the list.`;
-	if (!target.pathExists) return `The folder ${request.worktree} is missing. ${consequence}`;
-	return null;
+function listedInMock(
+	repositoryPath: string,
+	worktreePath: string,
+	repository: Repository | undefined,
+	read: (repository: Repository) => Repository,
+	consequence: string,
+	folderThere: (worktree: Worktree) => boolean = worktree => worktree.pathExists,
+): ListedIn {
+	return listedIn(repository?.available ? read(repository) : repository ?? null, repositoryPath, worktreePath, consequence, folderThere);
 }
 
 /** The saved editor's command for the request's folder or file, and how it is shown, or why it cannot be built. */
@@ -1110,6 +1117,9 @@ export function createMockEngine(
 		const { nothingToFetch: _unknown, remotes: _unread, ...rest } = repository;
 		return { ...rest, failure: diagnostic, setup: "unknown", fallbackBase: null, worktrees: [] };
 	};
+	/** A worktree of the pretend list as the main process finds it, or its refusal, ended by `consequence`. */
+	const listedHere = (repositoryPath: string, worktreePath: string, consequence: string, folderThere?: (worktree: Worktree) => boolean) =>
+		listedInMock(repositoryPath, worktreePath, current.find(candidate => candidate.path === repositoryPath), asRead, consequence, folderThere);
 	let picked: string | null = samplePickableRepository.path;
 	// Everything on the pretend disk: whatever was ever listed, plus one repository to add.
 	const onDisk = new Map<string, Repository>([samplePickableRepository, ...repositories].map(repository => [repository.path, repository]));
@@ -1260,10 +1270,11 @@ export function createMockEngine(
 	const previewRecord = (repositoryPath: string, path: string, options: DoneOptions): { text: string } | { refused: string; ran?: false } => {
 		const status = currentTimber();
 		if (status.state !== "ready") return { refused: "Timber is not ready. Nothing was run.", ran: false };
-		const repository = current.find(candidate => candidate.path === repositoryPath);
-		if (!repository) return { refused: `${repositoryPath} is not a repository in this app's list. Nothing was run.`, ran: false };
-		const target = asRead(repository).worktrees.find(candidate => candidate.path === path);
-		if (!target) return { refused: `Timber lists no worktree at ${path} in ${repositoryPath}. Nothing was run. Refresh the list.`, ran: false };
+		// A preview, as the main process's, also looks at a worktree whose folder is gone.
+		const found = listedHere(repositoryPath, path, "Nothing was run.", () => true);
+		if (!found.ok) return { refused: found.message, ran: false };
+		const repository = current.find(candidate => candidate.path === repositoryPath)!;
+		const target = found.worktree;
 		// From here on Timber runs, and the words are its own.
 		const ignoredHere = ignored.get(path) ?? [];
 		const refusal = donePreviewRefusal(target, ignoredHere, options, repository.worktrees);
@@ -1384,8 +1395,8 @@ export function createMockEngine(
 	const shown: string[] = [];
 	// As the main process does: only a listed worktree whose folder is there (see src/bun/file-manager.ts).
 	const showInFileManager = async (request: ShowInFileManagerRequest): Promise<ShowInFileManagerResult> => {
-		const problem = listedFolderProblem(request, current.find(candidate => candidate.path === request.repository), asRead, "No file manager was opened.");
-		if (problem !== null) return { outcome: "failed", message: problem };
+		const found = listedHere(request.repository, request.worktree, "No file manager was opened.");
+		if (!found.ok) return { outcome: "failed", message: found.message };
 		shown.push(request.worktree);
 		return { outcome: "shown" };
 	};
@@ -1425,22 +1436,11 @@ export function createMockEngine(
 	const fileChangeLists = new Map<string, MockFileChange[]>();
 	let fileChangeFailure: string | null = null;
 	type Listed = { ok: true; worktree: Worktree } | { ok: false; outcome: "not-listed" | "failed"; message: string };
-	/** Why a file was not read, as the main process says it of a worktree that is not listed. */
-	const unreadFile = (listed: Extract<Listed, { ok: false }>): WorktreeFileResult => ({
-		outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The file was not read.").replace("so no changes were read", "so the file was not read"),
-	});
-	const listedForChanges = (repositoryPath: string, worktreePath: string): Listed => {
-		const notListed = (message: string): Listed => ({ ok: false, outcome: "not-listed", message: `${message} No changes were read.` });
+	/** `listedHere`, for what reads or writes pretend files, which `failFileChanges` makes fail. */
+	const listedForChanges = (repositoryPath: string, worktreePath: string, consequence: string): Listed => {
 		if (fileChangeFailure !== null) return { ok: false, outcome: "failed", message: fileChangeFailure };
-		const repository = current.find(candidate => candidate.path === repositoryPath);
-		if (!repository) return notListed(`${repositoryPath} is not a repository in this app's list.`);
-		if (!repository.available) return notListed(`Git cannot read the repository at ${repositoryPath}.`);
-		const read = asRead(repository);
-		if (read.failure !== null) return { ok: false, outcome: "not-listed", message: `Timber could not list the worktrees of ${repositoryPath}, so no changes were read: ${read.failure}` };
-		const target = read.worktrees.find(candidate => candidate.path === worktreePath);
-		if (!target) return notListed(`Timber lists no worktree at ${worktreePath} in ${repositoryPath}.`);
-		if (!target.pathExists) return notListed(`The folder ${worktreePath} is missing.`);
-		return { ok: true, worktree: target };
+		const found = listedHere(repositoryPath, worktreePath, consequence);
+		return found.ok ? found : { ok: false, outcome: "not-listed", message: found.message };
 	};
 	const filesOf = (worktree: Worktree) => fileChangeLists.get(worktree.path) ?? derivedFileChanges(worktree);
 	/** Acts out an agent adding a file in each worktree of a repository that is on disk. */
@@ -1464,8 +1464,8 @@ export function createMockEngine(
 		answer: (files: MockFileChange[], request: IndexWriteRequest, hasCommit: boolean) => { result: IndexWriteResult; files: MockFileChange[] | null },
 	): Promise<IndexWriteResult> => {
 		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${ending}` };
-		const listed = listedForChanges(request.repository, request.worktree);
-		if (!listed.ok) return { outcome: "refused", message: listed.message.replace("No changes were read.", ending).replace("so no changes were read", `so ${ending.charAt(0).toLowerCase()}${ending.slice(1, -1)}`) };
+		const listed = listedForChanges(request.repository, request.worktree, ending);
+		if (!listed.ok) return { outcome: "refused", message: listed.message };
 		const { result, files } = answer(filesOf(listed.worktree), structuredClone(request), !noCommit.has(listed.worktree.path));
 		if (result.outcome !== "written" || files === null) return result;
 		indexWriteLog.push({ worktree: listed.worktree.path, command: result.command });
@@ -1478,13 +1478,8 @@ export function createMockEngine(
 		writeChanges(request, NOT_WRITTEN[action], (files, asked, hasCommit) => answerMockIndexWrite(files, action, asked, hasCommit));
 	/** Discard on the pretend files, as the main process would. */
 	const discardFiles = (request: DiscardRequest): Promise<DiscardResult> => writeChanges(request, NOT_DISCARDED, answerMockDiscard);
-	/** The pretend files a conflict write names, or the refusal of a worktree that is not listed, ended by what was not done. */
-	const listedForConflicts = (request: { repository: string; worktree: string }, ending: string): { ok: true; worktree: Worktree } | { ok: false; message: string } => {
-		const listed = listedForChanges(request?.repository, request?.worktree);
-		return listed.ok ? listed : { ok: false, message: listed.message.replace("No changes were read.", ending) };
-	};
 	const resolveConflict = async (request: ResolveConflictRequest): Promise<ResolveConflictResult> => {
-		const listed = listedForConflicts(request, NOT_RESOLVED);
+		const listed = listedForChanges(request?.repository, request?.worktree, NOT_RESOLVED);
 		if (!listed.ok) return { outcome: "refused", message: listed.message };
 		const { path } = listed.worktree;
 		const { result, files } = answerMockResolve(filesOf(listed.worktree), structuredClone(request));
@@ -1494,7 +1489,7 @@ export function createMockEngine(
 		return result;
 	};
 	const finishOperation = async (request: FinishOperationRequest): Promise<FinishOperationResult> => {
-		const listed = listedForConflicts(request, "Nothing was run.");
+		const listed = listedForChanges(request?.repository, request?.worktree, NOT_FINISHED[request?.action] ?? "Nothing was run.");
 		if (!listed.ok) return { outcome: "refused", message: listed.message };
 		const { path } = listed.worktree;
 		const { result, files } = answerMockFinish(filesOf(listed.worktree), structuredClone(request), operations.get(path) ?? null);
@@ -1536,8 +1531,8 @@ export function createMockEngine(
 	const commitStaged = async (request: CommitRequest): Promise<CommitResult> => {
 		if (commitDelay > 0) await new Promise(resolve => setTimeout(resolve, commitDelay));
 		if (!writeRequestReadable(request) || typeof request.message !== "string") return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_COMMITTED}` };
-		const listed = listedForChanges(request.repository, request.worktree);
-		if (!listed.ok) return { outcome: "refused", message: listed.message.replace("No changes were read.", "Nothing was committed.").replace("so no changes were read", "so nothing was committed") };
+		const listed = listedForChanges(request.repository, request.worktree, NOT_COMMITTED);
+		if (!listed.ok) return { outcome: "refused", message: listed.message };
 		const commit = pretendHash(`${listed.worktree.path}\0${commitLog.length}\0${request.message}`);
 		const { result, files } = answerMockCommit(filesOf(listed.worktree), structuredClone(request), listed.worktree, operations.get(listed.worktree.path) ?? null, commit);
 		if (result.outcome !== "committed" || files === null) return result;
@@ -1566,8 +1561,8 @@ export function createMockEngine(
 	const searchTextNow = (request: WorktreeTextSearchRequest): WorktreeTextSearchResult => {
 		const problem = textQueryProblem(request.query);
 		if (problem !== null) return { outcome: "failed", message: `${problem} The files were not searched.` };
-		const listed = listedForChanges(request.repository, request.worktree);
-		if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The files were not searched.").replace("so no changes were read", "so the files were not searched") };
+		const listed = listedForChanges(request.repository, request.worktree, "The files were not searched.");
+		if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 		return { outcome: "found", ...searchTexts(worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree)), request.query, undefined, request.wholeWord === true) };
 	};
 	let watchedFolders: WorktreeFolderWatch | null = null;
@@ -1636,17 +1631,16 @@ export function createMockEngine(
 	 * As the main process does before a Timber command on one worktree: after
 	 * the pretend command's delay, a repository from the list, a worktree it
 	 * lists with its folder there, then a Timber that is ready. Answers them,
-	 * or why not, to end with "Nothing was run."
+	 * or why not, ending "Nothing was run."
 	 */
 	async function readyWorktree(request: { repository: string; worktree: string }): Promise<{ ok: true; repository: Repository; worktree: Worktree } | { ok: false; diagnostic: string }> {
 		if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
-		const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
-		if (!repository) return { ok: false, diagnostic: `${request.repository} is not a repository in the app's list.` };
-		const worktree = timberFailures.has(repository.path) ? undefined : repository.worktrees.find(candidate => candidate.path === request.worktree);
-		if (!worktree) return { ok: false, diagnostic: `Timber lists no worktree at ${request.worktree} in ${request.repository}. Refresh the list.` };
-		if (!worktree.pathExists) return { ok: false, diagnostic: `The folder ${worktree.path} is missing.` };
+		const found = listedHere(request.repository, request.worktree, "Nothing was run.");
+		if (!found.ok) return { ok: false, diagnostic: found.message };
+		const repository = current.find(candidate => candidate.path === request.repository)!;
+		const { worktree } = found;
 		const status = await look();
-		if (status.state !== "ready") return { ok: false, diagnostic: "Timber is not ready." };
+		if (status.state !== "ready") return { ok: false, diagnostic: "Timber is not ready. Nothing was run." };
 		return { ok: true, repository, worktree };
 	}
 	/** The conflicted files of each worktree whose pretend rebase is paused, by path. */
@@ -1662,10 +1656,7 @@ export function createMockEngine(
 		branchLists.has(repository.path) ? branchLists.get(repository.path)! : branchesOf(repository, options.spareBranches ?? sampleSpareBranches);
 	// The commit graph and its trial sections (issue 836), over pretend commits made from each repository's worktrees.
 	const mockHistory = createMockHistory({
-		listed: (repository, worktree) => {
-			const found = listedForChanges(repository, worktree);
-			return found.ok ? found : { ...found, message: found.message.replace("No changes were read.", "The history was not read.") };
-		},
+		listed: listedForChanges,
 		repository: path => current.find(candidate => candidate.path === path),
 		branches: repository => listedBranches(repository) ?? [],
 	});
@@ -1698,11 +1689,7 @@ export function createMockEngine(
 		for (const [key, repository] of onDisk) onDisk.set(key, saved(repository));
 	};
 	// As the main process does: only a worktree listed right now, whose folder is there.
-	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, sleepingOrchestratorWorktrees, followUpSessions, followUp, ...terminals } = createMockTerminals((path, worktreePath) => {
-		const repository = current.find(candidate => candidate.path === path && candidate.available);
-		const worktree = timberFailures.has(path) ? undefined : repository?.worktrees.find(candidate => candidate.path === worktreePath);
-		return worktree && worktree.pathExists ? worktree : null;
-	}, () => preferences.agents, () => currentTimber(), () => preferences.sessionNames, (...asked) => arenas.arenaLaunch(...asked),
+	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, sleepingOrchestratorWorktrees, followUpSessions, followUp, ...terminals } = createMockTerminals(listedHere, () => preferences.agents, () => currentTimber(), () => preferences.sessionNames, (...asked) => arenas.arenaLaunch(...asked),
 	// Read when a workflow's agent starts, as the main process reads Timber's settings again then.
 	repository => workflows.listWorkflows(repository), {
 		...(options.savedSessions ? { savedSessions: options.savedSessions } : {}),
@@ -1786,6 +1773,7 @@ export function createMockEngine(
 	const { commented, ...issueDetails } = createMockIssueDetails(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), path => timberConfig.effectiveTimberSettings(path), () => issueStatuses.detailsSupported(), assigneeOf, issueFields.priorityOf);
 	const { addRebaseBackup, ...backups } = createMockBackups({
 		listed: path => current.find(repository => repository.path === path && repository.available),
+		listedWorktree: listedHere,
 		timber: () => currentTimber(),
 		// As Git's rebase state names it: the branch of a worktree whose pretend rebase stopped on conflicts.
 		pausedBranch: (repositoryPath, worktreePath) => pausedRebases.has(worktreePath)
@@ -2217,7 +2205,7 @@ export function createMockEngine(
 		newWorktree: request => command(request.repository, repository => actOutNew(repository, request, ending, workflowNames(repository.path))),
 		openWorktree: request => command(request.repository, repository => actOutOpen(repository, request, ending, listedBranches(repository) ?? [], workflowNames(repository.path))),
 		async rebaseWorktree(request) {
-			const refuse = (diagnostic: string): RebaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
+			const refuse = (diagnostic: string): RebaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 			const ready = await readyWorktree(request);
 			if (!ready.ok) return refuse(ready.diagnostic);
 			const { repository, worktree } = ready;
@@ -2233,11 +2221,10 @@ export function createMockEngine(
 			if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
 			await syncHeld();
 			// As the main process does: a repository from the list, and a worktree it lists with its folder there.
-			const repository = current.find(candidate => candidate.path === request.repository && candidate.available);
-			if (!repository) return syncNotRun(request.action, `${request.repository} is not a repository in this app's list.`);
-			const worktree = timberFailures.has(repository.path) ? undefined : repository.worktrees.find(candidate => candidate.path === request.worktree);
-			if (!worktree) return syncNotRun(request.action, `Timber lists no worktree at ${request.worktree} in ${request.repository}. Refresh the list.`);
-			if (!worktree.pathExists) return syncNotRun(request.action, `The folder ${worktree.path} is missing.`);
+			const found = listedHere(request.repository, request.worktree, "Nothing was run.");
+			if (!found.ok) return { outcome: "failed", action: request.action, ran: false, failure: { command: null, diagnostic: found.message, output: null } };
+			const repository = current.find(candidate => candidate.path === request.repository)!;
+			const { worktree } = found;
 			if (request.action === "push") {
 				// Push runs Timber, as the main process does, once it found the worktree.
 				const status = await look();
@@ -2251,7 +2238,7 @@ export function createMockEngine(
 			return structuredClone(acted.result);
 		},
 		async setWorktreeBase(request) {
-			const refuse = (diagnostic: string): SetBaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
+			const refuse = (diagnostic: string): SetBaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 			const ready = await readyWorktree(request);
 			if (!ready.ok) return refuse(ready.diagnostic);
 			const { repository, worktree } = ready;
@@ -2265,7 +2252,7 @@ export function createMockEngine(
 			return structuredClone(result);
 		},
 		async createPullRequest(request) {
-			const refuse = (diagnostic: string): CreatePullRequestResult => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic: `${diagnostic} Nothing was run.`, output: null } });
+			const refuse = (diagnostic: string): CreatePullRequestResult => ({ outcome: "failed", ran: false, published: false, failure: { command: null, diagnostic, output: null } });
 			const ready = await readyWorktree(request);
 			if (!ready.ok) return refuse(ready.diagnostic);
 			const { repository, worktree } = ready;
@@ -2505,7 +2492,7 @@ export function createMockEngine(
 		},
 		appUpdateInstalls: () => structuredClone(appUpdateRequests),
 		async readFileChanges(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
+			const listed = listedForChanges(request.repository, request.worktree, NO_CHANGES_READ);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return listMockFileChanges(filesOf(listed.worktree), listed.worktree, request.compare, operations.get(listed.worktree.path) ?? null, !noCommit.has(listed.worktree.path));
 		},
@@ -2523,12 +2510,12 @@ export function createMockEngine(
 			return { ok: true, overlaps: fileOverlaps(changed), unread: [] };
 		},
 		async readFileDiff(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
+			const listed = listedForChanges(request.repository, request.worktree, NO_CHANGES_READ);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return diffMockFileChange(filesOf(listed.worktree), listed.worktree, structuredClone(request));
 		},
 		async readChangedFile(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
+			const listed = listedForChanges(request.repository, request.worktree, NO_CHANGES_READ);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return textMockChangedFile(filesOf(listed.worktree), listed.worktree, structuredClone(request));
 		},
@@ -2558,8 +2545,8 @@ export function createMockEngine(
 		},
 		commits: () => structuredClone(commitLog),
 		async generateText(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return { outcome: "refused", message: listed.message.replace("No changes were read.", "Nothing was generated.").replace("so no changes were read", "so nothing was generated") };
+			const listed = listedForChanges(request.repository, request.worktree, NOT_GENERATED);
+			if (!listed.ok) return { outcome: "refused", message: listed.message };
 			return mockGenerate.generate(structuredClone(request), {
 				worktree: listed.worktree,
 				agents: preferences.agents,
@@ -2572,8 +2559,8 @@ export function createMockEngine(
 		stopGenerating: id => mockGenerate.stop(id),
 		...mockGenerate.controls,
 		async readWorktreeFile(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return unreadFile(listed);
+			const listed = listedForChanges(request.repository, request.worktree, FILE_NOT_READ);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree));
 		},
 		async readFileOutside(request) {
@@ -2581,19 +2568,19 @@ export function createMockEngine(
 		},
 		async readImageFile(request) {
 			if (!("worktree" in request)) return worktreeFiles.readOutside(request.path, true);
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return unreadFile(listed);
+			const listed = listedForChanges(request.repository, request.worktree, FILE_NOT_READ);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree), true);
 		},
 		async readFileStamp(request) {
 			// The pretend disk has no times: the stamp is what a read as a picture would answer, which holds every byte, so any change of the bytes or the kind counts.
 			if (!("worktree" in request)) return JSON.stringify(worktreeFiles.readOutside(request.path, true));
-			const listed = listedForChanges(request.repository, request.worktree);
+			const listed = listedForChanges(request.repository, request.worktree, FILE_NOT_READ);
 			return listed.ok ? JSON.stringify(worktreeFiles.read(listed.worktree.path, request.path, filesOf(listed.worktree), true)) : "not-listed";
 		},
 		async writeWorktreeFile(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "Nothing was saved.").replace("so no changes were read", "so nothing was saved") };
+			const listed = listedForChanges(request.repository, request.worktree, NOT_SAVED);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			if (writeDelay > 0) await new Promise(resolve => setTimeout(resolve, writeDelay));
 			const files = filesOf(listed.worktree);
 			const before = worktreeFiles.read(listed.worktree.path, request.path, files);
@@ -2604,20 +2591,20 @@ export function createMockEngine(
 			return answer;
 		},
 		async createWorktreeFile(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "Nothing was made.").replace("so no changes were read", "so nothing was made") };
+			const listed = listedForChanges(request.repository, request.worktree, NOT_CREATED);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			const answer = worktreeFiles.create(listed.worktree.path, request.path, filesOf(listed.worktree));
 			if (answer.outcome === "created" && !mockIgnored(request.path)) markUntracked(request.repository, listed.worktree.path, request.path);
 			return answer;
 		},
 		async listWorktreeFolder(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The folder was not listed.").replace("so no changes were read", "so the folder was not listed") };
+			const listed = listedForChanges(request.repository, request.worktree, "The folder was not listed.");
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return worktreeFiles.list(listed.worktree.path, request.folder, filesOf(listed.worktree), request.ignored);
 		},
 		async listWorktreeFiles(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
-			if (!listed.ok) return { outcome: listed.outcome, message: listed.message.replace("No changes were read.", "The files were not listed.").replace("so no changes were read", "so the files were not listed") };
+			const listed = listedForChanges(request.repository, request.worktree, "The files were not listed.");
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return worktreeFiles.files(listed.worktree.path, filesOf(listed.worktree), request.ignored);
 		},
 		async searchWorktreeText(request) {
@@ -2629,7 +2616,7 @@ export function createMockEngine(
 			return answer;
 		},
 		async blameLine(request) {
-			const listed = listedForChanges(request.repository, request.worktree);
+			const listed = listedForChanges(request.repository, request.worktree, "Git was not asked about the line.");
 			if (!listed.ok) return { outcome: "unknown", message: listed.message };
 			const files = filesOf(listed.worktree);
 			const read = worktreeFiles.read(listed.worktree.path, request.path, files);

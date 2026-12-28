@@ -9,6 +9,7 @@ import { dispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
 import { eventsSuite } from "./suites/events";
 import { historySuite } from "./suites/history";
+import { listedWorktreeSuite } from "./suites/listed-worktrees";
 import { reportsSuite } from "./suites/reports";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
@@ -26,6 +27,7 @@ dispatchesSuite("mock engine", mockEngine);
 speechSuite("mock engine", mockEngine);
 historySuite("mock engine", mockEngine);
 terminalSuite("mock engine", mockEngine);
+listedWorktreeSuite("mock engine", mockEngine);
 eventsSuite("mock engine", () => {
 	const engine = createMockEngine();
 	return { engine, handOff: (repository, { agent, ...named }) => engine.typeTimberNew(repository, "feat/contract-handoff", agent, named)! };

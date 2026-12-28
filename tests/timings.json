@@ -359,7 +359,7 @@
     "tests/line-blame-format.test.ts": 148,
     "tests/line-blame-view.test.tsx": 157,
     "tests/line-blame.test.ts": 1208,
-    "tests/listed-worktree-split.test.ts": 5,
+    "tests/listed-worktree.test.ts": 5,
     "tests/listing-pace.test.ts": 16,
     "tests/local-file-system.test.ts": 12,
     "tests/login-path.test.ts": 323,

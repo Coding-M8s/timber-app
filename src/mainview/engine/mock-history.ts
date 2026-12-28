@@ -50,8 +50,8 @@ export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCo
 type Listed = { ok: true; worktree: Worktree } | { ok: false; outcome: "not-listed" | "failed"; message: string };
 
 export interface MockHistoryDependencies {
-	/** The worktree asked about, with the same checks as the Changes view. */
-	listed(repository: string, worktree: string): Listed;
+	/** The worktree asked about, with the same checks as the Changes view, a refusal ended by `consequence`. */
+	listed(repository: string, worktree: string, consequence: string): Listed;
 	/** The repository of the app's list at this path. */
 	repository(path: string): Repository | undefined;
 	/** The branches the pretend Git knows, worktrees' and spare ones. */
@@ -214,7 +214,7 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 			asked.push(structuredClone(request));
 			const problem = historyRequestProblem(request);
 			if (problem !== null) return { outcome: "failed", message: `${problem} The history was not read.` };
-			const found = listed(request.repository, request.worktree);
+			const found = listed(request.repository, request.worktree, "The history was not read.");
 			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitHistoryResult;
 			const history = historyOf(request.repository);
 			const tips = request.tips ?? firstTips(history, request, found.worktree);
@@ -229,7 +229,7 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 		},
 		async readCommitFiles(request) {
 			if (!isCommitHash(request.commit)) return { outcome: "failed", message: "That is not a commit's full hash. Its files were not read." };
-			const found = listed(request.repository, request.worktree);
+			const found = listed(request.repository, request.worktree, "Its files were not read.");
 			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitFilesResult;
 			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
 			if (!commit) return { outcome: "failed", message: `fatal: bad object ${request.commit}` };
@@ -238,7 +238,7 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 		async readCommitFileDiff(request) {
 			const problem = isCommitHash(request.commit) ? commitFileProblem(request.file) : "That is not a commit's full hash.";
 			if (problem !== null) return { outcome: "failed", message: `${problem} The diff was not read.` };
-			const found = listed(request.repository, request.worktree);
+			const found = listed(request.repository, request.worktree, "The diff was not read.");
 			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitFileDiffResult;
 			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
 			const file = commit && filesOf(commit).find(candidate => candidate.path === request.file.path);
@@ -246,7 +246,7 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 			return { outcome: "read", file: null, diff: readDiffOutput(commit.patches?.[file.path] ?? patchOf(file, commit.subject), false) };
 		},
 		async readTrialSections(request) {
-			const found = listed(request.repository, request.worktree);
+			const found = listed(request.repository, request.worktree, "The sections were not read.");
 			if (!found.ok) return { outcome: found.outcome, message: found.message } as TrialSectionsResult;
 			const listedRepository = repository(request.repository);
 			const history = historyOf(request.repository);
