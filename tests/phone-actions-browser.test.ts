@@ -6,7 +6,7 @@ import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/b
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { otherReads } from "./support/phone";
-import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { type PhonePage, browserPath, openKeptPhonePage } from "./support/browser";
 import { passRunGuard } from "./support/page-clock";
 import { phonePageFolder } from "./support/phone-page-build";
 
@@ -55,7 +55,7 @@ async function openWorkspace(): Promise<PhonePage> {
 		host: "127.0.0.1", port: 0, pageFolder, handlers, log: () => {},
 		pairing: createPhonePairing({ file: join(root, "store", "phone.json"), desktopName: "Test desktop" }),
 	});
-	const page = await openPhonePage(`http://127.0.0.1:${bridge.port}/`);
+	const page = await openKeptPhonePage(`http://127.0.0.1:${bridge.port}/`);
 	phone = page;
 	await screen("welcome");
 	await page.tap(".button-second");

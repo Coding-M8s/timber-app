@@ -705,6 +705,17 @@ interface SharedBrowser {
 	/** Its own connection, for browser contexts, and the port its tabs are reached on. */
 	ready: Promise<{ control: Protocol; port: string }>;
 	close(): Promise<void>;
+	/** The file's kept page (issue 1480): whether one holds it now, and its context while none does. */
+	leased: boolean;
+	idle: TabContext | null;
+}
+
+/** A browser context of the shared Chrome with its one tab. */
+interface TabContext {
+	id: string;
+	/** Where the tab's debugging protocol listens. */
+	address: string;
+	dispose(): Promise<void>;
 }
 
 let sharedBrowser: SharedBrowser | null = null;
@@ -724,7 +735,7 @@ function shareBrowser(): SharedBrowser {
 		return { control, port: new URL(chrome.debugUrl).port };
 	});
 	ready.catch(() => void close());
-	const browser: SharedBrowser = { ready, close };
+	const browser: SharedBrowser = { ready, close, leased: false, idle: null };
 	openBrowsers.add(close);
 	return browser;
 }
@@ -763,40 +774,119 @@ async function hangUp(evaluate: Tab["evaluate"]): Promise<void> {
 	})))`);
 }
 
+/** A new browser context of the shared Chrome, with a blank tab. */
+async function openContext(control: Protocol, port: string): Promise<TabContext> {
+	const { browserContextId } = await control.send<{ browserContextId: string }>("Target.createBrowserContext");
+	// Fails only when Chrome is gone, and the context with it.
+	const dispose = () => control.send("Target.disposeBrowserContext", { browserContextId }).then(() => {}, () => {});
+	try {
+		const { targetId } = await control.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId });
+		return { id: browserContextId, address: `ws://127.0.0.1:${port}/devtools/page/${targetId}`, dispose };
+	} catch (error) {
+		await dispose();
+		throw error;
+	}
+}
+
+/** Whether `work` was done, without failing, in `milliseconds`. */
+function doneWithin(milliseconds: number, work: Promise<unknown>): Promise<boolean> {
+	return Promise.race([work.then(() => true, () => false), Bun.sleep(milliseconds).then(() => false)]);
+}
+
+/** How long the kept tab gets to be put back before its context is dropped instead. */
+const PUT_BACK_WAIT = 5000;
+
+/**
+ * What a page can keep for its origin, cleared from the kept tab; cookies are
+ * cleared apart. "all" takes some 80 milliseconds longer, on what no page here
+ * writes. Storage buckets, which no page here makes, are not cleared either.
+ */
+const KEPT_STORAGE = "local_storage,indexeddb,cache_storage,service_workers,file_systems";
+
+/**
+ * Make the kept tab as a new one for the file's next page (issue 1480), over a
+ * connection of its own: what the last page's connection emulated, and the
+ * scripts it added, went when it disconnected, and a call a test left waiting
+ * there stays unanswered instead of failing as the tab navigates. Throws when
+ * the tab cannot be made clean: the page opened another tab, or was on more
+ * than one origin, whose session storage cannot be reached from one. Session
+ * storage written as the page is left (`pagehide`) is not cleared, and an origin
+ * left with `location.replace` is in no history entry, so it goes unnoticed.
+ * The HTTP cache is kept.
+ */
+async function putBack(control: Protocol, { id, address }: TabContext): Promise<void> {
+	const { targetInfos } = await control.send<{ targetInfos: { type: string; browserContextId?: string }[] }>("Target.getTargets");
+	if (targetInfos.filter(target => target.type === "page" && target.browserContextId === id).length !== 1) throw new Error("The page opened another tab.");
+	const tab = await openTab(address);
+	try {
+		await tab.send("Page.enable");
+		const { entries } = await tab.send<{ entries: { url: string }[] }>("Page.getNavigationHistory");
+		const origins = [...new Set(entries.map(entry => new URL(entry.url).origin).filter(origin => origin !== "null"))];
+		if (origins.length > 1) throw new Error("The page was on more than one origin.");
+		await tab.evaluate(`sessionStorage.clear(), window.name = ""`);
+		await tab.navigate("about:blank", `location.href === "about:blank"`, "the page was left");
+		// Here, not after the next page loads: its history is then a new tab's.
+		await tab.send("Page.resetNavigationHistory");
+		for (const origin of origins) await tab.send("Storage.clearDataForOrigin", { origin, storageTypes: KEPT_STORAGE });
+		// Cookies are kept by host, not by origin, so the next server on 127.0.0.1 would get them.
+		await control.send("Storage.clearCookies", { browserContextId: id });
+	} finally {
+		tab.disconnect();
+	}
+}
+
+/**
+ * Close a tab of the shared Chrome: hang up, then drop its context, or, for the
+ * kept tab, which comes with the browser's `control`, put it back.
+ */
+async function endTab(browser: SharedBrowser, tab: Tab, context: TabContext, control: Protocol | null): Promise<void> {
+	// Fails when Chrome is gone, and its sockets with it.
+	const hungUp = await doneWithin(HANG_UP_WAIT, hangUp(tab.evaluate));
+	tab.disconnect();
+	if (control !== null && hungUp && await doneWithin(PUT_BACK_WAIT, putBack(control, context))) browser.idle = context;
+	else await context.dispose();
+	if (control !== null) browser.leased = false;
+}
+
+/** The tab of `context`, closed by `endTab`. The context is dropped when it cannot be opened. */
+async function openIn(browser: SharedBrowser, context: TabContext, control: Protocol | null): Promise<StartedBrowser> {
+	try {
+		const tab = await openTab(context.address);
+		let closed: Promise<void> | undefined;
+		return { ...tab, close: () => closed ??= endTab(browser, tab, context, control) };
+	} catch (error) {
+		await context.dispose();
+		throw error;
+	}
+}
+
 /**
  * A blank tab of the shared Chrome in a browser context of its own, so it
  * starts with no storage, caches, or service workers, and `close` drops the
  * context with all its tabs. Chrome gives each context a window of its own,
  * so two pages open at once are both in front. A shared Chrome that ended
  * before that was heard of is replaced, once.
+ *
+ * With `keep`, it is the tab the test file keeps (issue 1480): `close` puts it
+ * back for the next one instead (`putBack`). One asked for while another holds
+ * it is a tab like any other.
  */
-async function openSharedTab(again = true): Promise<StartedBrowser> {
+async function openSharedTab(keep = false, again = true): Promise<StartedBrowser> {
 	const browser = sharedBrowser ??= shareBrowser();
+	// Claimed before anything is waited for, so two asked for at once do not both get it.
+	const kept = keep && !browser.leased;
+	if (kept) browser.leased = true;
 	const { control, port } = await browser.ready;
 	try {
-		const { browserContextId } = await control.send<{ browserContextId: string }>("Target.createBrowserContext");
-		// Fails only when Chrome is gone, and the context with it.
-		const dispose = () => control.send("Target.disposeBrowserContext", { browserContextId }).then(() => {}, () => {});
-		try {
-			const { targetId } = await control.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", browserContextId });
-			const tab = await openTab(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
-			let closed: Promise<void> | undefined;
-			const end = async () => {
-				// Fails when Chrome is gone, and its sockets with it.
-				await Promise.race([hangUp(tab.evaluate).catch(() => {}), Bun.sleep(HANG_UP_WAIT)]);
-				tab.disconnect();
-				await dispose();
-			};
-			return { ...tab, close: () => closed ??= end() };
-		} catch (error) {
-			await dispose();
-			throw error;
-		}
+		const context = (kept ? browser.idle : null) ?? await openContext(control, port);
+		if (kept) browser.idle = null;
+		return await openIn(browser, context, kept ? control : null);
 	} catch (error) {
+		if (kept) browser.leased = false;
 		const answers = await control.send("Browser.getVersion").then(() => true, () => false);
 		if (answers || !again) throw error;
 		await browser.close();
-		return openSharedTab(false);
+		return openSharedTab(keep, false);
 	}
 }
 
@@ -921,6 +1011,8 @@ interface PhoneOptions {
 	still?: boolean;
 	/** Run after the browser is closed, such as stopping the server that served the page. */
 	onClose?: () => Promise<void>;
+	/** Use the tab the test file keeps: see `openKeptPhonePage`. */
+	keep?: boolean;
 }
 
 /**
@@ -940,6 +1032,17 @@ export async function openPhoneTestPage(page: string, options: Omit<PhoneOptions
 }
 
 /**
+ * `openPhonePage` in the one tab the test file keeps (issue 1480): `close`
+ * puts it back for the next call instead of ending it, so the next one costs a
+ * page load and no new tab. It starts as a new page does, but for the HTTP
+ * cache. A test whose subject is how a page first loads or pairs takes a page
+ * of its own with `openPhonePage`.
+ */
+export async function openKeptPhonePage(url: string, options: Pick<PhoneOptions, "before"> = {}): Promise<PhonePage> {
+	return openPhonePage(url, { ...options, keep: true });
+}
+
+/**
  * Open `url` as a phone would, in a browser context of the test file's shared
  * Chrome, or with `flags` or `still` in a Chrome of its own (`flags` are more command line flags for Chrome,
  * such as `--ignore-certificate-errors` for a test's own certificate): 390 by 844, mobile, touch, a phone's user
@@ -950,19 +1053,28 @@ export async function openPhoneTestPage(page: string, options: Omit<PhoneOptions
 export async function openPhonePage(url: string, options: PhoneOptions = {}): Promise<PhonePage> {
 	const flags = options.flags ?? [];
 	const own = flags.length > 0 || options.still === true;
-	const { send, evaluate, until, navigate, close: closeBrowser } = own ? await startBrowser(flags, options.still === true) : await openSharedTab();
+	const { send, evaluate, until, navigate, close: closeBrowser } = own ? await startBrowser(flags, options.still === true) : await openSharedTab(options.keep === true);
 	const close = async () => {
 		await closeBrowser();
 		await options.onClose?.();
 	};
 	const scale = options.scale ?? 3;
 
+	/**
+	 * Lay the page out at this size, its orientation to match. Always named: the one named last stays with the tab,
+	 * also for the next page of the kept one (`openKeptPhonePage`).
+	 */
+	const layOut = (width: number, height: number) => send("Emulation.setDeviceMetricsOverride", {
+		width, height, deviceScaleFactor: scale, mobile: true,
+		screenOrientation: height >= width ? { type: "portraitPrimary", angle: 0 } : { type: "landscapePrimary", angle: 90 },
+	});
+
 	/** Make the blank tab a phone's, before it opens anything. */
 	async function emulatePhone(): Promise<void> {
 		await send("Page.enable");
 		await send("Runtime.enable");
 		if (options.still) await holdStill(send);
-		await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: scale, mobile: true });
+		await layOut(390, 844);
 		await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 		await send("Emulation.setUserAgentOverride", { userAgent: PHONE_USER_AGENT, platform: "iPhone" });
 		await send("Page.addScriptToEvaluateOnNewDocument", {
@@ -1029,10 +1141,7 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			const [long, short] = small ? [568, 320] : [844, 390];
 			const [width, height] = sideways ? [long, short] : [short, long];
 			const notched = sideways ? { top: 0, left: 47, right: 47, bottom: 21 } : { top: 47, left: 0, right: 0, bottom: 34 };
-			await send("Emulation.setDeviceMetricsOverride", {
-				width, height, deviceScaleFactor: scale, mobile: true,
-				screenOrientation: sideways ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 },
-			});
+			await layOut(width, height);
 			await send("Emulation.setSafeAreaInsetsOverride", { insets: small ? { top: 0, left: 0, right: 0, bottom: 0 } : notched });
 			await until(`innerWidth === ${width} && innerHeight === ${height}`, `the page was ${width} by ${height}`);
 			await evaluate(FRAMES);
@@ -1095,7 +1204,7 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
 		},
 		async resize(width, height = 844) {
-			await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: true });
+			await layOut(width, height);
 		},
 		close,
 	};

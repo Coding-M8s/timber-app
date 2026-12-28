@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageResetOutcome } from "../src/shared/agent-usage";
 import type { PlanAccount, PlanLimitsShown } from "../src/shared/plan-limits-shown";
-import { browserPath, openPhonePage } from "./support/browser";
+import { browserPath, openKeptPhonePage } from "./support/browser";
 import { EMPTY, onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
 
 /*
@@ -22,7 +22,7 @@ const focused = () => evaluate<string | null>(`document.activeElement?.getAttrib
 
 async function openDemo(script: string): Promise<void> {
 	const { origin } = startBridge({ handlers: EMPTY });
-	usePhone(await openPhonePage(`${origin}/`, { before: script }));
+	usePhone(await openKeptPhonePage(`${origin}/`, { before: script }));
 	await onScreen("welcome");
 	await phone!.resize(320, 568);
 	await tap(".button-second");
@@ -45,7 +45,7 @@ const manyLimits = (): PlanLimitsShown => ({
 
 async function openPaired(planLimits: PlanLimitsShown): Promise<void> {
 	const { link } = startBridge({ handlers: { ...EMPTY, readPlanLimits: async () => planLimits } });
-	usePhone(await openPhonePage(link(), { before: BOTH_ON }));
+	usePhone(await openKeptPhonePage(link(), { before: BOTH_ON }));
 	await onScreen("confirm");
 	await tap(".button-main");
 	await until(`document.querySelector(".under .limits-open")?.textContent === "42%"`, "the desktop's number showed");
@@ -213,7 +213,7 @@ describe.skipIf(browserPath === null)("Plan limits on every screen", () => {
 
 	test("shows what the desktop says as it changes, and keeps the last numbers with the connection lost", async () => {
 		const { bridge, link } = startBridge({ handlers: { ...EMPTY, readPlanLimits: async () => limits(42, Date.now() - 2 * 60_000) } });
-		usePhone(await openPhonePage(link(), { before: ON }));
+		usePhone(await openKeptPhonePage(link(), { before: ON }));
 		await onScreen("confirm");
 		await tap(".button-main");
 		await until(`document.querySelector(".under .limits-open")?.textContent === "42%"`, "the desktop's number showed");
@@ -255,7 +255,7 @@ describe.skipIf(browserPath === null)("Using a limit reset from the phone (issue
 				answers.push(resolve);
 			}),
 		} });
-		usePhone(await openPhonePage(link(), { before: ON }));
+		usePhone(await openKeptPhonePage(link(), { before: ON }));
 		await onScreen("confirm");
 		await tap(".button-main");
 		await until(`document.querySelector(".under .limits-open")`, "the button showed");
@@ -397,7 +397,7 @@ describe.skipIf(browserPath === null)("Refreshing the plan limits from the phone
 				ends.push(failed => failed === true ? reject(new Error("The saved agents cannot be read.")) : resolve());
 			}),
 		} });
-		usePhone(await openPhonePage(link(), { before: ON }));
+		usePhone(await openKeptPhonePage(link(), { before: ON }));
 		await onScreen("confirm");
 		await tap(".button-main");
 		await until(`document.querySelector(".under .limits-open")`, "the button showed");

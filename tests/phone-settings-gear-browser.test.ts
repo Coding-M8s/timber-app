@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { browserPath, openPhonePage } from "./support/browser";
+import { browserPath, openKeptPhonePage } from "./support/browser";
 import { EMPTY, onScreen, phone, setUpPhonePage, startBridge, usePhone } from "./support/phone-page";
 
 /*
@@ -26,7 +26,7 @@ async function openDemo(everywhere: boolean, script = ""): Promise<void> {
 	// Both switches are on with nothing kept (issue 1223), so `everywhere` false keeps the gear's off.
 	const kept = everywhere ? `localStorage.setItem("timber-phone-settings-everywhere", "on"); localStorage.setItem("timber-phone-plan-limits", "on");` : `localStorage.setItem("timber-phone-settings-everywhere", "off");`;
 	const before = `${kept}${script}`;
-	usePhone(await openPhonePage(`${origin}/`, { before }));
+	usePhone(await openKeptPhonePage(`${origin}/`, { before }));
 	await onScreen("welcome");
 	await phone!.resize(320, 568);
 	await tap(".button-second");
