@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { createPhoneUploads } from "../src/bun/phone-uploads";
@@ -12,6 +11,7 @@ import { TYPING_LOST } from "../src/phone/direct-input";
 import type { Repository, Worktree } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 949 end to end: the phone page as it ships, over the real bridge
@@ -21,7 +21,6 @@ import { quietTable } from "./support/phone-page";
 
 setDefaultTimeout(60_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const LINK = "https://example.com/a";
 let root: string;
 let pageFolder: string;
@@ -60,8 +59,7 @@ let partHeld: (() => void) | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-direct-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	const primary = join(root, "sample");
 	mkdirSync(primary);
 	const worktree: Worktree = {

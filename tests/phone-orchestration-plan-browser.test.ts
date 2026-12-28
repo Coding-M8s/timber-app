@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneRuleParts, phoneCore, phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
@@ -12,6 +11,7 @@ import { PLAN_REVIEW_TEXT } from "../src/phone/screens/PlanReviewScreen";
 import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * The orchestrator and its plan on a phone (issue 1243) in headless Chrome, upright and sideways: the page as it
@@ -21,7 +21,6 @@ import { otherReads } from "./support/phone";
 setDefaultTimeout(90_000);
 
 const TIMBER = "/work/timber";
-const projectRoot = resolve(import.meta.dirname, "..");
 const tasks = [
 	{ title: "Fix the port", brief: "Make the port 8080.", branch: "fix-port" },
 	{ title: "Fix a typo", brief: Array.from({ length: 80 }, (_, line) => `Line ${line}`).join("\n"), branch: "fix-typo" },
@@ -40,8 +39,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 
 	beforeAll(async () => {
 		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-plan-")));
-		const pageFolder = join(root, "page");
-		await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+		const pageFolder = await phonePageFolder();
 		engine = createMockEngine(structuredClone(sampleRepositories));
 		await engine.savePreferences({ showOrchestration: true });
 		pairing = createPhonePairing({ file: join(root, "phone.json"), desktopName: "Test desktop" });

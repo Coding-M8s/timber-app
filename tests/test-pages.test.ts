@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type ManifestChunk, releaseLock, stylesOf, takeLock } from "./support/test-pages";
+import { describe, expect, test } from "bun:test";
+import { type ManifestChunk, stylesOf } from "./support/test-pages";
 
 /**
  * The stylesheets a prebuilt browser test page links (./support/test-pages.ts),
@@ -33,58 +30,5 @@ describe("the stylesheets of a built test page", () => {
 			"_plain.js": { file: "assets/plain.js" },
 		};
 		expect(stylesOf(manifest, manifest["page.tsx"]!)).toEqual([]);
-	});
-});
-
-/** The lock that lets one of Bun's workers build the pages while the others wait. */
-describe("the build lock", () => {
-	let folder: string;
-	let lock: string;
-	beforeEach(() => {
-		folder = mkdtempSync(join(tmpdir(), "timber-app-test-pages-"));
-		lock = join(folder, "key.lock");
-	});
-	afterEach(() => rmSync(folder, { recursive: true, force: true }));
-
-	/** A lock as another process left it. */
-	function planted(pid: number, minutesOld = 0): void {
-		mkdirSync(lock);
-		writeFileSync(join(lock, "pid"), String(pid));
-		const then = new Date(Date.now() - minutesOld * 60_000);
-		utimesSync(lock, then, then);
-	}
-
-	/** A pid no process has: one that ran and ended. */
-	function endedPid(): number {
-		const ended = Bun.spawnSync([process.execPath, "--version"]);
-		return ended.pid;
-	}
-
-	test("a free lock is taken with this process's pid, and let go", async () => {
-		expect(await takeLock(lock)).toBe(true);
-		expect(readFileSync(join(lock, "pid"), "utf8")).toBe(String(process.pid));
-		expect(await takeLock(lock)).toBe(false);
-		await releaseLock(lock);
-		expect(existsSync(lock)).toBe(false);
-	});
-
-	test("a lock a live process holds is waited for, and never let go by another", async () => {
-		planted(process.ppid);
-		expect(await takeLock(lock)).toBe(false);
-		await releaseLock(lock);
-		expect(readFileSync(join(lock, "pid"), "utf8")).toBe(String(process.ppid));
-	});
-
-	test("a lock whose process is gone is removed, and taken on the next try", async () => {
-		planted(endedPid());
-		expect(await takeLock(lock)).toBe(false);
-		expect(existsSync(lock)).toBe(false);
-		expect(await takeLock(lock)).toBe(true);
-	});
-
-	test("a lock older than any build is taken over, even when its pid is alive again", async () => {
-		planted(process.ppid, 10);
-		expect(await takeLock(lock)).toBe(false);
-		expect(await takeLock(lock)).toBe(true);
 	});
 });

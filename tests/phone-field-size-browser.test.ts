@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { build } from "vite";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 859: iPhone zooms the page when a focused text field's text is under 16px. Every field the phone page can
@@ -77,8 +77,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-field-size-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

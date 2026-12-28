@@ -1,14 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { memorySessionStorage } from "../src/mainview/engine/mock-session-storage";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Waking a sleeping session from the phone (issues 1164 and 1221), in headless Chrome: the phone page as it ships over
@@ -17,7 +17,6 @@ import { otherReads } from "./support/phone";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const timber = sampleRepositories[0]!;
 const worktree = timber.worktrees.find(each => !each.primary)!;
 const place = { repository: timber.path, worktree: worktree.path };
@@ -31,8 +30,7 @@ let stores = 0;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-wake-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));

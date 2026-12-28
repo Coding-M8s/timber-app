@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * The Pull request tab of issue 819 in the phone page's demo (the mock engine, on sample data), in headless Chrome at
@@ -17,7 +17,6 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
 setDefaultTimeout(60_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const timber = sampleRepositories[0]!;
 const worktreeAt = (branch: string) => timber.worktrees.find(worktree => worktree.branch === branch)!;
 const BRANCH = "feat/github-issue-lookup";
@@ -28,8 +27,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-pull-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

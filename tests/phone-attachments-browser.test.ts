@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
@@ -15,6 +14,7 @@ import type { Repository, Worktree } from "../src/shared/model";
 import { MAX_MESSAGE_BYTES } from "../src/shared/phone/protocol";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 866 end to end: the phone page as it ships, served by the real bridge on 127.0.0.1, over the real store of
@@ -24,7 +24,6 @@ import { quietTable } from "./support/phone-page";
 
 setDefaultTimeout(60_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let uploadsFolder: string;
@@ -58,10 +57,9 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-attachments-")));
-	pageFolder = join(root, "page");
 	// A space in the path, as in macOS's Application Support.
 	uploadsFolder = join(root, "app support", "phone-uploads");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	const primary = join(root, "sample");
 	mkdirSync(primary);
 	const worktree: Worktree = {

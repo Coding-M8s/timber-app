@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
@@ -10,6 +9,7 @@ import { otherReads } from "./support/phone";
 import { PRESS_MS } from "../src/phone/press";
 import { holdUntilLifted, pressAndHold } from "./support/phone-press";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 912 in the demo on sample data, in headless Chrome with real touches: the Workspace list in the desktop's
@@ -19,7 +19,6 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 const timber = sampleRepositories[0]!;
 const linked = timber.worktrees.find(worktree => worktree.path.endsWith("feat-github-issue-lookup"))!;
 const experiment = timber.worktrees.find(worktree => worktree.path.endsWith("fix-macos-portability"))!;
@@ -33,8 +32,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-colors-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

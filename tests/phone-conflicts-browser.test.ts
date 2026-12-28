@@ -1,14 +1,14 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { DEMO_CONFLICT_WORKTREE } from "../src/phone/demo-engine";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Merge conflicts on the Changes tab (issue 817) in the phone page's demo (the mock engine, on sample data), in
@@ -18,7 +18,6 @@ import { otherReads } from "./support/phone";
 
 setDefaultTimeout(60_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 /** A folder to keep pictures of each step in, to look at by hand. Not set in CI. */
 const pictures = process.env.PHONE_PICTURES;
 let root: string;
@@ -28,8 +27,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-conflicts-page-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

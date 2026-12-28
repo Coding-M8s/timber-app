@@ -2,8 +2,7 @@ import { taskName } from "../src/shared/dispatch";
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { dispatchHandlers } from "../src/bun/phone-dispatch";
 import { type PhoneCore, phoneHandlers } from "../src/bun/phone-handlers";
@@ -15,6 +14,7 @@ import type { DispatchAnswer, DispatchRequest, DispatchState } from "../src/shar
 import type { NewWorktreeRequest } from "../src/shared/model";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Dispatch on the phone (issue 1094) in headless Chrome at 390 by 844 and turned to 844 by 390: the page as it ships,
@@ -25,7 +25,6 @@ import { otherReads } from "./support/phone";
 setDefaultTimeout(90_000);
 
 const TIMBER = "/work/timber";
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let stores = 0;
@@ -34,8 +33,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-dispatch-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));

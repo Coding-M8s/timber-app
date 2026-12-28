@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build } from "vite";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * The phone page built as it ships, when the screens it loads after its first
@@ -27,8 +25,7 @@ describe.skipIf(browserPath === null)("the phone page whose later screens did no
 	};
 
 	beforeAll(async () => {
-		folder = await mkdtemp(join(tmpdir(), "timber-phone-later-"));
-		await build({ configFile: join(import.meta.dir, "..", "vite.phone.config.ts"), logLevel: "silent", build: { outDir: folder } });
+		folder = await phonePageFolder();
 		server = Bun.serve({
 			port: 0,
 			hostname: "127.0.0.1",
@@ -45,7 +42,6 @@ describe.skipIf(browserPath === null)("the phone page whose later screens did no
 	afterAll(async () => {
 		await page?.close();
 		await server?.stop(true);
-		if (folder !== "") await rm(folder, { recursive: true, force: true });
 	});
 
 	test("says so, and Reload brings the screen once it can be fetched", async () => {

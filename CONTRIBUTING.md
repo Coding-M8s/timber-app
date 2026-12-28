@@ -153,9 +153,10 @@ finish faster than its slowest file, so split a file that takes much more
 than 40 seconds in CI.
 
 The browser tests (`*-browser.test.ts`) build their pages once and keep the
-build in `node_modules/.cache/timber-test-pages`, built again when the
-sources change; see [the architecture](docs/architecture.md#browser-tests).
-Delete that folder to build them again regardless. A browser a test file left
+builds in `node_modules/.cache/timber-test-pages`, and the phone page's in
+`node_modules/.cache/timber-test-phone-page`, built again when the sources
+change; see [the architecture](docs/architecture.md#browser-tests). Delete
+those folders to build them again regardless. A browser a test file left
 open, such as after a failed test, is closed when the file ends
 (`tests/support/cleanup.ts`).
 

@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { RUN_GUARD_MS } from "../src/phone/run-guard";
@@ -10,6 +9,7 @@ import { otherReads } from "./support/phone";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { pressAndHold } from "./support/phone-press";
 import { ATTEMPT_FIXED } from "../src/phone/moves";
+import { phonePageFolder } from "./support/phone-page-build";
 
 /*
  * Issue 920: an arena on the phone, in the demo (the mock engine's sample arena: one agent working, one done, one
@@ -20,7 +20,6 @@ import { ATTEMPT_FIXED } from "../src/phone/moves";
 
 setDefaultTimeout(90_000);
 
-const projectRoot = resolve(import.meta.dirname, "..");
 let root: string;
 let pageFolder: string;
 let bridge: PhoneBridge | null = null;
@@ -28,8 +27,7 @@ let phone: PhonePage | null = null;
 
 beforeAll(async () => {
 	root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-arena-")));
-	pageFolder = join(root, "page");
-	await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+	pageFolder = await phonePageFolder();
 	mkdirSync(join(root, "store"));
 });
 

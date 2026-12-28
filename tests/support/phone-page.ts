@@ -5,8 +5,7 @@ import type { WorktreeFileRequest } from "../../src/shared/worktree-files";
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { build } from "vite";
+import { join } from "node:path";
 import { type FileChanges, createFileChanges } from "../../src/bun/file-changes";
 import { createCommitHistory } from "../../src/bun/commit-history";
 import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../../src/bun/phone-bridge";
@@ -31,6 +30,7 @@ import { serializeSettings } from "../../src/shared/settings";
 import { type PhonePage, openPhonePage } from "./browser";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./timber";
 import type { PhoneAsks } from "../../src/shared/phone/settings";
+import { phonePageFolder } from "./phone-page-build";
 
 /*
  * What the phone page tests share: the phone page built as it ships, served by the real bridge on 127.0.0.1, over
@@ -40,7 +40,6 @@ import type { PhoneAsks } from "../../src/shared/phone/settings";
  * described in ../phone-page-browser.test.ts.
  */
 
-const projectRoot = resolve(import.meta.dirname, "..", "..");
 export let root: string;
 let pageFolder: string;
 export let primary: string;
@@ -71,18 +70,16 @@ const standInTerminal: StartPseudoTerminal = () => {
 };
 
 /**
- * The phone page built as it ships, a real temporary repository the installed Timber reads, and terminal sessions
- * with a stand-in pseudo terminal, made once for the test file that calls this; each test's phone and bridges are
- * closed after it. Each phone page test file calls this once, at its top.
+ * The phone page built as it ships (./phone-page-build.ts), a real temporary repository the installed Timber
+ * reads, and terminal sessions with a stand-in pseudo terminal, made once for the test file that calls this; each
+ * test's phone and bridges are closed after it. Each phone page test file calls this once, at its top.
  */
 export function setUpPhonePage(): void {
 	setDefaultTimeout(Math.max(REAL_TIMBER_TIMEOUT_MS, 60_000));
 
 	beforeAll(async () => {
 		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-")));
-		pageFolder = join(root, "page");
-		// The phone page as `bun run build:phone` makes it, into a folder of this test's own.
-		await build({ configFile: join(projectRoot, "vite.phone.config.ts"), logLevel: "silent", build: { outDir: pageFolder, emptyOutDir: true } });
+		pageFolder = await phonePageFolder();
 		if (realTimber === null) return;
 
 		// sample: main tracks origin/main; feat/x is 2 ahead of and 1 behind origin/feat/x; and a detached worktree.
