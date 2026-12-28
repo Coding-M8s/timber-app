@@ -19,8 +19,8 @@ interface OperationDialogProps {
 	 * need it.
 	 */
 	focusFields?: number;
-	/** The exact command the dialog is about to run, shown before it runs: a Timber command, or a chop's text. */
-	command: string;
+	/** The exact command the dialog is about to run, shown before it runs: a Timber command, or a chop's text. Null while there is none, such as while Start workflow reads its list. */
+	command: string | null;
 	/**
 	 * A label over the command, such as "Timber command". Given, the command
 	 * is drawn quieter under it, for a dialog that leads with a plain sentence
@@ -231,7 +231,7 @@ export function OperationDialog(props: OperationDialogProps) {
 				{(failure || running) && dialogStatus({ failure, running, failureTitle, failureNote, runningLabel, showElapsed })}
 				<footer className={commandLabel ? "dialog-foot labelled" : "dialog-foot"}>
 					{commandLabel && <p className="dialog-command-label" aria-hidden="true">{commandLabel}</p>}
-					<pre className="dialog-command" aria-label="Command that will run">{command}</pre>
+					{command !== null && <pre className="dialog-command" aria-label="Command that will run">{command}</pre>}
 					{followUps.map(followUp => (
 						<Fragment key={followUp.command}>
 							<p className="dialog-note">{followUp.note}</p>

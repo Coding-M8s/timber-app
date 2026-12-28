@@ -1,6 +1,7 @@
 import type { BranchSuggestion, IssueTracker } from "../shared/model";
 import { issueSelector } from "../shared/issue-trackers";
-import { type NewWorktreeInput, type StartChoice, type WorkflowStart, hasName, newWorktreeCommand, openBranchCommand } from "./action-plan";
+import type { WorkflowStart } from "../mainview/workflow-start-format";
+import { type NewWorktreeInput, type StartChoice, hasName, newWorktreeCommand, openBranchCommand } from "./action-plan";
 import type { StartFrom } from "./start-from";
 
 /**

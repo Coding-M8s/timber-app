@@ -4701,8 +4701,9 @@ and editing workflows stays on the desktop.
 The list is read when the view opens, when the saved agents or the repository's
 default agent change on the desktop, with each reload of the workspace, and by
 pulling it down. A workflow edited on the desktop shows at the next read: the
-desktop hears of no change to a `.timber.toml`. The plan is
-`src/phone/workflow-plan.ts`, and the view
+desktop hears of no change to a `.timber.toml`. The sheet is planned as the
+desktop's Start workflow dialog is (`src/mainview/workflow-start-format.ts`),
+the phone's own parts are in `src/phone/workflow-plan.ts`, and the view is
 `src/phone/screens/WorkflowsPanel.tsx`.
 
 The tests are `tests/phone-workflows-browser.test.ts` (the list, the commands, an

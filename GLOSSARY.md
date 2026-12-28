@@ -592,6 +592,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   The Workflows view of the side panel lists the selected worktree's
   repository's workflows, to start a worktree with one, add one in the view,
   or edit one in Settings. src/mainview/components/WorkflowsPanel.tsx.
+  Start workflow, in a worktree's menus, starts one on a worktree that is
+  there already. src/mainview/components/StartWorkflowDialog.tsx.
   The phone's Workflows view lists the same ones, to start one on the worktree
   shown or in a new one. src/phone/screens/WorkflowsPanel.tsx.
   Not the Workflow group of Settings, Shortcuts.

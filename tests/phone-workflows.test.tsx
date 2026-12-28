@@ -15,7 +15,8 @@ import { newWorktreeCommand, openBranchCommand, runNewWorktree, startNote, start
 import { createDemoEngine } from "../src/phone/demo-engine";
 import { WorkflowPick } from "../src/phone/screens/NewWorktreeScreen";
 import { WorkflowRows, WorkflowSheet, WorkflowsPanel } from "../src/phone/screens/WorkflowsPanel";
-import { WORKFLOW_SETUP_NOTE, pickProblem, pickedWorkflow, readRepositoryWorkflows, runWorkflow, workflowOptions, workflowSheet, workflowStart } from "../src/phone/workflow-plan";
+import { WORKFLOW_SETUP_NOTE, workflowStart } from "../src/mainview/workflow-start-format";
+import { pickProblem, pickedWorkflow, readRepositoryWorkflows, runWorkflow, workflowOptions, workflowSheet } from "../src/phone/workflow-plan";
 
 /** Workflows on the phone (issue 918): the list, the start sheet, the run, and the commands shown. */
 

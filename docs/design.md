@@ -3243,8 +3243,9 @@ plan, has a "Race" box.
   ("Primary checkout" for the primary checkout, "Removing" while Timber
   removes the worktree), and one action bar at its end: "Open in editor",
   then More (three dots), whose menu holds "Rebase…", the folder's
-  entries (below), and "Done…", last. Rebase and Done open their dialog,
-  which shows the Timber command before anything runs. A disabled entry
+  entries (below), "Start workflow…", and "Done…", last. Rebase, Start
+  workflow, and Done open their dialog,
+  which shows each command before anything runs. A disabled entry
   says why under it, such as "The primary checkout is never removed."
 - The row's menu (a right-click, Shift+F10, or the context menu key) also
   has "Rebase…" (issue 758), first among its actions: after Set up with
@@ -3253,10 +3254,27 @@ plan, has a "Race" box.
   worktree without selecting it, and the dialog shows the Timber command
   before it runs. It is off, saying why under it, when More's is: while
   Timber removes the worktree, and while its folder is missing.
+- Both of a worktree's menus have "Start workflow…" (issue 1415), which
+  starts a named workflow on a worktree that is already there, the primary
+  checkout too. It is off, saying why under it, while Timber removes the
+  worktree and while its folder is missing. Its dialog, "Start <workflow> in
+  <worktree>", has a Workflow field with the repository's workflows, a "Run
+  setup scripts" box that starts ticked, the workflow's description, that
+  scripts not safe to run twice may fail or change files, and each command
+  before Start: `timber open --setup --workflow <name>` for the worktree,
+  then the workflow's own agent or the default agent's command, under a note
+  saying whether it waits for setup, as Timber's `wait_for_setup` says. A
+  primary checkout has the box off and says setup scripts do not run there.
+  The dialog says why it cannot start: nothing to start, or agents not yet
+  looked for ("Look again" once the look failed). With no default agent,
+  setup still runs and a note says why no agent starts. A list that cannot be
+  read shows Timber's reason and Retry, and an empty one says so; neither has
+  a command. Start opens the sessions as New worktree does, shows the
+  Workspace tab, and closes the dialog.
 - Both of a worktree's menus, the row's and More, have three entries for
   its folder (issue 336), after the row's Rebase and its Pull or Push and
-  before Tag, Run setup, Snooze, and Done; in More after Rebase or Pull
-  and before Done.
+  before Tag, Run setup, Start workflow, Snooze, and Done; in More after
+  Rebase or Pull and before Start workflow and Done.
   None opens a dialog, since none runs Git or Timber:
   - "Copy path" puts the worktree's path on the clipboard and says so in a
     toast. It stays on while Timber removes the worktree.

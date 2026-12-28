@@ -84,7 +84,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a worktre
 		await page.until(MENU_CLOSED, "the menu closed");
 		await moreEntry("Copy path");
 		const more = await page.evaluate<string[]>(entries);
-		expect(more.slice(1)).toEqual(["Copy path", showLabel, "Open terminal here", "Done…"]);
+		expect(more.slice(1)).toEqual(["Copy path", showLabel, "Open terminal here", "Start workflow…", "Done…"]);
 	}, 30_000);
 
 	test("Copy path from the row's menu puts the row's path on the clipboard and says so", async () => {

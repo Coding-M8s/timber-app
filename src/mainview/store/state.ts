@@ -428,7 +428,7 @@ export interface TerminalProblem {
  * replaces the prompt among the workflow's own arguments, and takes it out
  * when empty (issue 1202).
  */
-export type SessionAgent = { kind: "saved"; name: string } | { kind: "workflow"; workflow: string; agent?: string; override?: true; prompt?: string };
+export type SessionAgent = { kind: "saved"; name: string } | { kind: "workflow"; workflow: string; agent?: string; override?: true; prompt?: string; shown?: string | null };
 
 /** Why the latest reload failed. `repository` is null when it was a reload of everything. */
 export interface ReloadError {
@@ -589,6 +589,8 @@ export type DialogRequest =
 	 * showing the command, from its menu or the palette. `worktree` is `Worktree.id`.
 	 */
 	| { kind: "run-setup"; repository: string; worktree: string }
+	/** Start a named workflow on a worktree that is there already (issue 1415). */
+	| { kind: "start-workflow"; repository: string; worktree: string }
 	/** Set up with Timber for a worktree not created with Timber (issue 324): save a base, and optionally link an issue and run setup. */
 	| { kind: "adopt-worktree"; repository: string; worktree: string }
 	/**

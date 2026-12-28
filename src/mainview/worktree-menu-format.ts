@@ -6,7 +6,7 @@ import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "./d
 import { worktreeLabel } from "./format";
 import { ADOPT_LABEL, adoptHint } from "./adopt-format";
 import { notFromTimber } from "../shared/worktree-origin";
-import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
+import { RUN_SETUP_LABEL, runSetupHint } from "./setup-format";
 import { type Tag, type TagColor, tagOf } from "../shared/worktree-tags";
 import type { DialogRequest } from "./store/state";
 import { type SyncActionKind, isSyncActionKind } from "../shared/sync-actions";
@@ -14,7 +14,7 @@ import { type FolderActionId, folderMenuEntries, isFolderActionId } from "./fold
 import { windowFileManager } from "./platform";
 import { ASKING_SYNC, PULLING_REASON, type SyncMenuEntry, type SyncOptions, syncMenuEntries } from "./sync-action-format";
 import { REBASE_CONTROL_TITLE } from "./rebase-format";
-import { rebaseReason } from "./workspace-actions-format";
+import { START_WORKFLOW_LABEL, folderWorkReason, rebaseReason, startWorkflowHint } from "./workspace-actions-format";
 
 /**
  * Words and rules for the menu a worktree row opens on a right-click or from
@@ -22,7 +22,8 @@ import { rebaseReason } from "./workspace-actions-format";
  * Pure but for the file manager's name, read from `navigator.platform`, so
  * they can be tested without a window. A row's menu holds Rebase (or Pull
  * in its place, as More has), the sync actions that apply to its branch,
- * such as Pull, the folder's entries, such as Copy path, then Done; a
+ * such as Pull, the folder's entries, such as Copy path, Run setup, Start
+ * workflow, then Done; a
  * header's holds only Clean up merged.
  */
 
@@ -34,7 +35,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = FolderActionId | "adopt" | "pin" | "unpin" | "rebase" | "done" | "run-setup" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
+export type WorktreeMenuItemId = FolderActionId | "adopt" | "pin" | "unpin" | "rebase" | "done" | "run-setup" | "start-workflow" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it. */
 export interface WorktreeMenuItem {
@@ -90,7 +91,7 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 	// Timber creates and sets up linked worktrees only, so a primary checkout has no Run setup.
 	const setup = worktree.primary ? [] : [runSetupMenuItem(worktree, removing)];
 	const folder = folderMenuEntries(worktree, removing, windowFileManager());
-	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, startWorkflowMenuItem(worktree, removing), ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
 }
 
 /** A sync action's entry, such as Pull: off while Timber removes the worktree or a pull runs there. */
@@ -186,8 +187,14 @@ export function repositoryMenuChoice(repository: Repository, pullRequests: PullR
 
 /** Run setup, which opens a dialog that shows the command (issue 527). Off while Timber removes the worktree or its folder is missing. */
 function runSetupMenuItem(worktree: Worktree, removing: boolean): WorktreeMenuItem {
-	const off = removing ? BEING_REMOVED_REASON : worktree.pathExists ? null : RUN_SETUP_FOLDER_MISSING;
+	const off = folderWorkReason(worktree, removing);
 	return { id: "run-setup", label: RUN_SETUP_LABEL, disabled: off !== null, note: off, description: off === null ? runSetupHint(worktreeLabel(worktree)) : null };
+}
+
+/** Start workflow, which opens a dialog that shows the commands (issue 1415). Off as Run setup is, and offered on a primary checkout too. */
+function startWorkflowMenuItem(worktree: Worktree, removing: boolean): WorktreeMenuItem {
+	const off = folderWorkReason(worktree, removing);
+	return { id: "start-workflow", label: START_WORKFLOW_LABEL, disabled: off !== null, note: off, description: off === null ? startWorkflowHint(worktreeLabel(worktree)) : null };
 }
 
 /** The name of a worktree's menu, for assistive technology. */
@@ -211,6 +218,7 @@ export function worktreeMenuChoice(repository: string, worktree: Worktree, id: W
 	if (item.id === "rebase") return { kind: "rebase-worktree", repository, worktree: worktree.id };
 	if (item.id === "adopt") return { kind: "adopt-worktree", repository, worktree: worktree.id };
 	if (item.id === "run-setup") return { kind: "run-setup", repository, worktree: worktree.id };
+	if (item.id === "start-workflow") return { kind: "start-workflow", repository, worktree: worktree.id };
 	return { kind: "done-worktree", repository, worktree: worktree.id };
 }
 

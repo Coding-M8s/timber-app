@@ -18,15 +18,16 @@ const linked = worktrees.find(worktree => !worktree.primary && worktree.pathExis
 const missing: Worktree = { ...linked, pathExists: false };
 const timber = sampleRepositories[0]!;
 const asking = { pullAsks: true, pulling: false };
-/** The folder's entries, between Rebase or Pull and Done (issue 336). */
+/** The folder's entries, between Rebase or Pull and Start workflow (issue 336). */
 const folder = (worktree: Worktree, removing = false) => folderMenuEntries(worktree, removing, windowFileManager());
 const done = <T>(items: readonly T[]) => items[items.length - 1];
 
 describe("the workspace header's More menu", () => {
-	test("a linked worktree offers Rebase, the folder's entries, and Done, Rebase and Done with today's tooltip as their description", () => {
+	test("a linked worktree offers Rebase, the folder's entries, Start workflow, and Done, Rebase and Done with today's tooltip as their description", () => {
 		expect(workspaceMenuItems(linked)).toEqual([
 			{ id: "rebase", label: "Rebase…", disabled: false, note: null, description: REBASE_CONTROL_TITLE },
 			...folder(linked),
+			{ id: "start-workflow", label: "Start workflow…", disabled: false, note: null, description: `Opens Start workflow for ${linked.branch}, which shows the commands before they run.` },
 			{ id: "done", label: "Done…", disabled: false, note: null, description: DONE_CONTROL_TITLE },
 		]);
 	});
@@ -61,6 +62,8 @@ describe("the workspace header's More menu", () => {
 		expect(workspaceMenuChoice(TIMBER, linked, "rebase")).toEqual({ kind: "rebase-worktree", repository: TIMBER, worktree: linked.id });
 		expect(workspaceMenuChoice(TIMBER, linked, "done")).toEqual({ kind: "done-worktree", repository: TIMBER, worktree: linked.id });
 		expect(workspaceMenuChoice(TIMBER, primary, "done")).toBeNull();
+		expect(workspaceMenuChoice(TIMBER, linked, "start-workflow")).toEqual({ kind: "start-workflow", repository: TIMBER, worktree: linked.id });
+		expect(workspaceMenuChoice(TIMBER, missing, "start-workflow")).toBeNull();
 		expect(workspaceMenuChoice(TIMBER, missing, "rebase")).toBeNull();
 		expect(workspaceMenuChoice(TIMBER, linked, "rebase", true)).toBeNull();
 	});
@@ -101,7 +104,7 @@ describe("the workspace header's More menu", () => {
 		};
 		const pull = pullInsteadOfRebase(timber, feature, asking);
 		expect(pull).toBeNull();
-		expect(workspaceMenuItems(feature, false, pull).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "done"]);
+		expect(workspaceMenuItems(feature, false, pull).map(item => item.id)).toEqual(["rebase", "copy-path", "show-in-file-manager", "open-terminal", "start-workflow", "done"]);
 	});
 
 	test("linked worktrees, and a primary checkout whose fallback base is unknown, keep Rebase", () => {

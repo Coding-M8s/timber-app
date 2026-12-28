@@ -15,7 +15,7 @@ import { type WorkflowFields, type WorkflowsDraft, undrawnWorkflowMessages, valu
 export const WORKFLOWS_CLOSE_LABEL = "Hide the workflows panel";
 export const ADD_WORKFLOW_LABEL = "Add a workflow";
 export const WORKFLOWS_NO_WORKTREE = "Pick a worktree in the sidebar to see its repository's workflows.";
-export const WORKFLOWS_EMPTY = "None in this repository's .timber.toml or in the machine's defaults. A workflow names setup commands and an agent for new worktrees.";
+export const WORKFLOWS_EMPTY = "None in this repository's .timber.toml or in the machine's defaults. A workflow names setup commands and an agent for a worktree.";
 
 /** The default agent a workflow that sets none starts: its name, why there is none, or null while the app has not looked for the agents yet. */
 export type DefaultAgentWords = { name: string } | { reason: string } | null;

@@ -125,7 +125,7 @@ describe("a row's menu entries that need no dialog", () => {
 
 	test("an entry that opens a dialog, or Tag itself, is left to the dialog", () => {
 		const { calls, store } = recorded();
-		for (const id of ["done", "sync:pull", "run-setup", "adopt", "tag"]) expect(rowChoiceDoneAtOnce(store, "/r", worktree, id)).toBe(false);
+		for (const id of ["done", "sync:pull", "run-setup", "start-workflow", "adopt", "tag"]) expect(rowChoiceDoneAtOnce(store, "/r", worktree, id)).toBe(false);
 		expect(calls).toEqual([]);
 	});
 });

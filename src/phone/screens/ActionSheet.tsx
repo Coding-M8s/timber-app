@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { type ActionOutcome, isOver, leftToShell } from "../action-plan";
 import { toneClass } from "../commit-plan";
 import { runTooSoon } from "../run-guard";
-import type { RunStep } from "../workflow-plan";
+import type { RunStep } from "../../mainview/workflow-start-format";
 
 /** Whether a shell is being opened from a sheet, and why none opened. */
 export interface ShellState {

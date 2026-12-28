@@ -59,9 +59,9 @@ describe("a worktree's folder entries", () => {
 		for (const id of ["done", "sync:pull", "rebase", "tag:work", "copy"]) expect(isFolderActionId(id)).toBe(false);
 	});
 
-	test("sit after the row's sync entries and before Run setup and Done, and open no dialog", () => {
+	test("sit after the row's sync entries and before Run setup, Start workflow, and Done, and open no dialog", () => {
 		const ids = worktreeMenuItems(linked).map(item => item.id);
-		expect(ids.slice(-5)).toEqual([...FOLDER_IDS, "run-setup", "done"]);
+		expect(ids.slice(-6)).toEqual([...FOLDER_IDS, "run-setup", "start-workflow", "done"]);
 		for (const id of FOLDER_IDS) expect(worktreeMenuChoice(repository.path, linked, id)).toBeNull();
 	});
 
