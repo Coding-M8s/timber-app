@@ -1618,8 +1618,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	/** Pass typed or pasted text on to a session. */
 	writeTerminal(id: string, data: string): void;
 	resizeTerminal(id: string, cols: number, rows: number): void;
-	/** Put text from a terminal on the clipboard. Never throws. */
-	copyText(text: string): Promise<void>;
+	/** Put a text on the clipboard. Answers whether it is there. Never throws. */
+	copyText(text: string): Promise<boolean>;
 	/** The clipboard's text, for pasting into a terminal. Null when there is none or it cannot be read. */
 	pasteText(): Promise<string | null>;
 	/** Open a web link from a terminal in the person's browser. Never throws. */
@@ -5884,8 +5884,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		async copyText(text) {
 			try {
 				await engine.writeClipboard(text);
+				return true;
 			} catch {
-				// Nothing was copied. The selection is still there to try again.
+				// Nothing was copied. What was to be copied is still there to try again.
+				return false;
 			}
 		},
 		async pasteText() {

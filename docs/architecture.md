@@ -9275,6 +9275,10 @@ edited and saved in a small editor.
   list, its file tabs close (`settleTabs`). The numbers and the text are two blocks side by
   side, not an element per line, so 20,000 lines draw quickly. The latest
   read of each tab's file wins.
+- **Copy path.** The title line copies `FileView.path` as it is: relative to
+  the worktree, or complete for a file outside it, a link's target included.
+  It goes through the store's `copyText`, which answers whether the text is
+  on the clipboard, and a toast says which (`describeFilePathCopy`).
 - **Opening a file.** "View file" beside a diff in a diff tab, for a
   file that is on disk, or a file in the file explorer (see
   [the file explorer](#the-file-explorer)). In a terminal, a link provider finds paths in each

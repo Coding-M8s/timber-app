@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type { Worktree } from "../../shared/model";
 import { terminalFontStack } from "../../shared/terminal-appearance";
 import { type EditorAction, OPEN_IN_EDITOR } from "../editor-format";
-import { canTickTasks, describeImageSize, hasUnsavedEdits, tickRefusal } from "../file-view-format";
+import { canTickTasks, describeFilePathCopy, describeImageSize, hasUnsavedEdits, tickRefusal } from "../file-view-format";
+import { COPY_PATH_LABEL } from "../folder-actions-format";
 import { useAppState, useStore } from "../store/react";
 import type { FileMode, FileView } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -98,6 +99,12 @@ function saveButtons({ store, id, view, look }: FileViewerParts) {
 	);
 }
 
+/** The path as the tab holds it: relative to the worktree, or complete for a file outside it. */
+async function copyPath(store: AppStore, path: string): Promise<void> {
+	const copied = await store.copyText(path);
+	store.showToast(describeFilePathCopy(path, copied), !copied);
+}
+
 function titleBar(parts: FileViewerParts) {
 	const { store, id, view, look, editor } = parts;
 	return (
@@ -107,6 +114,7 @@ function titleBar(parts: FileViewerParts) {
 			{look.image !== null && <span className="diff-area file-image-size">{describeImageSize(look.image.bytes, parts.drawn?.broken === false ? parts.drawn : null)}</span>}
 			{look.unsaved && <span className="file-unsaved">Unsaved</span>}
 			{saveButtons(parts)}
+			<button type="button" className="button quiet diff-editor" title={`Copy the path ${view.path}`} onClick={() => void copyPath(store, view.path)}>{COPY_PATH_LABEL}</button>
 			{view.result?.outcome === "read" && !view.outside && (
 				<button
 					type="button"
@@ -245,7 +253,8 @@ function fileBody({ store, id, view, look, font, save, blame }: FileViewerParts,
  * switch to its source, read-only, and to Edit when it can be edited; its
  * task boxes, rendered, tick a task and save the file at once. A file
  * outside the worktree shows its complete path above it, and has no Save and
- * no Open in editor, which opens only files of the worktree. An image shows
+ * no Open in editor, which opens only files of the worktree. Copy path, in
+ * the title, copies the path the title shows. An image shows
  * as a picture, view-only, with its size in pixels and on disk.
  */
 export function FileViewer({ repository, worktree, view }: { repository: string; worktree: Worktree; view: FileView }) {
