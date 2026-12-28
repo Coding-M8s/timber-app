@@ -296,7 +296,8 @@ export interface OpenTerminalRequest {
 	 * reports them then (`withWorkflowPrompt`), empty taking it out; one
 	 * that would read as an option, or has no prompt to replace, starts
 	 * nothing (issue 1202). It is one argument, never a command. With `shown`, which a phone
-	 * always sends and an override never does (issue 918), the agent starts
+	 * (issue 918) and the window's Start workflow dialog (issue 1415) always
+	 * send and an override never does, the agent starts
 	 * only while the workflow still sets what the person saw before they
 	 * pressed Run: its command as `describeCommandLine` writes it, or null
 	 * for a workflow that sets none. It is compared, never run. Not together with the

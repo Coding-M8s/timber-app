@@ -222,6 +222,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/stage-files-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/start-from-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/start-work-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/start-workflow-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/sync-action-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/tab-names-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/tag-color-picker-browser.test.ts": "a click on a row's More button misses it: WebKitGTK's overlay scroll bar of the sidebar takes no width but takes the pointer over the right 14 to 20 pixels of the list, and the button's middle is under it (a group's More)",

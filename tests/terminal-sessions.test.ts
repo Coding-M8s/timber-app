@@ -423,6 +423,24 @@ describe("chips held while Timber moves a worktree's folder", () => {
 describe("setup and the agent that waits for it", () => {
 	const reported = { id: `id:${FEATURE}`, path: FEATURE, branch: "feature" };
 
+	test("a workflow's agent carries what the person saw, null too, and nothing when nothing was shown (issue 1415)", async () => {
+		const { asked, sessions } = setup();
+		const agents = [
+			{ kind: "workflow" as const, workflow: "review", shown: "claude --permission-mode plan" },
+			{ kind: "workflow" as const, workflow: "explore", agent: "codex", shown: null },
+			{ kind: "workflow" as const, workflow: "review" },
+		];
+		for (const agent of agents) {
+			sessions.startSessionsIn(REPO, reported, { setup: false, agent });
+			await settle();
+		}
+		expect(asked.opened.map(opened => opened.workflowAgent)).toEqual([
+			{ workflow: "review", shown: "claude --permission-mode plan" },
+			{ workflow: "explore", agent: "codex", shown: null },
+			{ workflow: "review" },
+		]);
+	});
+
 	test("an agent that waits for setup starts once setup succeeds", async () => {
 		const { asked, answers, sessions, now, update } = setup();
 		answers.settings = settingsWaiting(true);

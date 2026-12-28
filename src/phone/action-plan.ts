@@ -14,6 +14,7 @@ import { workflowAgentLabel } from "../shared/workflows";
 import { WORK_TAG_ID, describeTagsProblem } from "../shared/worktree-tags";
 import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
 import { worktreeLabel } from "../mainview/format";
+import type { WorkflowStart } from "../mainview/workflow-start-format";
 import { defaultPullRequestTitle, presentPullRequestCreation } from "../mainview/pull-request-create-format";
 import { REBASE_FAILED_NOTE, REBASE_FAILED_TITLE, REBASE_FOLDER_MISSING, REBASE_NOT_RUN_TITLE, REBASE_REFUSED_NOTE, REBASE_REFUSED_TITLE, RESOLVE_YOURSELF_STEPS, describeConflictsAdvice, describeConflictsTitle, describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan } from "../mainview/rebase-format";
 import { RUN_SETUP_FOLDER_MISSING, RUN_SETUP_NOTE, describeAgentHeldBack, describeAgentWaiting, describeRunSetupTitle } from "../mainview/setup-format";
@@ -32,13 +33,6 @@ import { failureText } from "../shared/failure-text";
 
 /** What starts in the new worktree: a saved agent by name, a shell, or nothing. */
 export type StartChoice = { kind: "agent"; name: string } | { kind: "shell" } | { kind: "none" };
-
-/** A named workflow's own agent (issue 918): its command as the desktop's dialogs show it. The desktop reads it again from Timber when it starts. */
-export interface WorkflowStart {
-	kind: "workflow";
-	workflow: string;
-	command: string;
-}
 
 /** The part of a request that names a workflow: left out for none. */
 const workflowPart = (workflow: string | undefined): { workflow?: string } => workflow === undefined ? {} : { workflow };

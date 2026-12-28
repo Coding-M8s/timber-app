@@ -66,6 +66,7 @@ export const DIALOG_KINDS = [
 	"slack-callers",
 	"slack-connect",
 	"start-work",
+	"start-workflow",
 	"status-hook",
 	"sync-action",
 	"unsaved-file",

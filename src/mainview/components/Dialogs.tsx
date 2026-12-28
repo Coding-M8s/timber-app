@@ -26,6 +26,7 @@ import { OpenReviewLinkDialog } from "./OpenReviewLinkDialog";
 import { RebaseDialog } from "./RebaseDialog";
 import { AdoptWorktreeDialog } from "./AdoptWorktreeDialog";
 import { RunSetupDialog } from "./RunSetupDialog";
+import { StartWorkflowDialog } from "./StartWorkflowDialog";
 import { SendReviewDialog } from "./ReviewNotes";
 import { SetBaseDialog } from "./SetBaseDialog";
 import { SendPromptDialog } from "./SendPromptDialog";
@@ -109,7 +110,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "start-workflow", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -130,6 +131,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 		case "run-setup":
 			// A key per worktree, so a dialog for another one starts from nothing.
 			return <RunSetupDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
+		case "start-workflow":
+			// A key per worktree, so a dialog for another one starts from nothing.
+			return <StartWorkflowDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "rebase-worktree":
 			return <RebaseDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "sync-action":

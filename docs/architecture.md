@@ -4749,6 +4749,17 @@ New and Open can offer them, without parsing Timber's TOML for them.
   the view is not drawn while the panel is hidden; the list is read again
   after a save.
 
+- **Start workflow** (issue 1415). Both of a worktree's menus ask for the
+  `start-workflow` dialog (`src/mainview/components/StartWorkflowDialog.tsx`).
+  It reads the list with `listWorkflows` as it opens, not from
+  `workflowLists`, so Start never runs on an earlier read. What a workflow
+  starts, its steps, and why it cannot run are planned by
+  `planWorkflowStart` (`src/mainview/workflow-start-format.ts`), which the
+  phone's sheet uses too; each passes the setup command and its own words for
+  the agent's step. Start calls `startSessionsIn`, so setup, the agent, and
+  the wait go through `setupThenAgent`. The agent's request carries `shown`,
+  so a workflow that changed since it was shown starts no agent.
+
 In `bun run dev:web` timber has a workflow of each agent kind, api-server
 has none, and billing's fails as its `.timber.toml` is malformed.
 `timberMock.setWorkflows(path, list)` changes one (`null` for the sample).
@@ -15527,7 +15538,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `timberWorktreeSetup` with the workflow, then `workflowAgent` with `shown`,
   which `workflowAgentOf` (`src/shared/open-request.ts`) compares with the
   workflow as Timber gives it then, in the main process and the mock alike. The
-  window sends no `shown` and starts as before. See
+  window's Start workflow dialog (issue 1415) sends `shown` too; its other
+  dialogs send none. See
   [Issue 918](phone.md#issue-918-workflows).
 - **Push to phones (issue 460).** `phoneAlerts` in `src/bun/index.ts` is a
   second `createAlertRunner` (`src/shared/status-notices.ts`) for Needs you
