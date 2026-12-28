@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import { build } from "vite";
+import { recordingConfig } from "../../scripts/record/vite";
 import { appSources, cacheFolder, cachedBuild } from "./build-cache";
 
 /*
@@ -19,5 +20,5 @@ export const phonePageFolder = cachedBuild({
 	cacheRoot: cacheFolder("timber-test-phone-page"),
 	inputs: phonePageInputs,
 	marker: "phone-build.json",
-	build: outDir => build({ configFile: config, logLevel: "silent", build: { outDir, emptyOutDir: true } }),
+	build: outDir => build(recordingConfig({ configFile: config, logLevel: "silent", build: { outDir, emptyOutDir: true } })),
 });

@@ -24,6 +24,9 @@ import { join } from "node:path";
  * Bun balances only the files it has a duration for, so a new file is placed
  * in a shard like any other, and nobody edits the file by hand. With
  * `--update-timings`, the durations Bun measured are written back to the file.
+ *
+ * Given `--record <dir>`, the test files are not run as above: each is run on
+ * its own and what it uses is recorded (scripts/record, docs/test-records.md).
  */
 
 const PREFIX = "timber-app-test-";
@@ -295,4 +298,16 @@ function osSignal(signal: NodeJS.Signals): number {
 	return { SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 }[signal as string] ?? 1;
 }
 
-if (import.meta.main) main(process.argv.slice(2));
+/** Hand a recording this project's test files and how long each takes. */
+async function recordTests(args: string[]): Promise<void> {
+	const { record } = await import("./record/run");
+	const files = testFiles(process.cwd());
+	await record(args, { files, durations: mergeTimings(readTimings("tests/timings.json"), files).timings });
+}
+
+if (import.meta.main) {
+	const args = process.argv.slice(2);
+	// Loaded only for a recording: a normal run reads no more than before.
+	if (args.some(arg => arg === "--record" || arg.startsWith("--record="))) await recordTests(args);
+	else main(args);
+}

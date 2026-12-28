@@ -4,6 +4,8 @@ import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, resolve } from "node:path";
 import type { Readable } from "node:stream";
+import { note } from "../../scripts/record/journal";
+import { endPage, pageRecorder, recordingFlags, type Message } from "../../scripts/record/page";
 import { KEYS, MODIFIERS, type Key, type Modifier, type Point, type PointerStep } from "./browser-input";
 import { openBrowsers } from "./open-browsers";
 import { fetchedChrome, screensProblem } from "./pinned-chrome";
@@ -448,6 +450,8 @@ function notWhileNavigating<Value>(value: Value): (error: unknown) => Value {
 const PAGE_LOAD_WAIT = 20_000;
 
 interface Tab extends Pick<Protocol, "send" | "disconnect"> {
+	/** Say what the page used to a recording, before the tab is left (scripts/record/page.ts). */
+	recorded(): Promise<void>;
 	evaluate<Value>(expression: string): Promise<Value>;
 	accessibleName(selector: string): Promise<string>;
 	until(expression: string, what: string, patient?: boolean): Promise<void>;
@@ -529,10 +533,12 @@ async function launchBrowser(flags: string[], still: boolean): Promise<LaunchedB
 	// The temporary folder it was started with: a test may have named another by the time it is ended.
 	const temporary = resolve(tmpdir());
 	const profile = await mkdtemp(join(temporary, "timber-app-browser-"));
+	// A recording follows this browser's pages (scripts/record/page.ts).
+	note("browser", profile);
 	const browser = spawn(executable, [
 		"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--window-size=1300,900",
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-		"--disable-sync", "--disable-extensions", "--no-sandbox", ...still ? STILL_FLAGS : [], ...flags, "about:blank",
+		"--disable-sync", "--disable-extensions", "--no-sandbox", ...recordingFlags([...still ? STILL_FLAGS : [], ...flags]), "about:blank",
 	], { stdio: ["ignore", "ignore", "pipe"] });
 	let stopped: Promise<void> | undefined;
 	const stop = () => stopped ??= stopBrowser(browser, profile, temporary);
@@ -577,7 +583,7 @@ interface Protocol {
 }
 
 /** Open a connection; `heard` gets every event, and `lost` is told when the other side closes it. */
-async function openProtocol(url: string, heard: (message: { method?: string; params?: { errorText?: string } }) => void, lost: () => void = () => {}): Promise<Protocol> {
+async function openProtocol(url: string, heard: (message: Message) => void, lost: () => void = () => {}): Promise<Protocol> {
 	const socket = new WebSocket(url);
 	await new Promise<void>((opened, failed) => {
 		socket.addEventListener("open", () => opened(), { once: true });
@@ -596,7 +602,7 @@ async function openProtocol(url: string, heard: (message: { method?: string; par
 		lost();
 	});
 	socket.addEventListener("message", event => {
-		const message = JSON.parse(String(event.data)) as { id?: number; method?: string; params?: { errorText?: string }; result?: unknown; error?: { message: string } };
+		const message = JSON.parse(String(event.data)) as Message & { id?: number; result?: unknown; error?: { message: string } };
 		if (message.id === undefined) return heard(message);
 		const entry = waiting.get(message.id);
 		if (!entry) return;
@@ -633,9 +639,12 @@ async function openTab(url: string): Promise<Tab> {
 	 * each with a page whose script never ran.
 	 */
 	let droppedByNetworkChange = 0;
+	const recorder = pageRecorder();
 	const { send, disconnect } = await openProtocol(url, message => {
 		if (message.method === "Network.loadingFailed" && message.params?.errorText === "net::ERR_NETWORK_CHANGED") droppedByNetworkChange += 1;
+		recorder?.heard(message);
 	});
+	await recorder?.start(send);
 
 	async function evaluate<Value>(expression: string): Promise<Value> {
 		const answer = await send<{ result: { value: Value }; exceptionDetails?: { text: string; exception?: { description?: string } } }>(
@@ -661,6 +670,7 @@ async function openTab(url: string): Promise<Tab> {
 	async function navigate(url: string, ready: string, what: string): Promise<void> {
 		const deadline = performance.now() + PAGE_LOAD_WAIT;
 		await send("Network.enable");
+		await recorder?.leave();
 		while (performance.now() < deadline) {
 			const dropped = droppedByNetworkChange;
 			await send("Page.navigate", { url });
@@ -673,7 +683,7 @@ async function openTab(url: string): Promise<Tab> {
 		throw new Error(`Never happened: ${what}`);
 	}
 
-	return { send, evaluate, accessibleName, until, navigate, disconnect };
+	return { send, evaluate, accessibleName, until, navigate, disconnect, recorded: () => endPage(recorder) };
 }
 
 /** A headless browser of the caller's own with one blank tab; `close` ends it. */
@@ -685,6 +695,7 @@ async function startBrowser(flags: string[], still: boolean): Promise<StartedBro
 		const tab = await openTab(target.webSocketDebuggerUrl);
 		const close = async () => {
 			openBrowsers.delete(close);
+			await tab.recorded();
 			tab.disconnect();
 			await chrome.stop();
 		};
@@ -831,6 +842,7 @@ async function putBack(control: Protocol, { id, address }: TabContext): Promise<
 		// Cookies are kept by host, not by origin, so the next server on 127.0.0.1 would get them.
 		await control.send("Storage.clearCookies", { browserContextId: id });
 	} finally {
+		await tab.recorded();
 		tab.disconnect();
 	}
 }
@@ -842,6 +854,7 @@ async function putBack(control: Protocol, { id, address }: TabContext): Promise<
 async function endTab(browser: SharedBrowser, tab: Tab, context: TabContext, control: Protocol | null): Promise<void> {
 	// Fails when Chrome is gone, and its sockets with it.
 	const hungUp = await doneWithin(HANG_UP_WAIT, hangUp(tab.evaluate));
+	await tab.recorded();
 	tab.disconnect();
 	if (control !== null && hungUp && await doneWithin(PUT_BACK_WAIT, putBack(control, context))) browser.idle = context;
 	else await context.dispose();

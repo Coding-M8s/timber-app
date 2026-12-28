@@ -46,6 +46,11 @@ jobs:
       # they draw here what they draw on a developer's machine.
       - name: Fetch the pinned Chrome
         run: bun scripts/fetch-chrome.ts
+      # The test of the recorder traces the tests it records (docs/test-records.md).
+      # strace is small: the package lists are only fetched again when the
+      # runner's own no longer find it.
+      - name: Install strace
+        run: sudo apt-get install -y --no-install-recommends strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
       # On a new runner Chrome is read from a cold disk, which with several
       # starting at once took up to the 20 seconds a browser test gives it
       # (tests/support/browser.ts). Started once alone, it is in memory.
