@@ -3912,8 +3912,23 @@ plan, has a "Race" box.
   Branches shows a hidden Graph again. Hiding Review deletes no notes: while
   there are some, its entry in the list says how many, and the diff tab's
   Review button shows the section again.
-- The commit graph sits in the Changes view's footer above Review (issue
-  836), under a "Graph" heading that folds it to one line, slimmer than
+- **The sections go in the person's own order** (issue 1216), one order for
+  every worktree, kept after a restart. Drag a section by its heading, open
+  or folded: a press becomes a drag after a few pixels, the section fades, a
+  line shows where it will land, and Escape puts the drag away. A click still
+  folds or opens it, and a drag never does. A heading's own controls, such as
+  the graph's switch and Send review…, start no drag. In a short window,
+  where the footer scrolls, it scrolls while the pointer is near its top or
+  bottom. The menu a right-click or Shift+F10 opens on a heading starts with
+  "Move up" and "Move down", each only where there is a place to go; the
+  keyboard stays on the heading that moved, and a screen reader hears "Graph
+  moved, 2 of 6". Both menus list the sections in that order, and the ⋯ menu
+  ends with "Reset order", dimmed while the order is the default: Graph,
+  Branches, Stashes, Remotes, Repository, Review. A hidden section keeps its
+  place, and one added in a later version goes at the end. The files and the
+  commit box stay where they are. Settings has no field for it.
+- The commit graph sits in the Changes view's footer, at the top until the
+  person moves it (issue 836), under a "Graph" heading that folds it to one line, slimmer than
   Review's (28 pixels). Folded, it reads nothing. On that line a small
   switch, "This branch" or "All", picks what it reads, and each worktree
   keeps its own choice while the window is open. Each commit is one row of

@@ -3840,8 +3840,9 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   by default; see [the file explorer](#the-file-explorer)), whether the
   Changes view shows each section at its foot (`changesGraph`,
   `changesBranches`, `changesStashes`, `changesRemotes`, `changesRepository`,
-  and `changesReview`, all on by default, issues 1110 and 1215, chosen in the
-  view's ⋯ menu and not in Settings; see
+  and `changesReview`, all on by default, issues 1110 and 1215) and their
+  order (`changesSectionOrder`, issue 1216), chosen in the
+  view and not in Settings (see
   [the commit graph](#the-commit-graph)), "Show
   commit details on hover" (`commitDetailsOnHover`, on by default, issue
   1214; see the same), the zoom
@@ -9280,13 +9281,12 @@ they were.
   (scope "ref").
 - **The six sections, shown and hidden** (issues 1110 and 1215).
   `CHANGES_SECTION_ORDER` in `src/shared/changes-sections.ts` is the one list
-  of them: the view draws them, the menus list them, and the saved folds name
-  them in its order. `CHANGES_SECTIONS` in
+  of them, in the default order. `CHANGES_SECTIONS` in
   `src/mainview/changes-sections-format.ts` gives each its title and its
   preference, on by default, for every worktree. They are six switches, not
   one list, so each save changes one and two quick choices both hold.
   `changesSectionEntries` is what the view's ⋯ menu (`PanelMenu`) and the
-  headings' menu (`useSectionMenu` in
+  headings' menu (`useSectionHeads` in
   `src/mainview/components/ChangesSectionMenu.tsx`, a `WorktreeMenu`) both
   draw. A choice that could not be saved changes nothing and shows a toast.
   The one switch an older app saved for the four between Graph and Review is
@@ -9311,6 +9311,26 @@ they were.
     panel, a size container, or the window (`fixedOrigin` in
     `WorktreeMenu.tsx`, for `PanelMenu` and every `WorktreeMenu`). Engines
     differ, and the wrong answer put the ⋯ menu away from its button.
+- **The order of the sections** (issue 1216) is the preference
+  `changesSectionOrder`, a list of sections, hidden ones included, empty by
+  default for `CHANGES_SECTION_ORDER`. `shownSectionOrder` in the store's
+  state is every section in that order, and `shownChangesSections` those that
+  show: the footer and both menus draw from them. The rules are shared with
+  the rail's order and pure, in `src/shared/own-order.ts`: `ownOrder(all)`
+  makes `read` for a change, `salvage`, which drops unknown and repeated
+  ones from a settings file, and `full`, which puts those not named at the
+  end; `reorderShown` keeps the place of a hidden one. Where a drag lands,
+  its line, the menus' moves, and the words for a screen reader are in
+  `src/mainview/own-order-format.ts`, and the drag itself is `useOrderDrag`
+  in `components/order-drag.ts`, which can also scroll the list it is in.
+  - `useSectionHeads` gives every heading its pointer handlers, its menu, and
+    `data-dragging` and `data-drop`, from which `ChangesList.css` fades the
+    section and draws the line. The click that ends a drag is stopped on its
+    way down, since engines send it to different parts of the heading.
+  - A move calls `store.arrangeChangesSections`, which shows the order at
+    once as `changesSectionOrderAim`, saves it, and on a failure puts the
+    saved order back with a toast. Sections are keyed by their name, so one
+    keeps its fold and the keyboard as it moves.
 - **Trying it.** In `bun run dev:web` each worktree has 140 sample commits
   with a merged branch, a tag, a branch per linked worktree, an incoming
   commit on the first worktree's upstream, and two stashes.
@@ -10219,15 +10239,15 @@ wrote and never mentioned can be found.
   preference `sidePanelOrder` (issue 832), a list of views, empty by default
   for the app's own order, `SIDE_PANEL_RAIL_ORDER` in `src/shared/layout.ts`
   (Files, Changes, Chops, Bots, Workflows). Its rules are pure in
-  `src/shared/side-panel-order.ts`: `fullSidePanelOrder` puts a view the
-  saved order does not name at the end, `salvageSidePanelOrder` drops one
-  the app does not know, and `reorderShownViews` keeps the place of a view
-  that is not shown, such as Chops while off. The drag (`useRailDrag` in
-  `components/rail-drag.ts`), the menu, and "Side panel order" in Settings,
+  `src/shared/own-order.ts`, which the sections of the Changes view share
+  (issue 1216): `full` puts a view the saved order does not name at the end,
+  `salvage` drops one the app does not know, and `reorderShown` keeps the
+  place of a view that is not shown, such as Chops while off. The drag
+  (`useOrderDrag` in `components/order-drag.ts`), the menu, and "Side panel order" in Settings,
   Layout (`SidePanelOrderField`) all call `store.arrangeSidePanel`, which
   shows the new order at once as `sidePanelOrderAim`, saves it, and on a
   failure puts the saved order back with a toast. Where a drag lands and the
-  menu's moves are pure in `src/mainview/rail-order.ts`. Its words,
+  menu's moves are pure in `src/mainview/own-order-format.ts`. Its words,
   counts, ids, and keys are pure in `src/mainview/side-panel-format.ts`.
   The rail buttons call `toggleSidePanel(store, view, "rail")`, which keeps
   the keyboard on the button; the keys Ctrl+Shift+E, G, K, B, and O (Cmd on

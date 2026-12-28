@@ -43,7 +43,8 @@ import type { ListedFile } from "../../shared/worktree-file-list";
 import type { TextMatch } from "../../shared/worktree-text-search";
 import type { JumpPlace } from "../jump-history";
 import type { ReviewNote } from "../../shared/review";
-import { fullSidePanelOrder } from "../../shared/side-panel-order";
+import { SIDE_PANEL_ORDER } from "../../shared/side-panel-order";
+import { type ChangesSection, OWN_SECTION_ORDER } from "../../shared/changes-sections";
 import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
 import type { RepositoryFetch } from "../../shared/git-fetch";
@@ -953,6 +954,8 @@ export interface AppState {
 	 * saved `preferences.sidePanelOrder` shows (`shownSidePanelOrder`).
 	 */
 	sidePanelOrderAim: readonly SidePanelView[] | null;
+	/** The same for the sections at the foot of the Changes view (issue 1216): the saved `preferences.changesSectionOrder` shows while it is null (`shownSectionOrder`). */
+	changesSectionOrderAim: readonly ChangesSection[] | null;
 	/**
 	 * Chops just saved under new names, and the chop list shown when they
 	 * were saved. While that list still shows, under the old names, the
@@ -1341,6 +1344,7 @@ export const initialState: AppState = {
 	agentSkill: null,
 	chopOrderAim: null,
 	sidePanelOrderAim: null,
+	changesSectionOrderAim: null,
 	chopRenaming: null,
 	lastChops: {},
 	preferencesAtStart: null,
@@ -1445,7 +1449,12 @@ export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferenc
 
 /** Every view of the side panel in the person's order, offered now or not: the one a waiting save asked for, or the saved one. */
 export function shownSidePanelOrder(state: Pick<AppState, "sidePanelOrderAim" | "preferences">): readonly SidePanelView[] {
-	return fullSidePanelOrder(state.sidePanelOrderAim ?? state.preferences.sidePanelOrder);
+	return SIDE_PANEL_ORDER.full(state.sidePanelOrderAim ?? state.preferences.sidePanelOrder);
+}
+
+/** Every section of the Changes view in the person's order, hidden or not: the one a waiting save asked for, or the saved one. */
+export function shownSectionOrder(state: Pick<AppState, "changesSectionOrderAim" | "preferences">): readonly ChangesSection[] {
+	return OWN_SECTION_ORDER.full(state.changesSectionOrderAim ?? state.preferences.changesSectionOrder);
 }
 
 /** The views the side panel offers, in the order of its rail (`shownSidePanelOrder`): the chops only while they are in use. */

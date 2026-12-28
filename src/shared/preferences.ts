@@ -16,7 +16,9 @@ import { type PersonalChop, readPersonalChops, salvagePersonalChops, samePersona
 import { CREW_ANSWERERS, type CrewAnswerers } from "./crew-answers";
 import { type CrewSettings, noCrews, readCrewSettings, salvageCrewSettings, sameCrewSettings, writeCrewSettings } from "./crews";
 import type { SidePanelView } from "./layout";
-import { readSidePanelOrder, salvageSidePanelOrder, sameSidePanelOrder } from "./side-panel-order";
+import { SIDE_PANEL_ORDER } from "./side-panel-order";
+import { type ChangesSection, OWN_SECTION_ORDER } from "./changes-sections";
+import { sameOwnOrder } from "./own-order";
 import { type DialogFrames, readDialogFrames, salvageDialogFrames, sameDialogFrames, writeDialogFrames } from "./dialog-frames";
 import { type EditorSetting, readEditorSetting, sameEditorSetting, writeEditorSetting } from "./editor";
 import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThemes } from "./custom-themes";
@@ -177,6 +179,13 @@ export interface Preferences {
 	changesRepository: boolean;
 	/** Whether the Changes view shows the Review section at its foot (issue 1110). On by default. Hiding it keeps the notes. */
 	changesReview: boolean;
+	/**
+	 * The order of the sections at the foot of the Changes view, top to bottom
+	 * (issue 1216, ./own-order.ts), set by dragging a heading or from its menu,
+	 * hidden ones included. A section it does not name goes at the end. Empty,
+	 * the default, is the app's own order.
+	 */
+	changesSectionOrder: readonly ChangesSection[];
 	/**
 	 * Whether hovering a commit of the graph shows its details in a card, and a
 	 * click shows only its files (issue 1214). On by default. Off, the details
@@ -502,10 +511,10 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	},
 	sidePanelOrder: {
 		fallback: () => [],
-		read: readSidePanelOrder,
-		same: sameSidePanelOrder,
+		read: SIDE_PANEL_ORDER.read,
+		same: sameOwnOrder,
 		write: value => [...value],
-		salvage: salvageSidePanelOrder,
+		salvage: SIDE_PANEL_ORDER.salvage,
 	},
 	planLimitsPlace: {
 		fallback: () => "title-bar",
@@ -616,6 +625,13 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	changesSectionOrder: {
+		fallback: () => [],
+		read: OWN_SECTION_ORDER.read,
+		same: sameOwnOrder,
+		write: value => [...value],
+		salvage: OWN_SECTION_ORDER.salvage,
 	},
 	commitDetailsOnHover: {
 		fallback: () => true,

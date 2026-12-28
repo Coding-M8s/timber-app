@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { CHANGES_SECTIONS, changesSectionEntries, changesSectionShown } from "../src/mainview/changes-sections-format";
+import { CHANGES_SECTIONS, changesSectionEntries, changesSectionShown, shownChangesSections } from "../src/mainview/changes-sections-format";
 import { reviewButtonLabel } from "../src/mainview/changes-panel-format";
 import { sectionMenuEntries, sectionPanelItems } from "../src/mainview/components/ChangesSectionMenu";
 import { PanelMenuEntry } from "../src/mainview/components/SidePanelStates";
@@ -9,8 +9,9 @@ import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { settingsSearch } from "../src/mainview/settings-search-format";
 import { createAppStore } from "../src/mainview/store/store";
-import { CHANGES_SECTION_ORDER } from "../src/shared/changes-sections";
+import { CHANGES_SECTION_ORDER, OWN_SECTION_ORDER } from "../src/shared/changes-sections";
 import { sectionFolded } from "../src/shared/layout";
+import { reorderShown } from "../src/shared/own-order";
 import { defaultPreferences } from "../src/shared/preferences";
 
 /**
@@ -48,7 +49,7 @@ const ALL_HIDDEN = { changesGraph: false, changesBranches: false, changesStashes
 
 const saved = (change: Partial<ReturnType<typeof defaultPreferences>> = {}) => {
 	const preferences = { ...defaultPreferences(), ...change };
-	return { preferences, preferencesAtStart: preferences };
+	return { preferences, preferencesAtStart: preferences, changesSectionOrderAim: null };
 };
 
 describe("the list of sections", () => {
@@ -76,6 +77,74 @@ describe("the list of sections", () => {
 	});
 });
 
+describe("the person's own order (issue 1216)", () => {
+	const MOVED = ["review", "graph", "branches", "stashes", "remotes", "repository"] as const;
+
+	test("a saved order leaves out what the app does not know and repeats, and what it does not name goes at the end", () => {
+		expect(OWN_SECTION_ORDER.salvage(["later", "review", "graph", "review", null])).toEqual(["review", "graph"]);
+		expect(OWN_SECTION_ORDER.full(["review", "graph"])).toEqual([...MOVED]);
+		expect(OWN_SECTION_ORDER.full([])).toEqual([...CHANGES_SECTION_ORDER]);
+		expect(OWN_SECTION_ORDER.read(["review", "later"])).toBeUndefined();
+	});
+
+	test("a hidden section keeps its place while the others move around it", () => {
+		expect(reorderShown(CHANGES_SECTION_ORDER, ["review", "graph", "stashes", "remotes", "repository"])).toEqual(["review", "branches", "graph", "stashes", "remotes", "repository"]);
+	});
+
+	test("the view and the menus follow it, a hidden section stays in the menus at its place, and it comes back there", async () => {
+		const { store } = await started();
+		await store.arrangeChangesSections(MOVED);
+		await store.setChangesSectionShown("branches", false);
+		const labels = () => sectionPanelItems(store, 0, () => {}).map(item => item.label);
+		expect(heads(draw(store))).toEqual(MOVED.filter(section => section !== "branches"));
+		expect(labels()).toEqual(["Review", "Graph", "Branches", "Stashes", "Remotes", "Repository", "Reset order"]);
+		await store.arrangeChangesSections(["graph", "review", "stashes", "remotes", "repository"]);
+		await store.setChangesSectionShown("branches", true);
+		expect(heads(draw(store))).toEqual(["graph", "review", "branches", "stashes", "remotes", "repository"]);
+	});
+
+	test("shows at once in every worktree, is saved, and a restarted app has it", async () => {
+		const { engine, store } = await started();
+		const saving = store.arrangeChangesSections(MOVED);
+		expect(shownChangesSections(store.getState())).toEqual([...MOVED]);
+		await saving;
+		expect(store.getState().changesSectionOrderAim).toBeNull();
+		store.select(sampleRepositories[0]!.worktrees[0]!.id);
+		expect(heads(draw(store))).toEqual([...MOVED]);
+		const restarted = createAppStore(engine, () => () => {});
+		restarted.start();
+		await settle();
+		expect(shownChangesSections(restarted.getState())).toEqual([...MOVED]);
+	});
+
+	test("moves made before the first was saved add up", async () => {
+		const { store } = await started();
+		await Promise.all([store.arrangeChangesSections(MOVED), store.arrangeChangesSections(["graph", ...MOVED.filter(section => section !== "graph")])]);
+		expect(store.getState().preferences.changesSectionOrder).toEqual(["graph", "review", "branches", "stashes", "remotes", "repository"]);
+	});
+
+	test("Reset order can act only when there is one, comes after a line, and brings the default back", async () => {
+		const { store } = await started();
+		const items = () => sectionPanelItems(store, 0, () => void store.resetChangesSectionOrder());
+		expect(items().at(-1)).toMatchObject({ label: "Reset order", unavailable: "The sections are in their default order." });
+		await store.arrangeChangesSections(MOVED);
+		expect(items().filter(item => item.separatorAfter).map(item => item.label)).toEqual(["Repository"]);
+		expect(items().at(-1)!.unavailable).toBeNull();
+		items().at(-1)!.onSelect();
+		await settle();
+		expect(store.getState().preferences.changesSectionOrder).toEqual([]);
+		expect(heads(draw(store))).toEqual([...CHANGES_SECTION_ORDER]);
+	});
+
+	test("an order that was not saved goes back, and a toast says why", async () => {
+		const { engine, store } = await started();
+		engine.failPreferenceSaves("The disk is full.");
+		await store.arrangeChangesSections(MOVED);
+		expect(shownChangesSections(store.getState())).toEqual([...CHANGES_SECTION_ORDER]);
+		expect(store.getState().toasts.at(-1)?.text).toBe("Could not save the order of the sections. The disk is full.");
+	});
+});
+
 describe("the choice in the store", () => {
 	test("each section is saved by itself, and two chosen one after the other both hold", async () => {
 		const { engine, store } = await started();
@@ -95,7 +164,7 @@ describe("the choice in the store", () => {
 	test("the ⋯ menu's entries follow the choice as it is when chosen, there and back", async () => {
 		const { store } = await started();
 		for (const checked of [true, false, true]) {
-			const [graph] = sectionPanelItems(store, 0);
+			const [graph] = sectionPanelItems(store, 0, () => {});
 			expect(graph).toMatchObject({ label: "Graph", checked });
 			graph!.onSelect();
 			await settle();
@@ -152,7 +221,8 @@ describe("the Changes view, drawn", () => {
 	test("the menu entries are checkboxes that say whether they are on, and how many notes a hidden Review holds", () => {
 		const entries = changesSectionEntries(saved({ changesReview: false }), 3);
 		const panel = renderToStaticMarkup(<>{entries.map(entry => <PanelMenuEntry key={entry.id} item={{ ...entry, onSelect: () => {} }} close={() => {}} />)}</>);
-		const heading = renderToStaticMarkup(<WorktreeMenuView label="Sections" items={sectionMenuEntries(entries)} at={{ left: 0, top: 0 }} idBase="m" />);
+		const heading = renderToStaticMarkup(<WorktreeMenuView label="Sections" items={sectionMenuEntries(entries, ["Move up", "Move down"])} at={{ left: 0, top: 0 }} idBase="m" />);
+		expect(heading).toMatch(/Move up<.*Move down<.*role="separator".*>Graph</);
 		for (const markup of [panel, heading]) {
 			expect(markup.match(/role="menuitemcheckbox"[^>]* aria-checked="(true|false)"|aria-checked="(true|false)"/g)).toHaveLength(6);
 			expect(markup).toContain('<span class="session-menu-label">Graph</span><span class="worktree-menu-check" aria-hidden="true">✓</span>');

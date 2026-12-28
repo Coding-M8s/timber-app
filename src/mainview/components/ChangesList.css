@@ -492,7 +492,7 @@
 }
 
 /*
- * The Changes view's footer, its sections from Graph to Review. It takes at
+ * The Changes view's footer, its sections in the person's own order. It takes at
  * most 45% of the panel, and less where that leaves the files under 160
  * pixels beside an empty commit box (180), or room for its headings and a row
  * or two if that is more. Where the panel is still short, as when the commit box grows, the
@@ -528,10 +528,52 @@
 	max-height: max(var(--headings) + 48px, min(45%, 100% - 462px) - 104px);
 }
 
-/* The footer's own line is above whichever section comes first. */
-.side-panel-footer > .review-panel:first-child,
-.side-panel-footer > .facts-panel:first-child {
+/* The footer's own line is above whichever section comes first, as the sections are in the person's own order (issue 1216). */
+.side-panel-footer > section:first-child {
 	border-top: 0;
+}
+
+/* Without that line the graph's heading takes a pixel less. */
+.side-panel-footer > .graph-panel:first-child {
+	min-height: 29px;
+}
+
+/* A heading is dragged, not selected. */
+[data-section-head] {
+	user-select: none;
+}
+
+/* Moving a section: the dragged one fades, and a line shows where it will land. It is inside the section, which cuts what runs out of it. */
+.side-panel-footer > section:has(> [data-dragging]) {
+	opacity: 0.5;
+}
+
+[data-section-head][data-dragging],
+[data-section-head][data-dragging] button {
+	cursor: grabbing;
+}
+
+.side-panel-footer > section:has(> [data-drop]) {
+	position: relative;
+}
+
+.side-panel-footer > section:has(> [data-drop])::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	z-index: 1;
+	height: 2px;
+	background: var(--focus);
+	pointer-events: none;
+}
+
+.side-panel-footer > section:has(> [data-drop="before"])::after {
+	top: 0;
+}
+
+.side-panel-footer > section:has(> [data-drop="after"])::after {
+	bottom: 0;
 }
 
 /* Below 280 pixels a changed file's folder goes, and stays in its tooltip, so the name has the room. */

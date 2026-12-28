@@ -48,8 +48,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   details on hover" turns it off.
   src/mainview/components/CommitCard.tsx.
 - **Commit graph.** The Changes view's list of the worktree's commits, in its
-  footer above Review, with their lanes, badges, author, and time; interface
-  text calls it "Graph". It can be hidden, as every section there can.
+  footer, with their lanes, badges, author, and time; interface
+  text calls it "Graph". It can be hidden and moved, as every section there can.
   "This branch" reads from the worktree's HEAD, "All"
   from every branch, and a branch chosen in Branches from that
   branch. Read-only. Resting on a commit shows its commit card. A click on

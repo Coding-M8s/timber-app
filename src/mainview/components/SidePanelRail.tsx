@@ -4,7 +4,8 @@ import type { SidePanelSide } from "../../shared/preferences";
 import { shortcutChord } from "../../shared/shortcuts";
 import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { isMac } from "../platform";
-import { describeRailMove, railButtonClass, railMoveItems } from "../rail-order";
+import { orderMoves } from "../own-order-format";
+import { describeRailMove, railButtonClass } from "../rail-order";
 import {
 	HIDE_SIDE_PANEL_LABEL, RAIL_LABEL, SIDE_PANEL_SETTINGS_LABEL, SIDE_PANEL_SHORTCUTS,
 	ariaKeys, describeRailCount, moveSidePanelLabel, otherSide, railBadge, railButtonId, railButtonName, railCount, railKey, railTabStop, sidePanelAction, sidePanelButtonHint, sidePanelShortcut,
@@ -13,7 +14,7 @@ import { useAppState, useStore } from "../store/react";
 import { type AppState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
 import { onMenuKey } from "./menu-keys";
-import { useRailDrag } from "./rail-drag";
+import { useOrderDrag } from "./order-drag";
 import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
 
 /*
@@ -89,7 +90,7 @@ function RailMenu({ store, state, side, top, view, onButton, onMove, onClose }: 
 		list.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
 	}, []);
 	const items: { label: string; run: () => void }[] = [
-		...(onButton ? railMoveItems(offeredSidePanelViews(state), view).map(({ label, views }) => ({ label, run: () => onMove(view, views) })) : []),
+		...(onButton ? orderMoves(offeredSidePanelViews(state), view).map(({ label, order }) => ({ label, run: () => onMove(view, order) })) : []),
 		{ label: moveSidePanelLabel(side), run: () => void store.savePreferences({ sidePanelSide: otherSide(side) }) },
 		{ label: SIDE_PANEL_SETTINGS_LABEL, run: () => store.openDialog({ kind: "settings", section: "layout" }) },
 		...(sidePanelShown(state) ? [{ label: HIDE_SIDE_PANEL_LABEL, run: () => hideSidePanel(store) }] : []),
@@ -233,14 +234,15 @@ export function SidePanelRail({ side }: { side: SidePanelSide }) {
 		setSaid(describeRailMove(moved, view));
 		void store.arrangeSidePanel(moved);
 	};
-	const dragging = useRailDrag(rail, views, arrange);
+	const dragging = useOrderDrag({ ids: views, boxOf: view => document.getElementById(railButtonId(view))?.getBoundingClientRect(), onMoved: arrange });
 	const on: RailButtonHandlers = {
 		...dragging.on,
-		onPress: view => dragging.unlessDragged(() => {
+		onPress: view => {
+			if (dragging.endsDrag()) return;
 			hideTooltip();
 			setStop(view);
 			toggleSidePanel(store, view, "rail");
-		}),
+		},
 		onKey: (event, view) => {
 			const action = railKey(event.key, event.shiftKey, views, view, hidesOnEscape);
 			if (action === null) return;

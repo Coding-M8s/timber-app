@@ -27,9 +27,9 @@ import { CommitBox, CommitFromBase } from "./CommitBox";
 import { useHandHeight } from "./fitted-message-box";
 import { KindLetter, fileKey } from "./KindLetter";
 import { ReviewSection } from "./ReviewNotes";
-import { CHANGES_SECTION_ORDER, type ChangesSection } from "../../shared/changes-sections";
-import { changesSectionShown } from "../changes-sections-format";
-import { type SectionHeadProps, sectionPanelItems, useSectionMenu } from "./ChangesSectionMenu";
+import type { ChangesSection } from "../../shared/changes-sections";
+import { shownChangesSections } from "../changes-sections-format";
+import { type SectionHeadProps, sectionPanelItems, useSectionHeads } from "./ChangesSectionMenu";
 import { CommitGraph } from "./CommitGraph";
 import { LineCounts } from "./LineCounts";
 import { FactsSection } from "./FactsSection";
@@ -612,8 +612,8 @@ function refreshButton({ store, repository, refreshing }: ChangesParts) {
 	);
 }
 
-/** The header's ⋯: Change base…, Discard all… for every file Uncommitted lists that can be discarded, and the sections at the foot to show or hide. */
-function moreMenu({ store, repository, worktree, look, notes }: ChangesParts) {
+/** The header's ⋯: Change base…, Discard all… for every file Uncommitted lists that can be discarded, the sections at the foot to show or hide, and Reset order for those. */
+function moreMenu({ store, repository, worktree, look, notes }: ChangesParts, resetOrder: () => void) {
 	const view = look.view;
 	const discardable = view?.compared === "uncommitted" ? (look.files ?? []).filter(file => fileDiscardable(file, view.hasCommit)) : [];
 	return (
@@ -627,7 +627,7 @@ function moreMenu({ store, repository, worktree, look, notes }: ChangesParts) {
 					unavailable: discardable.length === 0 ? "Only in Uncommitted, with a change to discard." : null,
 					onSelect: () => store.openDialog({ kind: "discard-files", repository: repository.path, worktree: worktree.id, files: discardable.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath })) }),
 				},
-				...sectionPanelItems(store, notes),
+				...sectionPanelItems(store, notes, resetOrder),
 			]}
 		/>
 	);
@@ -646,8 +646,8 @@ function useRefreshCount(refreshing: boolean): number {
 }
 
 /**
- * The foot of the view: each section that is not hidden, in the one order the
- * menus list them in (issue 1215). A hidden one is not drawn, so it reads
+ * The foot of the view: each section that is not hidden, in the order
+ * the menus list them in, the person's own (issues 1215 and 1216). A hidden one is not drawn, so it reads
  * nothing. With none there is no foot, and the files take its room. The
  * styles are told how many show.
  */
@@ -667,11 +667,11 @@ function changesFooter({ repository, worktree, list }: ChangesParts, state: AppS
 			/>
 		);
 	};
-	const shown = CHANGES_SECTION_ORDER.filter(section => changesSectionShown(state, section));
+	const shown = shownChangesSections(state);
 	return { footer: shown.length > 0 ? shown.map(draw) : null, style: { "--sections": shown.length } as CSSProperties };
 }
 
-/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and its sections, Graph to Review, at its foot. */
+/** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and its sections at its foot. */
 function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
 	const state = useAppState();
@@ -684,7 +684,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const list = useListRef(state.dialog);
 	const commit = useCommitFocus(state.commitMessages[worktree.id] ?? "");
 	const notes = state.reviews[worktree.id]?.length ?? 0;
-	const sections = useSectionMenu(notes);
+	const sections = useSectionHeads(notes);
 	const shell = { view: "changes", className: "changes-panel", bodyClassName: "changes-panel-body", titleId, context: worktreeLabel(worktree), closeLabel: CHANGES_CLOSE_LABEL } as const;
 
 	if (!worktree.pathExists) return <SidePanelShell {...shell}>{missingFolder()}</SidePanelShell>;
@@ -699,7 +699,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 		</>
 	);
 	return (
-		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} {...changesFooter(parts, state, refreshed, sections.head)} extra={sections.menu}>
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts, sections.resetOrder)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} {...changesFooter(parts, state, refreshed, sections.head)} extra={sections.extra}>
 			<div className="changes">{changesFiles(parts)}</div>
 		</SidePanelShell>
 	);
