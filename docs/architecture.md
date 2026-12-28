@@ -3492,9 +3492,12 @@ cancels the event it used and is left alone.
   and a panel shown from the saved layout at start takes nothing. The
   store knows nothing of focus. Its Close button only hides it. What it
   shows is `chopsPanelModel` in `chops-panel-format.ts`, pure: the counts
-  of each kind, the rows of the tab that match the filter (`chopMatches`,
-  name or text, ignoring case), what a tab says when it lists nothing, and
-  the footer. Its chops are the selected worktree's repository's, or, with
+  of each kind, the rows of both kinds or of the one chosen that match the
+  search box (`chopMatches`, name or text, ignoring case), whether there is a
+  search box at all (more than `CHOPS_WITHOUT_SEARCH` chops; without one
+  nothing left in it counts), what it says when nothing matches, and the
+  footer. A row is `ChopRow.tsx`; the rows are one tab stop, and
+  `rowAfterArrow` moves between them. Its chops are the selected worktree's repository's, or, with
   none selected, the ones last read, as in the palette. Whether a row can
   run is `chopBlockedReason` in `palette.ts`, the palette's own rule, so the
   two agree: no worktree selected, the folder missing, being removed, or,
@@ -3502,11 +3505,18 @@ cancels the event it used and is left alone.
   `aria-disabled`, not `disabled`, so the keyboard stays on them while a
   session starts, and name the chop's text and the footer with
   `aria-describedby`; a double click chooses once, so a prompt is not sent
-  twice. The text is a tab stop, so a long one that scrolls can be read by
-  keyboard. A click
+  twice. The chop's card (`ChopCard.tsx`, issue 1451) shows the text, a
+  tab stop, so a long one that scrolls can be read by keyboard; its lines
+  are `chopCardLines`, and where a prompt goes is `chopActionNow` and
+  `promptAgentWords` in `chop-target.ts`, which the chop search uses too. It is
+  drawn after its row in the page as a popover, so Tab goes on into it and no
+  panel clips it. Its "Asks before its first run" reads `asking` in the
+  engine's `ChopList`, the names of the repository's chops not approved as
+  they are now, and `chopsChanged` is sent once one is approved, so the list
+  is read again. A click
   calls `runChopIn` in `palette-run.ts`, the palette's own path, which
   selects the worktree and shows the Workspace tab (not for Copy) and calls
-  the store's `runChop`. The tab and the filter are the component's state
+  the store's `runChop`. The kind and the search text are the component's state
   and are not remembered.
   Making, changing, and deleting the person's own chops in the panel use
   the pure rules in `chop-format.ts`: `chopsWithSaved` and `chopsWithout`
@@ -3536,14 +3546,14 @@ cancels the event it used and is left alone.
   Favorites and order: the pure rules are in `src/shared/chop-order.ts`.
   A repository's `ChopArrangement` is two lists of names, `favorites` and
   `rest`, each top to bottom, matched ignoring case, since a merged list
-  has each name once whatever its kind; one order serves both tabs.
+  has each name once whatever its kind; one order serves both kinds.
   `arrangeChops` puts the favorites first, then the rest, then chops
   neither names in listed order. `placeChop` puts one chop in a part,
   before a chop or at the part's end, and keeps names not listed now (a
   damaged file, a deleted chop) after the listed ones while there is room
   (`CHOP_ORDER_LIMIT`). `stepChop` is Alt+Up and Alt+Down: the chop takes
-  the place of the row shown next to it in its part, so the other tab's
-  chops and rows hidden by the filter keep theirs, and a step never stars
+  the place of the row shown next to it in its part, so chops the
+  search box hides keep theirs, and a step never stars
   or unstars. `chopDropPlace` in `chops-panel-format.ts` turns a pointer
   position into a place, with the "Other chops" heading, or the drop zone
   while no favorite shows, as the line between the parts.
@@ -3552,8 +3562,8 @@ cancels the event it used and is left alone.
   order at once as `chopOrderAim` and calls `savePreferences({ chopOrder
   })`, so quick moves build on each other; a failed latest save shows the
   saved order again, and the live region says why. After a move, focus is
-  sent back to the same control of the row (`data-chop-handle`,
-  `data-chop-star`, `data-chop-run`, and the like), since React draws a
+  sent back to the same control of the row (`data-chop-main`,
+  `data-chop-actions`, or `data-chop-run`), since React draws a
   moved row anew. A rename keeps the chop's place and star: the panel's
   form and Settings, Chops each find their renames (`chopRenames`, and
   `chopsSectionRenames` by row key in Settings) and save
@@ -3570,7 +3580,8 @@ cancels the event it used and is left alone.
   jump, and a move made in that time is saved under the new names; a
   failed save lets the renames go. Whether a chop for every repository is
   held back by one for a repository is judged from the list as it will be
-  saved. A press on a handle ends on any release of its pointer in the
+  saved. A press on a row, which becomes a drag
+  once it moves (not a finger's, which scrolls), ends on any release of its pointer in the
   window, on lost capture, or on Escape, which a window listener hears
   while a drag is live. While a drag is near the top or bottom of the
   panel's list, or past it, a frame loop scrolls the list by
@@ -9183,9 +9194,12 @@ they were.
   screen are not laid out (`content-visibility: auto`).
 - **The commit card** (issue 1214), while the `commitDetailsOnHover`
   preference is on (`CommitCard.tsx`). One card per graph. When it opens and
-  closes is in `commitCardTiming` in `src/mainview/commit-card.ts` (350 ms of
+  closes is in `hoverCardTiming` in `src/mainview/hover-card.ts` (350 ms of
   rest, 200 ms to cross to it, held open while the keyboard is in it), and
-  where it goes in `placeCommitCard`, both without React. It has no
+  where it goes in `placeHoverCard`, both without React. The chop's card in
+  the chops panel uses the same two with its own delays, and what their rows
+  and cards do with the pointer and the keyboard is `useHoverCard` in
+  `src/mainview/components/HoverCard.ts`. It has no
   capability of its own: once shown it calls `readCommitFiles` and takes the
   message, so a row passed over reads nothing and a message longer than
   `MAX_MESSAGE_LENGTH` ends in an ellipsis. It is a `popover="manual"` that

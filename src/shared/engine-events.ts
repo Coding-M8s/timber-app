@@ -129,8 +129,9 @@ export const ENGINE_EVENTS = {
 	/**
 	 * The chops file of a repository's main checkout may have changed:
 	 * `.timber` or `.timber/chops.json` there was written, made, or removed.
-	 * Heard from a watch on those two folders only, never by polling. The
-	 * listener gets the primary checkout, to list its chops again.
+	 * Heard from a watch on those two folders only, never by polling. Also
+	 * told once a chop's first run was approved, as the list says which chops
+	 * still ask. The listener gets the primary checkout, to list its chops again.
 	 */
 	chopsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
 	/**

@@ -5,7 +5,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 /**
  * The side panel's rows in a real browser, over the mock engine (issue 757):
  * in Changes (Base and Uncommitted, with and without review notes), Chops
- * (Commands and Prompts), and Bots, at the narrowest and the widest panel,
+ * (with and without its search box), and Bots, at the narrowest and the widest panel,
  * on either side and at a short and a tall window, nothing in a row, the
  * header, the toolbar, the commit box pinned above the files, or the footer
  * lies over its neighbor, the commit box's and the footer's parts never run
@@ -48,7 +48,7 @@ const PROBLEMS = `(() => {
 	const rows = [
 		".side-panel-head", ".side-panel-toolbar", ".side-panel-toolbar > *", ".side-panel-pinned", ".side-panel-pinned > *", ".side-panel-footer", ".side-panel-footer > *",
 		".review-head", ".review-panel", ".review-body", ".review-bar", ".commit-box", ".commit-box > *", ".commit-actions",
-		".change-file", ".chops-panel-row", ".chops-panel-main", ".chop-item-head", ".bots-row", ".bots-row-head", ".bots-slack", ".bots-actions",
+		".change-file", ".chop-row", ".chop-row-actions", ".side-panel-search", ".bots-row", ".bots-row-head", ".bots-slack", ".bots-actions",
 	];
 	for (const row of panel.querySelectorAll(rows.join(", "))) {
 		if (!drawn(row)) continue;
@@ -63,7 +63,7 @@ const PROBLEMS = `(() => {
 		if (!one.contains(other) && !other.contains(one) && over(a, b)) found.push("pinned or footer: " + name(one) + " over " + name(other));
 	}
 	// A name keeps one line: it ends in an ellipsis rather than breaking.
-	for (const element of panel.querySelectorAll(".chop-item-name, .bots-row-name")) {
+	for (const element of panel.querySelectorAll(".chop-row-name, .bots-row-name")) {
 		const box = element.getBoundingClientRect();
 		if (box.height > parseFloat(getComputedStyle(element).lineHeight || "20") * 1.5 + 2) found.push("two lines: " + element.textContent);
 	}
@@ -147,57 +147,41 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		}, 120_000);
 	}
 
-	test("Changes' toolbar is drawn as Chops' is: no Compare with label, Uncommitted and Base filling the row in halves, and the filter on the same edges", async () => {
-		const shapes: Record<string, { text: string; switchWidth: number; halves: number[]; filter: number[]; toolbar: number[] }> = {};
-		for (const view of ["changes", "chops"] as const) {
-			await page.evaluate(`${STORE}.showSidePanel(${JSON.stringify(view)})`);
-			await page.until(`document.querySelector(".chops-panel")?.dataset.view === ${JSON.stringify(view)}`, `${view} showed`);
-			await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-			shapes[view] = await page.evaluate(`(() => {
-				const bar = document.querySelector(".side-panel-toolbar");
-				const box = element => element.getBoundingClientRect();
-				const switcher = bar.querySelector(".mode-switch, .chops-panel-tabs");
-				const options = [...switcher.querySelectorAll(".mode-option, .chops-panel-tab")];
-				const filter = box(bar.querySelector("input:not([type=radio])"));
-				const own = box(bar);
-				return {
-					text: options.map(option => option.innerText.replace(/[0-9\\s]+/g, " ").trim()).join(", ") + (bar.innerText.includes("Compare with") ? ", Compare with" : ""),
-					switchWidth: Math.round(box(switcher).width),
-					halves: options.map(option => Math.round(box(option).width)),
-					filter: [Math.round(filter.left - own.left), Math.round(own.right - filter.right)],
-					toolbar: [Math.round(own.width)],
-				};
-			})()`);
-		}
-		const changes = shapes.changes!;
-		const chops = shapes.chops!;
-		expect(changes.text).toBe("Uncommitted, Base");
-		expect(changes.switchWidth).toBe(chops.switchWidth);
-		expect(changes.halves.length).toBe(2);
-		expect(Math.abs(changes.halves[0]! - changes.halves[1]!)).toBeLessThanOrEqual(1);
-		expect(changes.filter).toEqual(chops.filter);
+	test("Changes' toolbar has no Compare with label, Uncommitted and Base fill its row in halves, and the filter is on the same edges", async () => {
+		await page.evaluate(`${STORE}.showSidePanel("changes")`);
+		await page.until(`document.querySelector(".chops-panel")?.dataset.view === "changes"`, "changes showed");
+		await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+		const bar = await page.evaluate<{ text: string; switcher: number[]; halves: number[]; filter: number[] }>(`(() => {
+			const bar = document.querySelector(".side-panel-toolbar");
+			const box = element => element.getBoundingClientRect();
+			const edges = element => [Math.round(box(element).left - box(bar).left), Math.round(box(bar).right - box(element).right)];
+			const options = [...bar.querySelectorAll(".mode-switch .mode-option")];
+			return {
+				text: options.map(option => option.innerText.replace(/[0-9\\s]+/g, " ").trim()).join(", ") + (bar.innerText.includes("Compare with") ? ", Compare with" : ""),
+				switcher: edges(bar.querySelector(".mode-switch")),
+				halves: options.map(option => Math.round(box(option).width)),
+				filter: edges(bar.querySelector("input:not([type=radio])")),
+			};
+		})()`);
+		expect(bar.text).toBe("Uncommitted, Base");
+		expect(bar.halves.length).toBe(2);
+		expect(Math.abs(bar.halves[0]! - bar.halves[1]!)).toBeLessThanOrEqual(1);
+		expect(bar.switcher).toEqual(bar.filter);
 	}, 60_000);
 
-	test("Chops in Commands and Prompts: grip, star, name, menu, and Run in one grid; a long name ends in an ellipsis", async () => {
-		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: ${JSON.stringify(LONG_CHOP)}, kind: "command", text: "echo one\\necho two\\necho three", description: "", agent: null, repository: null, sound: null }] })`);
+	test("Chops, few and many: icon, name, menu, and Run on one line, the search box with its kinds, and a long name ends in an ellipsis", async () => {
+		const chops = Array.from({ length: 9 }, (_, index) => ({ name: index === 0 ? LONG_CHOP : `Mine ${index}`, kind: "command", text: "echo one\necho two", description: "", agent: null, repository: null, sound: null }));
 		await page.evaluate(`${STORE}.showSidePanel("chops")`);
 		await page.until(`document.querySelector('[data-chop-row="Dev server"]') !== null`, "the chops were listed");
-		for (const tab of ["Commands", "Prompts"]) {
-			const show = async () => {
-				await page.evaluate(`[...document.querySelectorAll('#chops-panel [role="tab"]')].find(button => button.textContent.startsWith(${JSON.stringify(tab)})).click()`);
-				await page.until(`document.querySelector('#chops-panel [role="tab"][aria-selected="true"]').textContent.startsWith(${JSON.stringify(tab)})`, `${tab} showed`);
-			};
-			await expectTidy(`Chops, ${tab}`, show);
-		}
+		const show = async () => void await page.hover('[data-chop-main="Dev server"]');
+		await expectTidy("Chops, few", show);
+		await page.evaluate(`${STORE}.savePreferences({ chops: ${JSON.stringify(chops)} })`);
+		await page.until(`document.querySelectorAll("[data-chop-kind]").length === 2`, "the search box showed with its kinds");
+		await expectTidy("Chops, many", show);
 		await layOut("right", MIN_CHOPS_WIDTH, 780);
-		await page.evaluate(`[...document.querySelectorAll('#chops-panel [role="tab"]')].find(button => button.textContent.startsWith("Commands")).click()`);
-		const row = `document.querySelector(${JSON.stringify(`[data-chop-row="${LONG_CHOP}"]`)})`;
-		await page.until(`${row} !== null`, "the long chop was listed");
-		const name = `${row}.querySelector(".chop-item-name")`;
-		expect(await page.evaluate<boolean>(`${name}.scrollWidth > ${name}.clientWidth && getComputedStyle(${name}).textOverflow === "ellipsis"`)).toBe(true);
-		expect(await page.evaluate<string | null>(`${name}.getAttribute("title")`)).toBe(LONG_CHOP);
-		// The text sits under the name, not at the row's edge.
-		expect(await page.evaluate<boolean>(`Math.abs(${row}.querySelector(".chops-panel-text").getBoundingClientRect().left - ${name}.getBoundingClientRect().left) < 1`)).toBe(true);
+		await page.hover(`[data-chop-main="${LONG_CHOP}"]`);
+		const name = `document.querySelector(${JSON.stringify(`[data-chop-row="${LONG_CHOP}"] .chop-row-name`)})`;
+		await page.until(`${name}.scrollWidth > ${name}.clientWidth && getComputedStyle(${name}).textOverflow === "ellipsis"`, "the long name ended in an ellipsis");
 	}, 120_000);
 
 	test("Bots: name, state pill, and switch on one line, Log and the menu on the actions line, Connect Slack at the end of its line", async () => {

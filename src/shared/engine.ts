@@ -1853,7 +1853,8 @@ export interface Engine extends EngineEventSubscriptions {
 	 * worktrees: the person's saved chops merged with `.timber/chops.json` in
 	 * the repository's main checkout (its primary checkout), as `mergeChops`
 	 * in ./chops.ts merges them, with the file's chops that a personal one
-	 * overrides, and how the file stood. A branch's change to the file shows
+	 * overrides, which of the file's chops still ask before their first run,
+	 * and how the file stood. A branch's change to the file shows
 	 * once it reaches the main checkout. The file is read anew on every call,
 	 * never cached. Nothing is written, and a missing `.timber` folder is not
 	 * created. Read-only and safe to call again.

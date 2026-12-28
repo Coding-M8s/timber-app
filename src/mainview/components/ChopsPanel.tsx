@@ -1,31 +1,36 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { type ChopArrangement, type ChopArrangements, type ChopPlace, arrangeChops, describeChopAtEnd, describeChopPlace, placeChop, stepChop, toggleChopFavorite, withChopArrangement } from "../../shared/chop-order";
 import { withFileChopSound } from "../../shared/chop-sounds";
-import { type ChopKind, type ChopList, type ListedChop, type PersonalChop, listedChops, sameChopName } from "../../shared/chops";
+import { CHOP_KINDS, type ChopKind, type ChopList, type ListedChop, type PersonalChop, listedChops, sameChopName } from "../../shared/chops";
 import type { SoundChoice } from "../../shared/sound-setting";
 import {
 	blankChopForm, chopEditBlockedReason, chopFormNotes, chopTargetOf, chopsWithSaved, chopsWithout, describeChopDelete, panelChopScopeOptions,
 } from "../chop-format";
 import {
-	type ChopDrag, type Editing, type FormEditing, type PanelRepository, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, sameDrag,
+	type ChopDrag, type Editing, type FormEditing, type PanelRepository, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, plainRowKey, pressDrags, sameDrag,
 	savedChopOrder, soundSaveSaid,
 } from "../chops-panel-steps";
 import {
-	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_FILTER_LABEL, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_TABS,
-	MOVE_CHOP_HINT, type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopDropPlace, chopsDragScroll, listedChopArrangement, pendingChopRenames, chopMatches, chopRowMenuItems, chopRowMenuLabel, chopTextIsLong, chopsNewBlockedReason, chopsPanelModel, chopsTabAfterKey, chopsTabLabel,
-	favoriteChopHint, favoriteChopLabel, moveChopLabel, takesChopsPanelKey,
+	CHOPS_CLOSE_LABEL, CHOPS_FAVORITES_DROP, CHOPS_FAVORITES_HEADING, CHOPS_NEW_LABEL, CHOPS_PANEL_ID, CHOPS_REST_HEADING, CHOPS_SEARCH_LABEL, CHOPS_WITH_NEW_ROW,
+	type ChopOpenMode, type ChopRowMenuId, type ChopsPanelModel, type ChopsPanelRow, chopCardLines, chopDropPlace, chopListed, chopRowMenuItems, chopRowMenuLabel, chopsDragScroll, chopsNewBlockedReason, chopsPanelModel,
+	listedChopArrangement, onlyKindLabel, pendingChopRenames, rowAfterArrow, searchPlaceholder, takesChopsPanelKey,
 } from "../chops-panel-format";
-import { MOVE_REPOSITORY_SHORTCUTS, dragsNow, moveStep } from "../repository-drag";
+import { CHOP_CARD_DELAYS } from "../hover-card";
+import { dragsNow, moveStep } from "../repository-drag";
 import { shownChopOrder } from "../store/state";
 import { describeSoundOutcome } from "../notifications-format";
 import { runChopIn } from "../palette-run";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { WORKTREE_MENU_SHORTCUTS, opensWorktreeMenu } from "../worktree-menu-format";
+import { opensWorktreeMenu } from "../worktree-menu-format";
+import { ChopCard } from "./ChopCard";
 import { ChopFormView, DeleteChopView, FileChopView } from "./ChopEditor";
+import { ChopKindIcon, PlusIcon } from "./ChopIcons";
+import { ChopRow } from "./ChopRow";
+import { useHoverCard } from "./HoverCard";
 import { estimateTerminalSize } from "../terminal-look";
 import { WorktreeMenu } from "./WorktreeMenu";
-import { PanelEmpty, PanelError, PanelLoading } from "./SidePanelStates";
+import { PanelEmpty, PanelError, PanelFilter, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, toggleSidePanel, useSidePanelFocus } from "./SidePanel";
 import { isMac } from "../platform";
 
@@ -79,16 +84,20 @@ function subscribePanelEdit(listener: () => void): () => void {
 }
 
 /** The controls of a row the keyboard can be sent back to after a move, by their `data-chop-*` attribute. */
-type RowControl = "handle" | "star" | "actions" | "run" | "text";
-const ROW_CONTROLS: readonly RowControl[] = ["handle", "star", "actions", "run", "text"];
+type RowControl = "main" | "actions" | "run";
+/** A row's own buttons. Anywhere else on it is the row itself, "main". */
+const ROW_BUTTONS: readonly RowControl[] = ["actions", "run"];
+/** The rows that take the keyboard. */
+const ROWS = "[data-chop-main]";
 
 /** Where the keyboard goes once the panel is drawn again. */
 type FocusAim = "form" | "cancel" | "close" | "new" | { back: string | null } | { run: string; list: ChopList | null } | { control: RowControl; name: string };
 
-/** Which control of a row an element is, or the handle when it is none of them. */
+/** Which control of a row an element is, or the row when it is none of its buttons. */
 function rowControlOf(element: EventTarget | null): RowControl {
-	if (!(element instanceof HTMLElement)) return "handle";
-	return ROW_CONTROLS.find(control => element.closest(`[data-chop-${control}]`) !== null) ?? "handle";
+	// Not only an `HTMLElement`: a click on a button's icon is on its SVG.
+	if (!(element instanceof Element)) return "main";
+	return ROW_BUTTONS.find(control => element.closest(`[data-chop-${control}]`) !== null) ?? "main";
 }
 
 /** Whether a listed row is the chop being changed, shown, or deleted. */
@@ -110,13 +119,15 @@ interface ChopMenu {
 function useDragRefs() {
 	const [drag, setDrag] = useState<ChopDrag | null>(null);
 	const press = useRef<{ name: string; pointerId: number; startY: number; dragging: boolean } | null>(null);
+	/** Whether the last press became a drag, so the click that ends it opens no card. */
+	const dragged = useRef(false);
 	/** Where the pointer of a drag is, and the frame that scrolls the list for it, if one waits. */
 	const pointerY = useRef(0);
 	const scrollFrame = useRef<number | null>(null);
 	const showDropRef = useRef<((name: string, y: number) => void) | null>(null);
 	const restHeadingRef = useRef<HTMLHeadingElement>(null);
 	const dropZoneRef = useRef<HTMLParagraphElement>(null);
-	return { drag, setDrag, press, pointerY, scrollFrame, showDropRef, restHeadingRef, dropZoneRef };
+	return { drag, setDrag, press, dragged, pointerY, scrollFrame, showDropRef, restHeadingRef, dropZoneRef };
 }
 
 /** Where the keyboard goes next, and the controls it can go to. */
@@ -129,6 +140,17 @@ function useFocusRefs() {
 	return { focusNext, nameRef, cancelRef, closeRef, newRef };
 }
 
+/** What the search box holds, the row the keyboard was on, and the list's card, which goes when what is listed changes. */
+function useListState(repository: string) {
+	/** The kind chosen in the search box, or null for both. */
+	const [kind, setKind] = useState<ChopKind | null>(null);
+	const [query, setQuery] = useState("");
+	/** The row the keyboard was on last: the list's one tab stop. */
+	const [current, setCurrent] = useState<string | null>(null);
+	const { parts, scrolled } = useHoverCard({ key: `${repository}\n${kind ?? ""}\n${query}`, rows: ROWS, delays: CHOP_CARD_DELAYS });
+	return { kind, setKind, query, setQuery, current, setCurrent, card: parts!, scrolled };
+}
+
 /**
  * The panel's state and refs, in the order React keeps them. Called once at
  * the top of `ChopsPanel`, so each render asks for them in the same order.
@@ -138,8 +160,7 @@ function usePanelHooks() {
 	const state = useAppState();
 	const titleId = useId();
 	const baseId = useId();
-	const [tab, setTab] = useState<ChopKind>("command");
-	const [query, setQuery] = useState("");
+	const list = useListState(state.selection?.repository ?? "");
 	const { editing, saving, failure, tried, soundProblem, customSoundPath, soundSaving } = useSyncExternalStore(subscribePanelEdit, readPanelEdit, readPanelEdit);
 	const [menu, setMenu] = useState<ChopMenu | null>(null);
 	/** What the live region last said about a move or a star, and whether to end it with a no-break space, so the same words said again change the text and are heard again. */
@@ -151,7 +172,7 @@ function usePanelHooks() {
 	// Shown by the button or the shortcut before React drew it: take the keyboard now.
 	useSidePanelFocus("chops");
 	return {
-		store, state, titleId, baseId, tab, setTab, query, setQuery,
+		store, state, titleId, baseId, ...list,
 		editing, saving, failure, tried, soundProblem, customSoundPath, soundSaving,
 		menu, setMenu, said, setSaidState, arrangeTicket, ...dragRefs, ...focusRefs,
 	};
@@ -160,8 +181,8 @@ function usePanelHooks() {
 type PanelHooks = ReturnType<typeof usePanelHooks>;
 
 /** What the panel lists, for which repository, and why it cannot change or make a chop now. */
-function listingOf({ state, tab, query }: Pick<PanelHooks, "state" | "tab" | "query">) {
-	const model = chopsPanelModel(state, tab, query);
+function listingOf({ state, kind, query }: Pick<PanelHooks, "state" | "kind" | "query">) {
+	const model = chopsPanelModel(state, kind, query);
 	const repositoryName = state.repositories.find(repository => repository.path === model.repository)?.name ?? "the repository";
 	const listedRepository: PanelRepository | null = model.repository === null ? null : { path: model.repository, name: repositoryName };
 	const editBlocked = chopEditBlockedReason(state.preferencesProblem);
@@ -197,11 +218,18 @@ function panelOf(hooks: PanelHooks) {
 	const listing = listingOf(hooks);
 	const { model } = listing;
 	const { menu } = hooks;
+	const edited = editedParts(hooks.editing, hooks.state.preferences.chops, model);
+	const names = model.rows.filter((_, index) => index !== edited.editedIndex).map(row => row.chop.name);
 	return {
 		...hooks,
 		...listing,
-		...editedParts(hooks.editing, hooks.state.preferences.chops, model),
+		...edited,
+		/** The rows that show, without the one the editor takes the place of. */
+		names,
+		tabStop: names.find(name => name === hooks.current) ?? names[0] ?? null,
 		...rowParts(model.rows, hooks.drag),
+		/** What a new chop's form starts as. */
+		newKind: model.kind ?? "command",
 		menuRow: menu === null ? null : model.rows.find(row => row.chop.name === menu.name) ?? null,
 	};
 }
@@ -214,14 +242,6 @@ function setEditing(next: Editing | null): void {
 
 function setSaid({ setSaidState }: Pick<Panel, "setSaidState">, text: string): void {
 	setSaidState(last => ({ text, odd: !last.odd }));
-}
-
-function tabId(p: Panel, kind: ChopKind): string {
-	return `${p.baseId}-tab-${kind}`;
-}
-
-function listId(p: Panel): string {
-	return `${p.baseId}-list`;
 }
 
 function footerId(p: Panel): string {
@@ -298,29 +318,23 @@ function focusAim(p: Panel): void {
 	// A saved chop's row shows once the chops are read again.
 	if (target === null) return;
 	p.focusNext.current = null;
-	target.focus();
-}
-
-function onTabKey(p: Panel, event: ReactKeyboardEvent<HTMLDivElement>): void {
-	const next = chopsTabAfterKey(p.tab, event.key);
-	if (next === null) return;
-	event.preventDefault();
-	p.setTab(next);
-	document.getElementById(tabId(p, next))?.focus();
+	p.card.focusQuietly(target);
 }
 
 function choose(p: Panel, row: ChopsPanelRow, clicks: number): void {
 	// Not `disabled`, so the button keeps the keyboard while a session starts, and says why with its tooltip and the footer.
 	// A double click chooses once: a prompt to a running agent waits for nothing, so a second click would send it again.
-	const repository = chopRunRepository(p.model, clicks);
+	const repository = chopRunRepository(row, p.model.repository, clicks);
 	const selection = p.state.selection;
 	if (repository === null || selection === null) return;
+	p.card.close();
 	// Copying shows nothing new, so the view the person is on stays. The panel stays open, so the keyboard stays on the Run that was clicked.
 	runChopIn(p.store, repository, selection.worktree, row.chop.name, () => estimateTerminalSize(document.getElementById("workspace-panel")), { showSession: row.action !== "copy", keepKeyboard: true });
 }
 
 function start(p: Panel, next: Editing, aim: FocusAim): void {
 	p.focusNext.current = aim;
+	p.card.close();
 	// Back to the form a delete was asked from: the file it chose is still its own.
 	changePanelEdit({ editing: next, tried: false, failure: null, soundProblem: null, ...openedChange(p.editing, next, panelEdit.opened) });
 }
@@ -339,13 +353,20 @@ function busyElsewhere(p: Panel): boolean {
 function openNew(p: Panel): void {
 	const { listedRepository } = p;
 	if (p.newBlocked !== null || listedRepository === null || busyElsewhere(p)) return;
-	start(p, { mode: "new", repository: listedRepository, form: blankChopForm(p.tab, listedRepository.path) }, "form");
+	start(p, { mode: "new", repository: listedRepository, form: blankChopForm(p.newKind, listedRepository.path) }, "form");
 }
 
-/** A row's menu entry: Copy prompt puts the text on the clipboard and says so; the others open the chop in the panel. */
+/** Put a chop's text on the clipboard, whatever its own button does, and say so. */
+async function copyChop(p: Panel, chop: ListedChop): Promise<void> {
+	const copied = await p.store.copyText(chop.text);
+	p.store.showToast(copied ? `Copied ${chop.name}.` : `${chop.name} could not be put on the clipboard.`, !copied);
+}
+
+/** A row's menu entry: its star and Copy act at once; the others open the chop in the panel. */
 function chooseFromMenu(p: Panel, chop: ListedChop, id: ChopRowMenuId): void {
-	if (id !== "copy") return openChop(p, chop, id);
-	void p.store.copyText(chop.text).then(() => setSaid(p, `Copied ${chop.name}.`));
+	if (id === "copy") void copyChop(p, chop);
+	else if (id === "favorite") toggleFavorite(p, chop.name, "actions");
+	else openChop(p, chop, id);
 }
 
 function openChop(p: Panel, chop: ListedChop, mode: ChopOpenMode): void {
@@ -398,11 +419,11 @@ function waitsOrBlocked(p: Panel): boolean {
 	return panelEdit.saving || p.editBlocked !== null;
 }
 
-/** Once a form's chop is saved: its tab shows, the filter shows it, and the keyboard goes to its row. */
+/** Once a form's chop is saved: the search box lets it show, and the keyboard goes to its row. */
 function closeSavedForm(p: Panel, chop: PersonalChop, listAtSave: ChopList | null): void {
 	changePanelEdit({ tried: false });
-	p.setTab(chop.kind);
-	if (!chopMatches(chop, p.query)) p.setQuery("");
+	if (p.kind !== chop.kind) p.setKind(null);
+	if (!chopListed(chop, { kind: null, query: p.query })) p.setQuery("");
 	p.focusNext.current = { run: chop.name, list: listAtSave };
 	setEditing(null);
 }
@@ -466,8 +487,9 @@ function arrange(p: Panel, name: string, change: (chops: readonly ListedChop[], 
 	const renames = pendingChopRenames(store.getState(), model.list);
 	const listedNext = change(chops, listedChopArrangement(store.getState(), repository, model.list));
 	const next = arrangementToSave(listedNext, repository, renames);
-	const shown = arrangeChops(chops, listedNext).filter(({ chop }) => chop.kind === p.tab && chopMatches(chop, p.query));
+	const shown = arrangeChops(chops, listedNext).filter(({ chop }) => chopListed(chop, p.model));
 	p.focusNext.current = { control, name };
+	p.card.close();
 	setSaid(p, describeChopPlace(shown, name));
 	const ticket = ++p.arrangeTicket.current;
 	void store.saveChopOrder(withChopArrangement(order, repository, next)).then(result => {
@@ -479,19 +501,19 @@ function place(p: Panel, name: string, at: ChopPlace, control: RowControl): void
 	arrange(p, name, (chops, arrangement) => placeChop(chops, arrangement, name, at), control);
 }
 
-function toggleFavorite(p: Panel, name: string): void {
-	arrange(p, name, (chops, arrangement) => toggleChopFavorite(chops, arrangement, name), "star");
+function toggleFavorite(p: Panel, name: string, control: RowControl): void {
+	arrange(p, name, (chops, arrangement) => toggleChopFavorite(chops, arrangement, name), control);
 }
 
 function onRowStep(p: Panel, row: ChopsPanelRow, step: -1 | 1, from: EventTarget | null): void {
 	// From the store, as `arrange` reads it: a second key can come before the panel is drawn again.
-	const now = chopsPanelModel(p.store.getState(), p.tab, p.query);
+	const now = chopsPanelModel(p.store.getState(), p.kind, p.query);
 	const at = stepChop(now.arranged, now.rows, row.chop.name, step);
 	if (at === null) setSaid(p, describeChopAtEnd(row.chop.name, row.favorite, step));
 	else place(p, row.chop.name, at, rowControlOf(from));
 }
 
-// Dragging a row by its handle: a line shows where it will land, and a drop above the rest's heading pins it.
+// Dragging a row: a line shows where it will land, and a drop above the rest's heading pins it.
 function dropPlaceAt(p: Panel, name: string, y: number): ChopPlace {
 	const slots = p.model.rows.filter(row => row.chop.name !== name).flatMap(row => {
 		const box = panelElement()?.querySelector<HTMLElement>(`[data-chop-row="${CSS.escape(row.chop.name)}"]`)?.getBoundingClientRect();
@@ -503,13 +525,14 @@ function dropPlaceAt(p: Panel, name: string, y: number): ChopPlace {
 	return chopDropPlace(slots, line, y);
 }
 
-function onHandlePointerDown(p: Panel, name: string, event: PointerEvent<HTMLButtonElement>): void {
-	if (event.button !== 0 || p.editBlocked !== null || panelEdit.saving) return;
+function onRowPointerDown(p: Panel, name: string, event: PointerEvent<HTMLDivElement>): void {
+	p.dragged.current = false;
+	if (!pressDrags(event, rowControlOf(event.target) !== "main", waitsOrBlocked(p))) return;
 	p.press.current = { name, pointerId: event.pointerId, startY: event.clientY, dragging: false };
 }
 
-/** The press of a handle the pointer of `event` made, or null. */
-function pressOf(p: Pick<Panel, "press">, event: PointerEvent<HTMLButtonElement>) {
+/** The press of a row the pointer of `event` made, or null. */
+function pressOf(p: Pick<Panel, "press">, event: PointerEvent<HTMLDivElement>) {
 	const current = p.press.current;
 	return current && current.pointerId === event.pointerId ? current : null;
 }
@@ -519,15 +542,22 @@ function scrollAtNextFrame(p: Panel): void {
 	if (p.scrollFrame.current === null) p.scrollFrame.current = requestAnimationFrame(() => scrollWhileDragging(p));
 }
 
-function onHandlePointerMove(p: Panel, event: PointerEvent<HTMLButtonElement>): void {
+/** The press became a drag: its row's card goes, and the click that ends it opens none. */
+function noteDragged(p: Panel): void {
+	if (!p.dragged.current) p.card.close();
+	p.dragged.current = true;
+}
+
+function onRowPointerMove(p: Panel, event: PointerEvent<HTMLDivElement>): void {
 	const current = pressOf(p, event);
 	if (current === null) return;
-	// Let go somewhere the handle did not hear, such as beside it before the drag began: the press is over.
+	// Let go somewhere the row did not hear, such as beside it before the drag began: the press is over.
 	if (event.buttons === 0) {
-		onHandlePointerCancel(p);
+		onRowPointerCancel(p);
 		return;
 	}
 	if (!dragsNow(current, event)) return;
+	noteDragged(p);
 	p.pointerY.current = event.clientY;
 	showDropAt(p, current.name, event.clientY);
 	scrollAtNextFrame(p);
@@ -539,15 +569,15 @@ function showDropAt(p: Panel, name: string, y: number): void {
 	p.setDrag(last => (sameDrag(last, next) ? last : next));
 }
 
-function onHandlePointerUp(p: Panel, event: PointerEvent<HTMLButtonElement>): void {
+function onRowPointerUp(p: Panel, event: PointerEvent<HTMLDivElement>): void {
 	const current = p.press.current;
 	if (!current || current.pointerId !== event.pointerId) return;
 	p.press.current = null;
 	p.setDrag(null);
-	if (current.dragging) place(p, current.name, dropPlaceAt(p, current.name, event.clientY), "handle");
+	if (current.dragging) place(p, current.name, dropPlaceAt(p, current.name, event.clientY), "main");
 }
 
-function onHandlePointerCancel(p: Pick<Panel, "press" | "setDrag">): void {
+function onRowPointerCancel(p: Pick<Panel, "press" | "setDrag">): void {
 	p.press.current = null;
 	p.setDrag(null);
 }
@@ -567,7 +597,7 @@ function scrollWhileDragging(p: DragScroll): void {
 	if (scrollForPointer(body, p.pointerY.current)) followScroll(p, current.name);
 }
 
-/** The press of a handle while it drags a chop, or null. */
+/** The press of a row while it drags its chop, or null. */
 function draggingPress({ press }: Pick<Panel, "press">) {
 	return press.current?.dragging ? press.current : null;
 }
@@ -593,17 +623,17 @@ function followScroll(p: DragScroll, name: string): void {
 	p.scrollFrame.current = requestAnimationFrame(() => scrollWhileDragging(p));
 }
 
-// While a handle is pressed: a release the handle did not hear ends the press, and Escape puts a drag away, wherever the keyboard is.
+// While a row is pressed: a release the row did not hear ends the press, and Escape puts a drag away, wherever the keyboard is.
 function useDragRelease(p: Pick<Panel, "press" | "setDrag" | "scrollFrame">): void {
 	useEffect(() => {
 		const onUp = (event: globalThis.PointerEvent) => {
-			if (p.press.current?.pointerId === event.pointerId) onHandlePointerCancel(p);
+			if (p.press.current?.pointerId === event.pointerId) onRowPointerCancel(p);
 		};
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== "Escape" || !p.press.current?.dragging) return;
 			event.preventDefault();
 			event.stopPropagation();
-			onHandlePointerCancel(p);
+			onRowPointerCancel(p);
 		};
 		window.addEventListener("pointerup", onUp);
 		window.addEventListener("pointercancel", onUp);
@@ -768,6 +798,7 @@ function editor(p: Panel): ReactNode {
 }
 
 function openMenuAt(p: Panel, row: ChopsPanelRow, at: { left: number; top: number }, byKey: boolean): void {
+	p.card.close();
 	p.setMenu({ name: row.chop.name, at, byKey });
 }
 
@@ -789,140 +820,108 @@ export function rowClass({ drag, favoriteRows, otherRows }: Pick<Panel, "drag" |
 	return names.join(" ");
 }
 
-function rowHandle(p: Panel, row: ChopsPanelRow) {
-	return (
-		<button
-			type="button"
-			className="icon-button chops-panel-handle"
-			data-chop-handle={row.chop.name}
-			aria-label={moveChopLabel(row.chop.name)}
-			aria-keyshortcuts={MOVE_REPOSITORY_SHORTCUTS}
-			aria-disabled={p.editBlocked !== null}
-			title={p.editBlocked ?? MOVE_CHOP_HINT}
-			onPointerDown={event => onHandlePointerDown(p, row.chop.name, event)}
-			onPointerMove={event => onHandlePointerMove(p, event)}
-			onPointerUp={event => onHandlePointerUp(p, event)}
-			onPointerCancel={() => onHandlePointerCancel(p)}
-			onLostPointerCapture={() => onHandlePointerCancel(p)}
-		>
-			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-				<circle cx="6" cy="4" r="1.1" />
-				<circle cx="10" cy="4" r="1.1" />
-				<circle cx="6" cy="8" r="1.1" />
-				<circle cx="10" cy="8" r="1.1" />
-				<circle cx="6" cy="12" r="1.1" />
-				<circle cx="10" cy="12" r="1.1" />
-			</svg>
-		</button>
-	);
+/** Whether an event of a row's list item came from its card, which is inside it in the page but not over the row. */
+function fromCard(target: EventTarget): boolean {
+	return target instanceof Element && target.closest("[data-hover-card]") !== null;
 }
 
-function rowStar(p: Panel, row: ChopsPanelRow) {
-	return (
-		<button
-			type="button"
-			className={row.favorite ? "icon-button chops-panel-star favorite" : "icon-button chops-panel-star"}
-			data-chop-star={row.chop.name}
-			aria-label={favoriteChopLabel(row.chop.name)}
-			aria-pressed={row.favorite}
-			aria-disabled={p.editBlocked !== null}
-			title={p.editBlocked ?? favoriteChopHint(row.favorite)}
-			onClick={() => toggleFavorite(p, row.chop.name)}
-		>
-			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill={row.favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
-				<path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />
-			</svg>
-		</button>
-	);
+/** Show a row's card, or put it away when it shows, as Space does. */
+function toggleCard(p: Panel, name: string): void {
+	if (p.card.shown === name) p.card.close();
+	else p.card.open(name, "keys");
 }
 
-function rowHead(p: Panel, row: ChopsPanelRow) {
-	return (
-		<p className="chop-item-head" title={row.chop.source === "repository-file" ? "Double-click to view" : "Double-click to edit"} onDoubleClick={() => openChop(p, row.chop, "edit")}>
-			<span className="chop-item-name" title={row.chop.name}>{row.chop.name}</span>{" "}
-			<span className="chop-item-meta" title={row.sourceTitle}>{row.source}</span>
-			{row.sound !== null && <span className="chop-item-meta chop-item-sound" title={row.soundTitle ?? undefined}>{row.sound}</span>}
-		</p>
-	);
+/** Move the keyboard from a row to another by an arrow key, Home, or End. Answers whether it did. */
+function moveToRow(p: Panel, name: string, key: string): boolean {
+	const next = rowAfterArrow(key, p.names.indexOf(name), p.names.length);
+	if (next === null) return false;
+	controlsWith(ROWS)[next]?.focus();
+	return true;
 }
 
-function rowActions(p: Panel, row: ChopsPanelRow, index: number) {
-	const menuOpen = p.menu?.name === row.chop.name;
-	return (
-		<button
-			type="button"
-			id={actionsId(p, index)}
-			data-chop-actions={row.chop.name}
-			className="icon-button chops-panel-actions"
-			aria-label={chopRowMenuLabel(row.chop.name)}
-			aria-haspopup="menu"
-			aria-expanded={menuOpen}
-			aria-keyshortcuts={WORKTREE_MENU_SHORTCUTS}
-			// No tooltip while its menu is open: it would cover the menu.
-			title={menuOpen ? undefined : chopRowMenuLabel(row.chop.name)}
-			onClick={event => {
-				const box = event.currentTarget.getBoundingClientRect();
-				openMenuAt(p, row, { left: box.left, top: box.bottom }, false);
+/** The keys of a row itself: the arrows move between rows, Space shows its card, and Enter runs it. Its buttons keep their own. */
+function onRowKey(p: Panel, row: ChopsPanelRow, event: ReactKeyboardEvent<HTMLDivElement>): void {
+	if (event.target !== event.currentTarget) return;
+	const act = { card: () => toggleCard(p, row.chop.name), run: () => choose(p, row, 1), move: () => moveToRow(p, row.chop.name, event.key), nothing: () => false }[plainRowKey(event)];
+	if (act() !== false) event.preventDefault();
+}
+
+/** Everything the panel listens for on a row: its card, its drag, its keys, and a double click to edit. */
+function rowEvents(p: Panel, row: ChopsPanelRow): HTMLAttributes<HTMLDivElement> {
+	const { name } = row.chop;
+	const hover = p.card.row(name);
+	return {
+		onFocus: event => {
+			p.setCurrent(name);
+			hover.onFocus(event);
+		},
+		onBlur: hover.onBlur,
+		onPointerDown: event => onRowPointerDown(p, name, event),
+		onPointerMove: event => {
+			// No card comes while a row is pressed, as the press may become a drag, or beside an open menu.
+			if (p.press.current !== null) onRowPointerMove(p, event);
+			else if (p.menu === null) hover.onPointerMove(event);
+		},
+		onPointerLeave: hover.onPointerLeave,
+		onPointerUp: event => onRowPointerUp(p, event),
+		onPointerCancel: () => onRowPointerCancel(p),
+		onLostPointerCapture: () => onRowPointerCancel(p),
+		onKeyDown: event => onRowKey(p, row, event),
+		onClick: event => {
+			if (!p.dragged.current && rowControlOf(event.target) === "main") p.card.open(name, "pointer");
+		},
+		onDoubleClick: event => {
+			if (rowControlOf(event.target) === "main") openChop(p, row.chop, "edit");
+		},
+	};
+}
+
+/** Do what a button of a row's card says, with the keyboard on the row, which stays when the card goes. */
+function fromItsRow(p: Panel, name: string, act: () => void): void {
+	const row = controlTarget({ control: "main", name });
+	if (row !== null) p.card.focusQuietly(row);
+	act();
+}
+
+function rowCard(p: Panel, row: ChopsPanelRow) {
+	const { chop } = row;
+	return p.card.shown === chop.name && (
+		<ChopCard
+			row={row}
+			lines={chopCardLines(p.state, row, p.model.list, p.repositoryName)}
+			editBlocked={p.editBlocked}
+			parts={p.card}
+			actions={{
+				onFavorite: () => toggleFavorite(p, chop.name, "main"),
+				onCopy: () => void copyChop(p, chop),
+				onOpen: () => fromItsRow(p, chop.name, () => openChop(p, chop, "edit")),
+				onRun: clicks => row.blocked === null && fromItsRow(p, chop.name, () => choose(p, row, clicks)),
 			}}
-		>
-			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-				<circle cx="3.5" cy="8" r="1.25" />
-				<circle cx="8" cy="8" r="1.25" />
-				<circle cx="12.5" cy="8" r="1.25" />
-			</svg>
-		</button>
+		/>
 	);
 }
 
-function rowRun(p: Panel, row: ChopsPanelRow, index: number) {
-	return (
-		<button
-			type="button"
-			className="button quiet chops-panel-run"
-			data-chop-run={row.chop.name}
-			aria-label={row.label}
-			aria-disabled={p.model.blocked !== null}
-			aria-describedby={`${textId(p, index)} ${footerId(p)}`}
-			title={p.model.blocked ?? row.label}
-			onClick={event => choose(p, row, event.detail)}
-		>
-			{row.word}
-		</button>
-	);
-}
-
-/** A chop's text in two lines, with "Show all" when it is longer (issue 757). */
-function ChopText({ id, name, text }: { id: string; name: string; text: string }) {
-	const [whole, setWhole] = useState(false);
-	const long = chopTextIsLong(text);
-	return (
-		<>
-			{/* Focusable, so a long text that scrolls can be read by keyboard before it runs. */}
-			<pre id={id} className={long && !whole ? "chops-panel-text clamped" : "chops-panel-text"} data-chop-text={name} tabIndex={0}>{text}</pre>
-			{long && (
-				<button type="button" className="text-button chops-panel-show-all" aria-expanded={whole} aria-controls={id} onClick={() => setWhole(value => !value)}>
-					{whole ? "Show less" : "Show all"}
-				</button>
-			)}
-		</>
-	);
-}
-
-/** A row as listed, when it is not the chop open in the panel. */
+/** A row as listed, when it is not the chop open in the panel, with its card after it while it shows. */
 function rowView(p: Panel, row: ChopsPanelRow, index: number) {
+	const { name } = row.chop;
 	return (
 		<>
-			{/* One grid, as the approved mock (issue 757): grip, star, the name with its text under it, ⋯, and Run. */}
-			<div className="chops-panel-row">
-				{rowHandle(p, row)}
-				{rowStar(p, row)}
-				<div className="chops-panel-main">
-					{rowHead(p, row)}
-					<ChopText id={textId(p, index)} name={row.chop.name} text={row.chop.text} />
-				</div>
-				{rowActions(p, row, index)}
-				{rowRun(p, row, index)}
-			</div>
+			<ChopRow
+				row={row}
+				ids={{ text: textId(p, index), actions: actionsId(p, index), footer: footerId(p) }}
+				open={p.card.shown === name}
+				menuOpen={p.menu?.name === name}
+				current={p.tabStop === name}
+				// With no search box, the panel's shortcut gives the keyboard to the first chop.
+				focusTarget={!p.model.searches && p.names[0] === name}
+				on={rowEvents(p, row)}
+				onMenu={event => {
+					const box = event.currentTarget.getBoundingClientRect();
+					openMenuAt(p, row, { left: box.left, top: box.bottom }, false);
+				}}
+				onRun={clicks => choose(p, row, clicks)}
+			/>
+			{rowCard(p, row)}
 		</>
 	);
 }
@@ -955,12 +954,14 @@ function renderRow(p: Panel, row: ChopsPanelRow) {
 			data-chop-row={row.chop.name}
 			className={rowClass(p, row)}
 			onContextMenu={event => {
+				if (fromCard(event.target)) return;
 				const action = rowContextMenuAction(index === editedIndex, menu, row.chop.name);
 				if (action === "none") return;
 				event.preventDefault();
 				if (action === "open") openMenuAt(p, row, { left: event.clientX, top: event.clientY }, false);
 			}}
 			onKeyDown={event => {
+				if (fromCard(event.target)) return;
 				const action = rowKeyAction(index === editedIndex, moveStep(event), opensWorktreeMenu(event));
 				if (action.kind === "none") return;
 				event.preventDefault();
@@ -987,46 +988,29 @@ function newChopButton(p: Panel) {
 			title={p.newBlocked ?? CHOPS_NEW_LABEL}
 			onClick={() => openNew(p)}
 		>
-			<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-				<path d="M8 3v10M3 8h10" />
-			</svg>
+			<PlusIcon />
 		</button>
 	);
 }
 
+/** The search box, with a button for each kind in it, which shows only that kind until it is pressed again. */
 function panelTools(p: Panel) {
-	const { tab } = p;
+	const { model } = p;
 	return (
-		<div className="chops-panel-tools">
-			<div className="chops-panel-tabs" role="tablist" aria-label={`Chops of ${p.repositoryName}`} onKeyDown={event => onTabKey(p, event)}>
-				{CHOPS_TABS.map(kind => (
-					<button
-						key={kind}
-						type="button"
-						role="tab"
-						id={tabId(p, kind)}
-						className={kind === tab ? "chops-panel-tab selected" : "chops-panel-tab"}
-						aria-selected={kind === tab}
-						aria-controls={listId(p)}
-						// Only the tab that shows is a tab stop. The arrows reach the other.
-						tabIndex={kind === tab ? 0 : -1}
-						onClick={() => p.setTab(kind)}
-					>
-						{chopsTabLabel(kind)} <span className="chops-panel-count">{p.model.counts[kind]}</span>
-					</button>
-				))}
-			</div>
-			<input
-				type="search"
-				className="filter chops-panel-filter"
-				placeholder={CHOPS_FILTER_LABEL}
-				aria-label={CHOPS_FILTER_LABEL}
-				aria-controls={listId(p)}
-				data-side-panel-focus=""
-				value={p.query}
-				onChange={event => p.setQuery(event.target.value)}
-			/>
-		</div>
+		<PanelFilter label={CHOPS_SEARCH_LABEL} placeholder={searchPlaceholder(model.total)} value={p.query} onChange={p.setQuery} focusTarget className={model.kinds ? "with-kinds" : ""}>
+			{model.kinds && (
+				<span className="chops-panel-kinds">
+					{CHOP_KINDS.map(kind => {
+						const label = onlyKindLabel(kind, model.counts[kind]);
+						return (
+							<button key={kind} type="button" className="icon-button chops-panel-kind" data-chop-kind={kind} aria-label={label} aria-pressed={model.kind === kind} title={label} onClick={() => p.setKind(model.kind === kind ? null : kind)}>
+								<ChopKindIcon kind={kind} />
+							</button>
+						);
+					})}
+				</span>
+			)}
+		</PanelFilter>
 	);
 }
 
@@ -1037,7 +1021,7 @@ function favoritesDrop(p: Panel) {
 	);
 }
 
-/* With every chop of the tab a favorite, only while dragging, as the place to drop one out of Favorites. */
+/* With every chop shown a favorite, only while dragging, as the place to drop one out of Favorites. */
 function restHeading(p: Panel) {
 	return (p.otherRows.length > 0 || p.drag !== null) && (
 		<h3 ref={p.restHeadingRef} className={p.dropAfterHeading ? "chops-panel-section drop-after" : "chops-panel-section"}>{CHOPS_REST_HEADING}</h3>
@@ -1048,7 +1032,7 @@ function favoritesList(p: Panel) {
 	return p.favoriteRows.length > 0 && (
 		<>
 			<h3 className="chops-panel-section">{CHOPS_FAVORITES_HEADING}</h3>
-			<ul className="chops-panel-list" aria-label={`Favorite ${chopsTabLabel(p.tab).toLowerCase()} of ${p.repositoryName}`}>
+			<ul className="chops-panel-list" aria-label={`Favorite chops of ${p.repositoryName}`}>
 				{p.favoriteRows.map(row => renderRow(p, row))}
 			</ul>
 			{restHeading(p)}
@@ -1056,13 +1040,19 @@ function favoritesList(p: Panel) {
 	);
 }
 
-function otherListLabel(p: Panel): string {
-	return `${p.favoriteRows.length > 0 ? "Other " + chopsTabLabel(p.tab).toLowerCase() : chopsTabLabel(p.tab)} of ${p.repositoryName}`;
+/** A row after the last chop while there are few, to make another. */
+function newRow(p: Panel) {
+	return p.model.total <= CHOPS_WITH_NEW_ROW && (
+		<button type="button" className="chops-panel-new-row" aria-disabled={p.newBlocked !== null} title={p.newBlocked ?? undefined} onClick={() => openNew(p)}>
+			<PlusIcon />
+			{CHOPS_NEW_LABEL}
+		</button>
+	);
 }
 
 function otherList(p: Panel) {
 	return p.otherRows.length > 0 && (
-		<ul className="chops-panel-list" aria-label={otherListLabel(p)}>
+		<ul className="chops-panel-list" aria-label={`${p.favoriteRows.length > 0 ? CHOPS_REST_HEADING : "Chops"} of ${p.repositoryName}`}>
 			{p.otherRows.map(row => renderRow(p, row))}
 		</ul>
 	);
@@ -1070,11 +1060,12 @@ function otherList(p: Panel) {
 
 function rowLists(p: Panel) {
 	return (
-		<div id={listId(p)} role="tabpanel" aria-labelledby={tabId(p, p.tab)}>
-			<p className="dialog-note chops-panel-none" role="status">{p.model.tabEmpty ?? ""}</p>
+		<div>
+			<p className="dialog-note chops-panel-none" role="status">{p.model.noMatch ?? ""}</p>
 			{favoritesDrop(p)}
 			{favoritesList(p)}
 			{otherList(p)}
+			{newRow(p)}
 		</div>
 	);
 }
@@ -1123,12 +1114,13 @@ function rowMenu(p: Panel) {
 	return (
 		<WorktreeMenu<ChopRowMenuId>
 			label={chopRowMenuLabel(menuRow.chop.name)}
-			items={chopRowMenuItems(menuRow.chop.source, p.editBlocked, menuRow.chop.kind)}
+			items={chopRowMenuItems(menuRow, p.editBlocked)}
 			at={menu.at}
 			onClose={backToRow => {
 				const name = menu.name;
 				p.setMenu(null);
-				if (backToRow) actionsButton(p, name)?.focus();
+				const button = backToRow ? actionsButton(p, name) : null;
+				if (button !== null) p.card.focusQuietly(button);
 			}}
 			onChoose={id => chooseFromMenu(p, menuRow.chop, id)}
 		/>
@@ -1143,8 +1135,9 @@ function panelView(p: Panel) {
 			titleId={p.titleId}
 			closeLabel={CHOPS_CLOSE_LABEL}
 			actions={newChopButton(p)}
-			toolbar={p.listed && panelTools(p)}
+			toolbar={p.listed && p.model.searches && panelTools(p)}
 			footer={p.listed && <p id={footerId(p)} className="chops-panel-footer" title={p.model.footer}>{p.model.footer}</p>}
+			onBodyScroll={p.scrolled}
 			extra={
 				<>
 					<p className="visually-hidden" role="status" aria-live="polite">{saidText(p.said)}</p>
@@ -1159,17 +1152,19 @@ function panelView(p: Panel) {
 
 /**
  * The chops panel, on the right of the workspace: the chops of the selected
- * worktree's repository in a Commands and a Prompts tab, each with its
- * count, a filter over names and text, and each chop's name, source, and
- * text, so what runs shows before it runs. Run, Send, or Copy goes through
- * the palette's path (`runChopIn`), which asks before a repository chop's
- * first run. The footer says where the next run goes, or why nothing can
- * run. Its Close button only hides it: the saved chops and "Use chops" stay
- * as they are.
+ * worktree's repository, commands and prompts in one list, each on one line
+ * (ChopRow.tsx). A chop's text, where it runs, and where it comes from are
+ * in its card (ChopCard.tsx), which shows on hover or keyboard focus, so
+ * what runs can be read before it runs. With more than a few chops a search
+ * box finds them by name or text, and shows one kind only. Run, Send, or
+ * Copy goes through the palette's path (`runChopIn`), which asks before a
+ * repository chop's first run. The footer says where the next run goes, or
+ * why nothing can run. Its Close button only hides it: the saved chops and
+ * "Use chops" stay as they are.
  *
- * Its "+" makes a chop in a form above the list. A double click on a row's
- * name, its right-click menu, or its actions button changes one of the
- * person's own chops in place, or asks before deleting it; a chop from
+ * Its "+" makes a chop in a form above the list. A double click on a row,
+ * its right-click menu, or its card's Edit changes one of the person's own
+ * chops in place; the menu also asks before deleting it; a chop from
  * `.timber/chops.json` is only shown. Each save writes the whole personal
  * list, as Settings, Chops does, from what is saved when it starts.
  */

@@ -35,6 +35,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   mono samples. It is in memory only and gone once its words are answered.
   `transcribeClip` in src/shared/engine.ts; a phone's comes in parts,
   src/bun/phone-clips.ts.
+- **Chop card.** What resting on a row of the chops panel shows, or moving to
+  it with the keyboard: the chop's description, whole text, where it goes and
+  comes from, its sound, and its star, Copy, Edit, and Run (issue 1451).
+  src/mainview/components/ChopCard.tsx.
 - **Commit card.** What resting on a row of the commit graph shows, or moving
   to it with the keyboard: the commit's short hash, author, date, whole
   message, and branches and tags (issue 1214). The setting "Show commit

@@ -806,7 +806,11 @@ const chops = createChops({
 	findRepository: path => repositories.findRecent(path),
 	personal: async () => (await preferences.load()).chops,
 	approvals: () => chopApprovals.load(),
-	approve: (repository, digest) => chopApprovals.approve(repository, digest),
+	approve: async (repository, digest) => {
+		await chopApprovals.approve(repository, digest);
+		// The list says which chops ask before their first run, and this one no longer does.
+		events.tell("chopsChanged", { repository });
+	},
 	openTerminal: (request, chop) => terminals.open(request, chop),
 	sendPrompt: (id, repository, worktree, text) => terminals.sendPrompt(id, repository, worktree, text),
 	session: id => terminals.list().find(session => session.id === id) ?? null,

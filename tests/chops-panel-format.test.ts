@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chopsPanelRow, listFailure, panelChops } from "../src/mainview/chops-panel-format";
-import type { ListedChop } from "../src/shared/chops";
-
-const chop = (more: Partial<ListedChop> = {}): ListedChop => ({ name: "test", kind: "command", text: "bun test", description: "", agent: null, source: "repository-file", sound: null, ...more }) as ListedChop;
+import { chopListed, describeChopFrom, describeChopSound, describeNoMatch, listFailure, onlyKindLabel, panelChops, rowAfterArrow, searchPlaceholder } from "../src/mainview/chops-panel-format";
 
 describe("panelChops", () => {
 	const offered = { repository: "/work/app", list: null };
@@ -28,14 +25,49 @@ describe("listFailure", () => {
 	});
 });
 
-describe("chopsPanelRow", () => {
-	test("a chop with no sound has no sound words", () => {
-		expect(chopsPanelRow({ chop: chop(), favorite: false }, "run", true)).toMatchObject({ source: ".timber", sound: null, soundTitle: null, word: "Run", favorite: false });
+describe("the search box's words", () => {
+	test("say how many chops there are, and how many of a kind its button shows", () => {
+		expect(searchPlaceholder(12)).toBe("Search 12 chops");
+		expect(onlyKindLabel("command", 9)).toBe("Only commands (9)");
+		expect(onlyKindLabel("prompt", 1)).toBe("Only prompts (1)");
 	});
 
-	test("a chop with a sound names it, and says when chop sounds are off", () => {
-		const loud = chop({ sound: { kind: "system" } as never });
-		expect(chopsPanelRow({ chop: loud, favorite: true }, "copy", true)).toMatchObject({ sound: "System sound", soundTitle: "Plays System sound when it starts", word: "Copy", favorite: true });
-		expect(chopsPanelRow({ chop: loud, favorite: true }, "send", false).soundTitle).toBe("Sound: System sound. Chop sounds are off in Settings, Chops.");
+	test("say what did not match", () => {
+		expect(describeNoMatch(null, " lint ")).toBe('No chops match "lint".');
+		expect(describeNoMatch("command", "lint")).toBe('No commands match "lint".');
+		expect(describeNoMatch("prompt", "x")).toBe('No prompts match "x".');
+	});
+
+	test("a chop shows when it is of the kind chosen and matches the text typed", () => {
+		const chop = { name: "Test", kind: "command" as const, text: "bun test" };
+		expect(chopListed(chop, { kind: null, query: "" })).toBe(true);
+		expect(chopListed(chop, { kind: "command", query: "BUN" })).toBe(true);
+		expect(chopListed(chop, { kind: "prompt", query: "" })).toBe(false);
+		expect(chopListed(chop, { kind: null, query: "deploy" })).toBe(false);
+	});
+});
+
+describe("the card's words", () => {
+	test("each source says whose the chop is and for where", () => {
+		expect(describeChopFrom("repository-file", "acme-shop")).toBe("Shared in .timber/chops.json");
+		expect(describeChopFrom("personal-repository", "acme-shop")).toBe("Yours, for acme-shop");
+		expect(describeChopFrom("personal-every", "acme-shop")).toBe("Yours, for every repository");
+	});
+
+	test("a sound is its name, and says when chop sounds are off", () => {
+		expect(describeChopSound("Ping", true)).toBe("Ping");
+		expect(describeChopSound("Ping", false)).toBe("Ping. Chop sounds are off in Settings, Chops.");
+	});
+});
+
+describe("rowAfterArrow", () => {
+	test("the arrows go one row, Home and End to the ends, and nothing goes past them", () => {
+		expect(rowAfterArrow("ArrowDown", 0, 3)).toBe(1);
+		expect(rowAfterArrow("ArrowUp", 2, 3)).toBe(1);
+		expect(rowAfterArrow("Home", 2, 3)).toBe(0);
+		expect(rowAfterArrow("End", 0, 3)).toBe(2);
+		expect(rowAfterArrow("ArrowDown", 2, 3)).toBeNull();
+		expect(rowAfterArrow("ArrowUp", 0, 3)).toBeNull();
+		expect(rowAfterArrow("Enter", 1, 3)).toBeNull();
 	});
 });

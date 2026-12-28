@@ -2,7 +2,7 @@ import { type ChopArrangement, type ChopArrangements, type ChopPlace, type ChopR
 import type { ListedChop, PersonalChop } from "../shared/chops";
 import type { SavePreferencesResult } from "../shared/model";
 import { type ChopForm, type ChopTarget, chopFormOf, chopRenames, chopTargetOf, chopsWithSaved } from "./chop-format";
-import type { ChopOpenMode, ChopsPanelModel } from "./chops-panel-format";
+import type { ChopOpenMode, ChopsPanelRow } from "./chops-panel-format";
 
 /*
  * What the chops panel decides when a form opens, closes, saves, or a chop
@@ -27,7 +27,7 @@ export type Editing =
 /** A form of the panel: a new chop's or a changed one's. */
 export type FormEditing = Extract<Editing, { mode: "new" | "edit" }>;
 
-/** A chop dragged by its handle, and where it would land. */
+/** A chop dragged by its row, and where it would land. */
 export interface ChopDrag {
 	name: string;
 	place: ChopPlace;
@@ -156,7 +156,34 @@ export function soundSaveSaid(result: SavePreferencesResult, sameView: boolean):
  * click's second click, since a prompt to a running agent waits for nothing
  * and would be sent again.
  */
-export function chopRunRepository(model: Pick<ChopsPanelModel, "blocked" | "repository">, clicks: number): string | null {
-	if (model.blocked !== null) return null;
-	return clicks > 1 ? null : model.repository;
+export function chopRunRepository(row: Pick<ChopsPanelRow, "blocked">, repository: string | null, clicks: number): string | null {
+	if (row.blocked !== null) return null;
+	return clicks > 1 ? null : repository;
+}
+
+/**
+ * Whether a press of a row may become a drag of its chop. A finger scrolls
+ * the list, a press on one of the row's buttons is the button's, and nothing
+ * moves while the chops cannot be saved (`blocked`).
+ */
+export function pressDrags({ button, pointerType }: { button: number; pointerType: string }, onButton: boolean, blocked: boolean): boolean {
+	return button === 0 && pointerType !== "touch" && !onButton && !blocked;
+}
+
+/** A key as a row hears it. */
+export interface RowKey {
+	key: string;
+	repeat: boolean;
+	altKey: boolean;
+	ctrlKey: boolean;
+	metaKey: boolean;
+	shiftKey: boolean;
+}
+
+/** What a key on a row itself does: Space shows its card, Enter runs it, and any other plain key may move to another row. A held Enter runs once, as a double click does. */
+export function plainRowKey(event: RowKey): "card" | "run" | "move" | "nothing" {
+	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return "nothing";
+	if (event.key === " ") return "card";
+	if (event.key !== "Enter") return "move";
+	return event.repeat ? "nothing" : "run";
 }

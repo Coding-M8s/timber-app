@@ -1,19 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath } from "./support/browser";
-import { STORE, PANEL_SHOWN, PANEL_HIDDEN, BUTTON, FOCUS_IN_PANEL, ACTIVE, SET_VALUE, NAME_FIELD, TEXT_FIELD, SAVED_NAMES, openChopsPage } from "./support/chops-panel";
+import { STORE, PANEL_SHOWN, PANEL_HIDDEN, BUTTON, FOCUS_IN_PANEL, ACTIVE, ROW_NAMES, SET_VALUE, NAME_FIELD, TEXT_FIELD, SAVED_NAMES, openChopsPage } from "./support/chops-panel";
 
 /**
  * The chops panel in a real browser, over the mock engine: the button, the
  * shortcut, where the keyboard goes, the "Use chops" switch, running a chop
- * from it with its filter and tabs, and making, editing, and deleting a chop
- * in it. Moving and starring chops is in chops-order-browser.test.ts. The
- * rest is tested without a window. Skipped where no browser is installed.
+ * from it, its search box, its keys, and making, editing, and deleting a chop
+ * in it. Moving and starring chops is in chops-order-browser.test.ts, and a
+ * chop's card in chops-card-browser.test.ts. The rest is tested without a window. Skipped where no browser is installed.
  */
 
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("the chops panel in a real browser", () => {
 	let page: BrowserPage;
 	openChopsPage(opened => (page = opened));
+
+	/** Show the panel by its shortcut, so it has the keyboard, as a click in it would give it. */
+	async function openPanel() {
+		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
+		await page.press("K", "ctrlShift");
+		await page.until(`document.querySelector('#chops-panel [aria-label="Run Dev server"]') !== null`, "the panel listed the repository's chops");
+	}
 
 	test("the rail button shows the panel and keeps the keyboard; Close only hides it and gives the keyboard back to the rail", async () => {
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(BUTTON)}).getAttribute("aria-pressed")`)).toBe("false");
@@ -126,31 +133,86 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.until(`document.querySelector(${JSON.stringify(BUTTON)}) !== null`, "the button came back");
 		expect(await page.evaluate<boolean>(PANEL_SHOWN)).toBe(true);
 	}, 30_000);
-	test("Run starts a personal chop in the selected worktree and keeps the keyboard in the panel; the filter and the tabs narrow the list", async () => {
-		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: "Hello", kind: "command", text: "pwd", description: "", agent: null, repository: null, sound: null }] })`);
+
+	/** Enough chops of the person's for the search box, Hello first; three more are the sample file's. */
+	const MANY = [{ name: "Hello", text: "pwd" }, ...Array.from({ length: 6 }, (_, index) => ({ name: `Mine ${index + 1}`, text: `echo ${index + 1}` }))]
+		.map(chop => ({ ...chop, kind: "command", description: "", agent: null, repository: null, sound: null }));
+
+	test("Run starts a personal chop in the selected worktree and keeps the keyboard in the panel; the search box and its kinds narrow the list", async () => {
+		await page.evaluate(`${STORE}.savePreferences({ chops: ${JSON.stringify(MANY)} })`);
 		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
 		await page.click(BUTTON);
 		await page.until(`document.querySelector('#chops-panel [aria-label="Run Hello"]') !== null`, "the panel listed Hello");
-		// The filter matches text as well as names, and says so when nothing matches.
+		const NONE = `document.querySelector("#chops-panel .chops-panel-none").textContent`;
+		expect(await page.evaluate<string>(`document.querySelector('#chops-panel input[type="search"]').placeholder`)).toBe("Search 10 chops");
+		// The search matches text as well as names, and says so when nothing matches.
 		await page.click(`#chops-panel input[type="search"]`);
 		await page.type("dev:web");
-		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 1`, "the filter narrowed the list");
-		expect(await page.evaluate<string>(`document.querySelector("#chops-panel .chop-item-name").textContent`)).toBe("Dev server");
+		await page.until(`${ROW_NAMES} === "Dev server"`, "the search narrowed the list");
 		await page.type(" and more");
-		await page.until(`document.querySelector("#chops-panel .chops-panel-none").textContent === 'No commands match "dev:web and more".'`, "the panel said nothing matches");
-		// The tabs by keyboard: the arrow shows Prompts.
-		await page.evaluate(`document.querySelector('#chops-panel [role="tab"][aria-selected="true"]').focus()`);
-		await page.press("ArrowRight");
-		await page.until(`document.querySelector('#chops-panel [role="tab"][aria-selected="true"]').textContent.startsWith("Prompts")`, "the Prompts tab showed");
-		expect(await page.evaluate<boolean>(`document.activeElement.textContent.startsWith("Prompts")`)).toBe(true);
-		await page.press("ArrowLeft");
-		await page.until(`document.querySelector('#chops-panel [role="tab"][aria-selected="true"]').textContent.startsWith("Commands")`, "the Commands tab showed");
-		await page.evaluate(`(() => { const field = document.querySelector('#chops-panel input[type="search"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(field, ""); field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-		await page.until(`document.querySelector('#chops-panel [aria-label="Run Hello"]') !== null`, "the filter was cleared");
+		await page.until(`${NONE} === 'No chops match "dev:web and more".'`, "the panel said nothing matches");
+		await page.press("Escape");
+		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 10`, "Escape cleared the search");
+		// Each button shows only its kind, and shows both again when it is pressed again.
+		await page.click('#chops-panel [data-chop-kind="prompt"]');
+		await page.until(`${ROW_NAMES} === "Review the diff"`, "only the prompt showed");
+		expect(await page.evaluate<string | null>(`document.querySelector('#chops-panel [data-chop-kind="prompt"]').getAttribute("aria-pressed")`)).toBe("true");
+		expect(await page.evaluate<string>(`document.querySelector('#chops-panel [data-chop-kind="command"]').title`)).toBe("Only commands (9)");
+		await page.click('#chops-panel [data-chop-kind="command"]');
+		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 9`, "only the commands showed");
+		await page.click('#chops-panel [data-chop-kind="command"]');
+		await page.until(`document.querySelectorAll("#chops-panel .chops-panel-item").length === 10`, "both kinds showed again");
 		await page.click(`#chops-panel [aria-label="Run Hello"]`);
 		await page.until(`${STORE}.getState().terminals.some(session => session.name === "Hello" && session.state.kind === "running")`, "Hello started");
 		expect(await page.evaluate<boolean>(`${STORE}.getState().terminals.find(session => session.name === "Hello").worktree === ${STORE}.getState().repositories[0].worktrees[1].id`)).toBe(true);
 		expect(await page.evaluate<boolean>(FOCUS_IN_PANEL)).toBe(true);
+	}, 30_000);
+
+	test("with more than seven chops the shortcut gives the keyboard to the search box; with fewer there is none, and the first chop gets it", async () => {
+		await openPanel();
+		await page.until(`document.activeElement?.dataset.chopMain === "Test"`, "the first chop took the keyboard");
+		expect(await page.evaluate<boolean>(`document.querySelector('#chops-panel input[type="search"]') === null`)).toBe(true);
+		await page.press("K", "ctrlShift");
+		await page.until(PANEL_HIDDEN, "the panel hid");
+		await page.evaluate(`${STORE}.savePreferences({ chops: ${JSON.stringify(MANY)} })`);
+		await page.until(`${STORE}.getState().chops?.list?.chops?.length === 10`, "the chops were read again");
+		await openPanel();
+		await page.until(`document.activeElement?.matches('#chops-panel input[type="search"]') === true`, "the search box took the keyboard");
+	}, 30_000);
+
+	test("with up to three chops a New chop row ends the list, and opens the form", async () => {
+		await openPanel();
+		await page.click("#chops-panel .chops-panel-new-row");
+		await page.until(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true`, "the form's name took the keyboard");
+		await page.press("Escape");
+		await page.until(`document.querySelector("#chops-panel .chop-editor") === null`, "Escape cancelled the form");
+		await page.evaluate(`${STORE}.savePreferences({ chops: ${JSON.stringify(MANY.slice(0, 1))} })`);
+		await page.until(`${ROW_NAMES} === "Hello,Test,Dev server,Review the diff"`, "four chops were listed");
+		expect(await page.evaluate<number>(`document.querySelectorAll("#chops-panel .chops-panel-new-row").length`)).toBe(0);
+	}, 30_000);
+
+	test("the arrows, Home, and End move the keyboard between the chops, which are one tab stop, and Enter runs one", async () => {
+		await page.evaluate(`${STORE}.savePreferences({ chops: ${JSON.stringify(MANY.slice(0, 1))} })`);
+		await openPanel();
+		const ON = `document.activeElement?.dataset.chopMain`;
+		await page.until(`${ON} === "Hello"`, "the first chop took the keyboard");
+		await page.press("ArrowDown");
+		expect(await page.evaluate<string>(ON)).toBe("Test");
+		await page.press("End");
+		expect(await page.evaluate<string>(ON)).toBe("Review the diff");
+		await page.press("ArrowDown");
+		expect(await page.evaluate<string>(ON)).toBe("Review the diff");
+		await page.press("Home");
+		expect(await page.evaluate<string>(ON)).toBe("Hello");
+		expect(await page.evaluate<number>(`document.querySelectorAll('#chops-panel [data-chop-main][tabindex="0"]').length`)).toBe(1);
+		// Tab goes to the row's own buttons.
+		await page.press("Tab");
+		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Actions for Hello");
+		await page.press("Tab");
+		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Run Hello");
+		await page.evaluate(`document.querySelector('#chops-panel [data-chop-main="Hello"]').focus()`);
+		await page.press("Enter");
+		await page.until(`${STORE}.getState().terminals.some(session => session.name === "Hello")`, "Enter ran Hello");
 	}, 30_000);
 
 	test("a chop from .timber/chops.json asks before its first run, from the panel too", async () => {
@@ -206,14 +268,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		expect(await page.evaluate<string>(`${STORE}.getState().tab`)).toBe("pull-request");
 	}, 30_000);
 
-
-	/** Show the panel by its shortcut, so it has the keyboard, as a click in it would give it. */
-	async function openPanel() {
-		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[1].id)`);
-		await page.press("K", "ctrlShift");
-		await page.until(`document.querySelector('#chops-panel [aria-label="Run Dev server"]') !== null`, "the panel listed the repository's chops");
-	}
-
 	test("New chop makes one inline; a second Enter saves once; the keyboard goes to its Run", async () => {
 		await openPanel();
 		await page.click(`#chops-panel [aria-label="New chop"]`);
@@ -228,7 +282,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.until(`document.activeElement?.getAttribute("aria-label") === "Run Lint"`, "the keyboard went to Lint's Run");
 		expect(await page.evaluate<number>("window.chopSaves")).toBe(1);
 		expect(await page.evaluate<unknown>(`${STORE}.getState().preferences.chops`)).toEqual([{ name: "Lint", kind: "command", text: "bun run lint", description: "", agent: null, repository: "/work/timber", sound: null }]);
-		expect(await page.evaluate<string>(`document.querySelector('#chops-panel [aria-label="Run Lint"]').closest("li").querySelector(".chop-item-meta").textContent`)).toBe("this repository");
+		expect(await page.evaluate<string>(`document.querySelector('#chops-panel [aria-label="Run Lint"]').closest("[data-chop-row]").dataset.chopRow`)).toBe("Lint");
 	}, 30_000);
 
 	test("a form half typed survives hiding and showing the panel; Escape cancels it", async () => {
@@ -250,8 +304,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 	test("a double click edits your chop in place, and Settings shows the change", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: "Hello", kind: "command", text: "pwd", description: "", agent: null, repository: null, sound: null }] })`);
 		await openPanel();
-		const name = await page.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('#chops-panel [aria-label="Run Hello"]').closest("li").querySelector(".chop-item-name").getBoundingClientRect(); return { x: box.left + 4, y: box.top + box.height / 2 }; })()`);
-		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Hello"]').closest("li").querySelector(".chop-item-head").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: ${name.x}, clientY: ${name.y} }))`);
+		const name = await page.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('#chops-panel [aria-label="Run Hello"]').closest("li").querySelector(".chop-row-name").getBoundingClientRect(); return { x: box.left + 4, y: box.top + box.height / 2 }; })()`);
+		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Hello"]').closest("li").querySelector(".chop-row").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: ${name.x}, clientY: ${name.y} }))`);
 		await page.until(`document.querySelector("#chops-panel li .chop-editor") !== null`, "the form opened in place of the row");
 		expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(NAME_FIELD)}).value`)).toBe("Hello");
 		await page.evaluate(SET_VALUE(TEXT_FIELD, "pwd -P"));
@@ -267,8 +321,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Hello"]').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('[role="menu"][aria-label="Actions for Hello"]') !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Edit", "Delete…"]);
-		await page.press("ArrowDown");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Add to Favorites", "Copy command", "Edit", "Delete…"]);
+		await page.press("End");
 		await page.press("Enter");
 		await page.until(`document.querySelector("#chops-panel .chop-delete") !== null`, "the panel asked before deleting");
 		await page.until(`document.activeElement?.textContent === "Cancel"`, "the keyboard went to Cancel");
@@ -277,7 +331,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		expect(await page.evaluate<string[]>(SAVED_NAMES)).toEqual(["Hello"]);
 		await page.click(`#chops-panel [aria-label="Actions for Hello"]`);
 		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened by its button");
-		await page.press("ArrowDown");
+		await page.press("End");
 		await page.press("Enter");
 		await page.until(`document.querySelector("#chops-panel .chop-delete") !== null`, "the panel asked again");
 		await page.click(`#chops-panel .chop-delete .button.danger`);
@@ -290,7 +344,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Dev server"]').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector('[role="menu"][aria-label="Actions for Dev server"]') !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["View"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Add to Favorites", "Copy command", "View"]);
+		await page.press("End");
 		await page.press("Enter");
 		await page.until(`document.querySelector("#chops-panel .chop-editor") !== null`, "the chop was shown");
 		await page.until(`document.activeElement?.textContent === "Close"`, "the view opened with the keyboard on Close");
@@ -310,7 +365,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.until(`document.activeElement?.textContent === "Close"`, "the keyboard is on Close");
 		await page.press("Enter");
 		await page.until(`document.querySelector("#chops-panel .chop-editor") === null`, "Close put it away");
-		await page.until(`document.querySelector('#chops-panel [data-chop-row="Dev server"] .chop-item-sound')?.textContent === "Knock"`, "the row shows the sound");
+		await page.click('#chops-panel [data-chop-main="Dev server"]');
+		await page.until(`[...document.querySelectorAll(".chop-card dd")].at(-1)?.textContent === "Knock"`, "the card shows the sound");
 		await page.evaluate(`${STORE}.savePreferences({ fileChopSounds: {} })`);
 	}, 30_000);
 
@@ -318,12 +374,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: "Hello", kind: "command", text: "pwd", description: "", agent: null, repository: null, sound: null }] })`);
 		await openPanel();
 		await page.click(`#chops-panel [aria-label="Actions for Hello"]`);
-		await page.until(`document.querySelector('[role="menu"]') !== null`, "the menu opened");
+		await page.until(`document.querySelector('[role="menu"]')?.contains(document.activeElement) === true`, "the menu opened");
+		await page.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === "Edit").focus()`);
 		await page.press("Enter");
 		await page.until(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true`, "the edit form took the keyboard");
 		await page.type(" there");
 		// Another chop asked for while a form is open: the form stays, with what was typed.
-		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Dev server"]').closest("li").querySelector(".chop-item-head").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Dev server"]').closest("li").querySelector(".chop-row").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
 		await page.until(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true`, "the keyboard went back to the form");
 		expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(NAME_FIELD)}).value`)).toBe("Hello there");
 		await page.press("Escape");
@@ -331,48 +388,38 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the chops
 		expect(await page.evaluate<string[]>(SAVED_NAMES)).toEqual(["Hello"]);
 	}, 30_000);
 
-	test("a long chop's text shows two lines and Show all shows it whole; the shortcut gives the filter the keyboard (issue 757)", async () => {
-		const text = ["echo one", "echo two", "echo three", "echo four"].join("\n");
-		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: "Long", kind: "command", text: ${JSON.stringify(text)}, description: "", agent: null, repository: null, sound: null }] })`);
+	test("a row is one line, with its menu and Run only while it has the pointer or the keyboard; Copy prompt puts its text on the clipboard and says so", async () => {
 		await openPanel();
-		await page.until(`document.querySelector('[data-chop-text="Long"]') !== null`, "Long was listed");
-		expect(await page.evaluate<boolean>(`document.activeElement?.classList.contains("chops-panel-filter") === true`)).toBe(true);
-		const TEXT = `document.querySelector('[data-chop-text="Long"]')`;
-		const lines = await page.evaluate<number>(`Math.round(${TEXT}.getBoundingClientRect().height / parseFloat(getComputedStyle(${TEXT}).lineHeight))`);
-		expect(lines).toBe(2);
-		// Show all keeps its own margin over the text button's, which comes later in the stylesheet (issue 960).
-		expect(await page.evaluate<string>(`getComputedStyle(${TEXT}.nextElementSibling).marginTop`)).toBe("2px");
-		await page.evaluate(`${TEXT}.nextElementSibling.click()`);
-		await page.until(`${TEXT}.nextElementSibling.getAttribute("aria-expanded") === "true"`, "Show all showed it whole");
-		expect(await page.evaluate<number>(`Math.round(${TEXT}.getBoundingClientRect().height / parseFloat(getComputedStyle(${TEXT}).lineHeight))`)).toBe(4);
-		expect(await page.evaluate<string>(`${TEXT}.nextElementSibling.textContent`)).toBe("Show less");
-	}, 30_000);
-
-	test("a prompt's menu has Copy prompt, which puts its text on the clipboard; the grip and the menu button show only with the pointer or the keyboard on the row, and the row is one grid (issue 757)", async () => {
-		await openPanel();
-		await page.evaluate(`document.querySelector('#chops-panel [role="tab"][aria-selected="false"]').click()`);
-		await page.until(`document.querySelector('[data-chop-row="Review the diff"]') !== null`, "the prompt was listed");
-		const opacity = (selector: string) => page.evaluate<string>(`getComputedStyle(document.querySelector('[data-chop-row="Review the diff"] ${selector}')).opacity`);
-		await page.evaluate(`document.querySelector("#chops-panel .chops-panel-filter").focus()`);
+		const ROW = `document.querySelector('[data-chop-row="Review the diff"]')`;
+		const SHOWN = `getComputedStyle(${ROW}.querySelector(".chop-row-actions")).opacity`;
+		await page.evaluate(`document.activeElement.blur()`);
 		await page.pointAt({ x: 5, y: 450 });
-		expect(await opacity(".chops-panel-actions")).toBe("0");
-		expect(await opacity(".chops-panel-handle")).toBe("0");
-		await page.hover('[data-chop-row="Review the diff"] .chop-item-name');
-		await page.until(`getComputedStyle(document.querySelector('[data-chop-row="Review the diff"] .chops-panel-actions')).opacity === "1"`, "the menu button showed with the pointer");
-		// Where it comes from shares the name's line while both fit, and the text sits under the name, not at the row's edge.
-		expect(await page.evaluate<boolean>(`(() => { const row = document.querySelector('[data-chop-row="Review the diff"]'); const name = row.querySelector(".chop-item-name").getBoundingClientRect(); const meta = row.querySelector(".chop-item-meta").getBoundingClientRect(); const text = row.querySelector(".chops-panel-text").getBoundingClientRect(); return Math.abs(meta.bottom - name.bottom) < 4 && meta.left > name.right && Math.abs(text.left - name.left) < 1; })()`)).toBe(true);
-		await page.evaluate(`document.querySelector('[data-chop-row="Review the diff"] .chops-panel-actions').focus()`);
+		await page.until(`${SHOWN} === "0"`, "the row's buttons hid");
+		expect(await page.evaluate<number>(`${ROW}.getBoundingClientRect().height`)).toBe(32);
+		await page.hover('[data-chop-main="Review the diff"]');
+		await page.until(`${SHOWN} === "1"`, "they showed with the pointer");
+		expect(await page.evaluate<number>(`${ROW}.getBoundingClientRect().height`)).toBe(32);
+		await page.pointAt({ x: 5, y: 450 });
+		await page.until(`${SHOWN} === "0"`, "they hid again");
+		await page.press("K", "ctrlShift");
+		await page.until(PANEL_HIDDEN, "the panel hid");
+		await page.press("K", "ctrlShift");
+		await page.until(FOCUS_IN_PANEL, "the first chop took the keyboard");
+		await page.press("End");
+		await page.until(`${SHOWN} === "1"`, "they showed with the keyboard");
+		await page.press("Tab");
 		await page.press("Enter");
 		await page.until(`document.querySelector('[role="menu"][aria-label="Actions for Review the diff"]') !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["View", "Copy prompt"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Add to Favorites", "Copy prompt", "View"]);
 		await page.evaluate(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find(item => item.textContent === "Copy prompt").click()`);
 		await page.until(`window.timberTestEngine.readClipboard().then(text => text?.startsWith("Review the changes on this branch") === true)`, "the prompt was copied");
+		await page.until(`${STORE}.getState().toasts.some(toast => toast.text === "Copied Review the diff.")`, "the app said it was copied");
 	}, 30_000);
 
 	test("a failed save keeps the form and says why; Delete from the form asks, and Cancel goes back to the form", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ chops: [{ name: "Hello", kind: "command", text: "pwd", description: "", agent: null, repository: null, sound: null }] })`);
 		await openPanel();
-		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Hello"]').closest("li").querySelector(".chop-item-head").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+		await page.evaluate(`document.querySelector('#chops-panel [aria-label="Run Hello"]').closest("li").querySelector(".chop-row").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
 		await page.until(`document.activeElement?.matches(${JSON.stringify(NAME_FIELD)}) === true`, "the edit form opened");
 		await page.evaluate(SET_VALUE(TEXT_FIELD, "pwd -L"));
 		await page.evaluate(`window.timberTestEngine.failPreferenceSaves("The disk is full.")`);

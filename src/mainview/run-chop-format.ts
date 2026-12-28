@@ -1,15 +1,14 @@
 import type { ArrangedChop } from "../shared/chop-order";
-import { type MissingPick, defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
+import { describeMissingPick } from "../shared/agent-lookup";
 import { type ChopKind, type ListedChop, chopKindWord, sameChopName } from "../shared/chops";
 import { type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { type PromptTarget, promptTarget } from "./agent-sessions";
-import type { TerminalSession } from "../shared/terminal";
-import { type ChopAction, chopAction } from "./chop-format";
+import type { ChopAction } from "./chop-format";
+import { type CopiedFor, chopActionNow, promptAgentWords, whyCopied } from "./chop-target";
 import { chopsPanelModel } from "./chops-panel-format";
 import { worktreeLabel } from "./format";
 import { fuzzy } from "./fuzzy";
 import { chopBlockedReason, chopPlace } from "./palette";
-import { type AppState, chopsEnabled, offeredChops, repositoryPick, selectedWorktree } from "./store/state";
+import { type AppState, chopsEnabled, selectedWorktree } from "./store/state";
 
 /**
  * The chop search without React: a box over every chop of the selected
@@ -141,7 +140,7 @@ export interface RunChopRow extends FoundChop {
 	/** For a prompt, where it goes, such as "to Codex"; null for a command, whose row shows its text. */
 	target: string | null;
 	/** Why a prompt is copied with agents saved: none was found, or the repository's default agent cannot start. Null for any other row. */
-	copied: "none-found" | MissingPick | null;
+	copied: CopiedFor;
 	/** Why it cannot run now, or null. */
 	blocked: string | null;
 }
@@ -157,72 +156,23 @@ export interface RunChopModel {
 }
 
 /**
- * Why a prompt that names no agent is copied now, as the store does
- * (`runChop`), or null when it is not: it would start a new agent in the
- * selected worktree, and every saved agent was looked for and none was
- * found, or the repository's default agent cannot start.
- */
-function copiedForNoAgent(state: AppState, chop: ListedChop): "none-found" | MissingPick | null {
-	const selection = selectedWorktree(state);
-	if (chop.kind !== "prompt" || chop.agent !== null || selection === null) return null;
-	const { agents } = state.preferences;
-	const pick = repositoryPick(state, selection.repository.path);
-	if (defaultAgent(agents, state.agentLocations, pick) !== null || promptTarget(state.terminals, selection.worktree.id).kind !== "new") return null;
-	const why = whyNoDefaultAgent(agents, state.agentLocations, pick);
-	return why === "none-found" || typeof why === "object" ? why : null;
-}
-
-/** Where a prompt goes now, in the few words of its row. */
-function promptWords(state: AppState, chop: ListedChop, action: ChopAction): string {
-	if (action === "copy") return copiedWords(copiedForNoAgent(state, chop));
-	const selection = selectedWorktree(state);
-	const repository = selection?.repository.path ?? offeredChops(state)?.repository;
-	// The chop's agent, or the default agent: the repository's, or the first saved one found, or, while not known, whichever that turns out to be.
-	const found = chop.agent ?? (repository === undefined ? null : defaultAgentName(state.preferences.agents, state.agentLocations, repositoryPick(state, repository)));
-	if (selection === null) return found === null ? "to the first agent found" : `to ${found}`;
-	return targetWords(state.terminals, promptTarget(state.terminals, selection.worktree.id), found);
-}
-
-/** Why a prompt is copied rather than sent, in the few words of its row. */
-export function copiedWords(why: "none-found" | MissingPick | null): string {
-	if (why === null) return "copied: no agent is saved";
-	if (why === "none-found") return "copied: no agent was found";
-	return `copied: ${why.name} ${why.state === "unusable" ? "cannot start" : why.state === "not-saved" ? "is not saved" : "was not found"}`;
-}
-
-/** Where a prompt goes in the selected worktree: the one agent running there, a new session of `found`, or the agent the person picks. */
-export function targetWords(terminals: readonly Pick<TerminalSession, "id" | "name">[], target: PromptTarget, found: string | null): string {
-	switch (target.kind) {
-		case "session":
-			return `to ${terminals.find(session => session.id === target.session)?.name ?? found ?? "the agent running"}`;
-		case "new":
-			return found === null ? "to a new session of the first agent found" : `to a new ${found}`;
-		case "ask":
-			return "to the agent you pick";
-	}
-}
-
-/**
  * What the search shows for a query and a filter. The chops are the ones
  * the chops panel lists (`chopsPanelModel`): the selected worktree's
  * repository's, or the ones last read with none selected, when none can
  * run. Each row says why it cannot run, by its own kind (`chopBlockedReason`).
  */
 export function runChopModel(state: AppState, query: string, filter: RunChopFilter): RunChopModel {
-	const panel = chopsPanelModel(state, "command", "");
+	const panel = chopsPanelModel(state, null, "");
 	const selection = selectedWorktree(state);
 	const place = chopPlace(state);
-	const agents = state.preferences.agents.length;
 	const last = panel.repository === null ? null : state.lastChops[panel.repository] ?? null;
 	const rows = findChops(panel.arranged, query, filter, last).map(found => {
-		// With no default agent to start, a prompt that would start it is copied, as the store does.
-		const copied = copiedForNoAgent(state, found.chop);
-		const action = copied !== null ? "copy" : chopAction(found.chop.kind, agents);
+		const { action, copied } = chopActionNow(state, found.chop);
 		return {
 			...found,
 			kindWord: chopKindWord(found.chop.kind),
 			action,
-			target: found.chop.kind === "prompt" ? promptWords(state, found.chop, action) : null,
+			target: found.chop.kind !== "prompt" ? null : action === "copy" ? `copied: ${whyCopied(copied)}` : `to ${promptAgentWords(state, found.chop)}`,
 			copied,
 			blocked: chopBlockedReason(action, place),
 		};

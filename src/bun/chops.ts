@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { messageOf } from "../shared/error-message";
 import {
 	CHOPS_FILE, CHOPS_FILE_BYTES, type ChopApprovals, type ChopList, type ChopsFileState, type ChopsRequest, type Chop, type ListedChop, type PersonalChop, type RunChopRequest, type RunChopResult,
-	approvesChop, changedAgent, chopDigestInput, chopToRun, noPromptAgent, isChopApproved, listedChops, mergeChops, parseChopsFile,
+	approvesChop, changedAgent, chopDigestInput, chopToRun, noPromptAgent, isChopApproved, listedChops, mergeChops, parseChopsFile, withAsking,
 } from "../shared/chops";
 import { type AgentSetting, findAgent } from "../shared/agent";
 import { type AgentLookup, defaultAgent, whyNoDefaultAgent } from "../shared/agent-lookup";
@@ -22,7 +22,7 @@ export interface ChopsDependencies {
 	personal: () => Promise<readonly PersonalChop[]>;
 	/** The approvals of repository chops as saved now. None when left out. */
 	approvals?: () => Promise<ChopApprovals>;
-	/** Keep an approval. Throws when it could not be saved. */
+	/** Keep an approval, and say the repository's chops changed, as fewer of them ask now. Throws when it could not be saved. */
 	approve?: (repository: string, digest: string) => Promise<void>;
 	/** Start the person's shell with a command chop typed into it, or an agent with a prompt to send (`TerminalSessions.open`). Without it, nothing runs. */
 	openTerminal?: (request: OpenTerminalRequest, chop: ChopInput) => Promise<OpenTerminalResult>;
@@ -214,6 +214,16 @@ export function createChops({
 		return answer({ outcome: "listed", file, path: join(repository.path, ...CHOPS_FILE.split("/")), ...merged }, repository.path, sounds.play);
 	}
 
+	/** The approvals as saved, or none with a warning when they cannot be read: then every repository chop asks. */
+	async function savedApprovals(): Promise<ChopApprovals> {
+		try {
+			return await approvals();
+		} catch (error) {
+			warn(`Could not read the chop approvals: ${messageOf(error)}`);
+			return {};
+		}
+	}
+
 	/** Start a chop that may run: a command's shell, a new agent with a prompt, or a prompt to a running agent. */
 	async function start(request: RunChopRequest, chop: ListedChop, agent: AgentSetting | null, text: string): Promise<RunChopResult> {
 		const where = { repository: request.repository, worktree: request.worktree, cols: request.cols, rows: request.rows };
@@ -247,14 +257,7 @@ export function createChops({
 	 */
 	async function approval(request: RunChopRequest, chop: ListedChop, checkout: string, path: string): Promise<RunChopResult | null> {
 		const digest = chopDigest(chop);
-		let saved: ChopApprovals;
-		try {
-			saved = await approvals();
-		} catch (error) {
-			warn(`Could not read the chop approvals: ${messageOf(error)}`);
-			saved = {};
-		}
-		if (isChopApproved(saved, checkout, chop, digest)) return null;
+		if (isChopApproved(await savedApprovals(), checkout, chop, digest)) return null;
 		if (!approvesChop(request, chop)) return { outcome: "needs-approval", chop, path };
 		try {
 			await approve(checkout, digest);
@@ -266,7 +269,10 @@ export function createChops({
 	}
 
 	return {
-		list: async request => (await read(request)).list,
+		async list(request) {
+			const { list, checkout } = await read(request);
+			return withAsking(list, await savedApprovals(), checkout, chopDigest);
+		},
 		async run(request) {
 			if (openTerminal === undefined) return { outcome: "unsupported", message: "Chops cannot run here. Nothing was started." };
 			if (typeof request.chop !== "string") return { outcome: "no-chop", message: "The request names no chop. Nothing was started." };

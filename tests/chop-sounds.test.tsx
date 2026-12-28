@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createChops } from "../src/bun/chops";
 import { blankChopForm, chopDraftsOf, chopOf, chopsDraftModel, chopsSectionChange, chopsWithSaved, editChopDraft, panelChopScopeOptions } from "../src/mainview/chop-format";
-import { chopsPanelModel } from "../src/mainview/chops-panel-format";
+import { chopCardLines, chopsPanelModel } from "../src/mainview/chops-panel-format";
 import { CHOP_SOUND_HINT, ChopFormView, FileChopView } from "../src/mainview/components/ChopEditor";
 import { ChopsSectionView } from "../src/mainview/components/settings/ChopsSection";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { createAppStore } from "../src/mainview/store/store";
+import { type AppStore, createAppStore } from "../src/mainview/store/store";
 import { MAX_SOUND_MILLISECONDS, type SoundProcess, createSoundPlayer } from "../src/bun/sounds";
 import {
 	FILE_CHOP_SOUND_LIMIT, FILE_CHOP_SOUND_REPOSITORY_LIMIT, type FileChopSound, type FileChopSounds, chopSoundToPlay, fileChopSoundOf, readFileChopSounds, salvageFileChopSounds, sameFileChopSounds,
@@ -314,6 +314,11 @@ describe("chop sounds in the app (mock engine)", () => {
 	const TIMBER = sampleRepositories[0]!.path;
 	const FEATURE = sampleRepositories[0]!.worktrees[1]!;
 	const size = { cols: 80, rows: 24 };
+	/** What a chop's card in the chops panel says of its sound. */
+	const soundLine = (store: AppStore, name: string) => {
+		const model = chopsPanelModel(store.getState(), null, "");
+		return chopCardLines(store.getState(), model.rows.find(row => row.chop.name === name)!, model.list, "timber").find(line => line.term === "Sound")?.text;
+	};
 	async function started() {
 		const engine = createMockEngine();
 		const store = createAppStore(engine, () => () => {});
@@ -327,12 +332,12 @@ describe("chop sounds in the app (mock engine)", () => {
 		const { engine, store } = await started();
 		expect(await store.savePreferences({ chops: [mine("Hello", PING, { text: "pwd" })] })).toMatchObject({ outcome: "saved" });
 		await store.readChops(TIMBER);
-		expect(chopsPanelModel(store.getState(), "command", "").rows.find(row => row.chop.name === "Hello")).toMatchObject({ sound: "Ping", soundTitle: "Plays Ping when it starts" });
+		expect(soundLine(store, "Hello")).toBe("Ping");
 		await store.runChop(TIMBER, FEATURE.id, "Hello", size);
 		await settle();
 		expect(engine.chopSounds()).toEqual([{ chop: "Hello", sound: PING }]);
 		expect(await store.savePreferences({ playChopSounds: false })).toMatchObject({ outcome: "saved" });
-		expect(chopsPanelModel(store.getState(), "command", "").rows.find(row => row.chop.name === "Hello")?.soundTitle).toBe("Sound: Ping. Chop sounds are off in Settings, Chops.");
+		expect(soundLine(store, "Hello")).toBe("Ping. Chop sounds are off in Settings, Chops.");
 		const before = store.getState().terminals.length;
 		await store.runChop(TIMBER, FEATURE.id, "Hello", size);
 		await settle();
@@ -346,7 +351,7 @@ describe("chop sounds in the app (mock engine)", () => {
 		const { engine, store } = await started();
 		expect(await store.savePreferences({ fileChopSounds: withFileChopSound({}, TIMBER, "test", KNOCK) })).toMatchObject({ outcome: "saved" });
 		await store.readChops(TIMBER);
-		expect(chopsPanelModel(store.getState(), "command", "").rows.find(row => row.chop.name === "Test")?.sound).toBe("Knock");
+		expect(soundLine(store, "Test")).toBe("Knock");
 		await store.runChop(TIMBER, FEATURE.id, "Test", size);
 		expect(store.getState().dialog).toMatchObject({ kind: "approve-chop" });
 		expect(engine.chopSounds()).toEqual([]);

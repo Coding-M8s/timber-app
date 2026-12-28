@@ -26,7 +26,7 @@ import { type OpenTerminalResult, type PasteResult, SESSION_NAME_LIMIT, type Ter
  * The text is kept exactly as saved, apart from Windows line endings, which
  * become `\n`. It may hold line breaks and tabs but no other control
  * characters, and no bidirectional overrides, because it is shown before it
- * runs and sent to a terminal as a bracketed paste: an escape sequence in it
+ * runs (on hover or focus in the chops panel) and sent to a terminal as a bracketed paste: an escape sequence in it
  * could end the paste early, and an override could hide what it says.
  */
 
@@ -339,7 +339,7 @@ export interface ChopsRequest {
 }
 
 export type ChopList =
-	| ({ outcome: "listed"; file: ChopsFileState; /** The full path of the repository file in the main checkout, whether or not it is there. */ path: string } & MergedChops)
+	| ({ outcome: "listed"; file: ChopsFileState; /** The full path of the repository file in the main checkout, whether or not it is there. */ path: string; /** The names of the file's chops not approved yet, which ask before their first run (`withAsking`). Left out when none does. */ asking?: string[] } & MergedChops)
 	/** The repository is not in the list right now, or its main checkout's folder is missing. */
 	| { outcome: "not-listed"; message: string }
 	| { outcome: "failed"; message: string };
@@ -386,6 +386,18 @@ const DIGEST = /^[0-9a-f]{64}$/;
 export function isChopApproved(approvals: ChopApprovals, repository: string, chop: Pick<ListedChop, "source">, digest: string): boolean {
 	if (chop.source !== "repository-file") return true;
 	return approvals[repository]?.includes(digest) ?? false;
+}
+
+/** The list with the chops that ask before their first run named, from the approvals as saved now. `digest` is how the engine makes one. */
+export function withAsking(list: ChopList, approvals: ChopApprovals, repository: string, digest: (chop: ListedChop) => string): ChopList {
+	if (list.outcome !== "listed") return list;
+	const asking = list.chops.filter(chop => !isChopApproved(approvals, repository, chop, digest(chop))).map(chop => chop.name);
+	return asking.length === 0 ? list : { ...list, asking };
+}
+
+/** Whether a listed chop asks before it runs, since its text was not approved yet. */
+export function chopAsks(list: ChopList | null, chop: Pick<ListedChop, "name">): boolean {
+	return list?.outcome === "listed" && list.asking?.includes(chop.name) === true;
 }
 
 /** The approvals with one more digest for a repository, newest last, at most `CHOP_APPROVAL_LIMIT` for it. Unchanged when it is there. */

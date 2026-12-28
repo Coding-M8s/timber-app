@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import {
-	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopMatches, chopSourceShort, chopsPanelModel, chopsTabAfterKey, describeChopsPanelEmpty,
-	describeChopsTabEmpty, isChopsPanelShortcut, takesChopsPanelKey,
+	CHOPS_DEFINITION, CHOPS_PANEL_SHORTCUT, CHOPS_PANEL_SHORTCUT_MAC, chopCardLines, chopMatches, chopsPanelModel, describeChopsPanelEmpty,
+	isChopsPanelShortcut, takesChopsPanelKey,
 } from "../src/mainview/chops-panel-format";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
 import { worktreeLabel } from "../src/mainview/format";
@@ -193,8 +193,14 @@ describe("the chops panel as drawn", () => {
 		store.toggleChopsPanel();
 		const markup = render(store);
 		const panel = markup.slice(markup.indexOf('id="chops-panel"'));
-		expect(panel).toContain('<span class="chop-item-name" title="Test">Test</span>');
-		expect(panel).toMatch(/<pre id="[^"]+" class="chops-panel-text" data-chop-text="Test" tabindex="0">bun test<\/pre>/);
+		expect(panel).toMatch(/<span class="chop-row-name">Test<\/span><span id="[^"]+" hidden="">bun test<\/span>/);
+		// Commands and prompts share the list. With three chops there is no search box, and New chop ends it.
+		expect(panel).toContain('<span class="chop-row-name">Review the diff</span>');
+		expect(panel).not.toContain('type="search"');
+		expect(panel).toMatch(/class="chops-panel-new-row"[^>]*><svg.*?<\/svg>New chop<\/button>/);
+		// The list is one tab stop, and its first chop takes the keyboard from the panel's shortcut.
+		expect(panel.match(/data-chop-main="[^"]+" data-side-panel-focus="" tabindex="0"/g)).toHaveLength(1);
+		expect(panel.match(/data-chop-main="[^"]+" tabindex="-1"/g)).toHaveLength(2);
 	});
 
 	test("with Use chops off there is no button, panel, or edge, even when the panel was left open", async () => {
@@ -228,26 +234,6 @@ describe("the chops panel's list and filter", () => {
 		expect(chopMatches({ name: "A", text: "b" }, "description")).toBe(false);
 	});
 
-	test("says so when nothing matches, and when a tab has none", () => {
-		expect(describeChopsTabEmpty("command", " lint ")).toBe('No commands match "lint".');
-		expect(describeChopsTabEmpty("prompt", "x")).toBe('No prompts match "x".');
-		expect(describeChopsTabEmpty("prompt", "")).toBe("No prompts yet. Make one with New chop.");
-	});
-
-	test("each source in few words", () => {
-		expect(chopSourceShort("repository-file")).toBe(".timber");
-		expect(chopSourceShort("personal-repository")).toBe("this repository");
-		expect(chopSourceShort("personal-every")).toBe("every repository");
-	});
-
-	test("the arrows move between the two tabs, Home and End go to the first and last", () => {
-		expect(chopsTabAfterKey("command", "ArrowRight")).toBe("prompt");
-		expect(chopsTabAfterKey("prompt", "ArrowRight")).toBe("command");
-		expect(chopsTabAfterKey("command", "ArrowLeft")).toBe("prompt");
-		expect(chopsTabAfterKey("prompt", "Home")).toBe("command");
-		expect(chopsTabAfterKey("command", "End")).toBe("prompt");
-		expect(chopsTabAfterKey("command", "Enter")).toBeNull();
-	});
 });
 
 describe("the chops panel's model (mock engine)", () => {
@@ -263,49 +249,80 @@ describe("the chops panel's model (mock engine)", () => {
 		return started;
 	}
 
-	test("counts each kind, lists the tab's chops with source and text, and says where a command runs", async () => {
+	const many = (count: number) => Array.from({ length: count }, (_, index) => ({ ...chop, name: `Mine ${index + 1}`, text: `echo ${index + 1}` }));
+	/** The line of a chop's card that says where it goes, as "term: text". */
+	const goes = (state: Parameters<typeof chopsPanelModel>[0], name: string) => {
+		const model = chopsPanelModel(state, null, "");
+		const line = chopCardLines(state, model.rows.find(row => row.chop.name === name)!, model.list, "timber")[0]!;
+		return `${line.term}: ${line.text}`;
+	};
+
+	test("lists commands and prompts together, counts each kind, and says where the next one runs", async () => {
 		const { store } = await panelStore();
-		const model = chopsPanelModel(store.getState(), "command", "");
+		const model = chopsPanelModel(store.getState(), null, "");
 		expect(model.repository).toBe(TIMBER);
 		// The sample file shares Test, Dev server, and a prompt; the personal Test takes the file's place.
-		expect(model.counts).toEqual({ command: 2, prompt: 1 });
-		expect(model.rows.map(row => [row.chop.name, row.source, row.chop.text, row.word, row.label])).toEqual([
-			["Test", "every repository", "bun test", "Run", "Run Test"],
-			["Dev server", ".timber", "bun run dev:web", "Run", "Run Dev server"],
+		expect(model).toMatchObject({ counts: { command: 2, prompt: 1 }, total: 3, searches: false, kinds: false, noMatch: null });
+		expect(model.rows.map(row => [row.chop.name, row.word, row.label, row.blocked])).toEqual([
+			["Test", "Run", "Run Test", null],
+			["Dev server", "Run", "Run Dev server", null],
+			["Review the diff", "Send", "Send Review the diff", null],
 		]);
-		expect(model.rows[1]!.sourceTitle).toBe("From the repository");
-		expect(model.blocked).toBeNull();
-		expect(model.footer).toBe(`Commands run in a new terminal in ${label}.`);
-		expect(model.tabEmpty).toBeNull();
+		expect(model.footer).toBe(`Runs in ${label}`);
 	});
 
-	test("the filter narrows the tab, and the counts stay", async () => {
+	test("with up to seven chops there is no search box, and nothing left in it hides a chop", async () => {
 		const { store } = await panelStore();
-		expect(chopsPanelModel(store.getState(), "command", "dev:web").rows.map(row => row.chop.name)).toEqual(["Dev server"]);
-		const none = chopsPanelModel(store.getState(), "command", "nothing like it");
-		expect(none.rows).toEqual([]);
-		expect(none.tabEmpty).toBe('No commands match "nothing like it".');
-		expect(none.counts).toEqual({ command: 2, prompt: 1 });
+		await store.savePreferences({ chops: many(4) });
+		await store.readChops(TIMBER);
+		const seven = chopsPanelModel(store.getState(), "prompt", "nothing like it");
+		expect(seven).toMatchObject({ total: 7, searches: false, kind: null, query: "", noMatch: null });
+		expect(seven.rows).toHaveLength(7);
+		await store.savePreferences({ chops: many(5) });
+		await store.readChops(TIMBER);
+		expect(chopsPanelModel(store.getState(), null, "")).toMatchObject({ total: 8, searches: true, kinds: true });
+	});
+
+	test("the search box finds by name or text, and its buttons hold the list to a kind, with the counts as they were", async () => {
+		const { store } = await panelStore();
+		await store.savePreferences({ chops: many(6) });
+		await store.readChops(TIMBER);
+		expect(chopsPanelModel(store.getState(), null, "dev:web").rows.map(row => row.chop.name)).toEqual(["Dev server"]);
+		const prompts = chopsPanelModel(store.getState(), "prompt", "");
+		expect(prompts.rows.map(row => row.chop.name)).toEqual(["Review the diff"]);
+		expect(prompts.counts).toEqual({ command: 8, prompt: 1 });
+		expect(chopsPanelModel(store.getState(), "command", "nothing like it").noMatch).toBe('No commands match "nothing like it".');
+	});
+
+	test("with chops of one kind only, there is no button for a kind, and one chosen before hides nothing", async () => {
+		const { engine, store } = await panelStore();
+		engine.setChopsFile(TIMBER, null);
+		await store.savePreferences({ chops: many(8) });
+		await store.readChops(TIMBER);
+		const model = chopsPanelModel(store.getState(), "prompt", "");
+		expect(model).toMatchObject({ searches: true, kinds: false, kind: null });
+		expect(model.rows).toHaveLength(8);
 	});
 
 	test("with no worktree selected, the chops last read stay listed and none can run, with the reason", async () => {
 		const { store } = await panelStore();
-		const model = chopsPanelModel({ ...store.getState(), selection: null }, "command", "");
-		expect(model.rows.map(row => row.chop.name)).toEqual(["Test", "Dev server"]);
-		expect(model.blocked).toBe(NO_WORKTREE_SELECTED);
+		const state = { ...store.getState(), selection: null };
+		const model = chopsPanelModel(state, null, "");
+		expect(model.rows.map(row => [row.chop.name, row.blocked])).toEqual(["Test", "Dev server", "Review the diff"].map(name => [name, NO_WORKTREE_SELECTED]));
 		expect(model.footer).toBe(NO_WORKTREE_SELECTED);
-		expect(chopsPanelModel({ ...store.getState(), selection: null }, "prompt", "").blocked).toBe(NO_WORKTREE_SELECTED);
+		expect(goes(state, "Test")).toBe(`Runs in: ${NO_WORKTREE_SELECTED}`);
 	});
 
 	test("blocked for the palette's reasons: a missing folder, a session starting, the worktree being removed", async () => {
 		const { store } = await panelStore();
 		const state = store.getState();
 		const starting = { ...state, operations: [...state.operations, { kind: "open-terminal" as const, worktree: FEATURE.id, agent: null }] };
-		expect(chopsPanelModel(starting, "command", "").blocked).toBe(STARTING_SESSION);
 		// A prompt waits for no session to start.
-		expect(chopsPanelModel(starting, "prompt", "").blocked).toBeNull();
+		expect(chopsPanelModel(starting, null, "").rows.map(row => row.blocked)).toEqual([STARTING_SESSION, STARTING_SESSION, null]);
+		expect(chopsPanelModel(starting, null, "").footer).toBe(STARTING_SESSION);
+		expect(goes(starting, "Test")).toBe(`Runs in: ${STARTING_SESSION}`);
 		const removing = { ...state, removals: [{ repository: TIMBER, worktree: FEATURE, toast: "", status: { kind: "running" as const } }] };
-		expect(chopsPanelModel(removing, "command", "").footer).toBe(BEING_REMOVED_REASON);
+		expect(chopsPanelModel(removing, null, "").footer).toBe(BEING_REMOVED_REASON);
 		// The palette gives the same reason for the same chop.
 		expect(paletteEntries(removing).find(entry => entry.label === "Run chop: Test")?.disabledReason).toBe(BEING_REMOVED_REASON);
 		expect(chopBlockedReason("run", { pathExists: false, starting: true, removing: true })).toBe(FOLDER_MISSING_FOR_SESSION);
@@ -313,32 +330,45 @@ describe("the chops panel's model (mock engine)", () => {
 		expect(chopBlockedReason("copy", null)).toBe(NO_WORKTREE_SELECTED);
 	});
 
-	test("the Prompts tab says where a prompt goes: a new agent, the only one running, the one picked, or the clipboard", async () => {
+	test("the card says where a chop comes from, and that it asks until its first run is approved", async () => {
+		const { store } = await panelStore();
+		const from = (name: string) => {
+			const model = chopsPanelModel(store.getState(), null, "");
+			return chopCardLines(store.getState(), model.rows.find(row => row.chop.name === name)!, model.list, "timber")[1];
+		};
+		expect(from("Test")).toEqual({ term: "From", text: "Yours, for every repository", note: null });
+		expect(from("Dev server")).toEqual({ term: "From", text: "Shared in .timber/chops.json", note: "Asks before its first run" });
+		await store.runChop(TIMBER, FEATURE.id, "Dev server", { cols: 80, rows: 24 }, { approve: "bun run dev:web" });
+		await settle();
+		// Told by the engine, the list was read again.
+		expect(from("Dev server")).toEqual({ term: "From", text: "Shared in .timber/chops.json", note: null });
+	});
+
+	test("the card says where a prompt goes: a new agent, the only one running, the one picked, or the clipboard and why", async () => {
 		const { engine, store } = await panelStore();
+		// One that names no agent, so the default agent takes it.
+		await store.savePreferences({ chops: [{ ...chop, name: "Ask", kind: "prompt", text: "Explain it." }] });
+		await store.readChops(TIMBER);
 		const first = store.getState().preferences.agents[0]!.name;
-		const none = chopsPanelModel(store.getState(), "prompt", "");
-		expect(none.rows.map(row => [row.chop.name, row.word, row.label])).toEqual([["Review the diff", "Send", "Send Review the diff"]]);
-		expect(none.footer).toBe(`Prompts start a new agent in ${label}: the one the chop names, or ${first}.`);
+		expect(goes(store.getState(), "Test")).toBe(`Runs in: a new terminal, in ${label}`);
+		expect(goes(store.getState(), "Ask")).toBe(`Goes to: a new ${first}, in ${label}`);
 		await store.openTerminal({ repository: TIMBER, worktree: FEATURE.path, cols: 80, rows: 24, agent: first });
 		await settle();
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toBe(`Prompts go to ${first} in ${label}.`);
+		expect(goes(store.getState(), "Ask")).toBe(`Goes to: ${first}, in ${label}`);
 		await store.openTerminal({ repository: TIMBER, worktree: FEATURE.path, cols: 80, rows: 24, agent: first });
 		await settle();
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toBe(`You pick the agent in ${label} when you send a prompt.`);
+		expect(goes(store.getState(), "Ask")).toBe(`Goes to: the agent you pick, in ${label}`);
 		for (const session of store.getState().terminals) await store.closeTerminal(session.id);
 		await settle();
 		engine.missingExecutables(["claude"]);
 		await store.locateAgents();
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toBe(`Prompts start a new agent in ${label}: the one the chop names, or Codex.`);
+		expect(goes(store.getState(), "Ask")).toBe(`Goes to: a new Codex, in ${label}`);
 		engine.missingExecutables(["claude", "codex"]);
 		await store.locateAgents();
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toBe(
-			`Prompts start the agent the chop names in ${label}. None of the agents in Settings, Agents was found, so a prompt that names none is copied to the clipboard.`,
-		);
+		expect(goes(store.getState(), "Ask")).toBe("Goes to: the clipboard: no agent was found");
 		await store.savePreferences({ agents: [] });
-		const copy = chopsPanelModel(store.getState(), "prompt", "");
-		expect(copy.rows[0]).toMatchObject({ word: "Copy", label: "Copy Review the diff" });
-		expect(copy.footer).toBe("No agent is saved in Settings, Agents, so a prompt is copied to the clipboard.");
+		expect(goes(store.getState(), "Ask")).toBe("Goes to: the clipboard: no agent is saved");
+		expect(chopsPanelModel(store.getState(), null, "").rows.find(row => row.chop.name === "Ask")).toMatchObject({ word: "Copy", label: "Copy Ask" });
 	});
 });
 
@@ -436,19 +466,21 @@ describe("running a chop from the panel (mock engine)", () => {
 });
 
 describe("the chops panel as drawn, with runs", () => {
-	test("tabs with counts, a filter, rows with source and Run, and the footer", async () => {
+	test("with enough chops a search box with a button for each kind and its count, then the rows and the footer", async () => {
 		const { store } = await startedStore();
-		await store.savePreferences({ chops: [chop] });
+		await store.savePreferences({ chops: Array.from({ length: 8 }, (_, index) => ({ ...chop, name: `Mine ${index + 1}` })) });
 		store.select(sampleRepositories[0]!.worktrees[1]!.id);
 		await store.readChops("/work/timber");
 		store.toggleChopsPanel();
 		const panel = render(store).split('id="chops-panel"')[1]!;
-		expect(panel).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Commands <span class="chops-panel-count">2<\/span>/);
-		expect(panel).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>Prompts <span class="chops-panel-count">1<\/span>/);
-		expect(panel).toContain('aria-label="Filter chops"');
-		expect(panel).toContain('<span class="chop-item-meta" title="From the repository">.timber</span>');
+		expect(panel).toContain('placeholder="Search 11 chops" aria-label="Search chops"');
+		expect(panel).toContain('aria-label="Only commands (10)" aria-pressed="false" title="Only commands (10)"');
+		expect(panel).toContain('aria-label="Only prompts (1)" aria-pressed="false" title="Only prompts (1)"');
 		expect(panel).toMatch(/aria-label="Run Dev server" aria-disabled="false"/);
-		expect(panel).toContain("Commands run in a new terminal in");
+		expect(panel).toMatch(/class="chops-panel-footer" title="Runs in [^"]+">Runs in /);
+		// No row to make another, and the shortcut's keyboard goes to the search box, not to a row.
+		expect(panel).not.toContain("chops-panel-new-row");
+		expect(panel.match(/data-side-panel-focus/g)).toHaveLength(1);
 	});
 
 	test("with no worktree selected, Run is disabled with the reason, and stays focusable", async () => {
@@ -460,7 +492,7 @@ describe("the chops panel as drawn, with runs", () => {
 		(state as { selection: unknown }).selection = null;
 		const panel = render(store).split('id="chops-panel"')[1]!;
 		expect(panel).toMatch(new RegExp(`aria-label="Run Test" aria-disabled="true" aria-describedby="[^"]+-text-0 [^"]+-footer" title="${NO_WORKTREE_SELECTED}"`));
-		expect(panel).not.toMatch(/chops-panel-run"[^>]* disabled=""/);
+		expect(panel).not.toMatch(/chop-row-run"[^>]* disabled=""/);
 		expect(panel).toContain(`class="chops-panel-footer" title="${NO_WORKTREE_SELECTED}">${NO_WORKTREE_SELECTED}</p>`);
 	});
 });

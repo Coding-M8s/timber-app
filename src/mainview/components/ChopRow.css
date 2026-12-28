@@ -1,0 +1,90 @@
+/* One chop's row in the chops panel (ChopRow.tsx, issue 1451): one line, with ⋯ and Run only while it has the pointer or the keyboard. */
+.chop-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 32px;
+	padding: 0 4px 0 8px;
+	border-radius: 7px;
+	/* The whole row drags, so a drag must not mark its name. */
+	user-select: none;
+	cursor: default;
+}
+
+.chop-row:hover,
+.chop-row.open,
+.chop-row:focus-visible {
+	background: var(--fill-hover);
+}
+
+.chop-row:focus-visible,
+.chop-row-run:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.chop-kind-icon {
+	flex: none;
+}
+
+.chop-row > .chop-kind-icon {
+	color: var(--text-3);
+}
+
+.chop-row-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 13px;
+}
+
+.chop-row-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+}
+
+/*
+ * Not shown they take no room from the name, but stay in the page for Tab
+ * and for a screen reader. No `hover` media query decides it: a touch opens
+ * the row's card, which has Run and the rest.
+ */
+.chop-row:not(:hover, :focus-within, .open) > .chop-row-actions {
+	position: absolute;
+	right: 4px;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.icon-button.chop-row-more {
+	width: 24px;
+	height: 24px;
+}
+
+.chop-row-run {
+	flex: none;
+	height: 24px;
+	margin-left: 3px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 6px;
+	background: var(--fill-strong);
+	color: var(--text);
+	font-size: 12.5px;
+	font-weight: 500;
+}
+
+.chop-row-run:hover {
+	background: var(--text);
+	color: var(--bg-app);
+}
+
+.chop-row-run[aria-disabled="true"] {
+	background: var(--fill-strong);
+	color: var(--text);
+	opacity: 0.5;
+	cursor: default;
+}

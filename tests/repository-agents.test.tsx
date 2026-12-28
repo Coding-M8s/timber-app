@@ -10,7 +10,7 @@ import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import { GONE_PICK, agentDraftsOf, agentsDraftModel, editAgentDraft, removeAgentDraft, repositoryDefaultChange, repositoryDefaultRows } from "../src/mainview/agent-format";
 import { describeNewAgentChoice, describePromptCopiedNoAgentFound, noNewPromptAgent } from "../src/mainview/chop-format";
-import { chopsPanelModel } from "../src/mainview/chops-panel-format";
+import { chopCardLines, chopsPanelModel } from "../src/mainview/chops-panel-format";
 import { ApproveChopDialog } from "../src/mainview/components/ApproveChopDialog";
 import { AgentsSectionView } from "../src/mainview/components/settings/AgentsSection";
 import { agentPickHint, chosenAgent, plannedAgent } from "../src/mainview/components/worktree-modes/agent-choice";
@@ -20,7 +20,7 @@ import { handoffNoAgent, handoffSession } from "../src/mainview/handoff-format";
 import { describeNewReviewAgent, noNewReviewAgent, noNewReviewChoice, noReviewAgent } from "../src/mainview/review-format";
 import { describeRunChopRow, runChopModel } from "../src/mainview/run-chop-format";
 import { StoreProvider } from "../src/mainview/store/react";
-import { repositoryPick, sessionsOf } from "../src/mainview/store/state";
+import { type AppState, repositoryPick, sessionsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { createSubmission } from "../src/mainview/store/submission";
 import { type AgentSetting, DEFAULT_AGENTS } from "../src/shared/agent";
@@ -448,14 +448,20 @@ describe("a prompt chop that names no agent, with a pick", () => {
 		return started;
 	}
 
+	/** Where the panel's card says the chop goes. */
+	const goesTo = (state: AppState) => {
+		const model = chopsPanelModel(state, null, "");
+		return chopCardLines(state, model.rows.find(row => row.chop.name === "Ask")!, model.list, "timber")[0]!.text;
+	};
+
 	test("starts it, and the search and the panel name it, also while not known", async () => {
 		const { engine, store } = await promptStore();
 		expect(runChopModel(store.getState(), "Ask", "prompt").rows[0]).toMatchObject({ action: "send", target: "to a new Codex" });
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toContain("the one the chop names, or Codex.");
+		expect(goesTo(store.getState())).toBe(`a new Codex, in ${FEATURE.branch}`);
 		engine.locateAgents = () => Promise.reject(new Error("gone"));
 		await store.savePreferences({ agents: [CLAUDE, { ...CODEX, command: "codex --fast" }] });
 		expect(runChopModel(store.getState(), "Ask", "prompt").rows[0]).toMatchObject({ action: "send", target: "to a new Codex" });
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toContain("the one the chop names, or Codex.");
+		expect(goesTo(store.getState())).toBe(`a new Codex, in ${FEATURE.branch}`);
 		await store.runChop(TIMBER, FEATURE.id, "Ask", SIZE);
 		await settle();
 		expect(sessionsOf(store.getState(), FEATURE.id).map(session => session.name)).toEqual(["Codex"]);
@@ -468,7 +474,7 @@ describe("a prompt chop that names no agent, with a pick", () => {
 		const model = runChopModel(store.getState(), "Ask", "prompt");
 		expect(model.rows[0]).toMatchObject({ action: "copy", target: "copied: Codex was not found" });
 		expect(describeRunChopRow(model.rows[0], model.worktree)).toBe("Enter copies Ask: Codex, this repository's default agent, was not found.");
-		expect(chopsPanelModel(store.getState(), "prompt", "").footer).toContain("Codex, this repository's default agent, was not found, so a prompt that names none is copied");
+		expect(goesTo(store.getState())).toBe("the clipboard: Codex was not found");
 		await store.runChop(TIMBER, FEATURE.id, "Ask", SIZE);
 		await settle();
 		expect(store.getState().terminals).toEqual([]);
