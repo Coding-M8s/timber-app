@@ -20,6 +20,22 @@ function workflow(name: string): Workflow {
 const release = workflow("release.yml");
 const builds = ["build-linux", "build-windows"] as const;
 
+/** The steps of an action of this repository, named as a workflow names it: "./.github/actions/<name>". */
+function localAction(uses: string): Step[] {
+	const text = readFileSync(join(root, uses, "action.yml"), "utf8").replaceAll("\r\n", "\n");
+	return (Bun.YAML.parse(text) as { runs: { steps: Step[] } }).runs.steps;
+}
+
+/** The one step of a job that installs apt packages, through the action that caches them (issue 1483). */
+function aptPackages(job: Job): string[] {
+	const steps = job.steps.filter(step => step.uses === "./.github/actions/apt-install");
+	expect(steps).toHaveLength(1);
+	// A local action is read from the checkout.
+	expect(job.steps.findIndex(step => step.uses?.startsWith("actions/checkout@"))).toBeLessThan(job.steps.indexOf(steps[0]!));
+	expect(runs(job).join("\n")).not.toContain("apt-get");
+	return String(steps[0]!.with?.packages).split(/\s+/);
+}
+
 function runs(job: Job): string[] {
 	return job.steps.flatMap(step => step.run === undefined ? [] : [step.run.trim()]);
 }
@@ -159,12 +175,14 @@ test("installed apps look for updates in the newest published release, and downl
 });
 
 test("every action in every workflow is pinned to a commit", () => {
+	const pinned = (step: Step) => {
+		if (step.uses === undefined) return;
+		// An action of this repository is at the checked out commit; what it uses must be pinned too.
+		if (step.uses.startsWith("./")) localAction(step.uses).forEach(pinned);
+		else expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+(\/[\w.-]+)?@[0-9a-f]{40}$/);
+	};
 	for (const name of ["ci.yml", "release.yml", "timings.yml"]) {
-		for (const job of Object.values(workflow(name).jobs)) {
-			for (const step of job.steps) {
-				if (step.uses !== undefined) expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
-			}
-		}
+		for (const job of Object.values(workflow(name).jobs)) job.steps.forEach(pinned);
 	}
 });
 
@@ -253,8 +271,7 @@ test("CI's desktop job builds the app and starts it under xvfb on ubuntu-24.04, 
 	expect(job["runs-on"]).toBe("ubuntu-24.04");
 	const steps = runs(job);
 	expect(steps.at(-1)).toBe("bun run test:desktop");
-	const install = steps.find(run => run.includes("apt-get install"))!;
-	for (const name of ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "libgl1-mesa-dri", "libxtst6", "xvfb"]) expect(install).toContain(name);
+	expect(aptPackages(job)).toEqual(["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "libgl1-mesa-dri", "libxtst6", "xvfb"]);
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts["test:desktop"]).toBe("bun scripts/test-desktop.ts");
 });
@@ -266,8 +283,7 @@ test("CI's webkit job runs the listed browser tests, split across three runners,
 	expect(job.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3] } });
 	expect(steps.at(-1)).toBe("bun run test:webkit --shard=${{ matrix.shard }}/3");
 	expect(steps).toContain("bun scripts/fetch-timber.ts --add-to-path");
-	const install = steps.find(run => run.includes("apt-get install"))!;
-	for (const name of ["libwebkit2gtk-4.1-0", "webkit2gtk-driver", "libgl1-mesa-dri", "xvfb"]) expect(install).toContain(name);
+	expect(aptPackages(job)).toEqual(["libwebkit2gtk-4.1-0", "webkit2gtk-driver", "libgl1-mesa-dri", "xvfb"]);
 	const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 	expect(scripts["test:webkit"]).toBe("bun scripts/test-webkit.ts");
 });
@@ -316,6 +332,10 @@ test("every shard of a CI run reads the committed timings: none restores or down
 		expect(uses).not.toContain("actions/cache/restore");
 		expect(uses).not.toContain("actions/download-artifact");
 	}
+	// The one local action those jobs use restores and saves only downloaded packages (issue 1483).
+	const caches = localAction("./.github/actions/apt-install").filter(step => step.uses !== undefined);
+	expect(caches.map(step => step.uses!.split("@")[0])).toEqual(["actions/cache/restore", "actions/cache/save"]);
+	for (const step of caches) expect(step.with?.path).toBe("/tmp/apt-debs/*.deb");
 });
 
 test("a weekly run opens a pull request with the timings of the last green runs on main (issue 1262)", () => {

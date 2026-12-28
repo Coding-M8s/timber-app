@@ -1,0 +1,58 @@
+# The webkit and desktop jobs of ci.yml install large packages, and a slow
+# Ubuntu mirror once took longer than a job's time limit to send them (issue
+# 1483). So the downloaded .deb files are kept in the Actions cache, under a key
+# made of their names, which hold the versions. With every file cached, apt
+# downloads none. With some missing (a newer version, a new runner image, the
+# other job's set), the newest cache is restored, apt downloads the rest, and
+# the new set is saved. With no cache at all, apt downloads everything.
+# `apt-get update` still uses the mirror on every run.
+name: Install apt packages from a cache of their downloads
+description: Installs apt packages without their recommendations, downloading only the .deb files the Actions cache does not hold.
+
+inputs:
+  packages:
+    description: The packages to install, separated by spaces.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The folder is still empty, so apt names every .deb the install needs.
+    # It is under /tmp so that _apt, the user apt downloads as, can reach it.
+    - id: list
+      shell: bash
+      env:
+        DEBS: /tmp/apt-debs
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        sudo apt-get update
+        mkdir -p "$DEBS/partial"
+        sudo apt-get install --print-uris -qq -y --no-install-recommends -o "Dir::Cache::archives=$DEBS" $PACKAGES > "$RUNNER_TEMP/apt-uris.txt"
+        awk '$1 ~ /^\047/ { print $2 }' "$RUNNER_TEMP/apt-uris.txt" | LC_ALL=C sort > "$RUNNER_TEMP/apt-debs.txt"
+        echo "hash=$(sha256sum < "$RUNNER_TEMP/apt-debs.txt" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/apt-debs/*.deb
+        key: apt-${{ runner.os }}-${{ steps.list.outputs.hash }}
+        restore-keys: apt-${{ runner.os }}-
+    # apt downloads a file that is missing or has the wrong size. It does not
+    # check the hash of a restored file, so if a cached file is damaged and the
+    # install fails, delete the cache entry. After the install, what it did not
+    # need is removed, so that old versions do not pile up in the cache.
+    - shell: bash
+      env:
+        DEBS: /tmp/apt-debs
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        sudo apt-get install -y --no-install-recommends -o "Dir::Cache::archives=$DEBS" -o APT::Keep-Downloaded-Packages=true $PACKAGES
+        for deb in "$DEBS"/*.deb; do
+          [ -e "$deb" ] || continue
+          grep -qxF "${deb##*/}" "$RUNNER_TEMP/apt-debs.txt" || sudo rm "$deb"
+        done
+    # Saved here, not at the end of the job, so a failed test keeps them.
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/apt-debs/*.deb
+        key: apt-${{ runner.os }}-${{ steps.list.outputs.hash }}

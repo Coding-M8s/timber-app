@@ -122,10 +122,11 @@ jobs:
             ~/.hutch/toolchains
           key: hutch-${{ runner.os }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
+      # From a cache of the downloaded packages (.github/actions/apt-install).
       - name: Install WebKitGTK and xvfb
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgl1-mesa-dri libxtst6 xvfb
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgl1-mesa-dri libxtst6 xvfb
       - run: bun run test:desktop
 
   # The browser tests of the wheel, of the window that never scrolls, and of
@@ -153,10 +154,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install Timber
         run: bun scripts/fetch-timber.ts --add-to-path
+      # From a cache of the downloaded packages (.github/actions/apt-install).
       - name: Install WebKitGTK, WebKitWebDriver, and xvfb
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 webkit2gtk-driver libgl1-mesa-dri xvfb
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libwebkit2gtk-4.1-0 webkit2gtk-driver libgl1-mesa-dri xvfb
       - run: bun run test:webkit --shard=${{ matrix.shard }}/3
 
   # Fallow: unused files, exports, and dependencies, import cycles, and the
