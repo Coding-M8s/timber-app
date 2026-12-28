@@ -8,11 +8,6 @@
 	padding-bottom: 4px;
 }
 
-/* A form in the place of its tile. */
-.chops-panel-tiles > .chops-panel-item.editing {
-	grid-column: 1 / -1;
-}
-
 .chop-tile {
 	width: 100%;
 	height: 36px;

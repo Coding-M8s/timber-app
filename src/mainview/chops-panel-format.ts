@@ -31,6 +31,8 @@ export const CHOPS_PANEL_ID = "chops-panel";
 export const CHOPS_DEFINITION = "Chops are saved commands and agent prompts to run in a worktree.";
 export const CHOPS_CLOSE_LABEL = "Hide the chops panel";
 export const CHOPS_NEW_LABEL = "New chop";
+/** The button of a form or view, which goes back to the list. */
+export const CHOPS_BACK_LABEL = "Back to the chops";
 
 /**
  * The shortcut that shows or hides the chops panel. The design mock's
@@ -348,9 +350,6 @@ export function chopsNewBlockedReason(model: Pick<ChopsPanelModel, "repository" 
 
 export type ChopRowMenuId = "again" | "favorite" | "edit" | "delete" | "view" | "copy";
 
-/** What a row's menu opens in the panel; the others open nothing. */
-export type ChopOpenMode = Extract<ChopRowMenuId, "edit" | "delete" | "view">;
-
 /** What a chop's star does, in its menu and on its card. */
 export function favoriteChopLabel(favorite: boolean): string {
 	return favorite ? "Remove from Favorites" : "Add to Favorites";
@@ -372,6 +371,7 @@ export interface ChopRowMenuItem {
 	disabled: boolean;
 	note: string | null;
 	description: string | null;
+	danger?: true;
 }
 
 /** The menu's way to run a chop that runs already, or null for one that does not run, or that could only be copied. */
@@ -399,7 +399,7 @@ export function chopRowMenuItems({ chop, favorite, again = null }: ArrangedChop 
 	return [
 		...always,
 		{ id: "edit", label: "Edit", disabled: off, note: null, description: editBlocked ?? "Change it here. Settings shows the same chops." },
-		{ id: "delete", label: "Delete…", disabled: off, note: null, description: editBlocked ?? "Asks first." },
+		{ id: "delete", label: "Delete", disabled: off, note: null, description: editBlocked ?? "Undo brings it back.", danger: true },
 	];
 }
 

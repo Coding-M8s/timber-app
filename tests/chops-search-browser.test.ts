@@ -126,6 +126,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("searching
 		expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(NAME_FIELD)}).value`)).toBe("Seed the database");
 		// Typing in the form is the form's.
 		await page.type(" x");
+		await page.press("Escape");
+		await page.until(`document.querySelector("#chops-panel .chop-editor") === null`, "the list is back");
 		expect(await page.evaluate<string>(QUERY)).toBe("Seed the database");
 	}, 30_000);
 

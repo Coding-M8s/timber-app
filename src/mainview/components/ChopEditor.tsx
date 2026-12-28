@@ -1,4 +1,4 @@
-import type { FormEvent, KeyboardEvent, Ref } from "react";
+import type { ReactNode, Ref, SubmitEvent } from "react";
 import type { AgentSetting } from "../../shared/agent";
 import { CHOP_DESCRIPTION_LIMIT, CHOP_KINDS, CHOP_TEXT_LIMIT, type ChopKind, type ListedChop, chopKindWord } from "../../shared/chops";
 import type { SoundChoice } from "../../shared/sound-setting";
@@ -7,22 +7,21 @@ import { type ChopDraftChange, type ChopForm, type ChopScopeOption, chopAgentOpt
 import { SoundPicker } from "./SoundPicker";
 
 /*
- * What the chops panel draws in place of a row, or above its list, while a
- * chop is made, changed, viewed, or deleted. Drawn from their data, so they
- * can be tested without a window. Escape cancels each of them.
+ * What the chops panel draws in its list's place while a chop is made,
+ * changed, or viewed (issue 1454): the kind, the name, and the text, then the
+ * rest under "More options". Drawn from their data, so they can be tested
+ * without a window. The way back, also by Escape, is the panel's
+ * (`SidePanelInside` in ./SidePanel.tsx).
  */
 
-const cancelOnEscape = (onCancel: () => void) => (event: KeyboardEvent<HTMLElement>) => {
-	if (event.key !== "Escape") return;
-	// The panel's own keys, so nothing behind it takes the Escape too.
-	event.preventDefault();
-	event.stopPropagation();
-	onCancel();
-};
+/** "More options": whether it is open, which the panel keeps, so it stays as the person left it. */
+interface MoreProps {
+	more: boolean;
+	onMore: (open: boolean) => void;
+}
 
-export interface ChopFormViewProps {
+export interface ChopFormViewProps extends MoreProps {
 	idBase: string;
-	mode: "new" | "edit";
 	form: ChopForm;
 	scopeOptions: readonly ChopScopeOption[];
 	agents: readonly AgentSetting[];
@@ -47,8 +46,6 @@ export interface ChopFormViewProps {
 	onPlaySound: () => void;
 	onSave: () => void;
 	onCancel: () => void;
-	/** Only when editing: asks before the chop is deleted. */
-	onDelete?: (() => void) | undefined;
 }
 
 /** The chop's name as the form shows it: "chop" until one is typed. */
@@ -57,10 +54,14 @@ export function chopFormName(form: Pick<ChopForm, "name">): string {
 	return name === "" ? "chop" : name;
 }
 
-/** The form's heading: what is made, or which chop is changed. */
-export function chopFormTitle(mode: ChopFormViewProps["mode"], form: Pick<ChopForm, "kind" | "name">): string {
-	if (mode === "new") return `New ${form.kind === "command" ? "command" : "prompt"}`;
-	return `Edit ${chopFormName(form)}`;
+/** The title over a form or view. */
+export function chopFormTitle(mode: "new" | "edit" | "view"): string {
+	return { new: "New chop", edit: "Edit chop", view: "View chop" }[mode];
+}
+
+/** The label of a chop's text. */
+export function chopTextLabel(kind: ChopKind): string {
+	return kind === "command" ? "What to run" : "What to ask the agent";
 }
 
 /** The value of a select whose empty value means none. */
@@ -69,29 +70,38 @@ const noneIfEmpty = (value: string): string | null => value === "" ? null : valu
 /** The form's field ids, each from its part. */
 type FieldId = (part: string) => string;
 
-/** A chop's Kind field, as the form and Settings, Chops both draw it. `className` is the field's. */
-export function chopKindField(className: string, id: FieldId, kind: ChopKind, onKind: (kind: ChopKind) => void) {
+/** Command or Prompt, as two buttons side by side. Without `onKind` they only show which it is. */
+function kindSwitch(kind: ChopKind, onKind?: (kind: ChopKind) => void) {
 	return (
-		<div className={className}>
-			<label className="field-label" htmlFor={id("kind")}>Kind</label>
-			<select id={id("kind")} className="field-input" value={kind} onChange={event => onKind(event.target.value as ChopKind)}>
-				{CHOP_KINDS.map(choice => <option key={choice} value={choice}>{chopKindWord(choice)}</option>)}
-			</select>
+		<div className="chop-form-kinds" role="group" aria-label="Kind">
+			{CHOP_KINDS.map(choice => (
+				<button key={choice} type="button" className="chop-form-kind" aria-pressed={choice === kind} disabled={onKind === undefined} onClick={() => onKind?.(choice)}>{chopKindWord(choice)}</button>
+			))}
 		</div>
 	);
 }
 
-function kindAndScope({ form, scopeOptions, onChange }: ChopFormViewProps, id: FieldId) {
+/** One field: its label, then its control. */
+function field(id: string, label: string, control: ReactNode) {
 	return (
-		<div className="chop-editor-pair">
-			{chopKindField("field", id, form.kind, kind => onChange({ kind }))}
-			<div className="field">
-				<label className="field-label" htmlFor={id("scope")}>For</label>
-				<select id={id("scope")} className="field-input" value={form.repository ?? ""} onChange={event => onChange({ repository: noneIfEmpty(event.target.value) })}>
-					{scopeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-				</select>
-			</div>
+		<div className="field">
+			<label className="field-label" htmlFor={id}>{label}</label>
+			{control}
 		</div>
+	);
+}
+
+/** A line of text that is only shown. */
+const shownLine = (id: string, value: string) => <input id={id} className="field-input" type="text" readOnly value={value} />;
+
+const textRows = (text: string) => Math.min(8, text.split("\n").length);
+
+function moreOptions({ more, onMore }: MoreProps, fields: ReactNode) {
+	return (
+		<details className="chop-form-more" open={more} onToggle={event => onMore(event.currentTarget.open)}>
+			<summary>More options</summary>
+			<div className="chop-form-fields">{fields}</div>
+		</details>
 	);
 }
 
@@ -99,8 +109,7 @@ function nameAndText({ form, problem, tried, nameRef, onChange }: ChopFormViewPr
 	const invalid = tried && problem !== null;
 	return (
 		<>
-			<div className="field">
-				<label className="field-label" htmlFor={id("name")}>Name</label>
+			{field(id("name"), "Name", (
 				<input
 					ref={nameRef}
 					id={id("name")}
@@ -110,39 +119,30 @@ function nameAndText({ form, problem, tried, nameRef, onChange }: ChopFormViewPr
 					maxLength={SESSION_NAME_LIMIT}
 					value={form.name}
 					aria-invalid={invalid}
+					data-side-panel-focus=""
 					onChange={event => onChange({ name: event.target.value })}
 				/>
-			</div>
-			<div className="field">
-				<label className="field-label" htmlFor={id("text")}>{form.kind === "command" ? "Command" : "Prompt"}</label>
+			))}
+			{field(id("text"), chopTextLabel(form.kind), (
 				<textarea
 					id={id("text")}
 					className="field-input mono"
-					rows={Math.min(8, Math.max(3, form.text.split("\n").length))}
+					rows={textRows(form.text)}
 					spellCheck={form.kind === "prompt"}
 					maxLength={CHOP_TEXT_LIMIT}
 					value={form.text}
 					aria-invalid={invalid}
 					onChange={event => onChange({ text: event.target.value })}
 				/>
-			</div>
+			))}
 		</>
 	);
 }
 
-function agentAndDescription({ form, agents, onChange }: ChopFormViewProps, id: FieldId) {
+function descriptionAndScope({ form, scopeOptions, onChange }: ChopFormViewProps, id: FieldId) {
 	return (
 		<>
-			{form.kind === "prompt" && (
-				<div className="field">
-					<label className="field-label" htmlFor={id("agent")}>Agent</label>
-					<select id={id("agent")} className="field-input" value={form.agent ?? ""} onChange={event => onChange({ agent: noneIfEmpty(event.target.value) })}>
-						{chopAgentOptions(agents, form.agent).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-					</select>
-				</div>
-			)}
-			<div className="field">
-				<label className="field-label" htmlFor={id("description")}>Description (optional)</label>
+			{field(id("description"), "Description", (
 				<input
 					id={id("description")}
 					className="field-input"
@@ -152,9 +152,22 @@ function agentAndDescription({ form, agents, onChange }: ChopFormViewProps, id: 
 					value={form.description}
 					onChange={event => onChange({ description: event.target.value })}
 				/>
-			</div>
+			))}
+			{field(id("scope"), "For", (
+				<select id={id("scope")} className="field-input" value={form.repository ?? ""} onChange={event => onChange({ repository: noneIfEmpty(event.target.value) })}>
+					{scopeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+				</select>
+			))}
 		</>
 	);
+}
+
+function agentField({ form, agents, onChange }: ChopFormViewProps, id: FieldId) {
+	return form.kind === "prompt" && field(id("agent"), "Agent", (
+		<select id={id("agent")} className="field-input" value={form.agent ?? ""} onChange={event => onChange({ agent: noneIfEmpty(event.target.value) })}>
+			{chopAgentOptions(agents, form.agent).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+		</select>
+	));
 }
 
 function soundField({ form, saving, soundProblem, customSoundPath, onChange, onChooseSoundFile, onPlaySound }: ChopFormViewProps, id: FieldId) {
@@ -194,34 +207,25 @@ function formMessages({ form, problem, tried, notes, failure, blocked }: ChopFor
 	);
 }
 
-function formActions({ blocked, saving, onCancel, onDelete }: ChopFormViewProps) {
-	const unavailable = saving || blocked !== null;
-	return (
-		<div className="chop-editor-actions">
-			{onDelete && <button type="button" className="text-button chop-editor-delete" aria-disabled={unavailable} title={blocked ?? undefined} onClick={() => !unavailable && onDelete()}>Delete</button>}
-			<button type="button" className="button quiet" onClick={onCancel}>Cancel</button>
-			<button type="submit" className="button primary" aria-disabled={unavailable} title={blocked ?? undefined}>{saving ? "Saving" : "Save"}</button>
-		</div>
-	);
-}
-
 /** The form that makes a chop, or changes one of the person's own. */
 export function ChopFormView(props: ChopFormViewProps) {
-	const { idBase, mode, form, blocked, saving, onSave, onCancel } = props;
+	const { idBase, form, blocked, saving, onChange, onSave, onCancel } = props;
 	const id = (part: string) => `${idBase}-${part}`;
-	const submit = (event: FormEvent<HTMLFormElement>) => {
+	const unavailable = saving || blocked !== null;
+	const submit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (!saving && blocked === null) onSave();
+		if (!unavailable) onSave();
 	};
 	return (
-		<form className="chop-editor" aria-labelledby={id("title")} onSubmit={submit} onKeyDown={cancelOnEscape(onCancel)} noValidate>
-			<h3 id={id("title")} className="chop-editor-title">{chopFormTitle(mode, form)}</h3>
-			{kindAndScope(props, id)}
+		<form className="chop-editor chop-form" onSubmit={submit} noValidate>
+			{kindSwitch(form.kind, kind => onChange({ kind }))}
 			{nameAndText(props, id)}
-			{agentAndDescription(props, id)}
-			{soundField(props, id)}
+			{moreOptions(props, <>{descriptionAndScope(props, id)}{agentField(props, id)}{soundField(props, id)}</>)}
 			{formMessages(props)}
-			{formActions(props)}
+			<div className="chop-editor-actions">
+				<button type="button" className="button quiet" onClick={onCancel}>Cancel</button>
+				<button type="submit" className="button primary" aria-disabled={unavailable} title={blocked ?? undefined}>{saving ? "Saving" : "Save"}</button>
+			</div>
 		</form>
 	);
 }
@@ -229,7 +233,7 @@ export function ChopFormView(props: ChopFormViewProps) {
 /** What a chop's Sound field says under it. */
 export const CHOP_SOUND_HINT = "Plays when the chop starts, unless Play each chop's sound is off in Settings, Chops. One sound plays at a time, for at most 4 seconds.";
 
-export interface FileChopViewProps {
+export interface FileChopViewProps extends MoreProps {
 	idBase: string;
 	chop: ListedChop;
 	/** The repository file's full path. */
@@ -242,7 +246,6 @@ export interface FileChopViewProps {
 	soundProblem: string | null;
 	/** The file "Your own file" last chose here, saved or not. */
 	customSoundPath: string | undefined;
-	closeRef?: Ref<HTMLButtonElement>;
 	onClose: () => void;
 	/** A sound was picked: it is saved at once, in the app's settings. */
 	onPickSound: (sound: SoundChoice | null) => void;
@@ -250,67 +253,49 @@ export interface FileChopViewProps {
 	onPlaySound: () => void;
 }
 
-/** A chop from the repository file, shown whole and read-only: the app never writes that file. Its sound is the person's, kept in the app's settings. */
-export function FileChopView({ idBase, chop, path, saving, blocked, soundProblem, customSoundPath, closeRef, onClose, onPickSound, onChooseSoundFile, onPlaySound }: FileChopViewProps) {
-	const titleId = `${idBase}-title`;
-	const soundId = `${idBase}-sound`;
+function fileSoundField({ chop, saving, blocked, soundProblem, customSoundPath, onPickSound, onChooseSoundFile, onPlaySound }: FileChopViewProps, id: FieldId) {
 	return (
-		<section className="chop-editor" aria-labelledby={titleId} onKeyDown={cancelOnEscape(onClose)}>
-			<h3 id={titleId} className="chop-editor-title">{chop.name}</h3>
-			<p className="chop-item-meta">{chopKindWord(chop.kind)}{chop.agent === null ? "" : `, for ${chop.agent}`}</p>
-			{chop.description !== "" && <p className="field-hint">{chop.description}</p>}
-			<pre className="dialog-command">{chop.text}</pre>
-			<p className="field-hint">{describeFileChopView(path)}</p>
-			<div className="field">
-				<label className="field-label" htmlFor={soundId}>Sound</label>
-				<div className="chop-editor-sound">
-					<SoundPicker
-						id={soundId}
-						label={chop.name}
-						sound={chop.sound}
-						customPath={customSoundPath}
-						disabled={saving || blocked !== null}
-						onPick={onPickSound}
-						onChooseFile={onChooseSoundFile}
-						onPlay={onPlaySound}
-					/>
-				</div>
-				<span className="field-hint">{saving ? "Saving the sound" : `Kept in the app's settings, never in the file. ${CHOP_SOUND_HINT}`}</span>
-				{blocked !== null && <p className="field-error">{blocked}</p>}
-				{soundProblem !== null && <p className="field-error" role="alert">{soundProblem}</p>}
+		<div className="field">
+			<label className="field-label" htmlFor={id("sound")}>Sound</label>
+			<div className="chop-editor-sound">
+				<SoundPicker
+					id={id("sound")}
+					label={chop.name}
+					sound={chop.sound}
+					customPath={customSoundPath}
+					disabled={saving || blocked !== null}
+					onPick={onPickSound}
+					onChooseFile={onChooseSoundFile}
+					onPlay={onPlaySound}
+				/>
 			</div>
-			<div className="chop-editor-actions">
-				<button ref={closeRef} type="button" className="button quiet" onClick={onClose}>Close</button>
-			</div>
-		</section>
+			<span className="field-hint">{saving ? "Saving the sound" : `Kept in the app's settings, never in the file. ${CHOP_SOUND_HINT}`}</span>
+			{blocked !== null && <p className="field-error">{blocked}</p>}
+			{soundProblem !== null && <p className="field-error" role="alert">{soundProblem}</p>}
+		</div>
 	);
 }
 
-export interface DeleteChopViewProps {
-	idBase: string;
-	/** What it asks, such as "Delete Test? ...". */
-	question: string;
-	failure: string | null;
-	blocked: string | null;
-	saving: boolean;
-	cancelRef?: Ref<HTMLButtonElement>;
-	onDelete: () => void;
-	onCancel: () => void;
-}
-
-/** Asks before one of the person's own chops is deleted. The keyboard starts on Cancel. */
-export function DeleteChopView({ idBase, question, failure, blocked, saving, cancelRef, onDelete, onCancel }: DeleteChopViewProps) {
-	const questionId = `${idBase}-question`;
-	const unavailable = saving || blocked !== null;
+/** A chop from the repository file, in the form's layout and read-only: the app never writes that file. Its sound is the person's, saved at once in the app's settings, so there is no Save. */
+export function FileChopView(props: FileChopViewProps) {
+	const { idBase, chop, path, onClose } = props;
+	const id = (part: string) => `${idBase}-${part}`;
 	return (
-		<section className="chop-editor chop-delete" role="group" aria-labelledby={questionId} onKeyDown={cancelOnEscape(onCancel)}>
-			<p id={questionId} className="chop-delete-question">{question}</p>
-			{blocked !== null && <p className="field-error">{blocked}</p>}
-			{failure !== null && <p className="field-error" role="alert">Not deleted: {failure}</p>}
+		<div className="chop-editor chop-form">
+			{kindSwitch(chop.kind)}
+			{field(id("name"), "Name", shownLine(id("name"), chop.name))}
+			{field(id("text"), chopTextLabel(chop.kind), <textarea id={id("text")} className="field-input mono" rows={textRows(chop.text)} readOnly value={chop.text} />)}
+			<p className="field-hint">{describeFileChopView(path)}</p>
+			{moreOptions(props, (
+				<>
+					{chop.description !== "" && field(id("description"), "Description", shownLine(id("description"), chop.description))}
+					{chop.agent !== null && field(id("agent"), "Agent", shownLine(id("agent"), chop.agent))}
+					{fileSoundField(props, id)}
+				</>
+			))}
 			<div className="chop-editor-actions">
-				<button ref={cancelRef} type="button" className="button quiet" onClick={onCancel}>Cancel</button>
-				<button type="button" className="button danger" aria-disabled={unavailable} title={blocked ?? undefined} onClick={() => !unavailable && onDelete()}>{saving ? "Deleting" : "Delete"}</button>
+				<button type="button" className="button quiet" onClick={onClose}>Close</button>
 			</div>
-		</section>
+		</div>
 	);
 }

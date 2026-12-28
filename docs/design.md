@@ -489,8 +489,8 @@ change them here first when they change.
   the repository takes it from there (a read of the repository's own
   settings decides, as Edit is pressed; should another dialog come up
   while that read runs, Edit opens nothing). "Add a workflow" under the list
-  opens a new workflow's form in its place, as Chops makes a chop in its
-  panel, never Settings: the fields of Settings' own form, the repository's
+  opens a new workflow's form in its place, inside the panel, never
+  Settings: the fields of Settings' own form, the repository's
   `.timber.toml` it is saved in, the say-so when Git tracks that file, the
   Timber command Save runs, and Cancel and Save. Its name takes the
   keyboard, and Escape cancels it. What is typed stays while the panel is
@@ -607,30 +607,39 @@ change them here first when they change.
   worktree, "Runs in feat/import-csv"; or, when something listed cannot run,
   why. Where a prompt goes is in its card. While the chops are read, grey rows show
   after 200 ms; a failed read is a red note with Retry; with none yet, the
-  empty view says what a chop is and offers New chop. A row's menu says
-  "Delete…", since it asks first; every chop's also stars it and copies its
+  empty view says what a chop is and offers New chop. The menu of one of
+  the person's own chops ends with Edit and a red Delete; every chop's also stars it and copies its
   text as listed to the clipboard, with a toast that says so. With no worktree
   selected the chops last
   read stay listed, and Run is disabled with the reason. Running a command
   or sending a prompt shows the Workspace tab, and the keyboard stays on
   the Run or Send that was clicked, since the panel stays open (the palette
   and the chop search, which close, give it to the new terminal); copying
-  leaves the view as it is. The panel's "+" (New chop) opens a form above
-  the list: the kind, preset from the one the list is held to; for this repository or every
-  repository; the name; the command or prompt; the agent for a prompt;
-  and a description. A double click on a row's name, its right-click
-  menu, Shift+F10 or the menu key, or its actions button edits one of the
-  person's own chops in
-  place, or asks before deleting it (Cancel has the keyboard; Escape
-  cancels; asked from the edit form, Cancel goes back to it). Cancel
-  gives the keyboard back to the row. While a save waits, the form takes
-  no change and nothing else opens; a failed save keeps the form and says
-  why. A `.timber/chops.json` chop's menu has View in place of Edit and Delete, which shows
-  it whole, read-only, with a note that making one's own chop with the
-  same name takes its place. The form says when a name takes the place of
+  leaves the view as it is. The panel's "+" (New chop) opens a form that
+  takes the list's place (issue 1454): the header has a back button and
+  "New chop", with no search box, footer, or Close, which the rail's button
+  and the shortcut still do. It asks for the kind, a Command and Prompt
+  switch preset from the kind the list is held to, the name, and what to run
+  or ask the agent. "More options" folds away the description, For (this
+  repository or every repository), the agent for a prompt, and the sound; it
+  starts open when a description or a sound is set. Cancel and Save end the
+  form. A double click on a row, or Edit in its menu (its actions button, a
+  right click, Shift+F10 or the menu key), opens the same form as "Edit
+  chop". Back, Cancel, and Escape return to the same place in the list, with
+  the keyboard on the same chop. While a save waits, the form takes no change
+  and nothing else opens; a failed save keeps the form and says why. Delete
+  asks nothing: the chop goes at once, the keyboard moves to the chop beside
+  it, and a toast says "Deleted Seed the database." with Undo, which brings
+  back its text, place, star, and sound, and gives it the keyboard. A delete that
+  cannot be saved keeps the chop, and a toast says why; an Undo that cannot
+  be saved says why too, and offers Undo again. A `.timber/chops.json` chop's menu has
+  View in place of Edit and Delete: the same layout, read-only apart from its
+  sound, with one Close and a note that making one's own chop with the same
+  name takes its place. The form says when a name takes the place of
   the file's chop or of the person's chop for every repository. One form
   at a time; it survives hiding the panel and selecting another
-  repository, and saves for the repository it was opened for. Saving
+  repository, names the repository it was opened for beside its title then,
+  and saves for that one. Saving
   writes the same list Settings, Chops shows, under the same rules, and
   never the repository file; with the saved settings unreadable, the panel
   changes nothing and says why. A chop for every repository hidden by one
@@ -701,7 +710,7 @@ change them here first when they change.
   panel, or gives it the keyboard when it shows already, and never hides
   it. The palette, the "+" menu, and "Insert chop" keep the
   listed order. Each chop may have a sound, or none: the form's Sound
-  field, below the description, picks it with the same choices and Play
+  field, under More options, picks it with the same choices and Play
   button as Settings, Notifications, and the chop's
   card shows its name. A `.timber/chops.json` chop's View has the
   same Sound field, saved at once in the app's settings, never in the

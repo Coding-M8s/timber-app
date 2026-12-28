@@ -8,10 +8,10 @@ import { createSavedPreferences } from "../src/bun/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import {
-	type ChopForm, blankChopForm, chopEditBlockedReason, chopFormNotes, chopFormOf, chopTargetOf, chopsWithSaved, chopsWithout, describeChopDelete, describeFileChopView, panelChopScopeOptions,
+	type ChopForm, blankChopForm, chopEditBlockedReason, chopFormNotes, chopFormOf, chopTargetOf, chopsWithSaved, chopsWithout, describeFileChopView, panelChopScopeOptions,
 } from "../src/mainview/chop-format";
 import { chopRowMenuItems, chopsNewBlockedReason, chopsPanelModel, describeChopsPanelEmpty } from "../src/mainview/chops-panel-format";
-import { ChopFormView, DeleteChopView, FileChopView } from "../src/mainview/components/ChopEditor";
+import { ChopFormView, FileChopView } from "../src/mainview/components/ChopEditor";
 import { ChopsSectionView } from "../src/mainview/components/settings/ChopsSection";
 import { chopDraftsOf } from "../src/mainview/chop-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -119,25 +119,23 @@ describe("making, changing, and deleting chops from the panel", () => {
 		expect(chopsNewBlockedReason({ repository: REPO, failure: "Gone", reading: false }, null)).toContain("could not be listed");
 	});
 
-	test("the words: delete, the empty states, the scope, and a file chop's view", () => {
-		expect(describeChopDelete({ name: "Lint", repository: null }, "timber")).toBe("Delete Lint? It goes from your chops for every repository, here and in Settings.");
-		expect(describeChopDelete({ name: "Lint", repository: REPO }, "timber")).toBe("Delete Lint? It goes from your chops for timber, here and in Settings.");
+	test("the words: the empty states, the scope, and a file chop's view", () => {
 		expect(describeChopsPanelEmpty(true, 0)).toBe("Chops are saved commands and agent prompts to run in a worktree. None yet. Make one with New chop, or share some with everyone in .timber/chops.json.");
-		expect(panelChopScopeOptions({ path: REPO, name: "timber" })).toEqual([{ value: REPO, label: "This repository (timber)" }, { value: "", label: "Every repository" }]);
+		expect(panelChopScopeOptions({ path: REPO, name: "timber" })).toEqual([{ value: REPO, label: "timber" }, { value: "", label: "Every repository" }]);
 		expect(describeFileChopView("/r/.timber/chops.json")).toContain("which the app only reads");
 	});
 });
 
-describe("the panel's form, file chop view, and delete question as drawn", () => {
+describe("the panel's form and file chop view as drawn", () => {
 	const scope = panelChopScopeOptions({ path: REPO, name: "timber" });
-	const props = { idBase: "f", scopeOptions: scope, agents: [{ name: "Codex", command: "codex" }], problem: null, tried: false, notes: [], failure: null, blocked: null, saving: false, soundProblem: null, customSoundPath: undefined, onChange: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {}, onSave: () => {}, onCancel: () => {} };
+	const props = { idBase: "f", scopeOptions: scope, agents: [{ name: "Codex", command: "codex" }], problem: null, tried: false, notes: [], failure: null, blocked: null, saving: false, soundProblem: null, customSoundPath: undefined, more: false, onMore: () => {}, onChange: () => {}, onChooseSoundFile: () => {}, onPlaySound: () => {}, onSave: () => {}, onCancel: () => {} };
 
-	test("a new command: kind, scope, name, text, description, Save and Cancel, no Delete or agent", () => {
-		const markup = renderToStaticMarkup(<ChopFormView {...props} mode="new" form={blankChopForm("command", REPO)} problem="Give the chop a name." />);
-		expect(markup).toContain("New command");
-		expect(markup).toContain(">This repository (timber)</option>");
-		expect(markup).toContain(">Command</label>");
-		expect(markup).toContain(">Description (optional)</label>");
+	test("a new command: kind, name, and text first, the rest under More options, Save and Cancel, no Delete or agent", () => {
+		const markup = renderToStaticMarkup(<ChopFormView {...props} form={blankChopForm("command", REPO)} problem="Give the chop a name." />);
+		const parts = ['aria-label="Kind"', ">Name</label>", ">What to run</label>", "<summary>More options</summary>", ">Description</label>", ">For</label>", ">Sound</label>", "</details>", ">Cancel</button>", ">Save</button>"];
+		expect(parts.map(part => markup.indexOf(part))).toEqual(parts.map(part => markup.indexOf(part)).filter(at => at !== -1).sort((one, other) => one - other));
+		expect(markup).toContain('aria-pressed="true">Command</button>');
+		expect(markup).toContain('<details class="chop-form-more"><summary>');
 		expect(markup).not.toContain(">Agent</label>");
 		expect(markup).not.toContain(">Delete<");
 		// Nothing typed: it says what it needs, without an alert.
@@ -145,34 +143,32 @@ describe("the panel's form, file chop view, and delete question as drawn", () =>
 		expect(markup).not.toContain('role="alert"');
 	});
 
-	test("editing a prompt: its agent, Delete, and a tried problem as an alert", () => {
-		const markup = renderToStaticMarkup(<ChopFormView {...props} mode="edit" form={form({ kind: "prompt", agent: "Codex" })} problem='Another chop is already called "Lint".' tried onDelete={() => {}} />);
-		expect(markup).toContain("Edit Lint");
-		expect(markup).toContain(">Agent</label>");
+	test("a prompt has its agent under More options, open when it is, and a tried problem is an alert", () => {
+		const markup = renderToStaticMarkup(<ChopFormView {...props} more form={form({ kind: "prompt", agent: "Codex" })} problem='Another chop is already called "Lint".' tried />);
+		expect(markup).toContain(">What to ask the agent</label>");
+		expect(markup).toContain('<details class="chop-form-more" open="">');
+		expect(markup.indexOf(">Agent</label>")).toBeGreaterThan(markup.indexOf(">For</label>"));
 		expect(markup).toContain('<option value="Codex" selected="">Codex</option>');
-		expect(markup).toContain(">Delete</button>");
 		expect(markup).toContain('role="alert">Another chop is already called &quot;Lint&quot;.</p>');
 	});
 
 	test("blocked or saving, Save says so and is off", () => {
-		const markup = renderToStaticMarkup(<ChopFormView {...props} mode="new" form={form()} blocked="Blocked." saving />);
+		const markup = renderToStaticMarkup(<ChopFormView {...props} form={form()} blocked="Blocked." saving />);
 		expect(markup).toMatch(/type="submit" class="button primary" aria-disabled="true" title="Blocked.">Saving</);
 	});
 
-	test("a file chop is shown whole with only Close", () => {
+	test("a file chop is shown whole in the same layout, with no field to change but its sound, and only Close", () => {
 		const chop = { name: "Dev", kind: "command" as const, text: "bun run dev", description: "Serve", agent: null, source: "repository-file" as const, sound: null };
-		const markup = renderToStaticMarkup(<FileChopView idBase="v" chop={chop} path="/r/.timber/chops.json" saving={false} blocked={null} soundProblem={null} customSoundPath={undefined} onClose={() => {}} onPickSound={() => {}} onChooseSoundFile={() => {}} onPlaySound={() => {}} />);
-		expect(markup).toContain("bun run dev");
+		const markup = renderToStaticMarkup(<FileChopView idBase="v" chop={chop} path="/r/.timber/chops.json" saving={false} blocked={null} more onMore={() => {}} soundProblem={null} customSoundPath={undefined} onClose={() => {}} onPickSound={() => {}} onChooseSoundFile={() => {}} onPlaySound={() => {}} />);
+		expect(markup).toContain(">bun run dev</textarea>");
 		expect(markup).toContain("which the app only reads");
 		expect(markup).toContain(">Close</button>");
-		expect(markup).not.toContain("<input");
+		const fields = [...markup.matchAll(/<(?:input|textarea)[^>]*>/g)].map(([tag]) => tag);
+		expect(fields).toHaveLength(3);
+		expect(fields.every(tag => tag.includes("readOnly") || tag.includes("readonly"))).toBe(true);
+		expect(markup.match(/<select/g)).toHaveLength(1);
+		expect(markup.match(/class="chop-form-kind"[^>]*disabled=""/g)).toHaveLength(2);
 		expect(markup).not.toContain(">Save<");
-	});
-
-	test("the delete question has Cancel first, then Delete", () => {
-		const markup = renderToStaticMarkup(<DeleteChopView idBase="d" question="Delete Lint?" failure={null} blocked={null} saving={false} onDelete={() => {}} onCancel={() => {}} />);
-		expect(markup.indexOf(">Cancel<")).toBeLessThan(markup.indexOf(">Delete<"));
-		expect(markup).toContain("Delete Lint?");
 	});
 });
 
@@ -313,7 +309,7 @@ describe.skipIf(windows)("saving chops leaves a real repository's file as it is"
 
 describe("a row's menu (issue 1451)", () => {
 	test("stars and copies every chop, by its kind, then edits and deletes yours or shows the file's", () => {
-		expect(chopRowMenuItems(arranged("personal-every", "prompt"), null).map(item => item.label)).toEqual(["Add to Favorites", "Copy prompt", "Edit", "Delete…"]);
+		expect(chopRowMenuItems(arranged("personal-every", "prompt"), null).map(item => item.label)).toEqual(["Add to Favorites", "Copy prompt", "Edit", "Delete"]);
 		expect(chopRowMenuItems(arranged("repository-file", "command", true), null).map(item => item.label)).toEqual(["Remove from Favorites", "Copy command", "View"]);
 	});
 });

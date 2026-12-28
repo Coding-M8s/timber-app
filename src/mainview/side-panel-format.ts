@@ -222,3 +222,10 @@ export function filteredListKey(key: string, at: number, count: number, onFolder
 	const to = menuIndexAfterKey(count, Math.max(at, 0), key);
 	return to === null ? null : { kind: "move", to };
 }
+
+/** What Escape does in the panel, unless something in it used the key: go back from a form inside it, or hide a panel that lies on top. */
+export function panelEscape({ key, defaultPrevented }: { key: string; defaultPrevented: boolean }, overlay: boolean, inside: boolean): "back" | "hide" | null {
+	if (key !== "Escape" || defaultPrevented) return null;
+	if (inside) return "back";
+	return overlay ? "hide" : null;
+}

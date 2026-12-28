@@ -125,7 +125,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("menus and
 		await page.click("#side-panel-rail-chops");
 		await page.until(`document.querySelector('[data-chop-actions="Hello"]') !== null`, "Hello was listed");
 		const descriptions = await checkOpener('[data-chop-actions="Hello"]', () => page.click('[data-chop-actions="Hello"]'));
-		expect(descriptions).toEqual(["Favorites are at the top of the list.", "Put its text on the clipboard.", "Change it here. Settings shows the same chops.", "Asks first."]);
+		expect(descriptions).toEqual(["Favorites are at the top of the list.", "Put its text on the clipboard.", "Change it here. Settings shows the same chops.", "Undo brings it back."]);
 	}, 30_000);
 
 	test("a worktree row, by Shift+F10, has no tooltip on either line while its menu is open", async () => {

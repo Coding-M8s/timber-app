@@ -68,6 +68,12 @@
 	border-bottom: 1px solid var(--line);
 }
 
+/* What a view opened in its own place, such as a form: the way back, then its title. */
+.chops-panel-head.inside {
+	gap: 6px;
+	padding-left: 6px;
+}
+
 .side-panel-title {
 	flex: 1 1 auto;
 	min-width: 0;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { blankChopForm, chopDraftsOf, chopRenamesUndone, chopsSectionSave, editChopDraft } from "../src/mainview/chop-format";
 import {
-	type Editing, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, plainRowKey, pressDrags, sameDrag, savedChopOrder, searchBoxKey, soundSaveSaid, startsSearch,
+	type Editing, arrangementToSave, besideDeleted, chopOpening, chopRunRepository, chopSaveStep, customSoundOf, keyboardFree, moreStartsOpen, moreStartsOpenFor, openedFrom, plainRowKey, pressDrags, sameDrag, savedChopOrder, searchBoxKey, soundSaveSaid, startsSearch,
 } from "../src/mainview/chops-panel-steps";
 import type { ChopArrangements } from "../src/shared/chop-order";
 import type { ListedChop, PersonalChop } from "../src/shared/chops";
@@ -15,49 +15,59 @@ const listed = (name: string, source: ListedChop["source"]) => ({ name, kind: "c
 const newForm: Editing = { mode: "new", repository, form: blankChopForm("command", REPO) };
 const editForm: Extract<Editing, { mode: "edit" }> = { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...lint }, at: "Lint" };
 const view: Editing = { mode: "view", repository, name: "Test", at: "recent\nTest" };
-const remove: Extract<Editing, { mode: "delete" }> = { mode: "delete", repository, target: { name: "Lint", repository: REPO }, at: "Lint" };
-const removeFromForm: Editing = { ...remove, from: editForm };
 
-describe("opening a form, a view, or a delete in the chops panel", () => {
-	test("each opened anew counts once more and takes its own file; going back to the form a delete was asked from changes neither", () => {
-		expect(openedChange(null, newForm, 3)).toEqual({ opened: 4, customSoundPath: undefined });
-		const withFile = { ...editForm, form: { ...editForm.form, sound: { kind: "custom", path: "/sounds/ding.wav" } } } as Extract<Editing, { mode: "edit" }>;
-		expect(openedChange(view, withFile, 3)).toEqual({ opened: 4, customSoundPath: "/sounds/ding.wav" });
-		expect(openedChange(removeFromForm, editForm, 3)).toEqual({});
-		// Another edit form than the one the delete was asked from counts as new.
-		expect(openedChange(removeFromForm, { ...editForm }, 3)).toEqual({ opened: 4, customSoundPath: undefined });
+describe("opening a form or a view in the chops panel", () => {
+	test("a changed chop's own sound file is the form's to go back to", () => {
+		expect(customSoundOf(newForm)).toBeUndefined();
+		expect(customSoundOf(editForm)).toBeUndefined();
+		expect(customSoundOf({ ...editForm, form: { ...editForm.form, sound: { kind: "custom", path: "/sounds/ding.wav" } } })).toBe("/sounds/ding.wav");
 	});
 
-	test("a form, or a delete asked from one, holds the panel; anything else does not", () => {
-		expect(openFormControl(newForm)).toBe("form");
-		expect(openFormControl(editForm)).toBe("form");
-		expect(openFormControl(removeFromForm)).toBe("cancel");
-		expect(openFormControl(remove)).toBeNull();
-		expect(openFormControl(view)).toBeNull();
-		expect(openFormControl(null)).toBeNull();
-		expect(formEditing(removeFromForm)).toBeNull();
+	test("More options starts open only with a description or a sound", () => {
+		expect(moreStartsOpen(lint)).toBe(false);
+		expect(moreStartsOpen({ ...lint, description: "Lints" })).toBe(true);
+		expect(moreStartsOpen({ ...lint, sound: { kind: "bundled", name: "ping" } })).toBe(true);
+	});
+
+	test("More options of what opens goes by the form, or by the file's chop as listed", () => {
+		const file = listed("Test", "repository-file");
+		expect(moreStartsOpenFor(newForm, [])).toBe(false);
+		expect(moreStartsOpenFor({ ...editForm, form: { ...editForm.form, description: "Lints" } }, [])).toBe(true);
+		expect(moreStartsOpenFor(view, [file])).toBe(false);
+		expect(moreStartsOpenFor(view, [{ ...file, description: "Tests" }])).toBe(true);
+		expect(moreStartsOpenFor(view, [])).toBe(false);
+	});
+
+	test("after a delete the keyboard moves only when nothing else took it", () => {
+		expect(keyboardFree("nothing", "Lint")).toBe(true);
+		expect(keyboardFree({ row: "Lint" }, "Lint")).toBe(true);
+		expect(keyboardFree({ row: "Test" }, "Lint")).toBe(false);
+		expect(keyboardFree({ row: undefined }, "Lint")).toBe(false);
 	});
 
 	test("a chop from the repository file opens as a view, also while saves are blocked", () => {
-		expect(chopOpening(listed("Test", "repository-file"), "edit", repository, "blocked", [])).toEqual({ next: { mode: "view", repository, name: "Test", at: "Test" }, aim: "close" });
-		expect(chopOpening(listed("Test", "repository-file"), "edit", repository, null, [], "recent\nTest")?.next).toEqual(view);
+		expect(chopOpening(listed("Test", "repository-file"), repository, "blocked", [])).toEqual({ mode: "view", repository, name: "Test", at: "Test" });
+		expect(chopOpening(listed("Test", "repository-file"), repository, null, [], "recent\nTest")).toEqual(view);
 	});
 
-	test("the person's own chop opens for Delete or Edit, and nothing opens while blocked or once it is gone", () => {
+	test("the person's own chop opens in a form, and nothing opens while blocked or once it is gone", () => {
 		const chop = listed("Lint", "personal-repository");
-		expect(chopOpening(chop, "delete", repository, null, [lint])).toEqual({ next: { mode: "delete", repository, target: { name: "Lint", repository: REPO }, at: "Lint" }, aim: "cancel" });
-		expect(chopOpening(chop, "edit", repository, null, [lint])).toEqual({ next: { mode: "edit", repository, target: { name: "Lint", repository: REPO }, form: { ...lint }, at: "Lint" }, aim: "form" });
-		expect(chopOpening(chop, "edit", repository, "Your settings could not be read.", [lint])).toBeNull();
-		expect(chopOpening(chop, "edit", repository, null, [])).toBeNull();
-		expect(chopOpening(listed("Lint", "personal-every"), "delete", repository, null, [])).toEqual({ next: { mode: "delete", repository, target: { name: "Lint", repository: null }, at: "Lint" }, aim: "cancel" });
+		expect(chopOpening(chop, repository, null, [lint])).toEqual(editForm);
+		expect(chopOpening(chop, repository, "Your settings could not be read.", [lint])).toBeNull();
+		expect(chopOpening(chop, repository, null, [])).toBeNull();
 	});
 
-	test("Cancel goes back to the form a delete was asked from, or to the row it was opened from", () => {
-		expect(cancelTarget(removeFromForm)).toEqual({ form: editForm });
-		expect(cancelTarget(remove)).toEqual({ back: { key: "Lint", name: "Lint" } });
-		expect(cancelTarget(editForm)).toEqual({ back: { key: "Lint", name: "Lint" } });
-		expect(cancelTarget(view)).toEqual({ back: { key: "recent\nTest", name: "Test" } });
-		expect(cancelTarget(newForm)).toEqual({ back: null });
+	test("going back goes to the row it was opened from", () => {
+		expect(openedFrom(editForm)).toEqual({ key: "Lint", name: "Lint" });
+		expect(openedFrom(view)).toEqual({ key: "recent\nTest", name: "Test" });
+		expect(openedFrom(newForm)).toBeNull();
+	});
+
+	test("once a chop is deleted the keyboard goes to the next one, else the one before, never to its other row", () => {
+		const drawn = [["recent\nB", "B"], ["A", "A"], ["B", "B"]].map(([key, name]) => ({ key: key!, row: { chop: { name: name! } } }));
+		expect(besideDeleted(drawn, "recent\nB", "B")).toEqual({ key: "A", name: "A" });
+		expect(besideDeleted(drawn, "B", "B")).toEqual({ key: "A", name: "A" });
+		expect(besideDeleted(drawn.slice(2), "B", "B")).toBeNull();
 	});
 });
 
@@ -70,7 +80,7 @@ describe("saving a chop from the panel", () => {
 
 	test("a chop for a repository that left the list is not saved", () => {
 		const form = { ...newForm, form: { ...blankChopForm("command", "/work/gone"), name: "Build", text: "bun run build" } } as Extract<Editing, { mode: "new" }>;
-		expect(chopSaveStep(now, null, form)).toEqual({ ok: false, change: { failure: "timber is no longer in the list. Choose Every repository, or cancel." } });
+		expect(chopSaveStep(now, null, form)).toEqual({ ok: false, change: { failure: "timber is no longer in the list. Choose Every repository, or cancel.", more: true } });
 	});
 
 	test("a good form gives the chops to save and the chop as saved", () => {

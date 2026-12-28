@@ -9,6 +9,8 @@ export type MenuEntry<Id extends string = WorktreeMenuItemId> = Omit<WorktreeMen
 	/** The entries of the menu this entry opens beside it. */
 	submenu?: { label: string; items: readonly MenuEntry<Id>[] };
 	count?: MenuCount;
+	/** Drawn in red, as an entry that deletes something. */
+	danger?: true;
 };
 
 export interface WorktreeMenuViewProps<Id extends string = WorktreeMenuItemId> {
@@ -75,7 +77,7 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 							type="button"
 							role={entryRole(item)}
 							id={worktreeMenuItemId(idBase, index)}
-							className={opens ? "session-menu-item worktree-menu-item opens" : "session-menu-item worktree-menu-item"}
+							className={entryClass(opens, item.danger === true)}
 							tabIndex={-1}
 							aria-disabled={item.disabled || undefined}
 							aria-checked={item.checked}
@@ -100,6 +102,10 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 			})}
 		</div>
 	);
+}
+
+function entryClass(opens: boolean, danger: boolean): string {
+	return ["session-menu-item worktree-menu-item", opens && "opens", danger && "danger"].filter(Boolean).join(" ");
 }
 
 /** The mark at the end of an entry that is chosen or on. Its role says it to assistive technology. */

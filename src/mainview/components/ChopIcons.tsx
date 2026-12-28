@@ -38,3 +38,6 @@ export const PlayIcon = () => <svg {...LINE} className="chop-play-icon" fill="cu
 
 /** Points right at a closed group, and down once it is open. */
 export const ChevronIcon = () => <svg {...LINE} className="chop-group-chevron"><path d="M6 3.5L10.5 8 6 12.5" /></svg>;
+
+/** Goes back from a form or view to the list. */
+export const BackIcon = () => <svg {...LINE} strokeWidth="1.5"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>;

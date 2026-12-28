@@ -3663,9 +3663,18 @@ cancels the event it used and is left alone.
   panel saves through `savePreferences({ chops })`, the Settings path, so
   there is no engine capability of its own and the main process checks it
   again; it then reads the listed repository's chops again, which
-  `ChopsKeeper` does not do with no worktree selected. The form, a view of
-  a file chop, and the delete question are drawn by `ChopEditor.tsx`, in
-  place of the row or above the list. The form's Sound field and the file
+  `ChopsKeeper` does not do with no worktree selected. The form and a view of
+  a file chop are drawn by `ChopEditor.tsx`, in the list's place: the panel
+  passes `inside` to `SidePanelShell`, which then draws the back button and
+  the title for a header, and makes Escape go back. How far the list was
+  scrolled is kept beside the open form, and put back as the list is drawn
+  again. A delete and its Undo are in `chop-saves.ts`, with no question
+  before them. The Undo is in the toast, which outlives the panel, so
+  neither needs the panel drawn. `chop-undo.ts`, pure, keeps what a delete
+  took (the chop with its sound, its place in the saved list and in the
+  order, and its place in Recent) and puts it back into what is saved by
+  then, so nothing done in between is lost. Saves, deletes, and Undos go one after the
+  other (`inTurn`), as each writes the whole list. The form's Sound field and the file
   chop view's are `SoundPicker.tsx`, the picker Settings, Notifications
   uses, whose Play previews through `playSound` and whose Choose file asks
   `chooseSoundFile`; an answer that comes after the form or view closed is

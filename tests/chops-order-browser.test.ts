@@ -85,6 +85,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.press("Enter");
 		await page.until(`document.querySelector("#chops-panel").textContent.includes("The disk is full.")`, "the failure showed");
 		await page.until(`${STORE}.getState().chopRenaming === null`, "the rename was let go");
+		await page.press("Escape");
+		await page.until(`document.querySelector("#chops-panel .chop-editor") === null`, "the list is back");
 		expect(await page.evaluate<boolean>(`[...document.querySelectorAll("#chops-panel h3")].some(heading => heading.textContent === "Favorites")`)).toBe(false);
 		expect(await page.evaluate<string>(ROW_NAMES)).toBe("Ship,Test,Dev server,Review the diff");
 	}, 30_000);

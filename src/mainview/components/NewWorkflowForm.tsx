@@ -127,7 +127,7 @@ function NewWorkflowForm({ store, repository, draft }: { store: AppStore; reposi
 	};
 	return (
 		<form className="chop-editor new-workflow" aria-labelledby={titleId} aria-busy={look.saving} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
-			<h3 id={titleId} className="chop-editor-title">New workflow</h3>
+			<h3 id={titleId} className="new-workflow-title">New workflow</h3>
 			<FormFields draft={draft} look={look} onChange={change => typeInNewWorkflow(repository, change)} />
 			<SaveOutcomeNotes outcome={outcome} rest={look.messages.rest} onReadAgain={() => void readNewWorkflowAgain(store, repository)} />
 			<SaveCommand label="New workflow save command" scope="repository" editTracked={settings.tracked && editTracked} />

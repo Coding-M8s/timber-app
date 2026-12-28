@@ -1,9 +1,9 @@
 import { type ChopArrangement, type ChopArrangements, type ChopRename, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
-import type { ListedChop, PersonalChop } from "../shared/chops";
+import { type ListedChop, type PersonalChop, sameChopName } from "../shared/chops";
 import type { SavePreferencesResult } from "../shared/model";
 import { type ChopForm, type ChopTarget, chopFormOf, chopRenames, chopTargetOf, chopsWithSaved } from "./chop-format";
 import type { ChopDrag } from "./chops-panel-drag";
-import type { ChopOpenMode, ChopsPanelRow } from "./chops-panel-format";
+import type { ChopsPanelRow } from "./chops-panel-format";
 
 /*
  * What the chops panel decides when a form opens, closes, saves, or a chop
@@ -17,89 +17,66 @@ export interface PanelRepository {
 	name: string;
 }
 
-/** What the panel is making, changing, showing, or asking to delete, with the repository whose list it was opened from. `at` is the key of the row or tile it was opened from, as a recent chop is drawn twice. */
+/** What the panel is making, changing, or showing in the list's place, with the repository whose list it was opened from. `at` is the key of the row or tile it was opened from, as a recent chop is drawn twice. */
 export type Editing =
 	| { mode: "new"; repository: PanelRepository; form: ChopForm }
 	| { mode: "edit"; repository: PanelRepository; target: ChopTarget; form: ChopForm; at: string }
-	| { mode: "view"; repository: PanelRepository; name: string; at: string }
-	/** `from` is the edit form it was asked from, which Cancel goes back to. */
-	| { mode: "delete"; repository: PanelRepository; target: ChopTarget; at: string; from?: Extract<Editing, { mode: "edit" }> };
+	| { mode: "view"; repository: PanelRepository; name: string; at: string };
 
 /** A form of the panel: a new chop's or a changed one's. */
 export type FormEditing = Extract<Editing, { mode: "new" | "edit" }>;
 
 /** The form open in the panel, a new chop's or a changed one's, or null when none is. */
 export function formEditing(editing: Editing | null): FormEditing | null {
-	return editing !== null && (editing.mode === "new" || editing.mode === "edit") ? editing : null;
-}
-
-/** Whether `next` goes back to the form a delete was asked from: the file it chose is still its own. */
-function backToForm(editing: Editing | null, next: Editing): boolean {
-	return next.mode === "edit" && editing?.mode === "delete" && editing.from === next;
+	return editing !== null && editing.mode !== "view" ? editing : null;
 }
 
 /** The file "Your own file" names in a changed chop's form, as it opens. */
-function customSoundOf(next: Editing): string | undefined {
+export function customSoundOf(next: Editing): string | undefined {
 	return next.mode === "edit" && next.form.sound?.kind === "custom" ? next.form.sound.path : undefined;
 }
 
-/**
- * How opening `next` counts: a form or view opened anew counts once more,
- * so a file dialog that answers after it closed changes nothing, and takes
- * its own file; going back to the form a delete was asked from changes
- * neither.
- */
-export function openedChange(editing: Editing | null, next: Editing, opened: number): { opened?: number; customSoundPath?: string | undefined } {
-	if (backToForm(editing, next)) return {};
-	return { opened: opened + 1, customSoundPath: customSoundOf(next) };
+/** Whether "More options" starts open: when what is in it says something, a description or a sound. */
+export function moreStartsOpen({ description, sound }: Pick<ChopForm, "description" | "sound">): boolean {
+	return description !== "" || sound !== null;
 }
 
-/** Whether a delete was asked from an edit form, which holds what was typed there too. */
-function askedFromForm(editing: Editing | null): boolean {
-	return editing?.mode === "delete" && editing.from !== undefined;
+/** The same for what opens: a form by what it holds, a file chop's view by the chop as listed. */
+export function moreStartsOpenFor(next: Editing, listed: readonly ListedChop[]): boolean {
+	const shown = next.mode === "view" ? listed.find(chop => sameChopName(chop.name, next.name)) : next.form;
+	return shown !== undefined && moreStartsOpen(shown);
 }
 
-/**
- * What holds the panel while something else is asked to open: a form, whose
- * name field takes the keyboard back, or a delete asked from a form, whose
- * Cancel does. Null when nothing typed would be dropped.
- */
-export function openFormControl(editing: Editing | null): "form" | "cancel" | null {
-	if (formEditing(editing) !== null) return "form";
-	return askedFromForm(editing) ? "cancel" : null;
+/** Whether the keyboard may move once a delete or its Undo is saved: nothing has it, or still the deleted chop's row. `row` is the key of the row that has it, if one does. */
+export function keyboardFree(active: "nothing" | { row: string | undefined }, key: string): boolean {
+	return active === "nothing" || active.row === key;
 }
 
 /**
- * What opening a listed chop from its row shows, and where the keyboard
- * goes: a chop from the repository file shows as a view; the person's own
- * opens for Edit or Delete, unless their chops cannot change now
- * (`editBlocked`) or it is no longer saved. Null when nothing opens.
+ * What opening a listed chop from its row shows: a chop from the repository
+ * file as a view; the person's own in a form, unless their chops cannot
+ * change now (`editBlocked`) or it is no longer saved. Null when nothing opens.
  */
-export function chopOpening(
-	chop: ListedChop, mode: ChopOpenMode, repository: PanelRepository, editBlocked: string | null, saved: readonly PersonalChop[], at = chop.name,
-): { next: Editing; aim: "close" | "cancel" | "form" } | null {
-	if (chop.source === "repository-file") return { next: { mode: "view", repository, name: chop.name, at }, aim: "close" };
-	// As the menu's Edit and Delete are off: nothing of the person's can change now.
-	if (editBlocked !== null) return null;
-	const target = chopTargetOf(chop, repository.path)!;
-	if (mode === "delete") return { next: { mode: "delete", repository, target, at }, aim: "cancel" };
-	const form = chopFormOf(saved, target);
-	return form === null ? null : { next: { mode: "edit", repository, target, form, at }, aim: "form" };
+export function chopOpening(chop: ListedChop, repository: PanelRepository, editBlocked: string | null, saved: readonly PersonalChop[], at = chop.name): Editing | null {
+	const target = chopTargetOf(chop, repository.path);
+	if (target === null) return { mode: "view", repository, name: chop.name, at };
+	// As the menu's Edit is off: nothing of the person's can change now.
+	const form = editBlocked === null ? chopFormOf(saved, target) : null;
+	return form === null ? null : { mode: "edit", repository, target, form, at };
 }
 
-/** The name of the chop a form, view, or delete was opened for. */
-function openedName(editing: Exclude<Editing, { mode: "new" }>): string {
-	return editing.mode === "view" ? editing.name : editing.target.name;
+/** The row the keyboard goes back to once a form or view closes: the one it was opened from, or none for a new chop. */
+export function openedFrom(editing: Editing): { key: string; name: string } | null {
+	if (editing.mode === "new") return null;
+	return { key: editing.at, name: editing.mode === "view" ? editing.name : editing.target.name };
 }
 
-/**
- * Where Cancel goes: the question asked from an edit form goes back to the
- * form, with what was typed; anything else closes, and the keyboard goes
- * back to the row it was opened from (none for a new chop).
- */
-export function cancelTarget(editing: Editing): { form: Extract<Editing, { mode: "edit" }> } | { back: { key: string; name: string } | null } {
-	if (editing.mode === "delete" && editing.from) return { form: editing.from };
-	return { back: editing.mode === "new" ? null : { key: editing.at, name: openedName(editing) } };
+/** The chop the keyboard goes to once `name` is deleted: the next one drawn, else the one before, or null when no other is. */
+export function besideDeleted(drawn: readonly { key: string; row: { chop: { name: string } } }[], key: string, name: string): { key: string; name: string } | null {
+	const at = drawn.findIndex(chop => chop.key === key);
+	const other = (chop: (typeof drawn)[number]) => !sameChopName(chop.row.chop.name, name);
+	const beside = drawn.slice(at + 1).find(other) ?? drawn.slice(0, Math.max(0, at)).findLast(other);
+	return beside === undefined ? null : { key: beside.key, name: beside.row.chop.name };
 }
 
 /** Whether a chop's repository has left the list the app shows. */
@@ -111,14 +88,15 @@ function repositoryGone(path: string | null, repositories: readonly { path: stri
  * What Save does with the form, from what is saved now: the chops to save
  * and the chop as saved, or what the panel says instead. A form with a
  * problem says it as an alert (`tried`); a form kept while its repository
- * left the list would save a chop for a repository the app no longer shows.
+ * left the list would save a chop for a repository the app no longer shows,
+ * so More options opens at For.
  */
 export function chopSaveStep(
 	now: { saved: readonly PersonalChop[]; repositories: readonly { path: string }[] }, original: ChopTarget | null, editing: FormEditing,
-): { ok: true; chops: PersonalChop[]; chop: PersonalChop } | { ok: false; change: { tried: true } | { failure: string } } {
+): { ok: true; chops: PersonalChop[]; chop: PersonalChop } | { ok: false; change: { tried: true } | { failure: string; more: true } } {
 	const check = chopsWithSaved(now.saved, original, editing.form);
 	if (!check.ok) return { ok: false, change: { tried: true } };
-	if (repositoryGone(check.chop.repository, now.repositories)) return { ok: false, change: { failure: `${editing.repository.name} is no longer in the list. Choose Every repository, or cancel.` } };
+	if (repositoryGone(check.chop.repository, now.repositories)) return { ok: false, change: { failure: `${editing.repository.name} is no longer in the list. Choose Every repository, or cancel.`, more: true } };
 	return check;
 }
 
