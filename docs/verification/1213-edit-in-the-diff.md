@@ -18,6 +18,8 @@ repositories.
   `origin/main` here: `/bin/sh` is bash 5.3 on this machine, which ends
   bracketed paste before the folder it prints. The test no longer asks for the
   folder at the start of its line, and passes.
+- `git push`, whose hook runs the same audit on the final code: 11957 pass, 0
+  fail, and the audit passed.
 - `bun run test` with the 39 browser test files that show a diff, a file tab,
   or the Changes view: 322 pass, 0 fail.
 - The phone's diff, Changes, live changes, search, history, and sideways
