@@ -6,7 +6,7 @@ Run on Linux x64 with Bun 1.5.0, Git 2.98.0, Chromium 159.0.8154.112, and WebKit
 - `bun run test tests/stage-files-browser.test.ts tests/discard-files-browser.test.ts tests/discard-files-view.test.tsx tests/stage-files.test.tsx tests/changes-tab.test.tsx tests/changes-conflicts-browser.test.ts`: 102 pass, 0 fail.
 - `bun run test:webkit tests/stage-files-browser.test.ts tests/discard-files-browser.test.ts`, on the engine the app draws with on Linux: 17 pass, 0 fail. CI does not run these two files on WebKit.
 - With the buttons of a clicked file hidden by `visibility: hidden` instead of `opacity: 0`: Tab skips them, and 2 tests fail, as they should.
-- `bun run fetch:chrome`, then `bun run test:screens:update` on the pinned Chrome 159.0.8154.112: 31 pass, 0 fail. `changes.png` and `diff.png` changed, only in the group heading's buttons. `rebase.png` came out different in a 9 by 8 pixel check mark this change does not touch, so the kept one stays.
+- `bun run fetch:chrome`, then `bun run test:screens:update` on the pinned Chrome 159.0.8154.112: 31 pass, 0 fail. `changes.png` and `diff.png` changed, only in the group heading's buttons. `rebase.png` came out different in a 9 by 8 pixel check mark, so the kept one stays: the Rebase screen fails on this machine by the same 31 pixels with main's source.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
 - `bunx --no-install fallow audit --base origin/main`: no issues in 9 changed files, with styling advisories, one of them for the new `:has(:focus-visible)` selector.
