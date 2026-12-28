@@ -124,6 +124,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("staging a
 		await page.until(`${FOCUSED} === "Staged src/total.ts"`, "the keyboard went to the first file staged");
 	}, 30_000);
 
+	test("each group heading's button ends its text level with the content of the file rows", async () => {
+		const ends = await page.evaluate<[string, number][]>(`(() => {
+			const contentEnd = element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight);
+			return [...document.querySelectorAll(".change-group")].map(group => {
+				const action = [...group.querySelectorAll(".change-group-action")].at(-1);
+				return [action.textContent, contentEnd(action) - contentEnd(group.querySelector(".change-file"))];
+			});
+		})()`);
+		expect(ends.map(([label]) => label).sort()).toEqual(["Mark all resolved", "Stage all", "Stage all", "Unstage all"]);
+		for (const [, apart] of ends) expect(Math.abs(apart)).toBeLessThan(0.5);
+	}, 30_000);
+
 	test("at the panel's narrowest the bar keeps Stage all inside it, the count giving way, and Refresh stays in the header", async () => {
 		await page.evaluate(`${STORE}.resizeChopsPanel(0)`);
 		await page.until(`document.querySelector(".changes-panel").getBoundingClientRect().width <= 260`, "the panel went to its narrowest");

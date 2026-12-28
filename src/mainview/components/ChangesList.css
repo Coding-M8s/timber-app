@@ -197,7 +197,8 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin: 8px 8px 2px 12px;
+	/* 6px and the button's 6px padding end its text at 12px, level with a file row's content. */
+	margin: 8px 6px 2px 12px;
 }
 
 .change-group-head .change-group-title {
@@ -282,11 +283,12 @@
 	visibility: hidden;
 }
 
-/* A conflicted file's Ours, Theirs, and Mark resolved: three would cover its name, so they have their own line, always shown. */
+/* A conflicted file's Ours, Theirs, and Mark resolved: three would cover its name, so they have their own line, always shown.
+   It starts where the name does: the row's 8px padding, the 16px icon, and the 6px gap. They wrap where the panel is too narrow. */
 .change-row:has([data-side]) .change-file-actions {
 	position: static;
-	justify-content: flex-end;
-	padding: 0 8px 4px;
+	flex-wrap: wrap;
+	padding: 0 8px 4px 30px;
 	transform: none;
 	visibility: visible;
 }
