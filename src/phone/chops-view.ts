@@ -1,17 +1,27 @@
-import { CHOPS_DEFINITION, CHOPS_FAVORITES_HEADING, CHOPS_REST_HEADING, CHOPS_TABS, chopSourceShort, chopsTabLabel } from "../mainview/chops-panel-format";
+import { CHOPS_DEFINITION, CHOPS_FAVORITES_HEADING, CHOPS_REST_HEADING } from "../mainview/chops-panel-format";
 import { PROMPT_WAITS_WARNING, describeChopsFile, describeNewAgentChoice } from "../mainview/chop-format";
 import { type PromptTarget, promptTarget, runningAgents, waitsOnPerson } from "../mainview/agent-sessions";
 import { messageOf } from "../shared/error-message";
 import { arrangeChops } from "../shared/chop-order";
-import { type ChopKind, type ChopList, type ChopOptions, type ListedChop, shownChop } from "../shared/chops";
+import { CHOP_KINDS, type ChopKind, type ChopList, type ChopOptions, type ChopSource, type ListedChop, shownChop } from "../shared/chops";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { TerminalSession } from "../shared/terminal";
 
 /**
  * What the phone's Chops view shows and runs (issue 916), without React: the
- * desktop's chops panel, read-only, in its groups, order, and words.
+ * desktop's chops, read-only, in the groups and order of its panel, with a
+ * tab for each kind.
  */
+
+const KIND_LABELS: Record<ChopKind, string> = { command: "Commands", prompt: "Prompts" };
+
+/** Where a chop comes from, in a row's few words. */
+const SOURCE_WORDS: Record<ChopSource, string> = {
+	"repository-file": ".timber",
+	"personal-repository": "this repository",
+	"personal-every": "every repository",
+};
 
 /** A repository's chops and what the settings say about them, read together. */
 export interface ChopsRead {
@@ -27,7 +37,7 @@ export async function readChops(engine: Pick<PhoneEngine, "listChops" | "readCho
 
 export interface ChopRow {
 	chop: ListedChop;
-	/** Where it comes from, in the panel's few words. */
+	/** Where it comes from, in a few words. */
 	source: string;
 	/** What it does: its description, or the first line of its text. */
 	detail: string;
@@ -62,14 +72,14 @@ export function chopsView({ list, options }: ChopsRead, kind: ChopKind): ChopsVi
 	if (rest.length > 0) groups.push({ heading: favorites.length > 0 ? CHOPS_REST_HEADING : null, rows: rest });
 	return {
 		shows: "chops",
-		kinds: CHOPS_TABS.map(each => ({ kind: each, label: chopsTabLabel(each), count: list.chops.filter(chop => chop.kind === each).length })),
+		kinds: CHOP_KINDS.map(each => ({ kind: each, label: KIND_LABELS[each], count: list.chops.filter(chop => chop.kind === each).length })),
 		groups,
-		empty: groups.length > 0 ? null : list.chops.length === 0 ? `${CHOPS_DEFINITION} None yet. Make one on the desktop.` : `No ${chopsTabLabel(kind).toLowerCase()} yet. Make one on the desktop.`,
+		empty: groups.length > 0 ? null : list.chops.length === 0 ? `${CHOPS_DEFINITION} None yet. Make one on the desktop.` : `No ${KIND_LABELS[kind].toLowerCase()} yet. Make one on the desktop.`,
 		fileProblem,
 	};
 }
 
-const rowOf = (chop: ListedChop): ChopRow => ({ chop, source: chopSourceShort(chop.source), detail: chop.description !== "" ? chop.description : chop.text.trimStart().split("\n", 1)[0]! });
+const rowOf = (chop: ListedChop): ChopRow => ({ chop, source: SOURCE_WORDS[chop.source], detail: chop.description !== "" ? chop.description : chop.text.trimStart().split("\n", 1)[0]! });
 
 /** The choice of a new agent. No session id has this form. */
 export const NEW_AGENT = "\0new";

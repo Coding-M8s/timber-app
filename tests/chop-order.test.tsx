@@ -298,16 +298,16 @@ describe("the chops panel's order", () => {
 
 	test("a star and a move show at once, and quick moves add up before the saves answer", async () => {
 		const { engine, store } = await panelStore();
-		const before = names(chopsPanelModel(store.getState(), "command", "").rows);
-		expect(before).toEqual(["Test", "Dev server"]);
+		const before = names(chopsPanelModel(store.getState(), null, "").rows);
+		expect(before).toEqual(["Test", "Dev server", "Review the diff"]);
 		const repository = "/work/timber";
-		const chops = chopsPanelModel(store.getState(), "command", "").list!;
+		const chops = chopsPanelModel(store.getState(), null, "").list!;
 		const listed = chops.outcome === "listed" ? chops.chops : [];
 		const order = () => store.getState().chopOrderAim ?? store.getState().preferences.chopOrder;
 		const first = store.saveChopOrder(withChopArrangement(order(), repository, toggleChopFavorite(listed, chopArrangementOf(order(), repository), "Dev server")));
 		const second = store.saveChopOrder(withChopArrangement(order(), repository, placeChop(listed, chopArrangementOf(order(), repository), "Review the diff", { favorite: true, before: null })));
-		const model = chopsPanelModel(store.getState(), "command", "");
-		expect(model.rows.map(row => [row.chop.name, row.favorite])).toEqual([["Dev server", true], ["Test", false]]);
+		const model = chopsPanelModel(store.getState(), null, "");
+		expect(model.rows.map(row => [row.chop.name, row.favorite])).toEqual([["Dev server", true], ["Review the diff", true], ["Test", false]]);
 		await Promise.all([first, second]);
 		expect(store.getState().chopOrderAim).toBeNull();
 		expect((await engine.loadPreferences()).chopOrder).toEqual({ [repository]: { favorites: ["Dev server", "Review the diff"], rest: ["Test"] } });
@@ -319,18 +319,16 @@ describe("the chops panel's order", () => {
 		engine.failPreferenceSaves("disk full");
 		const result = await store.saveChopOrder({ "/work/timber": arrangement(["Dev server"], []) });
 		expect(result).toEqual({ outcome: "failed", message: "disk full" });
-		expect(names(chopsPanelModel(store.getState(), "command", "").rows)).toEqual(["Test", "Dev server"]);
+		expect(names(chopsPanelModel(store.getState(), null, "").rows)).toEqual(["Test", "Dev server", "Review the diff"]);
 	});
 
-	test("the panel draws Favorites first with a pressed star, each row with a handle", async () => {
+	test("the panel draws Favorites first, and each row says the keys that move it", async () => {
 		const { store } = await panelStore();
 		await store.saveChopOrder({ "/work/timber": arrangement(["Dev server"], []) });
 		store.toggleChopsPanel();
 		const markup = renderToStaticMarkup(<App store={store} />);
 		const panel = markup.slice(markup.indexOf('id="chops-panel"'));
-		expect(panel).toContain('aria-label="Favorite Dev server" aria-pressed="true"');
-		expect(panel).toContain('aria-label="Favorite Test" aria-pressed="false"');
-		expect(panel).toContain('aria-label="Move Test" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"');
+		expect(panel).toMatch(/aria-label="Test, command" aria-describedby="[^"]+" aria-keyshortcuts="Enter Space Alt\+ArrowUp Alt\+ArrowDown [^"]*" data-chop-main="Test"/);
 		const favorites = panel.indexOf(">Favorites</h3>");
 		const rest = panel.indexOf(">Other chops</h3>");
 		expect(favorites).toBeGreaterThan(-1);
@@ -340,34 +338,21 @@ describe("the chops panel's order", () => {
 		expect(panel).toContain('role="status" aria-live="polite"');
 	});
 
-	test("with the saved settings unreadable, the handles and stars are off and say why", async () => {
-		const engine = createMockEngine();
-		engine.loadPreferences = async () => {
-			throw new Error("bad JSON");
-		};
-		const { store } = await panelStore(engine);
-		expect(store.getState().preferencesProblem).not.toBeNull();
-		store.toggleChopsPanel();
-		const panel = renderToStaticMarkup(<App store={store} />);
-		expect(panel).toContain('aria-label="Move Test" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" aria-disabled="true" title="The saved settings could not be read');
-		expect(panel).toContain('aria-label="Favorite Test" aria-pressed="false" aria-disabled="true" title="The saved settings could not be read');
-	});
-
 	test("a renamed chop keeps its place by its old name while the list read before the save still shows", async () => {
 		const { store } = await panelStore();
 		await store.saveChopOrder({ "/work/timber": arrangement(["Dev server"], []) });
 		const renames = [{ repository: "/work/timber", from: "Dev server", to: "Serve" }];
 		store.noteChopRenames(renames);
 		await store.saveChopOrder(renameInArrangements(store.getState().preferences.chopOrder, renames));
-		expect(chopsPanelModel(store.getState(), "command", "").rows.map(row => [row.chop.name, row.favorite])).toEqual([["Dev server", true], ["Test", false]]);
+		expect(chopsPanelModel(store.getState(), null, "").rows.map(row => [row.chop.name, row.favorite])).toEqual([["Dev server", true], ["Test", false], ["Review the diff", false]]);
 		// Read again, the list no longer is the one the rename was saved against.
 		await store.readChops("/work/timber");
-		expect(chopsPanelModel(store.getState(), "command", "").rows.map(row => [row.chop.name, row.favorite])).toEqual([["Test", false], ["Dev server", false]]);
+		expect(chopsPanelModel(store.getState(), null, "").rows.map(row => [row.chop.name, row.favorite])).toEqual([["Test", false], ["Dev server", false], ["Review the diff", false]]);
 	});
 
 	test("the last chop of the rest gone to Favorites leaves no empty heading", async () => {
 		const { store } = await panelStore();
-		await store.saveChopOrder({ "/work/timber": arrangement(["Test", "Dev server"], []) });
+		await store.saveChopOrder({ "/work/timber": arrangement(["Test", "Dev server", "Review the diff"], []) });
 		store.toggleChopsPanel();
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(markup).toContain(">Favorites</h3>");

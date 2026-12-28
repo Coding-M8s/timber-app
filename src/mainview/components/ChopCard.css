@@ -1,0 +1,131 @@
+/*
+ * A chop's card (ChopCard.tsx, issue 1451): a popover beside the side panel.
+ * Its text is the part that scrolls, so its name and its buttons stay.
+ */
+.chop-card {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+	width: min(400px, calc(100vw - 24px));
+	max-height: min(460px, 70vh);
+	overflow: hidden;
+	border: 1px solid var(--line-raised);
+	border-radius: 11px;
+	background: var(--bg-raised);
+	color: var(--text);
+	box-shadow: 0 12px 36px var(--shadow-strong);
+	font-size: 13px;
+	line-height: 1.45;
+	text-align: left;
+}
+
+.chop-card:popover-open {
+	display: flex;
+	flex-direction: column;
+}
+
+.chop-card-head {
+	flex: none;
+	padding: 13px 14px 0;
+	overflow-wrap: anywhere;
+}
+
+.chop-card-head h3 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.chop-card-head p {
+	margin: 2px 0 0;
+	color: var(--text-2);
+}
+
+.chop-card-text {
+	flex: 0 1 auto;
+	min-height: 40px;
+	margin: 11px 14px;
+	padding: 10px 12px;
+	box-sizing: border-box;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-pane);
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.chop-card-text:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+
+.chop-card-lines {
+	flex: none;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 3px 12px;
+	margin: 0;
+	padding: 0 14px 12px;
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.chop-card-lines > div {
+	display: contents;
+}
+
+.chop-card-lines dt {
+	color: var(--text-3);
+}
+
+.chop-card-lines dd {
+	margin: 0;
+	color: var(--text-2);
+}
+
+.chop-card-note {
+	display: block;
+	color: var(--text-3);
+}
+
+.chop-card-foot {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 8px;
+	border-top: 1px solid var(--line);
+}
+
+.chop-card-foot .icon-button {
+	width: 28px;
+	height: 28px;
+}
+
+.chop-card-foot .icon-button[aria-disabled="true"] {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.chop-card-star.favorite {
+	color: var(--modified);
+}
+
+.button.chop-card-run {
+	height: 28px;
+	margin: 0 0 0 auto;
+	padding: 0 14px;
+}
+
+.chop-card-run kbd {
+	margin-left: 6px;
+	font: inherit;
+	opacity: 0.65;
+}

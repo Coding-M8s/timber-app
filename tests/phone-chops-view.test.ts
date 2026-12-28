@@ -41,13 +41,13 @@ describe("the Chops view (issue 916)", () => {
 		await until(() => store.getState().loaded);
 		store.select(timber.worktrees[0]!.id);
 		await store.readChops(timber.path);
-		await until(() => chopsPanelModel(store.getState(), "command", "").rows.length > 0);
+		await until(() => chopsPanelModel(store.getState(), null, "").rows.length > 0);
 		const read = await readChops(engine, timber.path);
 		for (const kind of ["command", "prompt"] as const) {
-			const desktop = chopsPanelModel(store.getState(), kind, "");
+			const desktop = chopsPanelModel(store.getState(), null, "");
 			const phone = chopsView(read, kind);
 			if (phone.shows !== "chops") throw new Error("The chops were not listed.");
-			expect(phone.groups.flatMap(group => group.rows.map(row => [row.chop.name, row.source, group.heading === "Favorites"]))).toEqual(desktop.rows.map(row => [row.chop.name, row.source, row.favorite]));
+			expect(phone.groups.flatMap(group => group.rows.map(row => [row.chop.name, group.heading === "Favorites"]))).toEqual(desktop.rows.filter(row => row.chop.kind === kind).map(row => [row.chop.name, row.favorite]));
 			expect(Object.fromEntries(phone.kinds.map(each => [each.kind, each.count]))).toEqual(desktop.counts);
 		}
 		const commands = chopsView(read, "command");

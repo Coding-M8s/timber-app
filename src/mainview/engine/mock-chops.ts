@@ -1,6 +1,6 @@
 import {
 	CHOPS_FILE, type ChopApprovals, type ChopList, type ChopsFileState, type Chop, type PersonalChop, type RunChopRequest, type RunChopResult,
-	approvesChop, changedAgent, chopDigestInput, chopSessionProblem, chopToRun, findListedChop, isChopApproved, listedChops, mergeChops, noPromptAgent, parseChopsFile, withChopApproval,
+	approvesChop, changedAgent, chopDigestInput, chopSessionProblem, chopToRun, findListedChop, isChopApproved, listedChops, mergeChops, noPromptAgent, parseChopsFile, withAsking, withChopApproval,
 } from "../../shared/chops";
 import { type AgentSetting, findAgent } from "../../shared/agent";
 import { type AgentLocation, defaultAgent, whyNoDefaultAgent } from "../../shared/agent-lookup";
@@ -40,6 +40,8 @@ export interface ChopsControls {
 interface ChopsState {
 	files: Map<string, string>;
 	approvals: ChopApprovals;
+	/** Say a repository's chops changed, heard after what changed them has answered. */
+	changed: (repository: string) => void;
 	/** The chop sounds played, oldest first. */
 	played: { chop: string; sound: SoundChoice }[];
 }
@@ -54,7 +56,8 @@ export function readChopsText(text: string | undefined): { file: ChopsFileState;
 /** The answer for a repository that is listed: its file read as the desktop app reads it, merged with the saved chops. */
 function listChops(state: ChopsState, repository: string, personal: readonly PersonalChop[], fileSounds: FileChopSounds = {}): ChopList {
 	const { file, chops } = readChopsText(state.files.get(repository));
-	return { outcome: "listed", file, path: `${repository}/${CHOPS_FILE}`, ...mergeChops(personal, repository, chops, Object.hasOwn(fileSounds, repository) ? fileSounds[repository] : []) };
+	const list: ChopList = { outcome: "listed", file, path: `${repository}/${CHOPS_FILE}`, ...mergeChops(personal, repository, chops, Object.hasOwn(fileSounds, repository) ? fileSounds[repository] : []) };
+	return withAsking(list, state.approvals, repository, chopDigestInput);
 }
 
 /**
@@ -97,6 +100,8 @@ async function startChop(state: ChopsState, request: RunChopRequest, listed: Cho
 	if (!isChopApproved(state.approvals, request.repository, chop, digest)) {
 		if (!approvesChop(request, chop)) return { outcome: "needs-approval", chop: structuredClone(chop), path: listed.path };
 		state.approvals = withChopApproval(state.approvals, request.repository, digest);
+		// As the main process: the list no longer says this one asks.
+		state.changed(request.repository);
 	}
 	return openChop(request, chop, picked.text, agent.agent, terminals);
 }
@@ -114,7 +119,8 @@ async function openChop(request: RunChopRequest, chop: Chop, text: string, agent
 
 /** The mock's chops: files by main checkout, approvals in memory, and running through the pretend terminals. */
 export function createMockChops(emit: EmitEngineEvent) {
-	const state: ChopsState = { files: new Map<string, string>(Object.entries(sampleChopsFiles)), approvals: {}, played: [] };
+	const changed = (repository: string) => void Promise.resolve().then(() => emit("chopsChanged", repository));
+	const state: ChopsState = { files: new Map<string, string>(Object.entries(sampleChopsFiles)), approvals: {}, changed, played: [] };
 
 	return {
 		list: (repository: string, personal: readonly PersonalChop[], fileSounds?: FileChopSounds): ChopList => listChops(state, repository, personal, fileSounds),
@@ -124,7 +130,7 @@ export function createMockChops(emit: EmitEngineEvent) {
 			setChopsFile(repository, text) {
 				if (text === null) state.files.delete(repository);
 				else state.files.set(repository, text);
-				void Promise.resolve().then(() => emit("chopsChanged", repository));
+				changed(repository);
 			},
 			chopApprovals: () => structuredClone(state.approvals),
 			chopSounds: () => structuredClone(state.played),

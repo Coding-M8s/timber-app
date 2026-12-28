@@ -10,13 +10,13 @@ import { App } from "../src/mainview/App";
 import {
 	type ChopForm, blankChopForm, chopEditBlockedReason, chopFormNotes, chopFormOf, chopTargetOf, chopsWithSaved, chopsWithout, describeChopDelete, describeFileChopView, panelChopScopeOptions,
 } from "../src/mainview/chop-format";
-import { chopRowMenuItems, chopTextIsLong, chopsNewBlockedReason, chopsPanelModel, describeChopsPanelEmpty, describeChopsTabEmpty } from "../src/mainview/chops-panel-format";
+import { chopRowMenuItems, chopsNewBlockedReason, chopsPanelModel, describeChopsPanelEmpty } from "../src/mainview/chops-panel-format";
 import { ChopFormView, DeleteChopView, FileChopView } from "../src/mainview/components/ChopEditor";
 import { ChopsSectionView } from "../src/mainview/components/settings/ChopsSection";
 import { chopDraftsOf } from "../src/mainview/chop-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
-import { CHOP_DESCRIPTION_LIMIT, CHOP_LIMIT, CHOP_TEXT_LIMIT, type ChopList, type PersonalChop } from "../src/shared/chops";
+import { CHOP_DESCRIPTION_LIMIT, CHOP_LIMIT, CHOP_TEXT_LIMIT, type ChopKind, type ChopList, type ChopSource, type PersonalChop } from "../src/shared/chops";
 import type { Repository } from "../src/shared/model";
 import { windows } from "./support/runtime";
 import { fingerprint, git } from "./support/timber";
@@ -24,6 +24,7 @@ import { fingerprint, git } from "./support/timber";
 const REPO = "/work/timber";
 const every = (name: string, text = "bun test"): PersonalChop => ({ name, kind: "command", text, description: "", agent: null, repository: null, sound: null });
 const here = (name: string, text = "bun test"): PersonalChop => ({ ...every(name, text), repository: REPO });
+const arranged = (source: ChopSource, kind: ChopKind = "command", favorite = false) => ({ chop: { name: "Test", kind, text: "x", description: "", agent: null, source, sound: null }, favorite });
 const form = (change: Partial<ChopForm> = {}): ChopForm => ({ ...blankChopForm("command", REPO), name: "Lint", text: "bun run lint", ...change });
 
 describe("making, changing, and deleting chops from the panel", () => {
@@ -90,8 +91,8 @@ describe("making, changing, and deleting chops from the panel", () => {
 		expect(chopTargetOf({ name: "Test", source: "repository-file" }, REPO)).toBeNull();
 		expect(chopTargetOf({ name: "Test", source: "personal-repository" }, REPO)).toEqual({ name: "Test", repository: REPO });
 		expect(chopTargetOf({ name: "Test", source: "personal-every" }, REPO)).toEqual({ name: "Test", repository: null });
-		expect(chopRowMenuItems("repository-file", null).map(item => item.id)).toEqual(["view"]);
-		expect(chopRowMenuItems("personal-every", null).map(item => [item.id, item.disabled])).toEqual([["edit", false], ["delete", false]]);
+		expect(chopRowMenuItems(arranged("repository-file"), null).map(item => item.id)).toEqual(["favorite", "copy", "view"]);
+		expect(chopRowMenuItems(arranged("personal-every"), null).map(item => [item.id, item.disabled])).toEqual([["favorite", false], ["copy", false], ["edit", false], ["delete", false]]);
 	});
 
 	test("the form notes a chop of the same name that it takes the place of, without stopping the save", () => {
@@ -110,7 +111,7 @@ describe("making, changing, and deleting chops from the panel", () => {
 		const blocked = chopEditBlockedReason("Unexpected token");
 		expect(blocked).toContain("could not be read");
 		expect(chopEditBlockedReason(null)).toBeNull();
-		expect(chopRowMenuItems("personal-every", blocked).every(item => item.disabled)).toBe(true);
+		expect(chopRowMenuItems(arranged("personal-every"), blocked).filter(item => !item.disabled).map(item => item.id)).toEqual(["copy"]);
 		expect(chopsNewBlockedReason({ repository: REPO, failure: null, reading: false }, blocked)).toBe(blocked);
 		expect(chopsNewBlockedReason({ repository: REPO, failure: null, reading: false }, null)).toBeNull();
 		expect(chopsNewBlockedReason({ repository: null, failure: null, reading: true }, null)).toBe("The chops are being read.");
@@ -122,7 +123,6 @@ describe("making, changing, and deleting chops from the panel", () => {
 		expect(describeChopDelete({ name: "Lint", repository: null }, "timber")).toBe("Delete Lint? It goes from your chops for every repository, here and in Settings.");
 		expect(describeChopDelete({ name: "Lint", repository: REPO }, "timber")).toBe("Delete Lint? It goes from your chops for timber, here and in Settings.");
 		expect(describeChopsPanelEmpty(true, 0)).toBe("Chops are saved commands and agent prompts to run in a worktree. None yet. Make one with New chop, or share some with everyone in .timber/chops.json.");
-		expect(describeChopsTabEmpty("prompt", "")).toBe("No prompts yet. Make one with New chop.");
 		expect(panelChopScopeOptions({ path: REPO, name: "timber" })).toEqual([{ value: REPO, label: "This repository (timber)" }, { value: "", label: "Every repository" }]);
 		expect(describeFileChopView("/r/.timber/chops.json")).toContain("which the app only reads");
 	});
@@ -199,7 +199,7 @@ describe("saving from the panel over the mock engine", () => {
 		if (!made.ok) return;
 		expect(await store.savePreferences({ chops: made.chops })).toMatchObject({ outcome: "saved" });
 		await store.readChops(REPO);
-		expect(chopsPanelModel(store.getState(), "command", "").rows.map(row => [row.chop.name, row.source])).toContainEqual(["Lint", "this repository"]);
+		expect(chopsPanelModel(store.getState(), null, "").rows.map(row => [row.chop.name, row.chop.source])).toContainEqual(["Lint", "personal-repository"]);
 		// Settings draws its rows from the same saved list.
 		const saved = store.getState().preferences.chops;
 		const settings = renderToStaticMarkup(
@@ -221,7 +221,7 @@ describe("saving from the panel over the mock engine", () => {
 		await store.readChops(REPO);
 		expect(store.getState().preferences.chops).toEqual([]);
 		// The repository file's chops are still listed: deleting yours never touches them.
-		expect(chopsPanelModel(store.getState(), "command", "").rows.map(row => row.chop.name)).toEqual(["Test", "Dev server"]);
+		expect(chopsPanelModel(store.getState(), null, "").rows.map(row => row.chop.name)).toEqual(["Test", "Dev server", "Review the diff"]);
 	});
 
 	test("the panel draws New chop, each row's actions, and the empty state's button", async () => {
@@ -311,21 +311,9 @@ describe.skipIf(windows)("saving chops leaves a real repository's file as it is"
 	});
 });
 
-describe("a chop's text in two lines (issue 757)", () => {
-	test("offers Show all past two lines, or a line too long for them", () => {
-		expect(chopTextIsLong("bun run dev")).toBe(false);
-		expect(chopTextIsLong("one\ntwo")).toBe(false);
-		expect(chopTextIsLong("one\ntwo\nthree")).toBe(true);
-		expect(chopTextIsLong("x".repeat(61))).toBe(true);
-	});
-});
-
-describe("a prompt's menu (issue 757)", () => {
-	test("has Copy prompt after Edit, and a .timber prompt's after View; a command's has none", () => {
-		expect(chopRowMenuItems("personal-every", null, "prompt").map(item => item.label)).toEqual(["Edit", "Copy prompt", "Delete…"]);
-		expect(chopRowMenuItems("repository-file", null, "prompt").map(item => item.label)).toEqual(["View", "Copy prompt"]);
-		expect(chopRowMenuItems("personal-every", null, "command").map(item => item.label)).toEqual(["Edit", "Delete…"]);
-		// Copy prompt changes nothing saved, so it stays on while the chops cannot change.
-		expect(chopRowMenuItems("personal-every", "Settings has unsaved changes.", "prompt").find(item => item.id === "copy")?.disabled).toBe(false);
+describe("a row's menu (issue 1451)", () => {
+	test("stars and copies every chop, by its kind, then edits and deletes yours or shows the file's", () => {
+		expect(chopRowMenuItems(arranged("personal-every", "prompt"), null).map(item => item.label)).toEqual(["Add to Favorites", "Copy prompt", "Edit", "Delete…"]);
+		expect(chopRowMenuItems(arranged("repository-file", "command", true), null).map(item => item.label)).toEqual(["Remove from Favorites", "Copy command", "View"]);
 	});
 });

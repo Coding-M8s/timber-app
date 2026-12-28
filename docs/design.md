@@ -254,7 +254,7 @@ change them here first when they change.
   them; they can be set in Settings, Shortcuts. Ctrl+Shift+W, the natural
   key for workflows, merges a pane's tabs. Shown by a
   key or the palette, a view takes the keyboard: Files its selected row,
-  Changes its selected file, Chops its filter, Bots its first item,
+  Changes its selected file, Chops its search box, or its first chop when it has none, Bots its first item,
   Workflows its first row's New worktree, or Retry or the empty view's
   button. Hidden by its key, the keyboard goes
   back where it was, or to the view's rail button when that is gone; Close
@@ -560,35 +560,49 @@ change them here first when they change.
   goes back where it was, or to the Chops rail button when that is gone. Its
   Close button only hides it. Its inner edge resizes it like the sidebar's
   (240 to 560 pixels, never above a third of the window), and whether it
-  shows and its width are remembered. It has a Commands and a Prompts
-  tab, each with its count, and a filter over names and text that says
-  when nothing matches. Each row shows the chop's name, where it comes from
-  (`.timber`, this repository, every repository), its text in mono, so what
-  runs shows before it runs, and Run, Send, or Copy, which go through the
-  palette's path and ask before a `.timber/chops.json` chop's first run.
-  The text shows two lines; a longer one has "Show all", which shows it
-  whole and then reads "Show less" (issue 757). The header has New chop
-  before Close, and the tabs and the filter sit under it. The footer is
+  shows and its width are remembered. Commands and prompts share one list,
+  a line for each chop (issue 1451): the icon of its kind and its name, cut
+  with an ellipsis when it is too long. ⋯ and Run, Send, or Copy lie over the
+  end of the line, and show while the row has the pointer or the keyboard, or
+  its menu is open; Run goes through the palette's path and asks before a
+  `.timber/chops.json` chop's first run. What a chop runs shows on hover or
+  focus, not always, in **the chop's card** beside the panel: its name and
+  description, its whole text in mono, which scrolls inside the card when it
+  is long, where it runs or which agent it goes to (or why it cannot), whose
+  it is ("Yours, for every repository", "Shared in .timber/chops.json"), its
+  sound, and "Asks before its first run" until that run was approved. The
+  card also has a star, Copy, Edit (View for a `.timber/chops.json` chop),
+  and Run or Send. It shows after the pointer rests on a row for 350 ms,
+  sooner when the keyboard moves to one, and at once by a click or Space,
+  which also puts it away; while one shows, the next follows quickly. It
+  stays while the pointer or the keyboard is in it. Escape closes it and
+  nothing else, and gives the keyboard back to its row. It lies on the side
+  of the panel with more room, or by the row when neither side has enough,
+  always inside the window. None shows during a drag or beside an open menu,
+  and scrolling the list closes it. The arrows, Home, and End move between
+  rows, Enter runs one, and Tab goes on through the row's ⋯ and Run into its
+  card. With more than seven chops a search box ("Search 12 chops") sits
+  under the header. It finds by name and text, says when nothing matches,
+  and ends with a button for commands and one for prompts, each with its
+  count in its tooltip: pressed, it shows only its kind, and pressed again,
+  both. With seven or fewer there is no box, and the key gives the keyboard
+  to the first chop; with three or fewer a "New chop" row ends the list. The
+  header has New chop before Close. The footer is
   one line, cut with an ellipsis and whole in its tooltip, and says where
-  the next run goes: a new terminal in the selected
-  worktree, the agent a prompt goes to, a new agent, or the person's pick;
-  or, when nothing can run, why. While the chops are read, grey rows show
+  the next command runs: the selected
+  worktree, "Runs in feat/import-csv"; or, when something listed cannot run,
+  why. Where a prompt goes is in its card. While the chops are read, grey rows show
   after 200 ms; a failed read is a red note with Retry; with none yet, the
   empty view says what a chop is and offers New chop. A row's menu says
-  "Delete…", since it asks first; a prompt's menu also has "Copy prompt",
-  which puts its text as listed on the clipboard. A row's grip and ⋯ show
-  while the row has the pointer or the keyboard, or its menu is open; they
-  keep their place, so a click and Tab reach them. A row is one grid, as
-  the approved mock: grip, star, the name with its text under it, ⋯, and
-  Run. Where the chop comes from and its sound share the name's line and
-  wrap under it only when they do not fit; a name too long for its line
-  ends in an ellipsis, whole in its tooltip. With no worktree selected the chops last
+  "Delete…", since it asks first; every chop's also stars it and copies its
+  text as listed to the clipboard, with a toast that says so. With no worktree
+  selected the chops last
   read stay listed, and Run is disabled with the reason. Running a command
   or sending a prompt shows the Workspace tab, and the keyboard stays on
   the Run or Send that was clicked, since the panel stays open (the palette
   and the chop search, which close, give it to the new terminal); copying
   leaves the view as it is. The panel's "+" (New chop) opens a form above
-  the list: the kind, preset from the tab; for this repository or every
+  the list: the kind, preset from the one the list is held to; for this repository or every
   repository; the name; the command or prompt; the agent for a prompt;
   and a description. A double click on a row's name, its right-click
   menu, Shift+F10 or the menu key, or its actions button edits one of the
@@ -597,7 +611,7 @@ change them here first when they change.
   cancels; asked from the edit form, Cancel goes back to it). Cancel
   gives the keyboard back to the row. While a save waits, the form takes
   no change and nothing else opens; a failed save keeps the form and says
-  why. A `.timber/chops.json` chop's menu has only View, which shows
+  why. A `.timber/chops.json` chop's menu has View in place of Edit and Delete, which shows
   it whole, read-only, with a note that making one's own chop with the
   same name takes its place. The form says when a name takes the place of
   the file's chop or of the person's chop for every repository. One form
@@ -610,11 +624,11 @@ change them here first when they change.
   Settings. With no chops, the panel says what a chop is ("Chops are saved
   commands and agent prompts to run in a worktree."), then that there are none and how to
   make one, and offers New chop. Each
-  row starts with a drag handle and a star. The star pins a chop to
+  chop's star, in its card and its menu, pins it to
   Favorites, listed first under a "Favorites" heading, with the rest under
   "Other chops" (shown with nothing under it only while dragging, as a
   place to drop); starring puts it last in Favorites, and unstarring puts
-  it first in the rest. Dragging the handle moves a chop, with a line where
+  it first in the rest. Dragging a row moves its chop, with a line where
   it will land; dropping it above "Other chops", or on the drop zone shown
   at the top while no favorite shows, pins it, and Escape puts the drag
   away. Dragged near the top or bottom of the list, or past it, the list
@@ -639,8 +653,8 @@ change them here first when they change.
   it. The palette, the "+" menu, and "Insert chop" keep the
   listed order. Each chop may have a sound, or none: the form's Sound
   field, below the description, picks it with the same choices and Play
-  button as Settings, Notifications, and the row shows its name after
-  where the chop comes from. A `.timber/chops.json` chop's View has the
+  button as Settings, Notifications, and the chop's
+  card shows its name. A `.timber/chops.json` chop's View has the
   same Sound field, saved at once in the app's settings, never in the
   file. The sound plays when the chop starts: a command's terminal opens,
   a prompt starts its agent or goes to a running one. Nothing plays while
@@ -3830,8 +3844,7 @@ plan, has a "Race" box.
   with "Change base…" and "Discard all…" (Uncommitted only, every file that
   can be discarded, asked first as the group's Discard all is), then, after
   a line, Graph and Review, each with a check mark while it shows; under the
-  header a full-width Uncommitted or Base switch, drawn as Chops' Commands
-  and Prompts are, whose name "Compare with" is spoken but not shown, and a
+  header a full-width Uncommitted or Base switch, whose name "Compare with" is spoken but not shown, and a
   "Filter files" box; pinned under those, above the files, the commit box
   in Uncommitted or Commit… in Base (issue 908), with the side panel on
   either side of the window; in its body the compared

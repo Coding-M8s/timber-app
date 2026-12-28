@@ -1,13 +1,12 @@
 import { type ArrangedChop, type ChopArrangement, type ChopRename, NO_CHOP_ARRANGEMENT, arrangeChops, chopArrangementOf, renameInArrangements } from "../shared/chop-order";
-import { defaultAgent, defaultAgentName, describeMissingPick, whyNoDefaultAgent } from "../shared/agent-lookup";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
-import { type ChopKind, type ChopList, type ChopSource, type ListedChop, listedChops } from "../shared/chops";
-import { promptTarget } from "./agent-sessions";
-import { type ChopAction, chopAction, chopButtonLabel, describeChopSource } from "./chop-format";
+import { type ChopKind, type ChopList, type ChopSource, type ListedChop, chopAsks, listedChops } from "../shared/chops";
+import { type ChopAction, chopButtonLabel } from "./chop-format";
+import { chopActionNow, promptAgentWords, whyCopied } from "./chop-target";
 import { worktreeLabel } from "./format";
 import { soundName } from "./notifications-format";
-import { chopBlockedReason, chopPlace } from "./palette";
-import { type AppState, canToggleChopsPanel, offeredChops, repositoryPick, selectedWorktree, shownChopOrder } from "./store/state";
+import { NO_WORKTREE_SELECTED, chopBlockedReason, chopPlace } from "./palette";
+import { type AppState, canToggleChopsPanel, offeredChops, selectedWorktree, shownChopOrder } from "./store/state";
 
 /**
  * Words and keys of the chops panel: the title bar's Chops button, the
@@ -72,49 +71,43 @@ export function describeChopsPanelEmpty(selected: boolean, listed: number | null
 	return null;
 }
 
-/** The panel's tabs: one for commands, one for prompts. */
-export const CHOPS_TABS: readonly ChopKind[] = ["command", "prompt"];
+const PLURALS: Record<ChopKind, string> = { command: "commands", prompt: "prompts" };
 
-const TAB_WORDS: Record<ChopKind, { tab: string; plural: string }> = {
-	command: { tab: "Commands", plural: "commands" },
-	prompt: { tab: "Prompts", plural: "prompts" },
-};
-
-export function chopsTabLabel(kind: ChopKind): string {
-	return TAB_WORDS[kind].tab;
+/** The name and tooltip of a kind's button in the search box, with how many chops of its kind there are. */
+export function onlyKindLabel(kind: ChopKind, count: number): string {
+	return `Only ${PLURALS[kind]} (${count})`;
 }
 
-/** The tab the arrow keys, Home, or End move to, or null for any other key. Two tabs: either arrow goes to the other. */
-export function chopsTabAfterKey(current: ChopKind, key: string): ChopKind | null {
-	switch (key) {
-		case "ArrowLeft":
-		case "ArrowRight":
-			return current === "command" ? "prompt" : "command";
-		case "Home":
-			return "command";
-		case "End":
-			return "prompt";
-		default:
-			return null;
+export const CHOPS_SEARCH_LABEL = "Search chops";
+
+/** With at most this many chops the panel shows no search box: the list is quicker to look over. */
+export const CHOPS_WITHOUT_SEARCH = 7;
+/** With at most this many chops a "New chop" row ends the list. */
+export const CHOPS_WITH_NEW_ROW = 3;
+
+/** What the search box says while empty. */
+export function searchPlaceholder(total: number): string {
+	return `Search ${total} chops`;
+}
+
+/** Where a chop comes from, as its card says it. */
+export function describeChopFrom(source: ChopSource, repositoryName: string): string {
+	switch (source) {
+		case "repository-file":
+			return "Shared in .timber/chops.json";
+		case "personal-repository":
+			return `Yours, for ${repositoryName}`;
+		case "personal-every":
+			return "Yours, for every repository";
 	}
 }
 
-export const CHOPS_FILTER_LABEL = "Filter chops";
+/** What a chop's card says about one that asks before it runs. */
+export const ASKS_FIRST = "Asks before its first run";
 
-const SOURCE_SHORT: Record<ChopSource, string> = {
-	"repository-file": ".timber",
-	"personal-repository": "this repository",
-	"personal-every": "every repository",
-};
-
-/** Where a chop comes from, in the panel's few words. The tooltip says it in full (`describeChopSource`). */
-export function chopSourceShort(source: ChopSource): string {
-	return SOURCE_SHORT[source];
-}
-
-/** A row's sound tooltip: what plays as the chop starts, or that chop sounds are off. */
+/** The sound a chop plays as it starts, as its card says it. */
 export function describeChopSound(name: string, playChopSounds: boolean): string {
-	return playChopSounds ? `Plays ${name} when it starts` : `Sound: ${name}. Chop sounds are off in Settings, Chops.`;
+	return playChopSounds ? name : `${name}. Chop sounds are off in Settings, Chops.`;
 }
 
 /** Whether a chop's name or text has the query, ignoring case. An empty query has every chop. */
@@ -123,11 +116,11 @@ export function chopMatches(chop: Pick<ListedChop, "name" | "text">, query: stri
 	return wanted === "" || chop.name.toLowerCase().includes(wanted) || chop.text.toLowerCase().includes(wanted);
 }
 
-/** What a tab says when it lists nothing: no chop matches the filter, or it has none of its kind. */
-export function describeChopsTabEmpty(kind: ChopKind, query: string): string {
+/** What the list says when no chop matches the search box and the kind chosen in it. */
+export function describeNoMatch(kind: ChopKind | null, query: string): string {
 	const wanted = query.trim();
-	if (wanted !== "") return `No ${TAB_WORDS[kind].plural} match "${wanted}".`;
-	return `No ${TAB_WORDS[kind].plural} yet. Make one with New chop.`;
+	const chops = kind === null ? "chops" : PLURALS[kind];
+	return wanted === "" ? `No ${chops}.` : `No ${chops} match "${wanted}".`;
 }
 
 /** The visible word of a row's button. Its accessible name is `chopButtonLabel`, which names the chop. */
@@ -144,16 +137,12 @@ export function chopRunWord(action: ChopAction): string {
 
 export interface ChopsPanelRow extends ArrangedChop {
 	chop: ListedChop;
-	/** Where it comes from, short, and in full for the tooltip. */
-	source: string;
-	sourceTitle: string;
-	/** Its sound in a few words, and in full for the tooltip, or null for none. */
-	sound: string | null;
-	soundTitle: string | null;
 	action: ChopAction;
 	/** The button's visible word, and its accessible name. */
 	word: string;
 	label: string;
+	/** Why it cannot be chosen now, or null. */
+	blocked: string | null;
 }
 
 export interface ChopsPanelModel {
@@ -163,60 +152,29 @@ export interface ChopsPanelModel {
 	list: ChopList | null;
 	/** Why the list could not be read, or null. */
 	failure: string | null;
-	/** What shows in place of the tabs while there is nothing to list, or null. */
+	/** What shows in place of the list while there is nothing to list, or null. */
 	empty: string | null;
 	/** Whether the selected worktree's repository's chops are being read. */
 	reading: boolean;
-	/** How many chops of each kind, whatever the filter. */
+	/** How many chops of each kind, whatever the search box says, and of both. */
 	counts: Record<ChopKind, number>;
+	total: number;
+	/** Whether there are enough chops for a search box, and in it chops of both kinds for a button for each. */
+	searches: boolean;
+	kinds: boolean;
+	/** The kind and the text the rows are held to: none while the box or its buttons do not show. */
+	kind: ChopKind | null;
+	query: string;
 	/** The repository's order and favorites, as shown now. Empty when no repository's chops are listed. */
 	arrangement: ChopArrangement;
 	/** Every chop listed, both kinds, favorites first, in the person's order (`arrangeChops`). */
 	arranged: ArrangedChop[];
-	/** The chops of the tab that match the filter, in the person's order: favorites first. */
+	/** The chops the search box finds, in the person's order: favorites first. */
 	rows: ChopsPanelRow[];
-	/** What the tab says when `rows` is empty, or null. */
-	tabEmpty: string | null;
-	/** Why this tab's chops cannot be chosen now, or null. Every row of a tab does the same, so it holds for each. */
-	blocked: string | null;
-	/** Where the next run goes, or, while blocked, why nothing runs. */
+	/** What the list says when `rows` is empty, or null. */
+	noMatch: string | null;
+	/** Where the next run goes, or why a chop listed cannot run. */
 	footer: string;
-}
-
-/**
- * Where a choice of the tab goes now, in words: a command to a new terminal
- * in the selected worktree; a prompt to its only agent, to a new agent, to
- * the one the person picks, or to the clipboard with no agent saved.
- */
-function describeTarget(state: AppState, kind: ChopKind, action: ChopAction): string {
-	const selection = selectedWorktree(state)!;
-	const where = worktreeLabel(selection.worktree);
-	if (kind === "command") return `Commands run in a new terminal in ${where}.`;
-	if (action === "copy") return "No agent is saved in Settings, Agents, so a prompt is copied to the clipboard.";
-	const target = promptTarget(state.terminals, selection.worktree.id);
-	switch (target.kind) {
-		case "session": {
-			const session = state.terminals.find(candidate => candidate.id === target.session);
-			return `Prompts go to ${session?.name ?? "the agent running"} in ${where}.`;
-		}
-		case "new": {
-			// The default agent: the repository's, or the first saved one found.
-			const { agents } = state.preferences;
-			const pick = repositoryPick(state, selection.repository.path);
-			const fallback = defaultAgent(agents, state.agentLocations, pick);
-			if (fallback !== null) return `Prompts start a new agent in ${where}: the one the chop names, or ${fallback.name}.`;
-			const why = whyNoDefaultAgent(agents, state.agentLocations, pick);
-			if (typeof why === "object") {
-				return `Prompts start the agent the chop names in ${where}. ${describeMissingPick(why)}, so a prompt that names none is copied to the clipboard.`;
-			}
-			if (why === "none-found") {
-				return `Prompts start the agent the chop names in ${where}. None of the agents in Settings, Agents was found, so a prompt that names none is copied to the clipboard.`;
-			}
-			return `Prompts start a new agent in ${where}: the one the chop names, or ${defaultAgentName(agents, state.agentLocations, pick) ?? "the first agent found"}.`;
-		}
-		case "ask":
-			return `You pick the agent in ${where} when you send a prompt.`;
-	}
 }
 
 /**
@@ -240,58 +198,99 @@ function chopCounts(chops: readonly ListedChop[]): Record<ChopKind, number> {
 	return counts;
 }
 
-/** One row of the panel: the chop, where it comes from, its sound, and its button for the tab's action. */
-export function chopsPanelRow({ chop, favorite }: ArrangedChop, action: ChopAction, playChopSounds: boolean): ChopsPanelRow {
-	return {
-		chop,
-		favorite,
-		source: chopSourceShort(chop.source),
-		sourceTitle: describeChopSource(chop.source),
-		sound: chop.sound === null ? null : soundName(chop.sound),
-		soundTitle: chop.sound === null ? null : describeChopSound(soundName(chop.sound), playChopSounds),
-		action,
-		word: chopRunWord(action),
-		label: chopButtonLabel(chop.name, action),
-	};
+/** One row of the panel: the chop, its button for what choosing it does now, and why it cannot be chosen. */
+function chopsPanelRow(state: AppState, { chop, favorite }: ArrangedChop): ChopsPanelRow {
+	const { action } = chopActionNow(state, chop);
+	return { chop, favorite, action, word: chopRunWord(action), label: chopButtonLabel(chop.name, action), blocked: chopBlockedReason(action, chopPlace(state)) };
+}
+
+/** What the search box offers and holds the rows to: with few chops there is no box, and with one kind no button for it, so neither hides a chop. */
+function chopsSearch(counts: Record<ChopKind, number>, kind: ChopKind | null, query: string): Pick<ChopsPanelModel, "total" | "searches" | "kinds" | "kind" | "query"> {
+	const total = counts.command + counts.prompt;
+	const searches = total > CHOPS_WITHOUT_SEARCH;
+	const kinds = searches && counts.command > 0 && counts.prompt > 0;
+	return { total, searches, kinds, kind: kinds ? kind : null, query: searches ? query : "" };
+}
+
+/** The first reason a listed chop cannot run, else where the next one runs. */
+function panelFooter(state: AppState, rows: readonly ChopsPanelRow[]): string {
+	const blocked = rows.find(row => row.blocked !== null)?.blocked;
+	if (blocked !== undefined && blocked !== null) return blocked;
+	const selection = selectedWorktree(state);
+	return selection === null ? NO_WORKTREE_SELECTED : `Runs in ${worktreeLabel(selection.worktree)}`;
 }
 
 /**
- * What the chops panel shows for a tab and a filter. The chops are the
- * selected worktree's repository's; with no worktree selected, the ones last
- * read stay listed, as in the palette, and none can be chosen. Each row runs
- * through the same path as the palette, and is blocked for the same reason
+ * What the chops panel shows for its search box: the kind chosen there, or
+ * null for both, and the text typed. The chops are the selected worktree's
+ * repository's; with no worktree selected, the ones last read stay listed,
+ * as in the palette, and none can be chosen. Each row runs through the same
+ * path as the palette, and is blocked for the same reason
  * (`chopBlockedReason`).
  */
-export function chopsPanelModel(state: AppState, tab: ChopKind, query: string): ChopsPanelModel {
+export function chopsPanelModel(state: AppState, kind: ChopKind | null, query: string): ChopsPanelModel {
 	const selected = selectedWorktree(state);
 	const read = panelChops(offeredChops(state), selected?.repository.path ?? null);
 	const list = read?.list ?? null;
 	const chops = listedChops(list);
 	const failure = listFailure(list);
-	const empty = failure === null ? describeChopsPanelEmpty(selected !== null, list === null ? null : chops.length) : null;
 	const counts = chopCounts(chops);
-	const action = chopAction(tab, state.preferences.agents.length);
-	const blocked = chopBlockedReason(action, chopPlace(state));
+	const search = chopsSearch(counts, kind, query);
 	const repository = read?.repository ?? null;
 	const arrangement = repository === null ? NO_CHOP_ARRANGEMENT : listedChopArrangement(state, repository, list);
 	const arranged = arrangeChops(chops, arrangement);
-	const rows = arranged
-		.filter(({ chop }) => chop.kind === tab && chopMatches(chop, query))
-		.map(arranged => chopsPanelRow(arranged, action, state.preferences.playChopSounds));
+	const rows = arranged.filter(({ chop }) => chopListed(chop, search)).map(chop => chopsPanelRow(state, chop));
 	return {
 		repository,
 		list,
 		failure,
-		empty,
+		empty: failure === null ? describeChopsPanelEmpty(selected !== null, list === null ? null : chops.length) : null,
 		reading: selected !== null && list === null,
 		counts,
+		...search,
 		arrangement,
 		arranged,
 		rows,
-		tabEmpty: chops.length > 0 && rows.length === 0 ? describeChopsTabEmpty(tab, query) : null,
-		blocked,
-		footer: blocked ?? describeTarget(state, tab, action),
+		noMatch: chops.length > 0 && rows.length === 0 ? describeNoMatch(search.kind, search.query) : null,
+		footer: panelFooter(state, rows),
 	};
+}
+
+/** Whether the list shows a chop with this kind chosen and this text typed. */
+export function chopListed(chop: Pick<ListedChop, "kind" | "name" | "text">, search: { kind: ChopKind | null; query: string }): boolean {
+	return (search.kind === null || chop.kind === search.kind) && chopMatches(chop, search.query);
+}
+
+/** One line of a chop's card: what it is about, and what it says. */
+export interface ChopCardLine {
+	term: string;
+	text: string;
+	/** A second line under it, or null. */
+	note: string | null;
+}
+
+/** Where a chop goes when it is chosen now, or why it cannot be. */
+function chopGoes(state: AppState, row: ChopsPanelRow): ChopCardLine {
+	const term = row.chop.kind === "command" ? "Runs in" : "Goes to";
+	const selection = selectedWorktree(state);
+	if (row.blocked !== null || selection === null) return { term, text: row.blocked ?? NO_WORKTREE_SELECTED, note: null };
+	if (row.action === "copy") return { term, text: `the clipboard: ${whyCopied(chopActionNow(state, row.chop).copied)}`, note: null };
+	const what = row.chop.kind === "command" ? "a new terminal" : promptAgentWords(state, row.chop);
+	return { term, text: `${what}, in ${worktreeLabel(selection.worktree)}`, note: null };
+}
+
+/** What a chop's card says under its text: where it goes, where it comes from and whether it asks first, and its sound. */
+export function chopCardLines(state: AppState, row: ChopsPanelRow, list: ChopList | null, repositoryName: string): ChopCardLine[] {
+	const { chop } = row;
+	const lines = [chopGoes(state, row), { term: "From", text: describeChopFrom(chop.source, repositoryName), note: chopAsks(list, chop) ? ASKS_FIRST : null }];
+	if (chop.sound !== null) lines.push({ term: "Sound", text: describeChopSound(soundName(chop.sound), state.preferences.playChopSounds), note: null });
+	return lines;
+}
+
+/** The row an arrow key, Home, or End moves the keyboard to, from the row at `at`, or null for any other key or past the ends. */
+export function rowAfterArrow(key: string, at: number, count: number): number | null {
+	const next = key === "ArrowDown" ? at + 1 : key === "ArrowUp" ? at - 1 : key === "Home" ? 0 : key === "End" ? count - 1 : at;
+	return next === at || next < 0 || next >= count ? null : next;
 }
 
 /**
@@ -306,51 +305,52 @@ export function chopsNewBlockedReason(model: Pick<ChopsPanelModel, "repository" 
 	return null;
 }
 
-export type ChopRowMenuId = "edit" | "delete" | "view" | "copy";
+export type ChopRowMenuId = "favorite" | "edit" | "delete" | "view" | "copy";
 
-/** What a row's menu opens in the panel; Copy prompt opens nothing. */
-export type ChopOpenMode = Exclude<ChopRowMenuId, "copy">;
+/** What a row's menu opens in the panel; the others open nothing. */
+export type ChopOpenMode = Extract<ChopRowMenuId, "edit" | "delete" | "view">;
 
-/** Copy prompt, in a prompt's menu (issue 757): its text as listed, whatever the row's own button does. */
-const COPY_PROMPT_ITEM = { id: "copy" as const, label: "Copy prompt", disabled: false, note: null, description: "Put its text on the clipboard." };
+/** What a chop's star does, in its menu and on its card. */
+export function favoriteChopLabel(favorite: boolean): string {
+	return favorite ? "Remove from Favorites" : "Add to Favorites";
+}
+
+/** What Copy does with a chop's text, in its menu and on its card, whatever the row's own button does. */
+export function copyChopLabel(kind: ChopKind): string {
+	return kind === "prompt" ? "Copy prompt" : "Copy command";
+}
 
 /** The label of a row's actions button and its menu. */
 export function chopRowMenuLabel(name: string): string {
 	return `Actions for ${name}`;
 }
 
+interface ChopRowMenuItem {
+	id: ChopRowMenuId;
+	label: string;
+	disabled: boolean;
+	note: string | null;
+	description: string | null;
+}
+
 /**
- * The entries of a row's menu: Edit and Delete for the person's own chop,
- * off with the reason while changes are blocked, and View for a chop from
- * the repository file, which the app never changes.
+ * The entries of a row's menu: its star and Copy for every chop, Edit and
+ * Delete for the person's own, and View for a chop from the repository file,
+ * which the app never changes. What changes something is off with the reason
+ * while changes are blocked.
  */
-export function chopRowMenuItems(source: ChopSource, editBlocked: string | null, kind: ChopKind = "command"): { id: ChopRowMenuId; label: string; disabled: boolean; note: string | null; description: string | null }[] {
-	const copy = kind === "prompt" ? [COPY_PROMPT_ITEM] : [];
-	if (source === "repository-file") return [{ id: "view", label: "View", disabled: false, note: null, description: "Show it whole. The app never changes .timber/chops.json." }, ...copy];
+export function chopRowMenuItems({ chop, favorite }: ArrangedChop, editBlocked: string | null): ChopRowMenuItem[] {
 	const off = editBlocked !== null;
+	const always: ChopRowMenuItem[] = [
+		{ id: "favorite", label: favoriteChopLabel(favorite), disabled: off, note: editBlocked, description: off ? null : "Favorites are at the top of the list." },
+		{ id: "copy", label: copyChopLabel(chop.kind), disabled: false, note: null, description: "Put its text on the clipboard." },
+	];
+	if (chop.source === "repository-file") return [...always, { id: "view", label: "View", disabled: false, note: null, description: "Show it whole. The app never changes .timber/chops.json." }];
 	return [
-		{ id: "edit", label: "Edit", disabled: off, note: editBlocked, description: off ? null : "Change it here. Settings shows the same chops." },
-		...copy,
+		...always,
+		{ id: "edit", label: "Edit", disabled: off, note: null, description: editBlocked ?? "Change it here. Settings shows the same chops." },
 		{ id: "delete", label: "Delete…", disabled: off, note: null, description: editBlocked ?? "Asks first." },
 	];
-}
-
-/** The hint a row's handle gives in its tooltip. */
-export const MOVE_CHOP_HINT = "Drag to reorder, or press Alt+Up or Alt+Down. Drop into Favorites to pin it.";
-
-/** The label of a row's drag handle. */
-export function moveChopLabel(name: string): string {
-	return `Move ${name}`;
-}
-
-/** The label of a row's star, a toggle that says whether the chop is a favorite with `aria-pressed`. */
-export function favoriteChopLabel(name: string): string {
-	return `Favorite ${name}`;
-}
-
-/** What a starred or unstarred chop's star says in its tooltip. */
-export function favoriteChopHint(favorite: boolean): string {
-	return favorite ? "Unpin from Favorites" : "Pin to Favorites, at the top of its tab";
 }
 
 export const CHOPS_FAVORITES_HEADING = "Favorites";
@@ -416,10 +416,4 @@ export function chopsDragScroll(y: number, top: number, bottom: number): number 
 	if (y < top + edge) return -speed(top + edge - y);
 	if (y > bottom - edge) return speed(y - (bottom - edge));
 	return 0;
-}
-
-/** Whether a chop's text is longer than the two lines a row shows, so the row offers "Show all": more than two lines, or a line too long for them. */
-export function chopTextIsLong(text: string): boolean {
-	const lines = text.split("\n");
-	return lines.length > 2 || lines.some(line => line.length > 60);
 }

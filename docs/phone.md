@@ -3938,8 +3938,8 @@ underline of a chosen tab.
 `tabPanels` in `src/phone/screens/WorktreeScreen.tsx`, which the type then asks
 for. Nothing else of the navigation changes.
 
-**The Chops view** lists the repository's chops as the desktop's panel does:
-Commands and Prompts with their counts, then Favorites and Other chops, each in
+**The Chops view** lists the repository's chops in the desktop's order, a
+kind at a time: Commands and Prompts with their counts, then Favorites and Other chops, each in
 the person's order. The phone reads two things. `listChops` is the window's own
 list. `readChopOptions` is what the settings say about them: whether Use chops
 is on, the order and favorites of this repository, and the default agent's name

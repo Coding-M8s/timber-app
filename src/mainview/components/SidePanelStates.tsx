@@ -72,15 +72,28 @@ export function PanelError({ title, detail, onRetry, retryLabel = "Retry" }: { t
 	);
 }
 
+interface PanelFilterProps {
+	label: string;
+	/** What it says while empty, when that is not its label. */
+	placeholder?: string;
+	value: string;
+	onChange: (value: string) => void;
+	disabled?: boolean;
+	focusTarget?: boolean;
+	className?: string;
+	/** Buttons at its end, after the one that clears it. */
+	children?: ReactNode;
+}
+
 /** A filter in a view's toolbar, with its search icon and a button that clears it. Escape in it clears it too. */
-export function PanelFilter({ label, value, onChange, disabled = false, focusTarget = false, className = "" }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean; focusTarget?: boolean; className?: string }) {
+export function PanelFilter({ label, placeholder = label, value, onChange, disabled = false, focusTarget = false, className = "", children }: PanelFilterProps) {
 	return (
 		<div className="side-panel-search">
 			{SEARCH_ICON}
 			<input
 				type="search"
 				className={`filter ${className}`.trim()}
-				placeholder={label}
+				placeholder={placeholder}
 				aria-label={label}
 				value={value}
 				disabled={disabled}
@@ -101,6 +114,7 @@ export function PanelFilter({ label, value, onChange, disabled = false, focusTar
 					</svg>
 				</button>
 			)}
+			{children}
 		</div>
 	);
 }

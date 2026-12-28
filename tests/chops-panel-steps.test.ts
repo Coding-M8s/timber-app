@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { blankChopForm, chopDraftsOf, chopRenamesUndone, chopsSectionSave, editChopDraft } from "../src/mainview/chop-format";
-import type { ChopsPanelModel } from "../src/mainview/chops-panel-format";
 import {
-	type Editing, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, sameDrag, savedChopOrder, soundSaveSaid,
+	type Editing, arrangementToSave, cancelTarget, chopOpening, chopRunRepository, chopSaveStep, formEditing, openFormControl, openedChange, plainRowKey, pressDrags, sameDrag, savedChopOrder, soundSaveSaid,
 } from "../src/mainview/chops-panel-steps";
 import type { ChopArrangements } from "../src/shared/chop-order";
 import type { ListedChop, PersonalChop } from "../src/shared/chops";
@@ -117,11 +116,10 @@ describe("the panel's drag, sound, and run steps", () => {
 	});
 
 	test("a chop runs on a first click in the listed repository, not while a session starts", () => {
-		const model = (change: Partial<Pick<ChopsPanelModel, "blocked" | "repository">>) => ({ blocked: null, repository: REPO, ...change });
-		expect(chopRunRepository(model({}), 1)).toBe(REPO);
-		expect(chopRunRepository(model({}), 2)).toBeNull();
-		expect(chopRunRepository(model({ blocked: "A session is starting." }), 1)).toBeNull();
-		expect(chopRunRepository(model({ repository: null }), 1)).toBeNull();
+		expect(chopRunRepository({ blocked: null }, REPO, 1)).toBe(REPO);
+		expect(chopRunRepository({ blocked: null }, REPO, 2)).toBeNull();
+		expect(chopRunRepository({ blocked: "A session is starting." }, REPO, 1)).toBeNull();
+		expect(chopRunRepository({ blocked: null }, null, 1)).toBeNull();
 	});
 });
 
@@ -155,5 +153,22 @@ describe("Save in Settings, Chops", () => {
 		expect(chopRenamesUndone(rename, saved, { chops: [lint] })).toBe(true);
 		expect(chopRenamesUndone(rename, saved, {})).toBe(true);
 		expect(chopRenamesUndone([], saved, { chops: [lint] })).toBe(false);
+	});
+});
+
+describe("a press and a key on a row (issue 1451)", () => {
+	test("a row drags by the main button of a mouse or a pen, not by a finger, from its buttons, or while chops cannot be saved", () => {
+		expect(pressDrags({ button: 0, pointerType: "mouse" }, false, false)).toBe(true);
+		expect(pressDrags({ button: 0, pointerType: "pen" }, false, false)).toBe(true);
+		expect(pressDrags({ button: 2, pointerType: "mouse" }, false, false)).toBe(false);
+		expect(pressDrags({ button: 0, pointerType: "touch" }, false, false)).toBe(false);
+		expect(pressDrags({ button: 0, pointerType: "mouse" }, true, false)).toBe(false);
+		expect(pressDrags({ button: 0, pointerType: "mouse" }, false, true)).toBe(false);
+	});
+
+	test("Space shows the card, Enter runs once however long it is held, and a key with a modifier is not the row's", () => {
+		const press = (key: string, more = {}) => plainRowKey({ key, repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...more });
+		expect([press(" "), press("Enter"), press("Enter", { repeat: true }), press("ArrowDown")]).toEqual(["card", "run", "nothing", "move"]);
+		for (const modifier of ["altKey", "ctrlKey", "metaKey", "shiftKey"]) expect(press("Enter", { [modifier]: true })).toBe("nothing");
 	});
 });

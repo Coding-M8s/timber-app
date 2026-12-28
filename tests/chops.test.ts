@@ -195,6 +195,28 @@ describe.skipIf(windows)("reading a worktree's chops from real repositories", ()
 			}
 		});
 
+		test("the list names the repository chops that ask before their first run, until they are approved or their text changes (issue 1451)", async () => {
+			personal = [{ name: "Mine", kind: "command", text: "make", description: "", agent: null, repository: null, sound: null }];
+			const { runner } = setUp();
+			const asking = async () => {
+				const answer = await runner.list({ repository: primary });
+				return answer.outcome === "listed" ? answer.asking : answer.outcome;
+			};
+			const before = await asking();
+			expect(before).toContain("Test");
+			expect(before).not.toContain("Mine");
+			await runner.run({ ...request, chop: "Test", approve: "bun test" });
+			expect(await asking() ?? []).not.toContain("Test");
+			const path = chopsFile(primary);
+			const original = readFileSync(path, "utf8");
+			try {
+				writeFileSync(path, fileText([{ name: "Test", kind: "command", text: "bun test --bail" }]));
+				expect(await asking()).toEqual(["Test"]);
+			} finally {
+				writeFileSync(path, original);
+			}
+		});
+
 		test("a chop as shown runs only while it is still that, and what was shown counts as the approval (issue 916)", async () => {
 			personal = [{ name: "Mine", kind: "command", text: "make", description: "", agent: null, repository: null, sound: null }, { name: "Ask", kind: "prompt", text: "Write tests", description: "", agent: null, repository: null, sound: null }];
 			const { runner, opened, approvals } = setUp();

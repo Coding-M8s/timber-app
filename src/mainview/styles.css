@@ -22,6 +22,8 @@
 @import "./components/SidePanelRail.css" layer(components);
 @import "./components/SidePanelStates.css" layer(components);
 @import "./components/ChopsPanel.css" layer(components);
+@import "./components/ChopRow.css" layer(components);
+@import "./components/ChopCard.css" layer(components);
 @import "./components/ChopEditor.css" layer(components);
 @import "./components/SoundPicker.css" layer(components);
 @import "./components/BotsPanel.css" layer(components);

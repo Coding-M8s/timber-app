@@ -13,7 +13,8 @@ import type { AppStore } from "../store/store";
 import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
-import { CommitCard, type CommitCardParts, useCommitCard } from "./CommitCard";
+import { CommitCard } from "./CommitCard";
+import { type HoverCardParts, useHoverCard } from "./HoverCard";
 import { LineCounts } from "./LineCounts";
 import { FileIcon } from "./FileIcon";
 import { KindLetter } from "./KindLetter";
@@ -202,7 +203,7 @@ export interface RowParts {
 	focus: (index: number) => void;
 	onOpen: (commit: CommitSummary) => void;
 	/** The commit card, or null while Show commit details on hover is off. */
-	card: CommitCardParts | null;
+	card: HoverCardParts | null;
 }
 
 /** One commit's row: its lanes, badges, subject, and who and when. */
@@ -217,7 +218,7 @@ function CommitRow({ commit, row, index, open, parts }: { commit: CommitSummary;
 			className="graph-row"
 			aria-expanded={open}
 			aria-label={describeCommitRow(commit, badges, now)}
-			aria-describedby={card?.shown === commit.hash ? card.messageId : undefined}
+			aria-describedby={card?.shown === commit.hash ? card.describedBy : undefined}
 			title={card ? undefined : commitTooltip(commit, badges)}
 			tabIndex={index === parts.tabStop ? 0 : -1}
 			ref={element => {
@@ -302,7 +303,7 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 	const { pages, more, retry } = useGraphPages(store, worktree, key, context);
 	const { opened, toggle } = useOpenedCommit(store, worktree);
 	const { focused, setFocused, rows, focus } = useRowFocus(key);
-	const card = useCommitCard(state.preferences.commitDetailsOnHover, key);
+	const card = useHoverCard({ enabled: state.preferences.commitDetailsOnHover, key, rows: ".graph-row" });
 	const scroller = useRef<HTMLDivElement>(null);
 	const sentinel = useRef<HTMLParagraphElement>(null);
 	const count = pages.commits.length;

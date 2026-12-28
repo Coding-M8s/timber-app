@@ -77,7 +77,10 @@ describe("the commit graph's rows, drawn", () => {
 /** The card's parts as the rows see them while the setting is on, showing `shown`. */
 const cardOn = (shown: string | null): RowParts["card"] => ({
 	shown,
-	messageId: "commit-message",
+	by: "pointer",
+	describedBy: "commit-message",
+	open: () => {},
+	focusQuietly: () => {},
 	row: () => ({ onPointerMove: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {} }),
 	card: { onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {} },
 	close: () => {},
