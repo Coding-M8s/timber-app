@@ -25,9 +25,12 @@ export const STILL_INSTANT = "2026-12-16T10:00:00.000Z";
  * Chrome's flags for a page held still: no scrollbars (their look is Chrome's
  * own and changes with its version; a panel's scrollbar gutter is not tested
  * here), and text drawn without hinting or colored edges, in plain sRGB, so
- * it does not follow the machine's font settings.
+ * it does not follow the machine's font settings. No partial raster: repainting
+ * only the part of the page that changed leaves a round edge it cuts across,
+ * such as the phone terminal's cursor ring, a few pixels off, so a screenshot
+ * depended on how many frames the page was drawn in (issue 1478).
  */
-export const STILL_FLAGS = ["--hide-scrollbars", "--font-render-hinting=none", "--disable-lcd-text", "--force-color-profile=srgb"];
+export const STILL_FLAGS = ["--hide-scrollbars", "--font-render-hinting=none", "--disable-lcd-text", "--force-color-profile=srgb", "--disable-partial-raster"];
 
 /**
  * The style that ends every animation and transition at once and hides the

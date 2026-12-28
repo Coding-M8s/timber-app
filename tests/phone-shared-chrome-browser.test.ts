@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type PhonePage, browserPath, openPhonePage, stillChromePath } from "./support/browser";
+import { HANG_UP_WAIT, type PhonePage, browserPath, openPhonePage, stillChromePath } from "./support/browser";
 import { closeOpenBrowsers } from "./support/open-browsers";
 import { windows } from "./support/runtime";
 
@@ -100,6 +100,9 @@ const LISTEN = `window.heard = [];
 	addEventListener("blur", () => window.heard.push("blur"));
 	document.addEventListener("visibilitychange", () => window.heard.push(document.visibilityState));`;
 
+/** Open a WebSocket from the page to the test's server, and wait until it is open. */
+const connect = (page: PhonePage) => page.evaluate(`new Promise(done => new WebSocket(location.origin.replace("http", "ws") + "/socket").onopen = () => done(true))`);
+
 const inFront = (page: PhonePage) => page.evaluate<[string, boolean]>(`[document.visibilityState, document.hasFocus()]`);
 
 async function tapped(page: PhonePage): Promise<void> {
@@ -142,11 +145,35 @@ describe.skipIf(browserPath === null || windows)("phone pages in a shared Chrome
 
 	test("the server has heard a page hang up by the time it is closed, and closing it again is nothing", async () => {
 		const page = await openPhonePage(url);
-		await page.evaluate(`new Promise(done => new WebSocket(location.origin.replace("http", "ws") + "/socket").onopen = () => done(true))`);
+		await connect(page);
 		const heard = hungUp;
 		await page.close();
 		expect(hungUp).toBe(heard + 1);
 		await page.close();
+	});
+
+	test("after a reload too, the server has heard the page hang up by the time it is closed", async () => {
+		const page = await openPhonePage(url);
+		const heard = hungUp;
+		await connect(page);
+		await page.open(url);
+		await connect(page);
+		await page.close();
+		expect(hungUp).toBe(heard + 2);
+	});
+
+	test("a frozen page is closed once it has had its time to hang up", async () => {
+		const page = await openPhonePage(url);
+		await connect(page);
+		await page.evaluate(`setTimeout(() => { for (;;); }), true`);
+		// Until the loop has begun, the page still answers.
+		await Bun.sleep(100);
+		const from = performance.now();
+		await page.close();
+		const took = performance.now() - from;
+		// A timer may end a moment early. The rest is room for a loaded machine.
+		expect(took).toBeGreaterThan(HANG_UP_WAIT - 50);
+		expect(took).toBeLessThan(HANG_UP_WAIT + 3000);
 	});
 
 	test("two pages open at once leave each other alone, both in front", async () => {
