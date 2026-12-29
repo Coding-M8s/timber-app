@@ -159,6 +159,8 @@ Empty fields are left out.
   record says `rulesPartial`. Function detail is not lost.
 - Fallow's cache (`.fallow/`) is not recorded: a cache does not change a
   result.
+- The downloaded Timber (`vendor/`) is recorded as the program `timber`, with
+  its version, not by its files.
 - Records describe a Linux run on Chrome. Code that runs only on Windows,
   macOS, or WebKit is not in them.
 - Environment variables, the clock, and the machine's speed are not recorded.

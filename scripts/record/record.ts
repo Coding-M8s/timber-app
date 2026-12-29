@@ -76,6 +76,8 @@ function ownPath(event: PathEvent, path: string, places: Places, sets: Sets): vo
 function inProject(event: PathEvent, path: string, places: Places, sets: Sets): void {
 	if (path.split("/").includes("node_modules")) packaged(event, path, sets);
 	else if (path === ".git" || path.startsWith(".git/")) sets.unknown.add("read the project's Git data");
+	// The downloaded Timber: named as a program with its version, not by its files.
+	else if (under(path, VENDOR)) return;
 	else ownPath(event, path, places, sets);
 }
 
@@ -89,14 +91,23 @@ function outsideProject(event: PathEvent, places: Places, sets: Sets): void {
 	}
 }
 
-/** Name a program that was started, unless the tests made it themselves. */
+/** Where scripts/fetch-timber.ts puts Timber, ignored by Git. */
+const VENDOR = "vendor";
+
+/** Name a program that was started, unless it is the project's own or the tests made it themselves. */
 function program(path: string, places: Places, sets: Sets): void {
 	if (path === places.pinnedChrome) sets.programs.add("chrome-pinned");
 	// A program that starts itself again, as Chrome does, does it through /proc.
-	else if (!under(path, "/proc") && !under(path, places.root) && !places.temporary.some(folder => under(path, folder))) {
+	else if (!under(path, "/proc") && !ownProgram(path, places)) {
 		const name = path.slice(path.lastIndexOf("/") + 1);
 		sets.programs.add(CHROME.test(name) ? "chrome" : name);
 	}
+}
+
+/** A program of the project's, which its record names as a file, or one a test made. */
+function ownProgram(path: string, places: Places): boolean {
+	if (under(path, `${places.root}/${VENDOR}`)) return false;
+	return under(path, places.root) || places.temporary.some(folder => under(path, folder));
 }
 
 /** A Chrome whose pages the recorder did not follow: its main process, started with a profile that was not told of. */
