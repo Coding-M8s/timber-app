@@ -1886,6 +1886,22 @@ button.status {
 	font-weight: 600;
 }
 
+/* With the keyboard open the header is one line, Back, the session's name, and Stop, with nothing over it but the safe area (issue 1490). */
+.terminal-screen[data-keyboard="open"] .terminal-header {
+	padding-top: var(--safe-top);
+	padding-bottom: 0;
+}
+
+.terminal-screen[data-keyboard="open"] .terminal-header > :not(.back, .worktree-title, .stop),
+.terminal-screen[data-keyboard="open"] .terminal-subtitle,
+.terminal-screen[data-keyboard="open"] .text-size-row {
+	display: none;
+}
+
+.terminal-screen[data-keyboard="open"] .stop {
+	height: 44px;
+}
+
 /* "worktree · Agent" in the page's own font, not the worktree header's mono. */
 .terminal-header .terminal-subtitle {
 	font-family: "Geist", system-ui, sans-serif;
@@ -6030,8 +6046,7 @@ select.sheet-input {
 	}
 
 	/* While the keyboard is up, the last lines and the keys stay. The keyboard covers the home indicator, so nothing is kept clear of it. */
-	.terminal-screen[data-keyboard="open"] .terminal-header,
-	.terminal-screen[data-keyboard="open"] .text-size-row {
+	.terminal-screen[data-keyboard="open"] .terminal-header {
 		display: none;
 	}
 
