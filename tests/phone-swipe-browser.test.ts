@@ -229,4 +229,37 @@ describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () 
 		await drag(250);
 		expect(written.join("")).toContain("\x1b[<64;");
 	});
+
+	test("the wheel turns once a row for Claude Code, once a row of its own where the phone wraps that, and once in three for a shell (issue 1492)", async () => {
+		/** How often one swipe turns the wheel over a full screen of `lines`, in a new session. */
+		async function turns(lines: string[], agent?: "Claude Code"): Promise<number> {
+			useSession(await openSession(agent));
+			await Bun.sleep(50);
+			await openWorkspace("");
+			await openTerminal();
+			await phone!.until(`document.querySelector(".stop:not(:disabled)")`, "the keys turned on");
+			print(`\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[H${lines.join("\r\n")}`);
+			await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("end-of-screen")`, "the program drew");
+			// The rows the pane hides come into view first: after this every pixel is the program's.
+			await drag(250);
+			await drag(250);
+			written.length = 0;
+			await drag(250);
+			const count = written.join("").split("\x1b[<64;").length - 1;
+			await phone!.close();
+			written.length = 0;
+			return count;
+		}
+		const short = [...Array.from({ length: 27 }, (_, line) => `line-${line + 1}`), "end-of-screen"];
+		// Each fills most of the program's 100 columns, so that it takes two rows of the phone's or more.
+		const prose = [...Array.from({ length: 27 }, (_, line) => `${line + 1}. ${"some words of prose ".repeat(4)}and no more`), "end-of-screen"];
+
+		const shell = await turns(short);
+		const agent = await turns(short, "Claude Code");
+		const wrapped = await turns(prose, "Claude Code");
+		expect(shell).toBeGreaterThan(1);
+		expect(agent).toBeGreaterThanOrEqual(3 * shell);
+		expect(wrapped).toBeLessThanOrEqual(agent * 0.7);
+		expect(wrapped).toBeGreaterThan(shell / 2);
+	});
 });

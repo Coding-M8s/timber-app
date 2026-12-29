@@ -7228,7 +7228,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   keeps tables, boxes, and diffs as they are, so the pane scrolls sideways to
   them, and with "Fit to width" wraps nothing. A swipe up goes on into the
   scrollback (issue
-  1160); it opens on the newest line and follows live
+  1160), and in Claude Code or Codex, which scroll themselves, the text moves
+  about as far as the finger (issue 1492, further on a quick drag in Claude
+  Code); it opens on the newest line and follows live
   output while scrolled to the end. Under it, on the surface, the key bar: a
   key row that scrolls sideways, and pinned at its right end, outside the
   scroller, the keyboard button, 44 by 44, radius 8, on `bgRaised` with a 1px

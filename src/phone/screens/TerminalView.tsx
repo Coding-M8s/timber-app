@@ -1,5 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import type { AgentId } from "../../shared/agent-registry";
 import type { Theme } from "../../shared/theme";
 import { TERMINAL_MINIMUM_CONTRAST } from "../../mainview/terminal-colors";
 import { phoneTerminalColors } from "../appearance";
@@ -108,6 +109,8 @@ export interface TerminalViewProps {
 export interface SwitchedOn {
 	/** An agent runs in the session: the paragraphs it breaks are joined, and its full screen is wrapped too. */
 	agent: boolean;
+	/** Which agent of the registry that is, or undefined for none or one it does not know (issue 1492). */
+	agentId: AgentId | undefined;
 	/** A tap moves the cursor, which is drawn with a ring. */
 	tapMoves: boolean;
 }
@@ -293,7 +296,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			const wheel = wheelForm = watchWheelForm(program.parser);
 			moves = createScroller({
 				terminal: shown,
-				program: { modes: () => program.modes, cell: wrapped.programCell },
+				program: { modes: () => program.modes, rows: () => program.rows, cell: wrapped.programCell },
+				agent: () => selected.current.switches.agentId,
 				pane: scroller,
 				screen: () => hostElement.querySelector(".xterm-screen")!.getBoundingClientRect(),
 				form: wheel.form,

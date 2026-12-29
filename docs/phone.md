@@ -5656,13 +5656,22 @@ gestures work for everyone.
 - **The glide.** It goes on at the finger's speed over its last 100 ms and slows by
   about two thirds every 400 ms. A touch stops it, and that touch is no tap. A finger
   that rested before it lifted leaves none.
-- **A program that scrolls by itself** gets the mouse wheel where the finger is, one
-  turn for three rows, when it asked for it (mouse tracking 1000, 1002, or 1003), in the
-  form it asked for (`src/phone/terminal-wheel.ts`). The rows of its screen that the
+- **A program that scrolls by itself** gets the mouse wheel where the finger is, when
+  it asked for it (mouse tracking 1000, 1002, or 1003), in the form it asked for
+  (`src/phone/terminal-wheel.ts`). The rows of its screen that the
   pane hides come into view first. A program on the alternate screen that did not ask
   is told nothing: xterm's own arrow keys for such a program are not sent. Nothing is sent while
   the session takes no input. It goes to the session directly, not through the typed
   output, which would send a waiting Return too early.
+- **How far a turn goes** (issue 1492). Claude Code and Codex scroll one row of their
+  own for each turn, so their wheel turns once for each such row the finger travels. The
+  phone wraps an agent's screen again (issue 1220), so one row of the agent's is often
+  more than one of the phone's: the phone counts the rows its screen has for each of the
+  program's, and never less than one. Any other program, other agents included, gets
+  one turn for three rows, as many scroll about three. Claude Code scrolls further by
+  itself when turns come fast, so on lines that are not wrapped a drag of half a second
+  moves about three times as far as the finger, and a flick about four times; a slow
+  drag matches it.
 - **Reading back.** New output leaves the view where it is. A round button with an
   arrow at the bottom right, "Go to the newest line", shows while the newest line is
   out of view; a tap goes there and follows again. Typing does too. A program that was
@@ -5677,8 +5686,9 @@ gestures work for everyone.
 
 ### Not checked on a real phone
 
-Checked in headless Chrome with real touches. No iPhone was used, and it was not tried in
-Claude Code or Codex. A person with an iPhone still has to check, in Safari and in the
+Checked in headless Chrome with real touches. No iPhone was used, and Claude Code and
+Codex were not swiped on a phone: only the turns a swipe sends were replayed to them
+(issue 1492, [its record](verification/1492-phone-wheel-rows.md)). A person with an iPhone still has to check, in Safari and in the
 home-screen app:
 
 - That a swipe goes back through the history and forward to the newest line, smoothly and

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, setDefaultTimeout } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../../src/bun/phone-bridge";
 import { createPhonePairing } from "../../src/bun/phone-pairing";
 import { type StartPseudoTerminal } from "../../src/bun/pseudo-terminal";
@@ -49,8 +49,9 @@ const standInTerminal: StartPseudoTerminal = options => {
 	return { pid: 0, ended, exited, drained: exited, resize: (cols, rows) => void sizes.push({ cols, rows }), close: end, kill: end, write: data => void written.push(String(data)) };
 };
 
-export async function openSession(): Promise<string> {
-	const opened = await terminals.open({ repository: repository.path, worktree: repository.path, cols: 100, rows: 30 });
+/** A shell, or with `agent` that row of the agents. */
+export async function openSession(agent?: "Claude Code"): Promise<string> {
+	const opened = await terminals.open({ repository: repository.path, worktree: repository.path, cols: 100, rows: 30, ...(agent === undefined ? {} : { agent }) });
 	if (opened.outcome !== "opened") throw new Error(`The session did not open: ${opened.outcome}`);
 	return opened.session.id;
 }
@@ -60,6 +61,7 @@ const onScreen = (name: string) => phone!.until(`document.querySelector("[data-s
 /** The Workspace of a page just paired, with `before` run first in it. */
 export async function openWorkspace(before: string): Promise<void> {
 	const store = mkdtempSync(join(root, "store-"));
+	bridge?.stop();
 	bridge = startPhoneBridge({
 		host: "127.0.0.1", port: 0, pageFolder, pairing: createPhonePairing({ file: join(store, "phone.json"), desktopName: "Test desktop" }), log: () => {},
 		...sampleBridgeParts(repository, terminals),
@@ -132,7 +134,12 @@ export function setUpPhonePinch(): void {
 		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-pinch-")));
 		pageFolder = await phonePageFolder();
 		repository = sampleFolder(root);
-		terminals = sampleSessions(repository, () => bridge, { agents: async () => [], startTerminal: standInTerminal });
+		// Only found on PATH: the stand-in terminal starts nothing.
+		const bin = join(root, "bin");
+		mkdirSync(bin);
+		writeFileSync(join(bin, "claude"), "#!/bin/sh\n");
+		chmodSync(join(bin, "claude"), 0o755);
+		terminals = sampleSessions(repository, () => bridge, { agents: async () => [{ name: "Claude Code", command: "claude" }], environment: { ...process.env, PATH: `${bin}${delimiter}${process.env["PATH"]}` }, startTerminal: standInTerminal });
 		pinchSession = session = await openSession();
 	});
 

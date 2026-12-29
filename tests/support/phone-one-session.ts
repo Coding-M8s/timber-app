@@ -34,7 +34,7 @@ export function sampleFolder(root: string): Repository {
 }
 
 /** The terminal sessions of `repository`, whose output and changes go to the bridge of the moment. */
-export function sampleSessions(repository: Repository, bridge: () => PhoneBridge | null, options: Pick<TerminalDependencies, "agents" | "startTerminal">): TerminalSessions {
+export function sampleSessions(repository: Repository, bridge: () => PhoneBridge | null, options: Pick<TerminalDependencies, "agents" | "startTerminal"> & Partial<Pick<TerminalDependencies, "environment">>): TerminalSessions {
 	return createTerminalSessions({
 		findRepository: async path => path === repository.path ? repository : null,
 		onOutput: () => {},

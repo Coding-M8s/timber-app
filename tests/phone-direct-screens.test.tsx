@@ -112,10 +112,18 @@ test("the terminal's switches (issues 1161, 1163, and 1165) are on at first, and
 test("what the session and the switch ask of the terminal: whether an agent runs there, and taps that move the cursor (issue 1161)", () => {
 	const store = (value: string | null) => ({ get: () => value, set: ignore });
 	const session = { kind: "agent" } as TerminalSession;
-	expect(switchesOf(undefined, session)).toEqual({ agent: true, tapMoves: true });
-	expect(switchesOf({ tapCursor: store("off") }, session)).toEqual({ agent: true, tapMoves: false });
-	expect(switchesOf({ tapCursor: store(null) }, session)).toEqual({ agent: true, tapMoves: true });
-	expect(switchesOf({ tapCursor: store("on") }, { kind: "terminal" } as TerminalSession)).toEqual({ agent: false, tapMoves: true });
+	expect(switchesOf(undefined, session)).toEqual({ agent: true, agentId: undefined, tapMoves: true });
+	expect(switchesOf({ tapCursor: store("off") }, session)).toEqual({ agent: true, agentId: undefined, tapMoves: false });
+	expect(switchesOf({ tapCursor: store(null) }, session)).toEqual({ agent: true, agentId: undefined, tapMoves: true });
+	expect(switchesOf({ tapCursor: store("on") }, { kind: "terminal" } as TerminalSession)).toEqual({ agent: false, agentId: undefined, tapMoves: true });
+});
+
+test("which agent runs there, which says how far a swipe turns the wheel (issue 1492)", () => {
+	const of = (session: Partial<TerminalSession>) => switchesOf(undefined, session as TerminalSession).agentId;
+	expect([of({ kind: "agent", program: "claude" }), of({ kind: "agent", program: "codex" }), of({ kind: "agent", program: "opencode" })]).toEqual(["claude", "codex", "opencode"]);
+	// An agent typed into a shell counts, and one that ended does not.
+	expect(of({ kind: "terminal", typed: { program: "claude" } as TerminalSession["typed"] & {} })).toBe("claude");
+	expect([of({ kind: "agent", program: "claude", endedAgent: {} as TerminalSession["endedAgent"] & {} }), of({ kind: "terminal" })]).toEqual([undefined, undefined]);
 });
 
 test("the buttons over the terminal (issue 1160) say what a tap does", () => {
