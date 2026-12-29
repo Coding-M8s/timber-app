@@ -8,7 +8,8 @@ name: Release
 # A pull request that changes this workflow, the version, or the dependencies
 # runs the builds too, so a broken build shows before a tag is pushed. It skips
 # the typechecks and tests, which CI runs on every pull request; a tag runs
-# them before it builds. Only a tag makes a release.
+# them too, the tests in jobs of their own beside the builds. Only a tag makes
+# a release, and only when every job passed.
 on:
   push:
     tags: ["v*"]
@@ -19,6 +20,58 @@ permissions:
   contents: read
 
 jobs:
+  # The tests, on a tag only: CI runs them on every pull request. Split across
+  # runners as in ci.yml, so a release waits minutes for them, and a shard that
+  # failed on a slow runner can be run again alone ("Re-run failed jobs").
+  test-linux:
+    name: test-linux (${{ matrix.shard }}/8)
+    if: startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      # The tests that list real repositories run the real Timber: the one
+      # the app bundles (timber-pin.json), checked against its SHA-256.
+      - name: Install Timber
+        run: bun scripts/fetch-timber.ts --add-to-path
+      # As in ci.yml: the Chrome of the screenshot tests.
+      - name: Fetch the pinned Chrome
+        run: bun scripts/fetch-chrome.ts
+      # As in ci.yml: the test of the recorder traces the tests it records.
+      - name: Install strace
+        run: sudo apt-get install -y --no-install-recommends strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      # As in ci.yml: the first Chrome of a new runner starts slowly.
+      - name: Start Chrome once
+        run: timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank
+      - run: bun run test --shard=${{ matrix.shard }}/8
+
+  # As in CI's test-windows, Timber is not installed here, so the tests that
+  # need it are skipped.
+  test-windows:
+    name: test-windows (${{ matrix.shard }}/2)
+    if: startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run test --shard=${{ matrix.shard }}/2
+
   build-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -48,26 +101,11 @@ jobs:
       - name: Check that the bundled Timber is the newest release
         if: startsWith(github.ref, 'refs/tags/')
         run: bun scripts/pin-timber.ts --check
-      # The tests that list real repositories run the real Timber: the one
-      # the app bundles (timber-pin.json), checked against its SHA-256. It
-      # installs on a pull request too, which tries scripts/fetch-timber.ts.
-      - name: Install Timber
-        run: bun scripts/fetch-timber.ts --add-to-path
-      # CI runs the typechecks and tests on every pull request, so here they
-      # run on a tag only, before the release build.
+      # CI runs the typechecks on every pull request, so here they run on a
+      # tag only, before the release build.
       - run: bun run typecheck
         if: startsWith(github.ref, 'refs/tags/')
       - run: bun run typecheck:desktop
-        if: startsWith(github.ref, 'refs/tags/')
-      # As in ci.yml: the Chrome of the screenshot tests.
-      - name: Fetch the pinned Chrome
-        run: bun scripts/fetch-chrome.ts
-        if: startsWith(github.ref, 'refs/tags/')
-      # As in ci.yml: the first Chrome of a new runner starts slowly.
-      - name: Start Chrome once
-        run: timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank
-        if: startsWith(github.ref, 'refs/tags/')
-      - run: bun run test
         if: startsWith(github.ref, 'refs/tags/')
       # A release always carries its Timber: a missing one fails the build.
       - run: bun run build
@@ -89,8 +127,6 @@ jobs:
             artifacts/stable-linux-x64-checksum.json
           if-no-files-found: error
 
-  # On a tag, as in CI's test-windows, Timber is not installed here, so the
-  # tests that need it are skipped.
   build-windows:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -108,11 +144,9 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: bun scripts/check-release-tag.ts "$TAG"
-      # CI runs the typecheck and tests on every pull request, so here they
-      # run on a tag only, before the release build.
+      # CI runs the typecheck on every pull request, so here it runs on a tag
+      # only, before the release build.
       - run: bun run typecheck
-        if: startsWith(github.ref, 'refs/tags/')
-      - run: bun run test
         if: startsWith(github.ref, 'refs/tags/')
       # A release always carries its Timber: a missing one fails the build.
       - run: bun run build
@@ -134,10 +168,10 @@ jobs:
             artifacts/stable-win-x64-checksum.json
           if-no-files-found: error
 
-  # Runs only when both builds, and so all their checks, passed.
+  # Runs only when every test shard and both builds passed.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-linux, build-windows]
+    needs: [test-linux, test-windows, build-linux, build-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
