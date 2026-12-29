@@ -13,6 +13,7 @@ Timber 0.5.10.
   conflicts in it. The goal (right at least 90%, wrong 0) is not met.
 - Building took 71 s, and 108 s on a busy computer. From the cache the score
   took between 29 s and 78 s, depending on what else ran.
+  These times are from before the replay was made to use less memory (below).
 
 A pair of groups does not need to be next to each other: for each file, A is
 the last group that touched it before B, so nothing between them changed it.
@@ -60,7 +61,8 @@ What to know when reading a score:
 
 Checks:
 
-- `bun run test tests/replay-landing-*.test.ts`: 119 pass, 0 fail. Run 15 more
+- Before the change for memory, `bun run test tests/replay-landing-*.test.ts`:
+  119 pass, 0 fail. Run 15 more
   times, five at once: no failure. One run while the code was still being
   written had one failure, which was not identified and did not come back.
 - `bun run typecheck`, `bun run check:fallow:quick`, and
@@ -70,6 +72,40 @@ Checks:
 - `--check` was tried on one case with the landed text (51 s) and on two of
   the 38 clean pairs (20 s).
 - Not tried: a whole run with `--check`, macOS, Windows, the full suite.
+
+### Memory
+
+The first version held every text of every case at once: a rebuild was seen
+above 5 GB, and a run from the cache at 1.7 GB. Now one case at a time is
+built, written to the cache, and scored, and at most four Git processes work at
+once, beside a few that stay open to read or write objects.
+
+Highest use of `bun scripts/replay-landing.ts --main 8e634966` with plain
+`git merge`, summed over the command and all its child processes, read from
+`/proc` every 0.2 s:
+
+| Run | Summed RSS | Summed PSS | Largest process | Time |
+| --- | --- | --- | --- | --- |
+| Rebuild and score, new cache | 1130 MB | 930 MB | 542 MB | 89 s |
+| Score from the cache | 366 MB | 362 MB | 364 MB | 27 s |
+
+`/usr/bin/time -v` gave 572524 kB and 414240 kB for the largest process. A
+peak shorter than 0.2 s could be missed.
+
+The cases and scores are the same as before:
+
+- The same 505 cases in the same order, and every input and answer file is the
+  same under `diff -r`, as are the CI states and the counts of what was left
+  out.
+- `report.json` and `index.html` are byte for byte the same, once "1 conflicts"
+  is read as "1 conflict" in the old ones. They were made before that wording
+  was fixed.
+- 37 clean pairs from pull requests name another merged commit with the same
+  tree. That commit holds the time it was made, so it differs in every build.
+
+Checks: the six `tests/replay-landing-*.test.ts` files, 124 pass, 0 fail.
+Not measured: a run with `--check`, which also runs typechecks and tests in a
+checkout, and a run with another merge than plain `git merge`.
 
 ## Part 2: the engine, its contract, and the mock
 

@@ -37,8 +37,11 @@ export interface Cases {
 	main: string;
 	/** The scratch clone the commits are in. */
 	clone: string;
-	inputs: CaseInput[];
-	answers: Map<string, CaseAnswer>;
+	/** Which cases there are, in order. Their texts stay in the cache's files until one is asked for. */
+	inputs: { id: string; kind: CaseKind }[];
+	/** One case's texts, read anew each time: nothing keeps them. */
+	input(id: string): CaseInput;
+	answer(id: string): CaseAnswer;
 	cleanPairs: CleanPair[];
 	/** How many of what was looked at became no case, by source and reason. */
 	left: { kind: CaseKind; reason: string; count: number }[];
@@ -74,3 +77,6 @@ export interface CaseScore {
 	/** What vouches for the result: the landed commit's CI, or the checks run on it. */
 	evidence: string;
 }
+
+/** A score as it is kept while other cases are scored: without the merge's texts. */
+export type KeptScore = Omit<CaseScore, "files"> & { files: Omit<FileScore, "answer">[] };

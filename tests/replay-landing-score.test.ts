@@ -26,7 +26,8 @@ const caseOf = (id: string, ...ours: string[]): CaseInput => ({ id, kind: id.sta
 const answerOf = (input: CaseInput, landed = "landed\n"): CaseAnswer => ({ id: input.id, commit: `${input.id}abcdef0123456789`, files: input.files.map(each => ({ path: each.path, text: landed })), ci: "success" });
 
 const casesOf = (inputs: CaseInput[]): Cases => ({
-	main: "0".repeat(40), clone: "/nowhere", inputs, answers: new Map(inputs.map(input => [input.id, answerOf(input)])),
+	main: "0".repeat(40), clone: "/nowhere", inputs: inputs.map(({ id, kind }) => ({ id, kind })),
+	input: id => inputs.find(input => input.id === id)!, answer: id => answerOf(inputs.find(input => input.id === id)!),
 	cleanPairs: [], left: [{ kind: "main", reason: "no blame for secret-reason", count: 2 }], people: ["Ada Lovelace"],
 });
 
@@ -194,5 +195,36 @@ describe("the command", () => {
 		const out = join(root, "repository/artifacts/replay");
 		expect((await run("artifacts", ["--out", out])).code).toBe(0);
 		expect(existsSync(join(out, "report.json"))).toBe(true);
+	});
+
+	test("with --check writes the merge's own answer over the landed commit", async () => {
+		const one: CaseInput = { id: "main-1", kind: "main", files: [{ path: "a.json", base: "{}\n", ours: '{ "a": 1 }\n', theirs: "{}\n" }] };
+		const cases: Cases = { ...casesOf([one]), answer: () => answerOf(one, '{"a":1}\n') };
+		const loaded: unknown[] = [];
+		const checker: Deps["checker"] = () => ({
+			load: async (_, files) => void loaded.push(...files),
+			typecheck: async () => true,
+			choose: async () => ({ files: [] }),
+			run: async () => [],
+		});
+		const ran = await run("checked", ["--check"], { loadCases: async () => cases, checker });
+		expect(loaded).toEqual([{ path: "a.json", text: '{ "a": 1 }\n' }]);
+		expect(ran.printed).toContain("1 cases (all): 1 right (0 exact, 1 equivalent)");
+		expect(ran.html).toContain("{ &quot;a&quot;: 1 }");
+	});
+
+	test("keeps the merge's answers in the cache folder only until it ends", async () => {
+		const out = await run("answers", []);
+		expect(out.code).toBe(0);
+		expect(readdirSync(join(root, "answers/cache")).sort()).toEqual(["out"]);
+	});
+
+	test("removes the answers when it fails", async () => {
+		const failing: Cases = { ...casesOf(inputs), answer: id => {
+			if (id === "pull-3") throw new Error("no answer");
+			return answerOf(inputs.find(input => input.id === id)!);
+		} };
+		await expect(run("failed", [], { loadCases: async () => failing })).rejects.toThrow("no answer");
+		expect(readdirSync(join(root, "failed/cache"))).toEqual([]);
 	});
 });

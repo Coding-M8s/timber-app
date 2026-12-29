@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadCases } from "../scripts/replay-landing/build";
+import { readObjects } from "../scripts/replay-landing/git";
 import type { PushEvent } from "../scripts/replay-landing/github";
 import type { Cases } from "../scripts/replay-landing/types";
 
@@ -43,6 +44,12 @@ const lines = (...all: string[]) => all.map(line => `${line}\n`).join("");
 const load = (repository: string, cache: string, events?: PushEvent[] | null, log: string[] = []) =>
 	loadCases({ repository, main: "main", cache: join(root, cache), rebuild: false, log: line => log.push(line), ...(events === undefined ? {} : { events }) });
 const reasons = (cases: Cases, kind: "main" | "pull") => Object.fromEntries(cases.left.filter(row => row.kind === kind).map(row => [row.reason, row.count]));
+const inputsOf = (cases: Cases) => cases.inputs.map(({ id }) => cases.input(id));
+/** Everything the cases hold, to compare two of them. */
+const everything = (cases: Cases) => {
+	const { main, clone, cleanPairs, left, people } = cases;
+	return { main, clone, cleanPairs, left, people, inputs: inputsOf(cases), answers: cases.inputs.map(({ id }) => cases.answer(id)) };
+};
 const snapshot = (repository: string) => [git(repository, "for-each-ref"), git(repository, "status", "--porcelain"), git(repository, "count-objects", "-v"), git(repository, "rev-parse", "HEAD")];
 
 /** Every file under a folder, by path from it. */
@@ -55,6 +62,24 @@ beforeAll(() => {
 	root = mkdtempSync(join(tmpdir(), "replay-cases-"));
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+test("the reader of objects takes one at a time, whatever they hold, and says which are not there", async () => {
+	const repository = newRepository("objects");
+	// Larger than a pipe's buffer.
+	const large = "0123456789\n".repeat(100_000);
+	const head = commit(repository, "start", { empty: "", nuls: "a\0b\0\0", large });
+	const objects = readObjects(repository);
+	try {
+		const data = async (name: string) => (await objects.read(`${head}:${name}`))?.data.toString();
+		// Asked all at once, they are still answered each with its own.
+		expect(await Promise.all(["large", "empty", "nowhere", "nuls"].map(data))).toEqual([large, "", undefined, "a\0b\0\0"]);
+		expect(await objects.info("f".repeat(40))).toBeNull();
+		expect(await objects.info(`${head}:no\nsuch`)).toBeNull();
+		expect(await objects.info(head)).toEqual({ oid: head, type: "commit" });
+	} finally {
+		await objects.close();
+	}
+});
 
 describe("the main set", () => {
 	const three = lines("1", "2", "3");
@@ -92,10 +117,10 @@ describe("the main set", () => {
 		cases = await load(repository, "main-cache", []);
 	});
 
-	const inputOf = (name: string) => cases.inputs.find(input => input.files.some(file => file.path === name));
+	const inputOf = (name: string) => inputsOf(cases).find(input => input.files.some(file => file.path === name));
 
 	test("keeps the pairs Git cannot merge, with B without A as theirs", () => {
-		expect(cases.inputs.map(input => input.files[0]!.path).sort()).toEqual(["adjacent", "noeol", "removed", "replaced"]);
+		expect(inputsOf(cases).map(input => input.files[0]!.path).sort()).toEqual(["adjacent", "noeol", "removed", "replaced"]);
 		expect(inputOf("adjacent")!.files[0]).toEqual({ path: "adjacent", base: lines("a", "b"), ours: lines("a", "A", "b"), theirs: lines("a", "B", "b") });
 		expect(inputOf("replaced")!.files[0]!.theirs).toBe(lines("1", "2", "new", "3"));
 		expect(inputOf("noeol")!.files[0]!.theirs).toBe("a\nB");
@@ -104,10 +129,10 @@ describe("the main set", () => {
 
 	test("keeps what landed as the answer, and names the case by A and B", () => {
 		const input = inputOf("noeol")!;
-		const answer = cases.answers.get(input.id)!;
+		const answer = cases.answer(input.id);
 		expect(answer).toEqual({ id: input.id, commit: landed.get("noeol")!, files: [{ path: "noeol", text: "A\nB" }], ci: "unknown" });
 		expect(input.id).toMatch(new RegExp(`^main-[0-9a-f]{9}-${answer.commit.slice(0, 9)}$`));
-		expect(cases.answers.get(inputOf("removed")!.id)!.files).toEqual([{ path: "removed", text: null }]);
+		expect(cases.answer(inputOf("removed")!.id).files).toEqual([{ path: "removed", text: null }]);
 	});
 
 	test("counts why the other pairs are no case", () => {
@@ -132,7 +157,7 @@ describe("the main set", () => {
 	test("lays the cases down with nothing of the answers among the inputs", () => {
 		const folder = join(root, "main-cache", "cases", `${cases.main}-v1`);
 		const seen = filesUnder(join(folder, "inputs")).map(path => readFileSync(path, "utf8"));
-		for (const answer of cases.answers.values()) {
+		for (const answer of cases.inputs.map(({ id }) => cases.answer(id))) {
 			for (const file of answer.files) if (file.text !== null) expect(seen).not.toContain(file.text);
 			for (const text of seen) expect(text).not.toContain(answer.commit);
 		}
@@ -141,7 +166,7 @@ describe("the main set", () => {
 
 	test("reads the same cases again from the cache alone", async () => {
 		const log: string[] = [];
-		expect(await load(repository, "main-cache", undefined, log)).toEqual(cases);
+		expect(everything(await load(repository, "main-cache", undefined, log))).toEqual(everything(cases));
 		expect(log).toEqual([]);
 	});
 
@@ -152,7 +177,24 @@ describe("the main set", () => {
 		expect(without.inputs.length).toBe(cases.inputs.length);
 		expect(log.join("\n")).toContain("FAILED to read force pushes");
 		expect(existsSync(join(root, "no-gh-cache", "cases", `${cases.main}-v1`))).toBe(false);
+		// The run can still read them, from a folder that is no cache.
+		expect(inputsOf(without)).toEqual(inputsOf(cases));
+		expect(everything(without).answers).toEqual(everything(cases).answers);
+		expect(readdirSync(join(root, "no-gh-cache", "cases"))).toEqual([]);
+		expect(existsSync(join(root, "no-gh-cache", "unfinished", "inputs", "inputs.json"))).toBe(true);
 	});
+});
+
+test("a file that quotes a patch does not shift the hunks of the files after it", async () => {
+	const repository = newRepository("quoting");
+	const quote = "diff --git a/x b/x";
+	commit(repository, "start", { quoting: lines("a", "b"), second: lines("a", "b") });
+	commit(repository, "GH-1: A", { quoting: lines("a", quote, "b") });
+	commit(repository, "GH-2: B", { quoting: lines("a", quote, "B", "b") });
+	commit(repository, "GH-3: A", { second: lines("a", "A", "b") });
+	commit(repository, "GH-4: B", { second: lines("a", "A", "B", "b") });
+	const cases = await load(repository, "quoting-cache", []);
+	expect(inputsOf(cases).map(input => input.files[0]!.theirs)).toEqual([lines("a", "B", "b"), lines("a", "B", "b")]);
 });
 
 describe("the pull set", () => {
@@ -215,15 +257,15 @@ describe("the pull set", () => {
 
 	test("makes a case of a rebase that conflicted: before and the new base in, after the answer", () => {
 		const [old, now] = heads.case!;
-		const input = cases.inputs.find(one => one.id === `pull-1-${old.slice(0, 9)}-${now.slice(0, 9)}`)!;
+		const input = inputsOf(cases).find(one => one.id === `pull-1-${old.slice(0, 9)}-${now.slice(0, 9)}`)!;
 		expect(input.files).toEqual([{ path: "file", base: start, ours: lines("a", "main", "c"), theirs: lines("a", "mine", "c") }]);
-		expect(cases.answers.get(input.id)).toEqual({ id: input.id, commit: now, files: [{ path: "file", text: lines("a", "main", "mine", "c") }], ci: "unknown" });
+		expect(cases.answer(input.id)).toEqual({ id: input.id, commit: now, files: [{ path: "file", text: lines("a", "main", "mine", "c") }], ci: "unknown" });
 	});
 
 	test("makes a case of a file main removed", () => {
-		const input = cases.inputs.find(one => one.files[0]!.path === "kept")!;
+		const input = inputsOf(cases).find(one => one.files[0]!.path === "kept")!;
 		expect(input.files[0]).toEqual({ path: "kept", base: "k\n", ours: null, theirs: "k2\n" });
-		expect(cases.answers.get(input.id)!.files).toEqual([{ path: "kept", text: "k2\n" }]);
+		expect(cases.answer(input.id)!.files).toEqual([{ path: "kept", text: "k2\n" }]);
 		expect(cases.inputs.length).toBe(2);
 	});
 
