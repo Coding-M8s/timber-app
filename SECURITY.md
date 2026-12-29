@@ -48,4 +48,4 @@ These are expected behavior, not vulnerabilities:
 - Agents, terminals, editors, and hooks run as trusted programs with your
   permissions. A repository's Timber configuration is trusted shell code;
   read it before using Timber in that repository.
-- Builds are unsigned during the beta. Each release has a `SHA256SUMS.txt`.
+- Builds are not signed yet. Each release has a `SHA256SUMS.txt`.

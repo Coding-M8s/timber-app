@@ -130,7 +130,7 @@ The pull request also runs the release builds, because it changes
 
 ## Not in a release yet
 
-- **Signing.** The builds are unsigned for the beta, and the release notes
+- **Signing.** The builds are unsigned for now, and the release notes
   say so. On Windows, SmartScreen is expected to warn about the unsigned
   installer ("Windows protected your PC"); "More info", then "Run anyway",
   installs it.

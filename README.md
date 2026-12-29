@@ -12,7 +12,7 @@ app makes one for each task, starts your agent in it, and removes it when you
 are done. Underneath it runs the [Timber](https://github.com/Coding-M8s/timber)
 command line tool, which comes with the app.
 
-**This is a beta.** Expect rough edges, and please
+**This is an early release.** Expect rough edges, and please
 [tell us about them](https://github.com/Coding-M8s/timber-app/issues/new/choose).
 
 ## Install
@@ -83,7 +83,7 @@ agents need to report their status. An agent must be its own `.exe`, not a
 
 The app looks for a new version after it starts and every six hours, downloads
 it, and offers "Restart to update". It never restarts by itself. Updating is
-new in this beta: if it fails, install again the same way, over the old one.
+new in this release: if it fails, install again the same way, over the old one.
 
 The app has no analytics and needs no account. By itself it asks GitHub for
 new versions, fetches your repositories' remotes, reads their pull requests,
