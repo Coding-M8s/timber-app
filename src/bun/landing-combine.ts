@@ -25,8 +25,8 @@ export interface CombineInput {
 	/** The commit this one goes on. */
 	tip: string;
 	main: string;
-	/** The head of the chosen branch this one is built on, which is in the landing already. */
-	base: string | null;
+	/** The heads of the chosen branches this one is built on, which are in the landing already. */
+	below: readonly string[];
 	merge: MergeFile;
 }
 
@@ -136,9 +136,9 @@ interface Written {
 }
 
 /** The branch's own commits, oldest first; its last commit when all of its own are merges. */
-async function commitsOf({ git, cwd, head, base, main }: CombineInput): Promise<Written[]> {
+async function commitsOf({ git, cwd, head, below, main }: CombineInput): Promise<Written[]> {
 	const format = ["log", "-z", "--reverse", "--topo-order", "--format=%an%x00%ae%x00%aI%x00%B"];
-	let output = await git.run(cwd, [...format, "--no-merges", head, `^${base ?? main}`]);
+	let output = await git.run(cwd, [...format, "--no-merges", head, ...[main, ...below].map(commit => `^${commit}`)]);
 	if (output === "") output = await git.run(cwd, [...format, "-1", head]);
 	const fields = output.split("\0");
 	const commits: Written[] = [];
@@ -153,7 +153,28 @@ async function commitsOf({ git, cwd, head, base, main }: CombineInput): Promise<
 const MACHINE_EMAIL = /\[bot\]|^(noreply@(anthropic\.com|openai\.com|x\.ai)|cursoragent@cursor\.com|(\d+\+)?copilot@users\.noreply\.github\.com)$/i;
 const MACHINE_NAME = /\[bot\]$|^(claude( code| (opus|sonnet|haiku|fable)( [\d.]+)?)?|(openai )?codex|chatgpt|(github )?copilot|cursor agent|gemini( code assist)?|grok)$/i;
 
-const isMachine = ({ name, email }: Written): boolean => MACHINE_EMAIL.test(email) || MACHINE_NAME.test(name.trim());
+const isMachine = ({ name, email }: Pick<Written, "name" | "email">): boolean => MACHINE_EMAIL.test(email) || MACHINE_NAME.test(name.trim());
+
+const CO_AUTHOR = /^co-authored-by:\s*([^<]*?)\s*(?:<([^<>]*)>)?\s*$/i;
+const TRAILER = /^[A-Za-z][\w-]*: \S/;
+
+/** A commit's message without the people it names as co-authors, and those people. */
+function readMessage(message: string): { text: string; people: Pick<Written, "name" | "email">[] } {
+	const people: Pick<Written, "name" | "email">[] = [];
+	const lines = message.split("\n").filter(line => {
+		const found = CO_AUTHOR.exec(line.trim());
+		if (found) people.push({ name: found[1]!, email: found[2] ?? "" });
+		return !found;
+	});
+	return { text: lines.join("\n").trim(), people };
+}
+
+/** Text whose last paragraph is only trailers, such as `Fixes: 12`, in two: Git reads them only at the very end. */
+function splitTrailers(text: string): { body: string; trailers: string[] } {
+	const at = text.lastIndexOf("\n\n");
+	const last = at < 0 ? [] : text.slice(at + 2).split("\n");
+	return last.length > 0 && last.every(line => TRAILER.test(line)) ? { body: text.slice(0, at).trimEnd(), trailers: last } : { body: text, trailers: [] };
+}
 
 /** Who the one commit is by, and what it says. */
 export function squashed(commits: readonly Written[], branch: string): { author: Written; message: string } {
@@ -161,12 +182,18 @@ export function squashed(commits: readonly Written[], branch: string): { author:
 	for (const commit of commits) counts.set(commit.email, (counts.get(commit.email) ?? 0) + 1);
 	const most = Math.max(...counts.values());
 	const author = commits.find(commit => counts.get(commit.email) === most)!;
-	const [first, ...rest] = commits;
-	const listed = rest.length === 0 ? "" : `\n\n${rest.map(commit => `- ${commit.message.split("\n")[0]}`).join("\n")}`;
-	const others = new Map(commits.filter(commit => commit.email !== author.email && !isMachine(commit)).map(commit => [commit.email, commit.name]));
-	const trailers = [...others].map(([email, name]) => `Co-authored-by: ${name} <${email}>`).join("\n");
-	const message = `${first!.message || `Land ${branch}`}${listed}`;
-	return { author, message: trailers === "" ? message : `${message}\n\n${trailers}` };
+	const read = commits.map(commit => readMessage(commit.message));
+	const [first, ...rest] = read.map(({ text }) => text);
+	const { body, trailers } = splitTrailers(first!);
+	const listed = rest.map(text => `- ${text.split("\n")[0]}`).join("\n");
+	const known = new Set([author.email.toLowerCase()]);
+	for (const person of [...commits, ...read.flatMap(({ people }) => people)]) {
+		const id = (person.email || person.name).toLowerCase();
+		if (id === "" || known.has(id) || isMachine(person)) continue;
+		known.add(id);
+		trailers.push(`Co-authored-by: ${person.name}${person.email === "" ? "" : ` <${person.email}>`}`);
+	}
+	return { author, message: [body || `Land ${branch}`, listed, trailers.join("\n")].filter(part => part !== "").join("\n\n") };
 }
 
 /** One commit on `tip`, by the branch's author and committed by the repository's identity. No hook runs, nothing is signed. */
@@ -180,9 +207,23 @@ async function commit(input: CombineInput, tree: string): Promise<string> {
 	return made.trim();
 }
 
+/** Nobody's: the commit is only merged with, and no branch ever holds it. */
+const NOBODY = { GIT_AUTHOR_NAME: "timber", GIT_AUTHOR_EMAIL: "timber@localhost", GIT_COMMITTER_NAME: "timber", GIT_COMMITTER_EMAIL: "timber@localhost" };
+
+/**
+ * What the branch is merged with. The landing holds the branches below it as commits of its own, so for Git to
+ * find where they and main last met this branch, the tip is given their heads as parents too. One of them as the
+ * only merge base would count what the branch took from a newer main as its own change.
+ */
+async function withHistory({ git, cwd, tip, below }: CombineInput): Promise<string> {
+	if (below.length === 0) return tip;
+	const parents = [tip, ...below].flatMap(parent => ["-p", parent]);
+	return (await git.run(cwd, ["commit-tree", "--no-gpg-sign", `${tip}^{tree}`, ...parents, "-m", "landing"], { environment: NOBODY })).trim();
+}
+
 export async function combine(input: CombineInput): Promise<Combined> {
-	const { git, cwd, branch, head, tip, base } = input;
-	const ran = await git.attempt(cwd, ["merge-tree", "--write-tree", "-z", ...(base === null ? [] : [`--merge-base=${base}`]), tip, head]);
+	const { git, cwd, branch, head, tip } = input;
+	const ran = await git.attempt(cwd, ["merge-tree", "--write-tree", "-z", await withHistory(input), head]);
 	if (ran.code > 1) throw new Error(`git merge-tree could not merge ${branch}: ${ran.stderr.trim()}`);
 	const merged = parseMerge(ran.stdout, ran.code);
 	let { tree } = merged;

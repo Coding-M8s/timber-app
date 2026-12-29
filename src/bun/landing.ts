@@ -5,6 +5,7 @@
 // The repository's turns are held only for this file's own writes: Timber's commands take the same turns, and
 // holding one around them would wait on itself.
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { landingPullRequestArguments, landingPullRequestBase, landingPullRequestCommand, landingWorktreeCommand, type Landing, type LandingAnswer, type LandedBranch, type LandingApproveRequest, type LandingChangeRequest, type LandingPlanAnswer, type LandingPlanRequest, type LandingStartRequest, type MergeFile, type SetAside, describeSetAside } from "../shared/landing";
 import { findBreaker } from "../shared/landing-search";
 import { messageOf } from "../shared/error-message";
@@ -87,6 +88,9 @@ function isStartRequest(request: LandingStartRequest): boolean {
 const isPlanRequest = (request: LandingPlanRequest): boolean =>
 	isText(request?.repository) && Array.isArray(request.branches) && request.branches.length > 0 && request.branches.every(isText);
 
+/** What is set aside for good: by the plan or by the check, and not only by the stack it was combined with. */
+const forGood = ({ landing, memory }: StoredLanding): SetAside[] => landing.setAside.filter(entry => !memory.forNow.includes(entry.branch));
+
 /** The branches set aside so far that keep those built on them out. */
 const held = (setAside: readonly SetAside[]): Set<string> => new Set(setAside.filter(entry => entry.reason.kind !== "nothing-to-land").map(entry => entry.branch));
 
@@ -148,8 +152,8 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		const known = memory.commits[key];
 		if (known !== undefined) return { made: known };
 		const heads = new Map(memory.branches.map(chosen => [chosen.name, chosen.head]));
-		const { base } = memory.deps[branch]!;
-		const combined = await combine({ git, cwd: landing.repository, branch, head: heads.get(branch)!, tip, main: landing.main.commit, base: base === null ? null : heads.get(base)!, merge });
+		const below = memory.deps[branch]!.map(name => heads.get(name)!);
+		const combined = await combine({ git, cwd: landing.repository, branch, head: heads.get(branch)!, tip, main: landing.main.commit, below, merge });
 		if (combined.kind === "refused") return { refusal: { kind: "refused", file: combined.file, why: combined.why } };
 		const made = combined.kind === "landed" ? combined.landed : null;
 		memory.commits[key] = made;
@@ -159,7 +163,7 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 	/** Puts `names` on main, one commit each. */
 	async function build(live: Live, names: readonly string[], signal: AbortSignal) {
 		const { landing, memory } = live.stored;
-		const out = held(landing.setAside);
+		const out = held(forGood(live.stored));
 		let tip = landing.main.commit;
 		const landed: LandedBranch[] = [];
 		const dropped: SetAside[] = [];
@@ -169,7 +173,7 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		};
 		for (const branch of names) {
 			signal.throwIfAborted();
-			const needed = memory.deps[branch]!.all.find(other => out.has(other));
+			const needed = memory.deps[branch]!.find(other => out.has(other));
 			const result = needed === undefined ? await commitFor(live.stored, branch, tip) : { refusal: { kind: "needs" as const, branch: needed } };
 			if ("refusal" in result) drop(branch, result.refusal);
 			else if (result.made === null) drop(branch, { kind: "nothing-to-land" });
@@ -233,13 +237,28 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		return passed;
 	}
 
+	const sayAside = (live: Live, { branch, reason }: SetAside) => step(live, `Set aside ${branch}: ${describeSetAside(reason)}`);
+
+	/** Sets branches aside for good. */
 	function setAside(live: Live, entries: readonly SetAside[]): void {
-		const { landing } = live.stored;
+		const { landing, memory } = live.stored;
 		for (const entry of entries) {
-			if (landing.setAside.some(other => other.branch === entry.branch)) continue;
-			landing.setAside.push(entry);
-			step(live, `Set aside ${entry.branch}: ${describeSetAside(entry.reason)}`);
+			const kept = forGood(live.stored);
+			if (kept.some(other => other.branch === entry.branch)) continue;
+			landing.setAside = [...landing.setAside.filter(other => other.branch !== entry.branch), entry];
+			memory.forNow = memory.forNow.filter(name => name !== entry.branch);
+			sayAside(live, entry);
 		}
+	}
+
+	/** Takes what combining left out this time in place of what it left out of the stack before. */
+	function setAsideForNow(live: Live, dropped: readonly SetAside[]): void {
+		const { landing, memory } = live.stored;
+		const before = landing.setAside.filter(entry => memory.forNow.includes(entry.branch));
+		landing.setAside = [...forGood(live.stored), ...dropped];
+		memory.forNow = dropped.map(entry => entry.branch);
+		for (const { branch } of before) if (!memory.forNow.includes(branch)) step(live, `${branch} lands after all`);
+		for (const entry of dropped) if (!before.some(other => isDeepStrictEqual(other, entry))) sayAside(live, entry);
 	}
 
 	/** Sets aside the branch that breaks a combination that fails, and those built on it. */
@@ -249,7 +268,7 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		if (!await passes(live, landing.main.commit, signal)) throw new Halt("The check fails on main itself, so no branch is to blame.");
 		const blame = await findBreaker({
 			branches: names,
-			dependsOn: new Map(Object.entries(memory.deps).map(([name, { all }]) => [name, all])),
+			dependsOn: new Map(Object.entries(memory.deps)),
 			probe: async chosen => {
 				const built = await build(live, chosen, signal);
 				if (built.dropped.some(entry => entry.reason.kind !== "nothing-to-land")) return null;
@@ -257,7 +276,7 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 			},
 		});
 		setAside(live, [{ branch: blame.branch, reason: blame.with.length === 0 ? { kind: "breaks-alone" } : { kind: "breaks-together", with: blame.with } }]);
-		setAside(live, names.filter(name => memory.deps[name]!.all.includes(blame.branch)).map(branch => ({ branch, reason: { kind: "needs", branch: blame.branch } })));
+		setAside(live, names.filter(name => memory.deps[name]!.includes(blame.branch)).map(branch => ({ branch, reason: { kind: "needs", branch: blame.branch } })));
 	}
 
 	/** Combines and checks, setting aside what breaks the check, until what is left passes. */
@@ -265,10 +284,10 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		const { landing } = live.stored;
 		for (;;) {
 			enter(live, "combining", "Combining the branches");
-			const names = landing.order.filter(name => !landing.setAside.some(entry => entry.branch === name));
+			const names = landing.order.filter(name => !forGood(live.stored).some(entry => entry.branch === name));
 			const built = await build(live, names, signal);
 			landing.landed = built.landed;
-			setAside(live, built.dropped);
+			setAsideForNow(live, built.dropped);
 			if (built.landed.length === 0) throw new Halt("No branch is left to land.");
 			enter(live, "checking", landing.check === "" ? "No check was given, so nothing is tested" : "Checking the combination");
 			if (await passes(live, built.tip, signal)) {
@@ -278,7 +297,9 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 				enter(live, "ready", landing.check === "" ? `${landing.branch} is combined and not tested. Nothing was pushed.` : `The check passed on ${short(built.tip)}. Nothing was pushed.`);
 				return;
 			}
-			await search(live, built.landed.map(entry => entry.branch), signal);
+			// One that changes nothing here may be what another is built on, and land without the branch that has its change.
+			const left = new Set(built.dropped.filter(entry => entry.reason.kind !== "nothing-to-land").map(entry => entry.branch));
+			await search(live, names.filter(name => !left.has(name)), signal);
 		}
 	}
 
@@ -289,6 +310,7 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		landing.main = main;
 		landing.order = planned.order;
 		landing.setAside = [];
+		memory.forNow = [];
 		memory.deps = planned.deps;
 		setAside(live, planned.setAside);
 		step(live, `Order: ${planned.order.join(", ") || "none"}`);
@@ -358,7 +380,7 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 	}
 
 	function begin(repository: string, start: Pick<LandingStartRequest, "branches" | "main" | "branch" | "check">): Live {
-		const memory: LandingMemory = { branches: start.branches.map(({ name, head }) => ({ name, head })), deps: {}, commits: {}, results: {}, setUp: false };
+		const memory: LandingMemory = { branches: start.branches.map(({ name, head }) => ({ name, head })), deps: {}, forNow: [], commits: {}, results: {}, setUp: false };
 		const landing: Landing = {
 			id: randomUUID(),
 			repository,
@@ -439,7 +461,9 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 		if (moved.length > 0) return movedAnswer(moved);
 		const trouble = landing.worktree === null ? null : await worktreeTrouble(live.stored);
 		if (trouble !== null) return refused(`${trouble} Nothing was changed.`);
-		if (live.abort !== null) return refused("It is under way already.");
+		// The remote may take a while to answer: the landing may be forgotten, or gone on with, by now.
+		if (records.get(landing.repository) !== live) return refused("This landing is not there any more.");
+		if (live.abort !== null || landing.phase !== "stopped") return refused("It is under way already.");
 		run(live);
 		return done(live);
 	}
@@ -492,10 +516,11 @@ export function createLandingRunner(options: LandingRunnerOptions): LandingRunne
 	/** Asks Timber for the pull request, once nothing moved. The landing is `opening` meanwhile. */
 	async function open(live: Live, request: LandingApproveRequest): Promise<LandingAnswer> {
 		const { landing } = live.stored;
-		const trouble = await worktreeTrouble(live.stored, request.commit);
-		if (trouble !== null) return refused(`${trouble} Nothing was opened.`);
 		const moved = await movedSince(live.stored);
 		if (moved.length > 0) return movedAnswer(moved);
+		// Last, as the remote may take a while to answer: Timber publishes what the worktree has.
+		const trouble = await worktreeTrouble(live.stored, request.commit);
+		if (trouble !== null) return refused(`${trouble} Nothing was opened.`);
 		step(live, "Opening the pull request", request.command);
 		const result = await timber.pullRequest({ repository: landing.repository, ...landingPullRequestArguments(landing, request.title, request.body) });
 		if (result.outcome !== "created" && result.outcome !== "exists") return refused(result.failure.diagnostic);

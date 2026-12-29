@@ -60,6 +60,8 @@ interface World {
 interface Run {
 	landing: Landing;
 	branches: LandingBranch[];
+	/** Set aside while combining, for that stack only: the next one decides them anew. */
+	forNow: string[];
 	abort: AbortController | null;
 	/** Resolves at the next wait for a step, and when the run ends. */
 	rest: PromiseWithResolvers<void>;
@@ -135,6 +137,15 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 			run.landing.setAside.push(entry);
 			note(run, `Set aside ${entry.branch}: ${describeSetAside(entry.reason)}`);
 		}
+	}
+
+	/** Takes what combining left out this time in place of what it left out of the stack before. */
+	function setAsideForNow(run: Run, dropped: readonly SetAside[]): void {
+		const before = run.forNow;
+		run.landing.setAside = [...run.landing.setAside.filter(entry => !before.includes(entry.branch)), ...dropped];
+		run.forNow = dropped.map(entry => entry.branch);
+		for (const branch of before) if (!run.forNow.includes(branch)) note(run, `${branch} lands after all`);
+		for (const { branch, reason } of dropped) if (!before.includes(branch)) note(run, `Set aside ${branch}: ${describeSetAside(reason)}`);
 	}
 
 	/** One stage's time: a step while held, else the pace. A stop ends either wait. */
@@ -235,9 +246,9 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		for (;;) {
 			enter(run, "combining", "Combining the branches");
 			await pause(run, signal);
-			const built = build(run, landing.order.filter(name => !landing.setAside.some(entry => entry.branch === name)));
+			const built = build(run, landing.order.filter(name => run.forNow.includes(name) || !landing.setAside.some(entry => entry.branch === name)));
 			landing.landed = built.landed;
-			setAside(run, built.dropped);
+			setAsideForNow(run, built.dropped);
 			if (built.landed.length === 0) throw new Error("No branch is left to land.");
 			enter(run, "checking", landing.check === "" ? "No check was given, so nothing is tested" : "Checking the combination");
 			const names = built.landed.map(entry => entry.branch);
@@ -272,6 +283,7 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 			const plan = planned(listed(landing.repository), run.branches.map(branch => branch.name));
 			landing.order = plan.order;
 			landing.setAside = [];
+			run.forNow = [];
 			setAside(run, plan.setAside);
 			note(run, `Order: ${plan.order.join(", ") || "none"}`);
 			await createWorktree(run, signal);
@@ -299,7 +311,7 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 			id: `mock-landing-${ids}`, repository, branch: start.branch, worktree: null, main: { ...start.main }, check: start.check.trim(),
 			phase: "planning", message: "Working out the conflicts and the order", order: [], landed: [], setAside: [], commit: null, output: null, pullRequest: null, steps: [],
 		};
-		const run: Run = { landing, branches: structuredClone(start.branches), abort: null, rest: Promise.withResolvers(), step: null };
+		const run: Run = { landing, branches: structuredClone(start.branches), forNow: [], abort: null, rest: Promise.withResolvers(), step: null };
 		runs.set(repository, run);
 		tell(run);
 		go(run);

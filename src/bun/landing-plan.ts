@@ -96,16 +96,10 @@ export async function dependencies(git: Git, cwd: string, branches: readonly Lan
 		return [commit!, rest];
 	}));
 	const byHead = new Map(branches.map(branch => [branch.head, branch.name]));
-	const all = new Map(branches.map(({ name, head }) => {
+	return Object.fromEntries(branches.map(({ name, head }) => {
 		const reached = new Set([head]);
 		for (const commit of reached) for (const parent of parents.get(commit) ?? []) if (parents.has(parent)) reached.add(parent);
 		return [name, [...reached].flatMap(commit => (commit === head ? [] : byHead.get(commit) ?? []))];
-	}));
-	return Object.fromEntries(branches.map(({ name }) => {
-		const own = all.get(name)!;
-		// The nearest is one that no other of them is built on.
-		const base = own.find(candidate => !own.some(other => all.get(other)!.includes(candidate))) ?? null;
-		return [name, { all: own, base }];
 	}));
 }
 
@@ -136,7 +130,7 @@ async function predict(git: Git, cwd: string, main: string, branches: readonly L
 			const merged = withMain[index]!;
 			if (merged.clean) clean.push({ name, commit: (await git.run(cwd, ["commit-tree", "--no-gpg-sign", merged.tree, "-p", main, "-m", "landing"], options)).trim() });
 		}
-		const built = (a: string, b: string) => deps[a]!.all.includes(b) || deps[b]!.all.includes(a);
+		const built = (a: string, b: string) => deps[a]!.includes(b) || deps[b]!.includes(a);
 		const pairs = clean.flatMap((second, index) => clean.slice(0, index).filter(first => !built(first.name, second.name)).map(first => [first, second] as const));
 		const merged = await mergeMany(git, cwd, pairs.map(([first, second]) => `${main} -- ${first.commit} ${second.commit}`), options);
 		pairs.forEach(([first, second], index) => {
@@ -180,12 +174,12 @@ export async function planBranches({ git, repository, names, main }: PlanInput):
 	}
 	const deps = await dependencies(git, cwd, taking, main.commit);
 	const conflicts = await predict(git, cwd, main.commit, taking, deps);
-	const order = landingOrder({ branches: taking.map(branch => branch.name), conflicts, dependsOn: new Map(Object.entries(deps).map(([name, { all }]) => [name, all])) });
+	const order = landingOrder({ branches: taking.map(branch => branch.name), conflicts, dependsOn: new Map(Object.entries(deps)) });
 	// A branch built on one that cannot take part would land that one's work anyway.
 	const held = await dependencies(git, cwd, branches, main.commit);
 	const out = new Set(setAside.filter(entry => entry.reason.kind !== "nothing-to-land").map(entry => entry.branch));
 	for (const name of order) {
-		const needed = held[name]!.all.find(other => out.has(other));
+		const needed = held[name]!.find(other => out.has(other));
 		if (needed === undefined) continue;
 		out.add(name);
 		setAside.push({ branch: name, reason: { kind: "needs", branch: needed } });

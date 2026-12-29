@@ -7,8 +7,10 @@ import { readPrivateFile, writePrivateFile } from "./private-file";
 export interface LandingMemory {
 	/** The chosen branches, at the commits the person saw. */
 	branches: LandingBranch[];
-	/** For each branch, the chosen branches it is built on; `base` is the nearest. */
-	deps: Record<string, { all: string[]; base: string | null }>;
+	/** For each branch, the chosen branches it is built on. */
+	deps: Record<string, string[]>;
+	/** The branches set aside while combining, which holds only for that stack: the next one decides them anew. */
+	forNow: string[];
 	/** Commits made so far, by `<parent> <branch>`. Null: it changes nothing on that parent. */
 	commits: Record<string, LandedBranch | null>;
 	/** How the check went, by tree. */

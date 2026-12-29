@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import type { Landing } from "../src/shared/landing";
 import { type World, approval, harness, makeWorld } from "./support/landing";
-import { windows } from "./support/runtime";
+import { until, windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, git, realTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
@@ -27,6 +27,14 @@ const checking = (landing: Landing) => landing.steps.at(-1)?.text.startsWith("Ru
 function setupScript(made: World, script: string): void {
 	writeFileSync(join(made.repository, ".timber.toml"), `[hooks]\npost_create = [${JSON.stringify(script)}]\n`);
 	appendFileSync(join(made.repository, ".git", "info", "exclude"), "/.timber.toml\n/set-up\n");
+}
+
+/** From now on the remote answers only after `release`; `asked` resolves once it is asked. */
+function slowRemote(made: World): { asked: () => Promise<boolean>; release: () => void } {
+	const [asked, go, script] = ["remote-asked", "remote-go", "upload-pack"].map(name => join(made.root, name)) as [string, string, string];
+	writeFileSync(script, `#!/bin/sh\ntouch '${asked}'\nwhile [ ! -f '${go}' ]; do sleep 0.02; done\nexec git-upload-pack "$@"\n`, { mode: 0o755 });
+	git(made.repository, "config", "remote.origin.uploadpack", script);
+	return { asked: () => until(() => existsSync(asked)), release: () => writeFileSync(go, "") };
 }
 
 describe.skipIf(realTimber === null || windows)("a landing's state", () => {
@@ -99,6 +107,43 @@ describe.skipIf(realTimber === null || windows)("a landing's state", () => {
 		expect(twice).toMatchObject({ outcome: "refused" });
 		expect(opened).toMatchObject({ outcome: "done", landing: { phase: "opened", pullRequest: { number: 7 } } });
 		expect(asked).toEqual([{ repository: made.repository, worktree: landing.worktree!, title: "Land", body: "Body", base: "origin/main", draft: false, reviewers: [] }]);
+	});
+
+	test("opens nothing when the landing worktree got a commit while the remote was asked", async () => {
+		const made = world();
+		const { landings, asked, start, finished } = harness(made);
+		await start(["one"], "true");
+		const landing = await finished();
+		const remote = slowRemote(made);
+		const answer = landings.approve(approval(landing));
+		await remote.asked();
+		git(landing.worktree!, "commit", "--quiet", "--allow-empty", "-m", "Not tested");
+		remote.release();
+		expect(await answer).toMatchObject({ outcome: "refused", message: expect.stringContaining("moved since the landing left it") });
+		expect(asked).toEqual([]);
+	});
+
+	test("does not go on when it is forgotten while the remote is asked", async () => {
+		const made = world();
+		let stopped = false;
+		const { landings, told, start, finished } = harness(made, {
+			watch: (landing, runner) => {
+				if (stopped || !checking(landing)) return;
+				stopped = true;
+				void runner.change({ repository: landing.repository, id: landing.id, action: "stop" });
+			},
+		});
+		await start(["one"], waits(made));
+		const { id } = await finished();
+		const remote = slowRemote(made);
+		const goingOn = landings.change({ repository: made.repository, id, action: "continue" });
+		await remote.asked();
+		expect(await landings.change({ repository: made.repository, id, action: "forget" })).toEqual({ outcome: "done", landing: null });
+		remote.release();
+		expect(await goingOn).toEqual({ outcome: "refused", message: "This landing is not there any more." });
+		await landings.settled(made.repository);
+		expect(await landings.read(made.repository)).toBeNull();
+		expect(told.at(-1)).toBeNull();
 	});
 
 	test("does not approve what was not tested", async () => {
