@@ -3,6 +3,7 @@
 // them, the ones most likely to fail first. A file that passed already on this machine with everything it
 // depends on as it is now is not run (issue 1510).
 //   bun run test:change            pick and run
+//   bun run test:change --quick    run the top of the list, 2 minutes of it (issue 1542)
 //   bun run test:change --list     pick, and say why, running nothing
 //   bun run test:change --fresh    run everything picked, reusing no result
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -15,6 +16,7 @@ import { changesSince, git, haveCommit, treeOf } from "./test-change/git";
 import { fetchMap, keptMap, readMap } from "./test-change/map";
 import { type Choice, pick } from "./test-change/pick";
 import { Project } from "./test-change/project";
+import { branchTests, count, type Cut, quickCut, quickHead, quickTail, seconds, usual, withBranchTests } from "./test-change/quick";
 import { type Machine, thisMachine } from "./test-reuse/machine";
 import { noReuse, type Plan, planReuse } from "./test-reuse/reuse";
 import { type Passed, storeFolder } from "./test-reuse/store";
@@ -30,12 +32,14 @@ const OPTIONS = {
 	"as-recorded": { type: "boolean", default: false },
 	/** Run every picked file, whatever passed before. */
 	fresh: { type: "boolean", default: false },
+	/** Stop at 2 minutes of usual test time. The branch's new and changed tests, counted from `--base`, all run. */
+	quick: { type: "boolean", default: false },
 } as const;
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"];
 
 /** The options that change what is chosen. */
-type Choosing = Omit<Values, "fresh">;
+type Choosing = Omit<Values, "fresh" | "quick">;
 
 export interface Chosen extends Choice {
 	tests: string[];
@@ -83,19 +87,23 @@ export function choose(root: string, values: Choosing, platform: string = proces
 	return { ...pick({ map, changes, project, tests, weight }), tests, weight, compared, map };
 }
 
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 const REASONS = 3;
 
-/** The choice and its reasons, as `--list` prints them. */
-export function listing(chosen: Chosen): string {
-	const total = chosen.picked.reduce((sum, { file }) => sum + chosen.weight(file), 0);
-	const head = [chosen.compared, `${chosen.picked.length} of ${chosen.tests.length} test files, ${seconds(total)} of test time.`].filter(Boolean);
-	if (chosen.everything !== null) return [...head, `Every test runs: ${chosen.everything}.`].join("\n");
-	const lines = chosen.picked.map(({ file, reasons }) => {
+/** The choice and its reasons, as `--list` prints them; with `--quick`, in what it runs and what it leaves out. */
+export function listing(chosen: Chosen, quick: Cut | null = null): string {
+	const { everything, weight } = chosen;
+	const head = [chosen.compared, `${chosen.picked.length} of ${chosen.tests.length} test files, ${seconds(usual(chosen.picked, weight))} of test time.`].filter(Boolean);
+	if (everything !== null) head.push(`Every test ${quick ? "is picked" : "runs"}: ${everything}.`);
+	const line = ({ file, reasons }: Choice["picked"][number]) => {
+		const named = `${file} (${seconds(weight(file))})`;
+		// The one reason every file has is said above.
+		if (everything !== null) return named;
 		const more = reasons.length > REASONS ? [`and ${reasons.length - REASONS} more reasons`] : [];
-		return [`${file} (${seconds(chosen.weight(file))})`, ...[...reasons.slice(0, REASONS), ...more].map(reason => `    ${reason}`)].join("\n");
-	});
-	return [...head, ...lines].join("\n");
+		return [named, ...[...reasons.slice(0, REASONS), ...more].map(reason => `    ${reason}`)].join("\n");
+	};
+	if (!quick) return [...head, ...(everything === null ? chosen.picked.map(line) : [])].join("\n");
+	const group = (title: string, picked: Choice["picked"]) => [`${title}: ${count(picked)}, ${seconds(usual(picked, weight))}.`, ...picked.map(line)];
+	return [...head, ...group("Run with --quick", quick.run), ...group("Left out by --quick", quick.left)].join("\n");
 }
 
 /** The arguments of `scripts/test.ts` that run a choice: `files` in order, or all of them as `bun run test` does. */
@@ -106,10 +114,19 @@ export function testArguments(chosen: Chosen, extra: string[], files = chosen.pi
 	return whole ? [...run, "--timings", "tests/timings.json"] : [...run, ...files.map(file => `./${file}`)];
 }
 
+/** A quick run: the list with every test of the branch in it, how it is cut, and a warning about the cut. */
+function quickly(root: string, chosen: Chosen, base: string): { chosen: Chosen; cut: Cut; warning: string | null } {
+	const { files, warning } = branchTests(root, base);
+	const picked = withBranchTests(chosen.picked, files, chosen.tests);
+	return { chosen: { ...chosen, picked }, cut: quickCut(picked, files, chosen.weight, warning === null), warning };
+}
+
 /** What is said before the tests run, or in place of them. */
-function said(chosen: Chosen, list: boolean): string {
-	if (list) return listing(chosen);
-	const running = chosen.everything === null ? `Running ${chosen.picked.length} of ${chosen.tests.length} test files.` : `Every test runs: ${chosen.everything}.`;
+function said(chosen: Chosen, list: boolean, quick: Cut | null): string {
+	if (list) return listing(chosen, quick);
+	const { everything } = chosen;
+	if (quick) return [chosen.compared, everything === null ? "" : `Every test is picked: ${everything}.`, ...quickHead(quick, chosen.weight)].filter(Boolean).join("\n");
+	const running = everything === null ? `Running ${chosen.picked.length} of ${chosen.tests.length} test files.` : `Every test runs: ${everything}.`;
 	return [chosen.compared, running].filter(Boolean).join("\n");
 }
 
@@ -180,25 +197,43 @@ async function runTests(root: string, args: string[]): Promise<{ code: number; r
 	}
 }
 
-export async function main(args: string[], cwd = process.cwd(), print: (line: string) => void = console.log, around: Around = {}): Promise<number> {
-	const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
-	const root = git(cwd, "rev-parse", "--show-toplevel").trim();
-	const chosen = choose(root, values);
-	if (values.paths) {
-		for (const { file } of chosen.picked) print(file);
-		return 0;
-	}
-	print(said(chosen, values.list));
+/** Run what was chosen, but for what passed before, and answer the exit code. */
+async function runChosen(root: string, chosen: Chosen, values: Values, extra: string[], around: Around, print: (line: string) => void): Promise<number> {
 	if (chosen.picked.length === 0) return 0;
-	const plan = reusePlan(root, chosen, values, positionals, around, print);
+	const plan = reusePlan(root, chosen, values, extra, around, print);
 	for (const line of plan ? reusing(plan) : []) print(line);
 	if (values.list) return 0;
 	const files = plan?.run ?? chosen.picked.map(({ file }) => file);
 	// Given no file, bun test would run every one.
-	if (files.length === 0) return 0;
-	const { code, report } = await runTests(root, testArguments(chosen, positionals, files));
+	return files.length === 0 ? 0 : runFiles(root, chosen, files, extra, plan, print);
+}
+
+/** Run the files, keep what passed, and say where a kept result was wrong. */
+async function runFiles(root: string, chosen: Chosen, files: string[], extra: string[], plan: Plan | null, print: (line: string) => void): Promise<number> {
+	const { code, report } = await runTests(root, testArguments(chosen, extra, files));
 	const different = plan?.finish(code, report) ?? [];
 	if (different.length > 0) print(difference(different));
+	return code;
+}
+
+export async function main(args: string[], cwd = process.cwd(), print: (line: string) => void = console.log, around: Around = {}): Promise<number> {
+	const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
+	const root = git(cwd, "rev-parse", "--show-toplevel").trim();
+	const whole = choose(root, values);
+	const quick = values.quick ? quickly(root, whole, values.base) : null;
+	const chosen = quick?.chosen ?? whole;
+	const cut = quick?.cut ?? null;
+	// What a quick run leaves out is neither run, nor taken as passed before, nor kept.
+	const taken = cut ? { ...chosen, picked: cut.run } : chosen;
+	// Apart from what is said, so that --paths stays a list of files.
+	if (quick?.warning) console.warn(quick.warning);
+	if (values.paths) {
+		for (const { file } of taken.picked) print(file);
+		return 0;
+	}
+	print(said(chosen, values.list, cut));
+	const code = await runChosen(root, taken, values, positionals, around, print);
+	if (cut && cut.left.length > 0 && !values.list) print(quickTail(cut.left, chosen.weight));
 	return code;
 }
 

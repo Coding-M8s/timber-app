@@ -2,6 +2,7 @@
 
 ```bash
 bun run test:change            # pick the test files, and run them
+bun run test:change --quick    # run 2 minutes of them, the top of the list
 bun run test:change --list     # pick, and say why each was picked; run nothing
 ```
 
@@ -17,11 +18,92 @@ folder and fetch a commit. CI still runs every test.
 | `--list` | The choice and the reasons, with each file's usual time. |
 | `--paths` | The picked files alone, one a line. |
 | `--fresh` | Run everything picked, [reusing no result](#reusing-results). |
+| `--quick` | Run [the top of the list](#quick-run): 2 minutes of test time. |
 | `--map <file>` | Use this map. `TIMBER_TEST_MAP` names one too. |
 | `--fetch` | Download the newest map recorded on `main`, even if one is kept. |
 | `--as-recorded --base <ref>` | Compare with `<ref>`, and take the map as describing it. For [measuring](test-choice.md), not for daily use. |
+| `--base <ref>` | Where `--quick` counts this branch's own tests from; `origin/main` unless given. |
 
 Arguments after `--` go to `bun test`.
+
+## Quick run
+
+For while you work. The full check is CI.
+
+`--quick` picks as above, in the same order, and runs from the top of the list
+until the next file would take the total past **2 minutes of usual test time**.
+Nothing further down runs, however quick; tests `main` changed are the one
+exception, [below](#tests-main-changed). The time is the sum of the files'
+usual times in `tests/timings.json`, not wall time: four workers run them, and
+starting each file and building a browser test's pages come on top. One run of
+351 files and 119 s of usual time took 112 s. A file with no time there counts
+as the median, which is short, so a stale timings file lets a quick run go well
+past 2 minutes.
+
+The test files this branch added or changed since it left `--base`, committed or
+not, always run, even past 2 minutes, and their time counts toward it. One the
+choice passed over, being the same as where the map was recorded, is added.
+
+When every test is picked (no map, a change that reaches the whole suite, or
+macOS and Windows), the list is ordered by time alone, so a quick run takes the
+quickest files whatever the change is. Run the files that cover your change as
+well.
+
+It says how many picked files it left out and their usual time, before the run
+and again as its last line, which begins `NOT every picked test ran`.
+`--list --quick` shows both groups; `--paths --quick` prints only what would
+run.
+
+[Reused results](#reusing-results) are taken and kept for the files of the quick
+run alone, by the same rules. A file left out is never taken as passed, and what
+passed before makes no room for it: a second quick run takes the same files.
+
+<a id="tests-main-changed"></a>
+Other test files that differ from the map's commit were changed on `main`, not
+here. Being changed tests, they are at the top of the list, but they get time
+as they would unchanged: among the files picked for the same reason, by their
+usual time, and after all others where nothing else picks them. (With no merge
+base to tell them by, they keep their place, and the command says so.)
+
+A map far from your branch still takes time from a quick run: what `main`
+changed between the two, before the map or after it, picks tests of its own.
+Rebase onto `main` and take the newest map with `--fetch`; a newer one exists
+only once someone has run
+[Record test dependencies](../.github/workflows/record.yml) on `main`.
+
+### What it catches
+
+Measured on the development cases of
+[run 52454370492](https://github.com/Coding-M8s/timber-app/actions/runs/52454370492):
+the bugs its full run caught, and whether a file that failed then is in the
+quick run. This is a replay of recorded failures. The command that chooses was
+run again on each case; no test was.
+
+| Cases the full run caught | In the whole picked list | In the quick run |
+| --- | --- | --- |
+| Planted bugs | 123 of 123 | 115 of 123 (93%) |
+| Past failed runs | 62 of 62 | 33 of 62 (53%) |
+
+So **a quick run that passes says much less than CI**: nearly half of the past
+failures were in a file it left out, most of them browser tests.
+
+- By kind of planted bug: flipped conditions 41 of 41, removed calls 33 of 34,
+  changed constants 30 of 32, dropped style rules 11 of 16.
+- Planted bugs are one-place bugs. Real changes are bigger, pick more, and did
+  worse.
+- A case's recorded failing files can be partial: the run stopped a planted bug
+  once every choice had caught it, and a past run holds only the files CI's log
+  named that failed again. So a share may be a little low.
+- Many past commits had a stale `tests/timings.json`. The past figures take a
+  time it lacks from the measured commit's, as the recorded run did. With the
+  median in its place, as `test:change` would have had it then, slow tests look
+  quick and 44 of 62 come out, in runs far longer than they say.
+- The map was taken to describe each case's base. With an older map the shares
+  will be lower, and past runs were chosen for with a map recorded later than
+  they were.
+- 7 past cases went past 2 minutes, up to 269 s, for the test files the change
+  had added or edited, which a quick run always takes. 4 of the 33 past
+  failures caught were caught only by such a file.
 
 ## Reusing results
 
@@ -55,7 +137,7 @@ nothing is reused until it passes again.
 
 A file is never reused when its record is missing or
 [unknown](test-records.md#why-a-record-is-unknown). Nothing is reused or kept
-when every test runs, when arguments are passed to `bun test`, with
+when every test is picked, when arguments are passed to `bun test`, with
 `--as-recorded`, on WebKit, or when a variable that makes a test run write
 files is set, such as `TIMBER_UPDATE_SCREENS`.
 

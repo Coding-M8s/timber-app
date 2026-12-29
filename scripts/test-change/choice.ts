@@ -18,6 +18,8 @@ export interface Picked {
 	file: string;
 	tier: TierNumber;
 	reasons: string[];
+	/** The tier by every reason but that the file itself changed, when there is one: `--quick` asks it. */
+	otherwise?: TierNumber;
 }
 
 export interface Input {
@@ -32,7 +34,9 @@ export interface Input {
 
 export class Choosing {
 	readonly records: Records;
-	private readonly picks = new Map<string, { tier: TierNumber; reasons: Set<string> }>();
+	private readonly picks = new Map<string, { tier: TierNumber; reasons: Set<string>; otherwise?: TierNumber }>();
+	/** The changed path being followed: that a test reads itself says no more than that it changed. */
+	following = "";
 	private readonly present: Set<string>;
 	private readonly texts = new Map<string, string>();
 	/** Exported names whose value changed, not yet followed to who imports them. */
@@ -55,9 +59,15 @@ export class Choosing {
 			if (!this.present.has(test)) continue;
 			const pick = this.picks.get(test) ?? { tier, reasons: new Set<string>() };
 			if (tier < pick.tier) pick.tier = tier;
+			this.noteOtherwise(pick, test, tier);
 			pick.reasons.add(reason);
 			this.picks.set(test, pick);
 		}
+	}
+
+	private noteOtherwise(pick: { otherwise?: TierNumber }, test: string, tier: TierNumber): void {
+		if (tier === Tier.changed || test === this.following) return;
+		pick.otherwise = Math.min(tier, pick.otherwise ?? tier) as TierNumber;
 	}
 
 	/** The quickest of these tests that is still there. */
@@ -79,7 +89,7 @@ export class Choosing {
 
 	/** The picks, most likely to fail first and then quickest. */
 	picked(): Picked[] {
-		return [...this.picks].map(([file, { tier, reasons }]) => ({ file, tier, reasons: [...reasons] }))
+		return [...this.picks].map(([file, { reasons, ...pick }]) => ({ file, ...pick, reasons: [...reasons] }))
 			.sort((a, b) => a.tier - b.tier || this.input.weight(a.file) - this.input.weight(b.file) || a.file.localeCompare(b.file));
 	}
 }

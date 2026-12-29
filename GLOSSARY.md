@@ -230,6 +230,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   something could not be followed, so the file may depend on anything. The
   **test map** is every file's record of one commit (docs/test-records.md,
   scripts/record).
+- **Quick run.** `bun run test:change --quick`: the top of the picked list, up
+  to 2 minutes of usual test time, plus the branch's new and changed tests. It
+  is not a full check, and says what it left out (docs/test-change.md).
 - **Latest read.** The store's rule that an older answer never replaces a
   newer one. Each read takes a ticket when it asks, and its answer or error
   is out of date by one of two rules of thumb: keyed reads, such as a

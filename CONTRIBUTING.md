@@ -155,11 +155,13 @@ What a shorter run would miss is measured on GitHub Actions; see
 
 While working, `bun run test:change --list` says which test files your change
 can break and why, and `bun run test:change` runs them
-([docs/test-change.md](docs/test-change.md)). Look at the list first: a change
-that runs everything is better left to CI.
+([docs/test-change.md](docs/test-change.md)). `bun run test:change --quick`
+runs only the 2 minutes of them most likely to fail; CI is the full check. Look
+at the list first: a change that runs everything is better left to CI.
 
 ```bash
-bun run test:change                   # the test files the change can break
+bun run test:change --quick           # 2 minutes of the tests the change can break
+bun run test:change                   # every test file the change can break
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, files still isolated, for debugging

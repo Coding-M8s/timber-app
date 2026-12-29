@@ -138,6 +138,29 @@ describe.if(process.platform === "linux")("reusing results in test:change", () =
 		expect(await change()).toMatchObject({ code: 1, ran: NAMES });
 	});
 
+	test("--quick keeps what it ran and passed, and nothing of what it left out", async () => {
+		reset();
+		// Only the first of the two fits in a quick run.
+		write("tests/timings.json", JSON.stringify({ files: { "tests/one.test.ts": 100_000, "tests/two.test.ts": 110_000 } }));
+		const first = await change(["--quick", "--base", "HEAD"]);
+		expect(first.ran).toEqual(["one"]);
+		expect(kept().map(passed => passed.test)).toEqual(["tests/one.test.ts"]);
+		// What passed before does not make room for what was left out.
+		const again = await change(["--quick", "--base", "HEAD"], { random: () => 0 });
+		expect(again.ran).toEqual(["one"]);
+		expect(again.said).toContain("NOT every picked test ran");
+	});
+
+	test("--quick keeps nothing of a run that failed, or one of every test", async () => {
+		reset({ one: "expect(value).toBe(3);" });
+		expect((await change(["--quick", "--base", "HEAD"])).code).toBe(1);
+		expect(kept()).toEqual([]);
+		reset();
+		writeFileSync(mapFile, "{");
+		expect((await change(["--quick", "--base", "HEAD"])).code).toBe(0);
+		expect(kept()).toEqual([]);
+	});
+
 	test("says loudly when a test fails that a kept result said passed, and removes the result", async () => {
 		const flag = join(root, "fail");
 		reset({ one: `expect(require("node:fs").existsSync(${JSON.stringify(flag)})).toBe(false);` });

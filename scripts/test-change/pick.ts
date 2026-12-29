@@ -220,7 +220,11 @@ export function pick(input: Input): Choice {
 		return { everything, picked: choosing.picked() };
 	}
 	const sheets = new Sheets(choosing);
-	for (const change of input.changes) reaching(choosing, sheets, change);
+	for (const change of input.changes) {
+		choosing.following = change.path;
+		reaching(choosing, sheets, change);
+	}
+	choosing.following = "";
 	followExports(choosing);
 	smoke(choosing);
 	unknowns(choosing, input.changes);
