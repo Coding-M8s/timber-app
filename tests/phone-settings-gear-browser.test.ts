@@ -379,8 +379,9 @@ describe.skipIf(browserPath === null)("Settings on every screen", () => {
 		await openTerminal();
 		await tap(".under .text-size-open");
 		for (let step = 0; step < 6; step++) await tap(".under [data-text-size=bigger]");
-		// On a phone this short the pane holds less than the program's screen has drawn.
-		await phone!.resize(320, 380);
+		// On a phone this short the pane holds less than the program's screen has drawn. Of another width, or the page reads
+		// the lost height as an open keyboard, and the header's gear goes (issue 1490).
+		await phone!.resize(340, 380);
 		const pane = `document.querySelector(".under .terminal-pane")`;
 		await until(`${pane}.scrollHeight > ${pane}.clientHeight + 40`, "the pane could scroll");
 		await Bun.sleep(300);

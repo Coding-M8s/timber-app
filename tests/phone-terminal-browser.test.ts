@@ -108,12 +108,26 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await terminals.close(id);
 		});
 
+		/** A finger drawn down the pane, which goes back in the history. */
+		async function swipeBack(): Promise<void> {
+			const box = await phone!.evaluate<{ x: number; y: number }>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: pane.left + pane.width / 2, y: pane.top + 40 }; })()`);
+			await phone!.finger.down(box);
+			// Far enough that the newest line is out of view with the keyboard half up, and not so far that it stays out with it down.
+			for (let step = 1; step <= 10; step += 1) await phone!.finger.move({ x: box.x, y: box.y + step * 22 });
+			// Held still past the time a lift's speed is taken from, so nothing glides on.
+			await passClock(phone!, 200);
+			await phone!.finger.up();
+		}
+		/** The number of the first line that shows whole in the pane. */
+		const top = () => phone!.evaluate<number>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); const row = [...document.querySelectorAll(".xterm-rows > div")].find(row => row.getBoundingClientRect().top >= pane.top - 1 && row.textContent.includes("line-")); return Number(/line-(\\d+)/.exec(row.textContent)[1]); })()`);
+		const frames = () => phone!.evaluate(`new Promise(done => setTimeout(done, 500))`);
+
 		test("the keyboard leaves nothing to scroll to under a screen it made shorter (issue 1527)", async () => {
 			const id = await openShort(Array.from({ length: 45 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
 			await showing("line-45.");
 			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length > 24`, "the rows filled the pane");
 			await showKeyboard();
-			await phone!.keyboard(300);
+			await phone!.keyboard(336);
 			// xterm leaves its own text field on the row the cursor was at, which is below the screen now.
 			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 24`, "the screen got shorter");
 			await phone!.until(`(() => { const pane = document.querySelector(".terminal-pane"); return pane.scrollHeight <= Math.ceil(document.querySelector(".terminal-host").getBoundingClientRect().height); })()`, "the pane ended where the screen does");
@@ -124,22 +138,13 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			const id = await openShort(Array.from({ length: 45 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
 			await showing("line-45.");
 			await showKeyboard();
-			await phone!.keyboard(300);
+			await phone!.keyboard(336);
 			// The screen as it was stands over the keys too, until the keyboard has taken its room. A swipe over that
 			// taller screen goes on to the history's first line.
 			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 24`, "the keyboard made the screen shorter");
 			await atBottom("the last line stood over the keys with the keyboard up");
-			const box = await phone!.evaluate<{ x: number; y: number }>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: pane.left + pane.width / 2, y: pane.top + 40 }; })()`);
-			await phone!.finger.down(box);
-			// Far enough that the newest line is out of view with the keyboard half up, and not so far that it stays out with it down.
-			for (let step = 1; step <= 10; step += 1) await phone!.finger.move({ x: box.x, y: box.y + step * 22 });
-			// Held still past the time a lift's speed is taken from, so nothing glides on.
-			await passClock(phone!, 200);
-			await phone!.finger.up();
+			await swipeBack();
 			await phone!.until(`document.querySelector(".terminal-newest")`, "the newest line went out of view");
-			/** The number of the first line that shows whole in the pane. */
-			const top = () => phone!.evaluate<number>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); const row = [...document.querySelectorAll(".xterm-rows > div")].find(row => row.getBoundingClientRect().top >= pane.top - 1 && row.textContent.includes("line-")); return Number(/line-(\\d+)/.exec(row.textContent)[1]); })()`);
-			const frames = () => phone!.evaluate(`new Promise(done => setTimeout(done, 500))`);
 			// The person stays at the line they read, whatever the keyboard does while the newest line is out of view: by less
 			// than a row, as the pane hides a part of one.
 			await frames();
@@ -147,7 +152,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await phone!.keyboard(200);
 			await frames();
 			expect(Math.abs(await top() - read)).toBeLessThanOrEqual(1);
-			await phone!.keyboard(300);
+			await phone!.keyboard(336);
 			await frames();
 			expect(Math.abs(await top() - read)).toBeLessThanOrEqual(1);
 			await phone!.keyboard(0);
@@ -155,6 +160,29 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			standIns.at(-1)!.print("\r\nline-46.");
 			await showing("line-46.");
 			await atBottom("the new line stood over the keys");
+			await terminals.close(id);
+		});
+
+		test("the keyboard closing and opening keeps the line read, as the header changes its height (issue 1490)", async () => {
+			const id = await openShort(Array.from({ length: 300 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
+			await showing("line-300.");
+			await showKeyboard();
+			await phone!.keyboard(336);
+			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 24`, "the keyboard made the screen shorter");
+			await atBottom("the last line stood over the keys with the keyboard up");
+			// Far enough back that the newest line stays out of view with the keyboard closed.
+			for (let swipe = 0; swipe < 3; swipe += 1) await swipeBack();
+			await phone!.until(`document.querySelector(".terminal-newest")`, "the newest line went out of view");
+			await frames();
+			const read = await top();
+			for (const keyboard of [0, 336]) {
+				await phone!.keyboard(keyboard);
+				// The header has changed before the line is looked for.
+				await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard ${keyboard === 0 ? "=== undefined" : `=== "open"`}`, "the screen knew of the keyboard");
+				await frames();
+				expect(Math.abs(await top() - read)).toBeLessThanOrEqual(1);
+				expect(await phone!.evaluate(`document.querySelector(".terminal-newest") !== null`)).toBe(true);
+			}
 			await terminals.close(id);
 		});
 	});

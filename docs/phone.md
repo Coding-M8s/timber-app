@@ -2358,7 +2358,9 @@ the screen and what was typed. The looks are in [design](design.md#phone).
   the last row with text, whichever is lower.
 - **The keyboard.** With it open sideways, the Terminal's header hides, so
   the last lines and the keys stay in sight. Back and Stop are back when the
-  keyboard closes; ^C in the key row sends what Stop does.
+  keyboard closes; ^C in the key row sends what Stop does. Upright the header
+  is one line instead (see
+  [Issue 1490](#issue-1490-a-slim-header-with-the-keyboard-open)).
 - **The place in a list.** Workspace, Settings, a worktree's tabs and views,
   File, Diff, Commit, and New worktree put the row that was at the top back there
   after a turn
@@ -2384,9 +2386,10 @@ keyboard. A person with an iPhone still has to check:
 The Terminal header has an "Aa" button, 44px, between the title and Stop. It
 opens a row under the header with Smaller, the size now ("12px"), Bigger, and
 "Fit to width". Every control is at least 44px high and wide, and a tap on
-them keeps the focus on the field, so the phone's keyboard stays up. They work
+them keeps the focus where it was. They work
 with the session ended or the desktop gone: they only change how the page
-draws. Sideways with the keyboard open the row hides, as the header does.
+draws. With the keyboard open "Aa" and the row are not shown, upright or
+sideways (issue 1490); a pinch still changes the size.
 
 - **Sizes.** 8 to 24 pixels in steps of 1, 12 by default (today's). Smaller is
   off at 8 and under, Bigger at 24. From a fit size with decimals, Bigger goes
@@ -6146,3 +6149,30 @@ after attaching a photo was not confirmed: the 24 rows explain it without that.
 Checked with the browser tests in headless Chrome and WebKitGTK only. Not tried
 on a real iPhone, in Safari or in the home-screen app, nor with a photo from a
 camera.
+
+## Issue 1490: a slim header with the keyboard open
+
+With the keyboard open on an upright iPhone only a few lines of the chat showed:
+the header kept its full height, with 32px of empty room over it.
+
+- **One line.** While the keyboard is open the Terminal's header is Back, the
+  session's name, and Stop, 44px high, right under the safe area at the top.
+  Back and Stop are 44px to tap.
+- **What goes meanwhile.** The "worktree · Agent" line, "Aa" and the text size
+  row, Branch, the plan limits' button, and the gear, also where "Settings on
+  every screen" and "Plan limits on every screen" are on.
+- **The keyboard closes** and the full header returns. The place in the chat is
+  kept, as through every change of the pane's height.
+- **Sideways** the header still hides whole (issue 862): a line there would take
+  lines from the chat.
+- **No switch.** Nothing to choose.
+- **A limit.** The page tells an open keyboard by the height it lost at the same
+  width, so a page made shorter for another reason, as by split screen on
+  Android, can show the one line too, until the width changes or the Terminal is
+  opened again. Reasoned from the code, not seen on a device.
+
+At 390 by 844, with a 47px safe area, a stand-in keyboard of 336px, and 12px
+text, the header went from 135px to 91px and the chat from 16 rows to 19.
+
+Checked in headless Chrome only, with a stand-in keyboard and safe area. Not
+tried on a real iPhone.

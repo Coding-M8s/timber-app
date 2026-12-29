@@ -4,7 +4,7 @@ import { browserPath, openPhonePage } from "./support/browser";
 import { phone, startBridge, usePhone, screen, tap, openDemo, openWorktree, setUpPhoneSideways } from "./support/phone-sideways";
 
 /*
- * Issues 862, 1157, 1159, and 1187: the phone's Terminal screen turned sideways and with the keyboard up, and the
+ * Issues 862, 1157, 1159, 1187, and 1490: the phone's Terminal screen turned sideways and with the keyboard up, and the
  * home-screen app after a turn. What it runs on: ./support/phone-sideways.ts.
  */
 
@@ -64,6 +64,43 @@ describe.skipIf(browserPath === null)("the phone page turned sideways", () => {
 		})()`, "the last lines were in the visible part");
 		await phone!.keyboard(0);
 		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === undefined`, "the keyboard closed");
+	});
+
+	test("upright with the keyboard up the header is one line with Back, the name, and Stop, and all of it returns (issue 1490)", async () => {
+		await openDemo();
+		await phone!.turn("upright");
+		await openWorktree(1);
+		await phone!.until(`document.querySelector("[data-session]")`, "the sessions showed");
+		await tap("[data-session]");
+		await screen("terminal");
+		await phone!.until(`document.querySelector(".xterm-rows")?.textContent?.trim()`, "the terminal drew");
+		await tap(".text-size-open");
+		await phone!.until(`document.querySelector("#text-size-row")`, "the text size row opened");
+		/** The header's parts that show, its height, and whether the subtitle and the text size row show. */
+		const header = () => phone!.evaluate<{ parts: string[]; height: number; subtitle: boolean; row: boolean }>(`(() => {
+			const shows = element => getComputedStyle(element).display !== "none";
+			const header = document.querySelector(".terminal-header");
+			return {
+				parts: [...header.children].filter(shows).map(part => part.classList[0]),
+				height: header.getBoundingClientRect().height,
+				subtitle: shows(header.querySelector(".terminal-subtitle")),
+				row: shows(document.querySelector("#text-size-row")),
+			};
+		})()`);
+		const full = await header();
+		expect(full).toMatchObject({ parts: ["back", "worktree-title", "text-size-open", "stop", "icon-button", "limits-open", "settings-open"], subtitle: true, row: true });
+
+		await phone!.keyboard(336);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === "open"`, "the screen knew the keyboard was open");
+		// One line of 44px under the 47px of the clock's safe area.
+		expect(await header()).toEqual({ parts: ["back", "worktree-title", "stop"], height: 91, subtitle: false, row: false });
+		expect(await phone!.evaluate(`[".back", ".stop"].map(selector => { const box = document.querySelector(".terminal-header " + selector).getBoundingClientRect(); return box.width >= 44 && box.height >= 44 && box.top >= 47; })`)).toEqual([true, true]);
+		// What the header gave up is the terminal's.
+		expect(await phone!.evaluate(`document.querySelector(".terminal-pane").getBoundingClientRect().top`)).toBe(91);
+
+		await phone!.keyboard(0);
+		await phone!.until(`document.querySelector("[data-screen=terminal]").dataset.keyboard === undefined`, "the keyboard closed");
+		expect(await header()).toEqual(full);
 	});
 
 	/** The page as an iPhone's home-screen app has it: loaded again with navigator.standalone true, in the demo. */

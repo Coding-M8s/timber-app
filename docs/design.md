@@ -7164,7 +7164,12 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   8 and Bigger at 24, from 8 to 24 in steps of 1, 12 by default; Fit to width
   picks the biggest size at which every column shows, and may go under 8. The
   choice is kept on the phone for every terminal. A pinch on the terminal
-  changes it too. With "Tap to move the
+  changes it too. While the phone's
+  keyboard is open, upright, the header is one line under the safe area with no
+  other padding (issue 1490): Back, the session's name, and Stop, then 44px
+  high. The second line, Aa and its row, Branch, the plan limits' button, and
+  the gear are not shown until the keyboard closes. Sideways the header hides.
+  With "Tap to move the
   cursor" on, a 2px ring in `focus`, 1px off and with a 2px radius, goes around the cursor's cell. A notice line under the
   header, 13px `text2` on the surface, says "Not connected", how the session
   ended ("The session ended. Exited with code 3."), or the desktop's reason
