@@ -5018,7 +5018,8 @@ section[data-repository],
 }
 
 /* A section's heading is a button at least 44px high, with its chevron turned down while the section is open. */
-.pull-fold {
+.pull-fold,
+.plan-fold {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -5030,6 +5031,24 @@ section[data-repository],
 	letter-spacing: inherit;
 	text-align: left;
 	text-transform: inherit;
+}
+
+/* The approved plan's heading (issue 1513): as the pull request's, its chevron first and in the card's own padding. */
+.plan-fold {
+	justify-content: flex-start;
+	gap: 8px;
+	padding: 0;
+}
+
+/* Collapsed, the heading is all there is of the plan. */
+.plan-heading:last-child {
+	margin-bottom: 0;
+}
+
+.plan-fold svg {
+	flex: none;
+	width: 14px;
+	height: 14px;
 }
 
 .pull-fold .chevron {

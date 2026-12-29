@@ -66,7 +66,7 @@ import { type ListedChop, commandChops, findListedChop, listedChops } from "../.
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShown } from "../../shared/own-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
@@ -377,6 +377,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	setPinned(repository: string, worktree: string, pinned: boolean): void;
 	/** Set the sidebar's filter menu (issue 848), and remember it. */
 	setSidebarFilters(filters: SidebarFilters): void;
+	/** Collapse a repository's approved crew plan to one line, or open it (issue 1513), and remember it. */
+	setPlanCollapsed(repository: string, planId: string, collapsed: boolean): void;
 	/** Hide snoozed worktrees in the sidebar, or show them again: the shortcut's and the palette's way (issue 848). */
 	toggleSnoozedFilter(): void;
 	/** Put away the note about a group name, as when the person types again. */
@@ -5620,6 +5622,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		setPinned(repository, worktree, pinned) {
 			showLayout(choosePinned(state.layout, repository, worktree, pinned));
+		},
+		setPlanCollapsed(repository, planId, collapsed) {
+			showLayout(choosePlanCollapsed(state.layout, repository, planId, collapsed));
 		},
 		setSidebarFilters(filters) {
 			showLayout(chooseSidebarFilters(state.layout, filters));

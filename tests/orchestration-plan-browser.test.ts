@@ -99,6 +99,38 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the orche
 		await page.until(`(${STORE}.getState().dispatches[${JSON.stringify(REPOSITORY)}]?.workers ?? []).length === 1`, "the worker");
 	});
 
+	test("the approved plan collapses to one line by keyboard, stays so, and opens again (issue 1513)", async () => {
+		const fold = `${CARD} .section-fold`;
+		const heading = () => page.evaluate<{ words: string; open: string; top: number; focused: boolean }>(`(one => ({ words: one.textContent, open: one.getAttribute("aria-expanded"), top: Math.round(one.getBoundingClientRect().top), focused: document.activeElement === one }))(document.querySelector("${fold}"))`);
+		const folded = (open: boolean) => page.until(`document.querySelector("${fold}")?.getAttribute("aria-expanded") === "${open}"`, open ? "the plan opened" : "the plan collapsed");
+		const tasksShown = () => page.evaluate<number>(`document.querySelectorAll("${CARD} .crew-plan-row").length`);
+		const handedOut = (count: number) => page.until(`(of => [...of?.queue ?? [], ...of?.workers ?? []])(${STORE}.getState().dispatches[${JSON.stringify(REPOSITORY)}]).length === ${count}`, `${count} tasks handed out`);
+		await page.evaluate(`document.querySelector(".orchestration-groups").scrollTop = 0`);
+		await page.evaluate(`document.querySelector("${fold}").focus({ preventScroll: true })`);
+		const open = await heading();
+		expect(open).toMatchObject({ words: PLAN_TEXT.approved, open: "true" });
+		await page.press("Enter");
+		await folded(false);
+		expect(await heading()).toEqual({ words: "Approved plan: 7 tasks", open: "false", top: open.top, focused: true });
+		expect(await tasksShown()).toBe(0);
+		expect(await page.evaluate<boolean>(`Boolean(${button(PLAN_TEXT.clear)}) && Boolean(${button(PLAN_TEXT.pause)})`)).toBe(true);
+		expect(await windowHeight()).toEqual([800, 800]);
+		// Another task starts, and the board is left and come back to: the choice holds.
+		expect(await reply(await run({ command: "delegate", worker: "worker:tidy-part-a", text: "Do it." }))).toMatchObject({ outcome: "answered" });
+		await handedOut(2);
+		await page.evaluate(`${STORE}.select(${STORE}.getState().repositories.find(one => one.path === ${JSON.stringify(REPOSITORY)}).worktrees[0].id)`);
+		await page.until(`!document.querySelector("${CARD}")`, "the board is away");
+		await page.evaluate(`${STORE}.openOrchestration(${JSON.stringify(REPOSITORY)})`);
+		await folded(false);
+		await page.evaluate(`document.querySelector(".orchestration-groups").scrollTop = 0`);
+		const { top } = await heading();
+		await page.click(fold);
+		await folded(true);
+		expect((await heading()).top).toBe(top);
+		expect(await tasksShown()).toBe(7);
+		expect(await windowHeight()).toEqual([800, 800]);
+	});
+
 	test("a task outside the plan asks, and is refused", async () => {
 		const asked = await run({ command: "delegate", worker: "GH-99", text: "More work." });
 		expect(await reply(asked)).toBeNull();

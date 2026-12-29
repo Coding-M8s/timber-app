@@ -2618,6 +2618,13 @@ started before you approve.
 - **An approved plan** shows where each task stands: not handed out, queued,
   running, finished, or did not start. "Clear plan" takes it off the board and
   stops nothing.
+- **Collapsing it** (issue 1513). The "Approved plan" heading is a button. A
+  press leaves one line with the number of tasks, such as "Approved plan: 3
+  tasks", hiding the goal and the tasks; another opens it. It starts open. The
+  choice is kept by the plan, so it holds while its tasks change, and a newly
+  approved plan starts open. "Clear plan", Pause, a proposed plan, tasks that
+  wait, and requests to add stay. Each device keeps its own: the window in its
+  saved layout, a phone on itself. It has no setting.
 - **Handing out.** `timber crew delegate` puts an approved task in Dispatch's
   queue, under the same limit, with the command the card showed. A task that
   is not in the plan, was handed out already, or differs in its brief (line

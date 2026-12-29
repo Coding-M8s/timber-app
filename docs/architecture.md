@@ -3832,6 +3832,9 @@ cancels the event it used and is left alone.
   and the groups of the chops panel opened or closed (`chopGroups`, by the
   path of each repository's primary checkout, each group by its word in
   lower case, written only once one is chosen; issue 1453),
+  and the approved crew plan collapsed to one line in each repository
+  (`collapsedPlans`, by the path of its primary checkout, the plan's id,
+  written only while one is collapsed; issue 1513),
   are the `layout` part of the settings file (`Layout` in
   `src/shared/layout.ts`). The interface never keeps them itself: it reads them once through `loadLayout` and hands the
   whole layout to `saveLayout`. A file without a `layout` part is valid and

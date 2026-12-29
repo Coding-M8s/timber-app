@@ -247,6 +247,62 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		expect(await phone.evaluate<boolean>(`document.querySelector("[data-worker-notice]") !== null`)).toBe(false);
 	});
 
+	const FOLD = `${PLAN_CARD} .plan-fold`;
+	const folded = (open: boolean) => phone.until(`document.querySelector(${json(FOLD)})?.getAttribute("aria-expanded") === "${open}"`, open ? "the plan opened" : "the plan collapsed");
+	/** Where the approved plan's heading is, and how high a target it is. */
+	const heading = () => phone.evaluate<{ words: string; top: number; height: number }>(`(one => ({ words: one.textContent, top: Math.round(one.getBoundingClientRect().top), height: one.getBoundingClientRect().height }))(document.querySelector(${json(FOLD)}))`);
+	const kept = () => phone.evaluate<string | null>(`localStorage.getItem("timber-phone-collapsed-plans")`);
+	const approvedRows = () => phone.evaluate<number>(`document.querySelectorAll(${json(`${PLAN_CARD} [aria-label="${PLAN_TEXT.approved}"] [data-plan-row]`)}).length`);
+	async function board(): Promise<void> {
+		await screen("workspace");
+		const row = `[data-repository="${TIMBER}"] [data-repository-row=orchestration]`;
+		await shown(row);
+		await phone.tap(row);
+		await screen("orchestration");
+	}
+
+	test("the approved plan collapses to one line where it is, is kept over leaving and a reload, and the next one starts open (issue 1513)", async () => {
+		await shown(FOLD);
+		await phone.evaluate(`document.querySelector(${json(FOLD)}).scrollIntoView({ block: "center" })`);
+		const open = await heading();
+		expect(open.words).toBe(PLAN_TEXT.approved);
+		expect(open.height).toBeGreaterThanOrEqual(44);
+		await phone.tap(FOLD);
+		await folded(false);
+		const shut = await heading();
+		expect(shut.words).toBe("Approved plan: 1 task");
+		expect(shut.height).toBeGreaterThanOrEqual(44);
+		expect(await approvedRows()).toBe(0);
+		expect(await fits()).toBe(true);
+		// Opening where it is moves nothing above what opens.
+		await phone.tap(FOLD);
+		await folded(true);
+		expect((await heading()).top).toBe(shut.top);
+		expect(await approvedRows()).toBe(1);
+		expect(await kept()).toBe("{}");
+		// Collapsing moves nothing either, from a place the board can keep: the first one here may have run out of board.
+		await phone.tap(FOLD);
+		await folded(false);
+		expect((await heading()).top).toBe(shut.top);
+
+		await phone.tap("button[aria-label='Back to Workspace']");
+		await board();
+		await folded(false);
+		await phone.evaluate(`window.beforeReload = true; setTimeout(() => location.reload(), 0)`);
+		await phone.until(`!window.beforeReload && document.querySelector("[data-screen=workspace]") !== null`, "the page was loaded again");
+		await board();
+		await folded(false);
+
+		const id = await propose("Next.", [{ title: "Next task", brief: "Do it.", branch: "next-task" }]);
+		const { proposed } = (await engine.readCrewPlan(TIMBER))!;
+		await engine.decideCrewPlan({ repository: TIMBER, planId: proposed!.id, revision: proposed!.revision, decision: "approve", rows: proposed!.rows });
+		expect(await engine.crewReply(id)).toMatchObject({ outcome: "answered" });
+		await says(PLAN_CARD, "Next task");
+		await folded(true);
+		await phone.tap(FOLD);
+		await folded(false);
+	});
+
 	test("a plan too large to send from a phone is not approved here, and is still sent back", async () => {
 		const long = Array.from({ length: 12 }, (_, at) => ({ title: `Long ${at}`, brief: "Say a lot. ".repeat(360), branch: `long-part-${"abcdefghijkl"[at]}` }));
 		const id = await propose("Sixth.", long);
@@ -287,5 +343,18 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		bridge.send("dispatchesTold", { repository: TIMBER, starting: [], workers: [], queue: [], failures: [], limit: 1, taken: 0, notOffered: [] });
 		await says("[data-plan-row] [role=alert]", "Workers at once is 1.");
 		await phone.until(`document.querySelector(${json(APPROVE)}).disabled === true`, "Approve takes no press");
+	});
+
+	test("forgetting the desktop forgets what was collapsed (issue 1513)", async () => {
+		expect(await kept()).not.toBeNull();
+		await phone.tap("button[aria-label=Back]");
+		await screen("orchestration");
+		await phone.tap("button[aria-label='Back to Workspace']");
+		await screen("workspace");
+		await phone.tap("[data-open=settings]");
+		await screen("settings");
+		await phone.tap("[data-action=disconnect]");
+		await screen("welcome");
+		expect(await kept()).toBeNull();
 	});
 });

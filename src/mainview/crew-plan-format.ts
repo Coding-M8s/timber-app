@@ -4,6 +4,7 @@ import { CREW_FAILED_KINDS, type CrewAddRequest, type CrewPlanView, type CrewRow
 import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
 import type { IssueTracker } from "../shared/model";
+import { describeTaskCount } from "../shared/session-status";
 import { raceCommands } from "../shared/race";
 import { isRacing } from "../shared/race-attempt";
 import type { Racer } from "../shared/racers";
@@ -72,6 +73,9 @@ export const PLAN_TEXT = {
 	runsAlready: "It runs already: nothing is started for it, and nothing is typed.",
 	reason: "Reason, if you refuse",
 } as const;
+
+/** The approved plan's heading: collapsed, the one line that stands for it (issue 1513). */
+export const approvedHeading = (tasks: number, open: boolean): string => open ? PLAN_TEXT.approved : `${PLAN_TEXT.approved}: ${describeTaskCount(tasks)}`;
 
 /** The line the app puts above a row's brief (see `delegatedLine`). A new issue has no number yet. */
 export function briefLine(issue: RowIssue): string {

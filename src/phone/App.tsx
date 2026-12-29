@@ -9,7 +9,8 @@ import { type PhoneAppearance, appearanceTheme, nextAppearance, phoneThemeStyleS
 import { DEFAULT_WORKTREE_COLORS, type WorktreeColors, readWorktreeColors } from "../shared/worktree-colors";
 import type { PhonePlatform } from "./platform";
 import type { PushView } from "./push-state";
-import { type Folds, changedFolds, openAround, readFolded, toggleFolded } from "./folded";
+import { type Folds, changedFolds, changedKept, openAround, readFolded, readPlanFolds, toggleFolded } from "./folded";
+import { type CollapsedPlans, withPlanCollapsed } from "../shared/collapsed-plans";
 import { useFileDrafts } from "./use-file-drafts";
 import { useKeptTyping } from "./use-kept-typing";
 import { useRecentFiles } from "./use-recent-files";
@@ -367,7 +368,8 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const { waitingOrder, setWaitingOrder } = useWaitingOrder(desktop, sessions);
 	const { notice, setupWaits } = useSetupWaits(desktop, notKept);
 	const places = usePlaces(platform, desktop);
-	const { folded, foldsNow, keepFolds } = useFolds(platform, desktop, demoActive);
+	const { folded, foldsNow, keepFolds } = useFolds(platform.folded, desktop, demoActive, readFolded, NOTHING_FOLDED);
+	const planFolds = usePlanFolds(platform, desktop, demoActive);
 	const recentFiles = useRecentFiles(platform, desktop, demoActive);
 	const fileDrafts = useFileDrafts(platform, desktop, demoActive);
 	const keptTyping = useKeptTyping(platform, desktop, demoActive, sessions);
@@ -375,7 +377,7 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const orchestration = useOrchestrationKept(platform, desktop, demoActive);
 	usePlatformKept(platform, desktop);
 	const resets = useUsageResets(platform, desktop, demoActive);
-	return { resets, keptTyping, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, recentFiles, fileDrafts, issueBoards, orchestration };
+	return { resets, keptTyping, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, planFolds, recentFiles, fileDrafts, issueBoards, orchestration };
 }
 
 interface CurrentDesktopParts {
@@ -487,26 +489,41 @@ function useWaitingOrder(desktop: CurrentDesktop, sessions: Workspace["sessions"
 	return { waitingOrder, setWaitingOrder };
 }
 
+const NOTHING_FOLDED: readonly string[] = [];
+const NO_PLAN_FOLDED: CollapsedPlans = {};
+
 /**
- * The repositories folded in the Workspace list: the saved ones, and the demo's own, which are never saved (issue
- * 861). The saved ones are the saved desktop's repositories', so they go with it; the demo's go when it is left.
+ * What the phone has folded: the saved desktop's, and the demo's own, which is never saved (issue 861). The saved one is
+ * of the saved desktop's repositories, so it goes with it; the demo's goes when it is left.
  */
-function useFolds(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean) {
-	const [folds, setFolds] = useState<Folds>(() => ({ saved: readFolded(platform.folded.get()), demo: [] }));
+function useFolds<T>(store: PhonePlatform["folded"], desktop: CurrentDesktop, demoActive: boolean, read: (text: string | null) => T, none: T) {
+	const [folds, setFolds] = useState<Folds<T>>(() => ({ saved: read(store.get()), demo: none }));
 	/** The folds at this moment, not as last drawn: Create worktree can end after the desktop was forgotten and before the page draws again. */
 	const foldsNow = useRef(folds);
-	const keepFolds = (change: Partial<Folds>) => {
+	const keepFolds = (change: Partial<Folds<T>>) => {
 		foldsNow.current = { ...foldsNow.current, ...change };
 		setFolds(foldsNow.current);
 	};
 	useKept(desktop, {
 		forget() {
-			platform.folded.clear();
-			keepFolds({ saved: [] });
+			store.clear();
+			keepFolds({ saved: none });
 		},
-		leaveDemo: () => keepFolds({ demo: [] }),
+		leaveDemo: () => keepFolds({ demo: none }),
 	});
 	return { folded: demoActive ? folds.demo : folds.saved, foldsNow, keepFolds };
+}
+
+/** The approved plans collapsed on this phone (issue 1513), and the press that collapses or opens one. */
+function usePlanFolds(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean) {
+	const { folded, foldsNow, keepFolds } = useFolds(platform.collapsedPlans, desktop, demoActive, readPlanFolds, NO_PLAN_FOLDED);
+	const keep = (repository: string, planId: string, collapsed: boolean) => {
+		const changed = changedKept(foldsNow.current, demoActive, plans => withPlanCollapsed(plans, repository, planId, collapsed));
+		if (changed === null) return;
+		keepFolds(changed.folds);
+		if (changed.save !== null) platform.collapsedPlans.set(changed.save);
+	};
+	return { plans: folded, keep };
 }
 
 /**
@@ -1155,6 +1172,7 @@ function orchestrationScreen(view: ScreenView, screen: Extract<Screen, { name: "
 			onDispatch={() => navigation.open({ name: "dispatch", repository: path })}
 			onPlan={() => navigation.open({ name: "plan-start", repository: path })}
 			onReview={() => navigation.open({ name: "plan-review", repository: path })}
+			planFolds={phone.planFolds}
 		/>
 	));
 }

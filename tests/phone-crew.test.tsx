@@ -4,6 +4,8 @@ import { ORCHESTRATION_OFF } from "../src/bun/phone-dispatch";
 import { type PhoneCrewParts, NOT_LISTED_TO_PLAN, ORCHESTRATOR_CHANGED, ORCHESTRATOR_SLEEPS, crewHandlers } from "../src/bun/phone-crew";
 import { phoneOrchestrator } from "../src/phone/orchestration";
 import { PHONE_METHODS } from "../src/shared/phone/methods";
+import { withPlanCollapsed } from "../src/shared/collapsed-plans";
+import { changedKept, readPlanFolds } from "../src/phone/folded";
 import type { Repository, Worktree } from "../src/shared/model";
 import type { OrchestratorOffer } from "../src/shared/orchestrator-start";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -274,7 +276,7 @@ test("a plan that takes another's place is news, and gets a draft of its own", (
 });
 
 test("the plan's card shows what waits, and what was approved", () => {
-	const draw = (view: CrewPlanView) => renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} />);
+	const draw = (view: CrewPlanView) => renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} collapsed={false} onCollapse={nothing} />);
 	const waiting = draw(planView({ proposed, paused: true, asks: [{ id: "a1", worker: "GH-12", reason: "One more.", brief: "Do it." }] as never }));
 	expect(waiting).toContain(PLAN_TEXT.paused);
 	expect(waiting).toContain("data-plan-review");
@@ -294,4 +296,22 @@ test("the plan's card shows what waits, and what was approved", () => {
 	expect(added).toContain(PLAN_TEXT.added);
 	expect(added).not.toContain("--no-agent");
 	expect(draw(planView({ proposed, approved: { goal: "", rows: [kept] } as never }))).toContain("keeps the workers you added: GH-12");
+});
+
+test("a collapsed approved plan is one line in the desktop's words, and what waits stays (issue 1513)", () => {
+	const view = planView({ approved: { id: "a", goal: "Ship the port", rows: [row] } as never, asks: [{ id: "a1", worker: "GH-12", reason: "One more.", brief: "Do it." }] as never });
+	const shut = renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} collapsed onCollapse={nothing} />);
+	expect(shut).toContain("Approved plan: 1 task</button>");
+	expect(shut).toContain('aria-expanded="false"');
+	expect(shut).not.toContain("Ship the port");
+	expect(shut).not.toContain("data-plan-row");
+	for (const words of [PLAN_TEXT.pause, PLAN_TEXT.start, "One more."]) expect(shut).toContain(words);
+});
+
+test("what is collapsed is read back, the demo's is never saved, and an unreadable value is nothing collapsed (issue 1513)", () => {
+	const kept = { saved: { "/work/a": "p" }, demo: {} };
+	expect(changedKept(kept, true, plans => withPlanCollapsed(plans, "/demo/a", "d", true))).toEqual({ folds: { demo: { "/demo/a": "d" } }, save: null });
+	const saved = changedKept(kept, false, plans => withPlanCollapsed(plans, "/work/b", "q", true))!;
+	expect(readPlanFolds(saved.save)).toEqual({ "/work/a": "p", "/work/b": "q" });
+	for (const bad of [null, "{", "[]"]) expect(readPlanFolds(bad)).toEqual({});
 });

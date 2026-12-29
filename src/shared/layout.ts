@@ -5,6 +5,7 @@ import { SAVED_FILTER_LIMIT } from "./saved-filters";
 import { type QuickFilters, hasQuickFilters, readQuickFilters, sameQuickFilters } from "./quick-filters";
 import { ISSUE_TRACKERS } from "./issue-trackers";
 import type { ChopGroupChoices } from "./chop-groups";
+import { readCollapsedPlans, withPlanCollapsed } from "./collapsed-plans";
 import { type RecentFileEntries, recentFilesFrom, withRecentFile } from "./recent-files";
 import { type SidebarFilters, noSidebarFilters, readSidebarFilters, sameSidebarFilters } from "./sidebar-filters";
 import { isMilestoneFilter } from "./issue-milestones";
@@ -130,6 +131,12 @@ export interface Layout {
 	 * ./chop-groups.ts says how it shows.
 	 */
 	chopGroups: Record<string, ChopGroupChoices>;
+	/**
+	 * The approved crew plan collapsed to one line, by the path of each
+	 * repository's primary checkout (issue 1513): the plan's id, as
+	 * ./collapsed-plans.ts says. The phone keeps its own.
+	 */
+	collapsedPlans: Record<string, string>;
 }
 
 /** A section of the Changes view whose fold is kept: every one but Review. */
@@ -205,6 +212,7 @@ export function defaultLayout(): Layout {
 		foldedSections: {},
 		recentFiles: [],
 		chopGroups: {},
+		collapsedPlans: {},
 	};
 }
 
@@ -232,7 +240,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups, collapsedPlans } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -255,6 +263,7 @@ export function readLayout(value: unknown): Layout {
 	layout.foldedSections = readFoldedSections(foldedSections);
 	layout.recentFiles = [...recentFilesFrom(recentFiles)];
 	layout.chopGroups = readChopGroups(chopGroups);
+	layout.collapsedPlans = readCollapsedPlans(collapsedPlans);
 	return layout;
 }
 
@@ -444,8 +453,12 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& sameByPath(one.reviewLogins, other.reviewLogins)
 		&& sameByPath<boolean>(one.foldedSections, other.foldedSections)
 		&& sameRecentFiles(one.recentFiles, other.recentFiles)
-		&& sameChopGroups(one.chopGroups, other.chopGroups);
+		&& sameRepositoryChoices(one, other);
 }
+
+/** Whether the choices kept for each repository's side panel and board stand the same. */
+const sameRepositoryChoices = (one: Layout, other: Layout) =>
+	sameChopGroups(one.chopGroups, other.chopGroups) && sameByPath(one.collapsedPlans, other.collapsedPlans);
 
 const sameChopGroups = (one: Layout["chopGroups"], other: Layout["chopGroups"]) =>
 	Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([path, groups]) => other[path] !== undefined && sameByPath<boolean>(groups, other[path]!));
@@ -470,6 +483,12 @@ export function sectionFolded(layout: Pick<Layout, "foldedSections">, section: F
 /** The layout with this part of the Changes view folded or open; the same layout when it already shows that way. */
 export function chooseSectionFolded(layout: Layout, section: FoldingSection, folded: boolean): Layout {
 	return sectionFolded(layout, section) === folded ? layout : { ...layout, foldedSections: { ...layout.foldedSections, [section]: folded } };
+}
+
+/** The layout with a repository's approved crew plan collapsed or open; the same layout when it already shows that way. */
+export function choosePlanCollapsed(layout: Layout, repository: string, planId: string, collapsed: boolean): Layout {
+	const next = withPlanCollapsed(layout.collapsedPlans, repository, planId, collapsed);
+	return next === layout.collapsedPlans ? layout : { ...layout, collapsedPlans: { ...next } };
 }
 
 /** What the Changes view of a worktree asks to compare with: the last commit, unless it was set to Base there. */
@@ -559,7 +578,7 @@ export function chooseQuickFilters(layout: Layout, repository: string, filters: 
 
 /** The layout without anything remembered about this repository, for when it leaves the list. */
 export function forgetRepository(layout: Layout, repository: string): Layout {
-	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueMilestones || repository in layout.issueViews || repository in layout.quickFilters || repository in layout.pinnedWorktrees;
+	const remembered = layout.collapsed.includes(repository) || layout.setupDismissed.includes(repository) || repository in layout.issueLists || repository in layout.issueFilters || repository in layout.savedIssueFilters || repository in layout.issueMilestones || repository in layout.issueViews || repository in layout.quickFilters || repository in layout.pinnedWorktrees || repository in layout.collapsedPlans;
 	if (!remembered) return layout;
 	const { [repository]: _forgotten, ...issueLists } = layout.issueLists;
 	const { [repository]: _forgottenFilter, ...issueFilters } = layout.issueFilters;
@@ -568,6 +587,7 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 	const { [repository]: _forgottenView, ...issueViews } = layout.issueViews;
 	const { [repository]: _forgottenQuick, ...quickFilters } = layout.quickFilters;
 	const { [repository]: _forgottenPins, ...pinnedWorktrees } = layout.pinnedWorktrees;
+	const { [repository]: _forgottenPlan, ...collapsedPlans } = layout.collapsedPlans;
 	return {
 		...layout,
 		collapsed: layout.collapsed.filter(path => path !== repository),
@@ -579,6 +599,7 @@ export function forgetRepository(layout: Layout, repository: string): Layout {
 		issueViews,
 		quickFilters,
 		pinnedWorktrees,
+		collapsedPlans,
 	};
 }
 

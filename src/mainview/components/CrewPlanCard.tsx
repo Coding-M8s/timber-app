@@ -7,6 +7,7 @@ import { ISSUE_TRACKERS } from "../../shared/issue-trackers";
 import { MEMBERSHIP_TEXT } from "../plan-membership-format";
 import type { IssueTracker } from "../../shared/model";
 import { offeredArenaTools } from "../../shared/arenas";
+import { planCollapsed } from "../../shared/collapsed-plans";
 import { type PlanAgents, addRows, modelTools, problemOf, raceChange, raceHereOf, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
 import { type RaceSources, RACE_TEXT, firstRacers } from "../race-format";
 import { type AddDrafts, CrewAddRequests } from "./CrewAddRequests";
@@ -17,6 +18,7 @@ import { TRACKER_NAMES } from "../issue-format";
 import { useAppState, useStore } from "../store/react";
 import { useModelLists } from "../use-model-lists";
 import { PlanAgentFields } from "./PlanAgentFields";
+import { PlanFold } from "./PlanFold";
 
 export interface CrewPlanViewProps extends PlanAgents {
 	view: CrewPlanView;
@@ -39,6 +41,9 @@ export interface CrewPlanViewProps extends PlanAgents {
 	onAnswerAdd: (id: string, answer: AddAnswer) => void;
 	addDrafts: AddDrafts;
 	onPause: (paused: boolean) => void;
+	/** The approved plan shows as its one-line heading (issue 1513). */
+	collapsed: boolean;
+	onCollapse: (collapsed: boolean) => void;
 }
 
 type Edit = (change: RowChange) => void;
@@ -198,29 +203,34 @@ function approvedRuns({ view, busy, onRemoveAdded, agents }: CrewPlanViewProps, 
 }
 
 function approvedPlan(props: CrewPlanViewProps) {
-	const { view, dispatches, busy, onClear } = props;
-	const { rows, goal } = view.approved!;
+	const { view, dispatches, busy, onClear, collapsed, onCollapse } = props;
+	const { id, rows, goal } = view.approved!;
+	const body = `crew-plan-approved-${id}`;
 	return (
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.approved}>
 			<div className="crew-plan-row-head">
-				<h4 className="crew-plan-heading">{PLAN_TEXT.approved}</h4>
+				<h4 className="crew-plan-heading"><PlanFold tasks={rows.length} open={!collapsed} body={body} className="section-fold" onCollapse={onCollapse} /></h4>
 				<button type="button" className="text-button" disabled={busy} onClick={onClear}>{PLAN_TEXT.clear}</button>
 			</div>
-			{goal !== "" && <p className="crew-plan-goal">{goal}</p>}
-			<ol className="crew-plan-rows">
-				{rows.map((row, at) => (
-					<li key={row.id} className="crew-plan-row">
-						<div className="crew-plan-row-head">
-							<span className="crew-plan-number">{at + 1}</span>
-							<span className="crew-plan-title">{row.title}</span>
-							<span className="crew-plan-note">{describeRowWho(row)}</span>
-							<span className="crew-plan-state">{describeRowState(row, dispatches)}</span>
-						</div>
-						{approvedRuns(props, row)}
-						<details className="crew-plan-note"><summary>Brief</summary><p className="crew-plan-text">{row.brief}</p></details>
-					</li>
-				))}
-			</ol>
+			{!collapsed && (
+				<div id={body} className="crew-plan-part">
+					{goal !== "" && <p className="crew-plan-goal">{goal}</p>}
+					<ol className="crew-plan-rows">
+						{rows.map((row, at) => (
+							<li key={row.id} className="crew-plan-row">
+								<div className="crew-plan-row-head">
+									<span className="crew-plan-number">{at + 1}</span>
+									<span className="crew-plan-title">{row.title}</span>
+									<span className="crew-plan-note">{describeRowWho(row)}</span>
+									<span className="crew-plan-state">{describeRowState(row, dispatches)}</span>
+								</div>
+								{approvedRuns(props, row)}
+								<details className="crew-plan-note"><summary>Brief</summary><p className="crew-plan-text">{row.brief}</p></details>
+							</li>
+						))}
+					</ol>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -333,6 +343,8 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 				},
 			}}
 			onPause={paused => void press(() => store.pauseCrew({ repository, paused }))}
+			collapsed={planCollapsed(state.layout.collapsedPlans, repository, view.approved?.id ?? "")}
+			onCollapse={collapsed => store.setPlanCollapsed(repository, view.approved!.id, collapsed)}
 		/>
 	);
 }

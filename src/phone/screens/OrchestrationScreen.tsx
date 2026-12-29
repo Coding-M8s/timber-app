@@ -23,7 +23,7 @@ import { type FollowedScreens, useOrchestration, useScreens } from "../use-orche
 import { CARD_LOST, type CardAsking, WorkerScreen } from "./CardQuestions";
 import { OrchestratorCard, type OrchestratorCardProps } from "./OrchestratorCard";
 import { ScreenHeader, type Status } from "./parts";
-import { PlanCard } from "./PlanCard";
+import { PlanCard, type PlanFolds } from "./PlanCard";
 import { RaceCard } from "./RaceCard";
 
 /** Where a card's button goes: the worker's session, its worktree when it has none or is merged, or its pull request. */
@@ -45,6 +45,7 @@ export interface OrchestrationScreenProps {
 	/** Open the screen that plans work with the orchestrator, and the one that reviews its plan (issue 1243). */
 	onPlan: () => void;
 	onReview: () => void;
+	planFolds: PlanFolds;
 }
 
 /** What a queued issue's two buttons do, or null while they are off: not connected, or another press still runs. */
@@ -89,7 +90,7 @@ function useAsking(engine: PhoneEngine | null, board: PhoneOrchestration, sessio
  * with Dispatch at the foot; sideways the same cards are one row that scrolls along, and Dispatch is in the header.
  * The orchestrator's card is first, and its plan's, while there is one, after it (issue 1243).
  */
-export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onOpenArena, onDispatch, onPlan, onReview }: OrchestrationScreenProps) {
+export function OrchestrationScreen({ engine, repository, board, workspace, status, onBack, onOpen, onOpenArena, onDispatch, onPlan, onReview, planFolds }: OrchestrationScreenProps) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const live = liveEngine(engine, status);
 	const read = useOrchestration(board, live, repository, workspace.pullRequests);
@@ -99,24 +100,23 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 	const screens = useScreens(scroller, live, layout);
 	const asking = useAsking(live, board, workspace.sessions);
 	useCardPlace(scroller, board.place, layout);
-	const sideways = useMedia(SIDEWAYS_QUERY);
 	const changeQueue = useQueueChange(live, repository.path, board);
-	const dispatch = dispatchButton(sideways, live, onDispatch);
+	const dispatch = useDispatchPlaces(live, onDispatch);
 	const back = () => {
 		board.tell(null);
 		onBack();
 	};
 	return (
 		<main className="screen" data-screen="orchestration">
-			<ScreenHeader title={ORCHESTRATION_LABEL} detail={repository.name} status={status} back="Back to Workspace" onBack={back}>{sideways && dispatch}</ScreenHeader>
+			<ScreenHeader title={ORCHESTRATION_LABEL} detail={repository.name} status={status} back="Back to Workspace" onBack={back}>{dispatch.header}</ScreenHeader>
 			<BoardLines view={view} />
 			<BoardNotice notice={read.notice} />
 			<div ref={scroller} className="scroller worker-board">
-				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} />
+				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} planFolds={planFolds} />
 				<Groups groups={view.groups} screens={screens} asking={asking} onOpen={onOpen} onOpenArena={onOpenArena} changeQueue={changeQueue} />
 				<NoWorkers view={view} />
 			</div>
-			<BoardFoot sideways={sideways}>{dispatch}</BoardFoot>
+			{dispatch.foot}
 		</main>
 	);
 }
@@ -128,6 +128,13 @@ const liveEngine = (engine: PhoneEngine | null, status: Status): PhoneEngine | n
 const dispatchButton = (sideways: boolean, live: PhoneEngine | null, onDispatch: () => void) =>
 	<button type="button" className={sideways ? "button-small worker-dispatch" : "button-main"} data-dispatch="true" disabled={live === null} onClick={onDispatch}>{DISPATCH_LABEL}</button>;
 
+/** Dispatch where the phone is held now: in the header, or under the board. */
+function useDispatchPlaces(live: PhoneEngine | null, onDispatch: () => void) {
+	const sideways = useMedia(SIDEWAYS_QUERY);
+	const button = dispatchButton(sideways, live, onDispatch);
+	return { header: sideways && button, foot: <BoardFoot sideways={sideways}>{button}</BoardFoot> };
+}
+
 /** Upright, Dispatch is at the foot of the board. */
 const BoardFoot = ({ sideways, children }: { sideways: boolean; children: ReactNode }) => sideways ? null : <div className="form-foot">{children}</div>;
 
@@ -138,7 +145,7 @@ function BoardNotice({ notice }: { notice: string | null }) {
 }
 
 /** The orchestrator's card, and its plan's while there is one. */
-function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, questions, screens, board, engine, asking, onOpen, onPlan, onReview }: {
+function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, questions, screens, board, engine, asking, onOpen, onPlan, onReview, planFolds }: {
 	head: ReturnType<typeof headCards>;
 	offer: OrchestrationReads["offer"];
 	questions: readonly CrewQuestion[];
@@ -149,6 +156,7 @@ function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, q
 	onOpen: OrchestratorCardProps["onOpen"];
 	onPlan: () => void;
 	onReview: () => void;
+	planFolds: PlanFolds;
 }) {
 	// A session that started or ended may change what would start.
 	useEffect(() => void board.rereadOffer(), [board, session?.id]);
@@ -158,7 +166,7 @@ function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, q
 				orchestrator={orchestrator} offer={offer} questions={questions} asking={asking} onOpen={onOpen} onPlan={onPlan}
 				lines={session === null ? undefined : screens.texts[session.id]} drawing={(session === null ? null : screens.drawings[session.id]) ?? null}
 			/>
-			{plan !== null && <PlanCard engine={engine} board={board} view={plan} dispatches={dispatches} onReview={onReview} />}
+			{plan !== null && <PlanCard engine={engine} board={board} view={plan} dispatches={dispatches} onReview={onReview} planFolds={planFolds} />}
 		</>
 	);
 }
