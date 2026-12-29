@@ -112,6 +112,18 @@ describe("score", () => {
 		expect(score).toMatchObject({ outcome: "unchecked", exact: false, evidence: "not checked: run with --check" });
 	});
 
+	test("a case whose wrong files only stand under their own headings is wrong, and counted apart", () => {
+		const [base, ours, theirs] = ["# T\n\n## A\n", "# T\n\n## A\n\n## B\n", "# T\n\n## A\n\nMine.\n"];
+		const one: CaseInput = { id: "m", kind: "main", files: ["a.md", "b.md"].map(path => ({ path, base, ours, theirs })) };
+		const landed = "# T\n\n## A\n\n## B\n\nMine.\n";
+		const own = "# T\n\n## A\n\nMine.\n\n## B\n";
+		const score = (...texts: string[]) => scoreCase(one, answerOf(one, landed), texts.map(text => ({ ok: true as const, text, rules: [] })));
+		expect(score(own, landed)).toMatchObject({ outcome: "wrong", files: [{ outcome: "wrong", mark: "own headings" }, { outcome: "exact" }] });
+		const totals = totalsOf([score(own, landed), score(own, "other\n")]);
+		expect(totals.cases.all).toMatchObject({ wrong: 2, ownHeadings: 1 });
+		expect(totals.files.all).toMatchObject({ wrong: 3, ownHeadings: 2 });
+	});
+
 	test("totals count cases and files apart, and the goal needs nothing wrong", () => {
 		const totals = totalsOf([scored("landed\n"), scored("other", "no")]);
 		expect(totals.cases.all).toMatchObject({ all: 2, right: 1, exact: 1, refused: 1, wrong: 0 });
@@ -158,8 +170,25 @@ describe("the command", () => {
 		expect(ran.html).toContain("secret-main-2-0.sh");
 	});
 
+	/** A file with the salt, as an editor leaves it. */
+	const saltFile = (text = `${SALT}\n`) => {
+		const path = join(root, "salt");
+		writeFileSync(path, text);
+		return path;
+	};
+
+	test("reads the salt from the file without the end of its line, and takes none from the command", async () => {
+		const seen = new Set<string>();
+		await run("salted", ["--salt-file", saltFile()], { isHeldOut: (id, salt) => (seen.add(salt), isHeldOut(id)) });
+		expect([...seen]).toEqual([SALT]);
+		const ran = await run("typed", ["--salt", SALT]);
+		expect(ran.code).toBe(2);
+		expect(ran.printed).not.toContain(SALT);
+		expect((await run("empty", ["--salt-file", saltFile("\n")])).code).toBe(2);
+	});
+
 	test("with a salt names and scores the open cases only, and lists them", async () => {
-		const ran = await run("open", ["--salt", SALT]);
+		const ran = await run("open", ["--salt-file", saltFile()]);
 		expect(ran.code).toBe(0);
 		expect(JSON.parse(ran.open)).toEqual(["main-1", "pull-3"]);
 		expect(ran.printed).toContain("2 cases are held out and were not scored.");
@@ -171,7 +200,7 @@ describe("the command", () => {
 	});
 
 	test("on the held-out cases says totals and nothing else", async () => {
-		const ran = await run("held", ["--salt", SALT, "--held-out"]);
+		const ran = await run("held", ["--salt-file", saltFile(), "--held-out"]);
 		expect(ran.code).toBe(0);
 		expect(ran.printed).toContain("2 cases (held out): 0 right");
 		expect(ran.written).toEqual(["index.html", "report.json"]);
@@ -182,6 +211,7 @@ describe("the command", () => {
 
 	test.each([
 		["a held-out run without a salt", ["--held-out"]],
+		["a salt file that is not there", ["--salt-file", "/nowhere/salt"]],
 		["an unknown option", ["--nope"]],
 		["a cache inside the repository", ["--cache", "REPOSITORY/cache"]],
 		["an output inside the repository", ["--out", "REPOSITORY/out"]],

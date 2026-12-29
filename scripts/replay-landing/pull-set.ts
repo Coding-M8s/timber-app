@@ -3,6 +3,7 @@
 import { beyondConflict } from "./conflict";
 import { git, inParallel, type Objects, readObjects, tryGit } from "./git";
 import type { PushEvent } from "./github";
+import { unreadable, type Versions } from "./readable";
 import { fetchCommits, type Merge, mergeAll, type Sides } from "./scratch";
 import type { CaseWriter } from "./store";
 import { count, type Tally } from "./tally";
@@ -71,16 +72,8 @@ function conflictedOf(merge: Merge): Conflicted[] {
 	return [...files.values()];
 }
 
-interface FileCase {
-	path: string;
-	base: string | null;
-	ours: string | null;
-	theirs: string | null;
-	landed: string | null;
-}
-
 /** One conflicted file as a case file, or why the push makes no case. */
-async function fileCase(objects: Objects, rebase: Rebase, tree: string, file: Conflicted): Promise<FileCase | string> {
+async function fileCase(objects: Objects, rebase: Rebase, tree: string, file: Conflicted): Promise<Versions | string> {
 	if (file.modes.some(isSpecial)) return "a symlink or submodule";
 	if (!file.oids[2] && !file.oids[3]) return "the file was renamed two ways";
 	const landed = `${rebase.push.after}:${file.path}`;
@@ -99,12 +92,12 @@ async function fileCase(objects: Objects, rebase: Rebase, tree: string, file: Co
 }
 
 /** The files of a conflicted push, or why it makes no case. */
-async function caseFiles(clone: string, objects: Objects, rebase: Rebase, merge: Merge): Promise<FileCase[] | string> {
+async function caseFiles(clone: string, objects: Objects, rebase: Rebase, merge: Merge): Promise<Versions[] | string> {
 	const conflicted = conflictedOf(merge);
 	const paths = new Set(conflicted.map(file => file.path));
 	const differ = (await git(clone, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", merge.tree, rebase.push.after])).split("\0").filter(Boolean);
 	if (differ.some(path => !paths.has(path))) return "the push also changed other files";
-	const files: FileCase[] = [];
+	const files: Versions[] = [];
 	for (const file of conflicted) {
 		const built = await fileCase(objects, rebase, merge.tree, file);
 		if (typeof built === "string") return built;
@@ -114,10 +107,12 @@ async function caseFiles(clone: string, objects: Objects, rebase: Rebase, merge:
 }
 
 /** `seen` holds a hash of each case's files, not the files. */
-function addCase(cases: CaseWriter, seen: Set<string>, rebase: Rebase, files: FileCase[], left: Tally): void {
+function addCase(cases: CaseWriter, seen: Set<string>, rebase: Rebase, files: Versions[], left: Tally): void {
 	const same = new Bun.CryptoHasher("sha256").update(JSON.stringify(files)).digest("hex");
 	if (seen.has(same)) return count(left, "same as another push");
 	seen.add(same);
+	const reason = unreadable(files);
+	if (reason !== null) return count(left, reason);
 	const id = idOf(rebase.push);
 	cases.add(
 		{ id, kind: "pull", files: files.map(({ path, base, ours, theirs }) => ({ path, base, ours, theirs })) },

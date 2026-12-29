@@ -12,7 +12,7 @@ import { leftOf, type Tally } from "./tally";
 import type { Cases } from "./types";
 
 /** Raised whenever the cases built or the files that hold them change: older caches are not read. */
-const FORMAT = 2;
+const FORMAT = 3;
 
 export interface LoadOptions {
 	repository: string;

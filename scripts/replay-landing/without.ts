@@ -55,13 +55,14 @@ function undoOf(hunk: Hunk, kept: Map<number, number>, y: number, z: number): Un
 	const added = Array.from({ length: hunk.d - hunk.c }, (_, at) => hunk.c + at);
 	if (added.some(line => !kept.has(line))) return "B changed a line A added";
 	const drop = added.map(line => kept.get(line)!);
+	// Lines B wrote among them would stay behind on their own. Right above or below them is a place X has too.
+	if (drop.some((line, at) => line !== drop[0]! + at)) return hunk.b === hunk.a ? "B wrote inside A's addition" : "B wrote inside A's replacement";
 	if (hunk.b === hunk.a) return { drop, at: 0 };
 	if (drop.length === 0) {
 		const at = gapIn(kept, hunk.c, y, z);
 		return at === null ? "B wrote where A only removed" : { drop, at };
 	}
-	const together = drop.at(-1)! - drop[0]! === drop.length - 1;
-	return together ? { drop, at: drop[0]! } : "B wrote inside A's replacement";
+	return { drop, at: drop[0]! };
 }
 
 /** Only the last line may lack its end: any other would run into the next one. */

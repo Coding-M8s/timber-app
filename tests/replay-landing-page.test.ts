@@ -91,6 +91,13 @@ describe("page", () => {
 		expect(html).toContain("1 more places");
 	});
 
+	test("shows the files marked own headings, and how many cases have only those", () => {
+		const marked: CaseScore = { ...score, files: [{ ...score.files[0]!, mark: "own headings" }] };
+		const html = page({ ...report, totals: totalsOf([marked]), named: { ...report.named!, cases: [reportCase(marked)] } }, new Map());
+		expect(html).toContain("<td>of which only own headings</td><td>1</td><td>1</td><td>0</td>");
+		expect(html).toContain("wrong; line 2 differs; own headings; rules: x&amp;y");
+	});
+
 	test("says which code it left out", () => {
 		expect(page(report, new Map())).toContain("Code left out to keep the page small.");
 	});
@@ -99,6 +106,7 @@ describe("page", () => {
 		expect(summary(report)).toEqual([
 			"1 cases (all): 0 right (0 exact, 0 equivalent), 0 unchecked, 1 wrong, 0 refused.",
 			"1 files: 0 exact, 0 equivalent, 1 wrong, 0 refused.",
+			'0 wrong cases (0 files) differ only in "own headings": text stands under the heading its own side gave it, and landed under another.',
 			"Goal",
 			"1 pairs merge cleanly but fail typecheck together.",
 			"Note",

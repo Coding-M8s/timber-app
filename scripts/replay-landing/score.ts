@@ -43,6 +43,8 @@ export interface Tally {
 	unchecked: number;
 	wrong: number;
 	refused: number;
+	/** Of the wrong ones, those with nothing wrong but files marked "own headings". */
+	ownHeadings: number;
 }
 
 export interface Totals {
@@ -57,17 +59,19 @@ export interface Totals {
 /** The goal: at least this share of all cases right, and none wrong. */
 export const GOAL_PERCENT = 90;
 
-const empty = (): Tally => ({ all: 0, right: 0, exact: 0, equivalent: 0, unchecked: 0, wrong: 0, refused: 0 });
+const empty = (): Tally => ({ all: 0, right: 0, exact: 0, equivalent: 0, unchecked: 0, wrong: 0, refused: 0, ownHeadings: 0 });
 
 function countCase(tally: Tally, score: KeptScore): void {
 	tally.all++;
 	tally[score.outcome]++;
 	if (score.outcome === "right") tally[score.exact ? "exact" : "equivalent"]++;
+	if (score.outcome === "wrong" && score.files.every(file => file.outcome !== "wrong" || file.mark)) tally.ownHeadings++;
 }
 
 function countFile(tally: Tally, file: KeptScore["files"][number]): void {
 	tally.all++;
 	tally[file.outcome]++;
+	if (file.mark) tally.ownHeadings++;
 }
 
 export function totalsOf(scores: KeptScore[]): Totals {

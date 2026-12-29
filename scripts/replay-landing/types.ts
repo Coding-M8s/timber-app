@@ -60,6 +60,8 @@ export interface FileScore {
 	outcome: FileOutcome;
 	/** Why it was refused, or what the difference is. */
 	reason?: string;
+	/** A wrong Markdown file whose additions only stand under other headings than they landed under. */
+	mark?: "own headings";
 	rules: string[];
 	answer: MergeAnswer;
 }

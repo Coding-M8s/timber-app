@@ -25,7 +25,7 @@ h4,h5{margin:.6rem 0 .2rem}
 nav a{display:inline-block;margin-right:.8rem}
 `;
 
-const ROWS: [string, keyof Tally][] = [["Cases", "all"], ["Right", "right"], ["of which exact", "exact"], ["of which equivalent", "equivalent"], ["Unchecked", "unchecked"], ["Wrong", "wrong"], ["Refused", "refused"]];
+const ROWS: [string, keyof Tally][] = [["Cases", "all"], ["Right", "right"], ["of which exact", "exact"], ["of which equivalent", "equivalent"], ["Unchecked", "unchecked"], ["Wrong", "wrong"], ["of which only own headings", "ownHeadings"], ["Refused", "refused"]];
 
 function table(head: string[], rows: (string | number)[][]): string {
 	const row = (cells: (string | number)[], tag: string) => `<tr>${cells.map(cell => `<${tag}>${escapeHtml(String(cell))}</${tag}>`).join("")}</tr>`;
@@ -33,7 +33,7 @@ function table(head: string[], rows: (string | number)[][]): string {
 }
 
 /** A file is never right or unchecked by itself: it is exact, equivalent, wrong or refused. */
-const FILE_ROWS: [string, keyof Tally][] = [["Files", "all"], ["Exact", "exact"], ["Equivalent", "equivalent"], ["Wrong", "wrong"], ["Refused", "refused"]];
+const FILE_ROWS: [string, keyof Tally][] = [["Files", "all"], ["Exact", "exact"], ["Equivalent", "equivalent"], ["Wrong", "wrong"], ["of which own headings", "ownHeadings"], ["Refused", "refused"]];
 
 function tallies(title: string, tally: Totals["cases"], labels: [string, keyof Tally][]): string {
 	const rows = labels.map(([label, key]) => [label, tally.all[key], tally.main[key], tally.pull[key]]);
@@ -51,8 +51,8 @@ function code(excerpt: Excerpt | null | undefined): string {
 	return excerpt.more > 0 ? `${places}<p>${excerpt.more} more places</p>` : places;
 }
 
-function file({ path, outcome, reason, rules }: ReportFile, excerpt: Excerpt | null | undefined): string {
-	const said = [outcome, reason, rules.length > 0 ? `rules: ${rules.join(", ")}` : undefined].filter(Boolean).join("; ");
+function file({ path, outcome, reason, mark, rules }: ReportFile, excerpt: Excerpt | null | undefined): string {
+	const said = [outcome, reason, mark, rules.length > 0 ? `rules: ${rules.join(", ")}` : undefined].filter(Boolean).join("; ");
 	return `<h4>${escapeHtml(path)}</h4><p>${escapeHtml(said)}</p>${code(excerpt)}`;
 }
 

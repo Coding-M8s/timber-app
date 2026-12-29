@@ -2,13 +2,16 @@
 // the two sides' additions to one list, or neither. Pure and strict: in doubt it is wrong.
 import type { MergeInput } from "../../src/shared/landing";
 import { apart, readStyles } from "./compare-css";
+import { ownHeadings } from "./compare-headings";
 import { independent, readScript } from "./compare-js";
-import { readJson, readMarkdown } from "./compare-text";
+import { type Markdown, readJson, readMarkdown } from "./compare-text";
 import { always, type Independent, keyOf, namesOf, type Node, sameButOrder } from "./compare-tree";
 
 export interface Compared {
 	outcome: "exact" | "equivalent" | "wrong";
 	reason?: string;
+	/** A class of wrong told apart, for a person to judge. It changes nothing in the score. */
+	mark?: "own headings";
 }
 
 interface Reader {
@@ -37,17 +40,26 @@ function difference(answer: string | null, landed: string | null): string {
 	return `line ${(at === -1 ? mine.length : at) + 1} differs`;
 }
 
-/** What the answer and the landed text have in common when they are not the same bytes; null when too little. */
-function likeness(input: MergeInput, answer: string, landed: string): string | null {
+interface Reading {
+	reader: Reader;
+	read(text: string | null): Node | null;
+}
+
+/** Reads the versions of a file, each text once: they are often the same, and a big one takes a while. */
+function readingOf(input: MergeInput): Reading | null {
 	const reader = READERS[input.path.slice(input.path.lastIndexOf(".") + 1)];
 	if (!reader) return null;
-	// The versions are often the same text, and reading a big one takes a while.
 	const seen = new Map<string, Node | null>();
 	const read = (text: string | null) => {
 		if (text === null) return null;
 		if (!seen.has(text)) seen.set(text, reader.read(text, input.path));
 		return seen.get(text)!;
 	};
+	return { reader, read };
+}
+
+/** What the answer and the landed text have in common when they are not the same bytes; null when too little. */
+function likeness(input: MergeInput, { reader, read }: Reading, answer: string, landed: string): string | null {
 	const [mine, theirs] = [read(answer), read(landed)];
 	if (!mine || !theirs) return null;
 	if (keyOf(mine) === keyOf(theirs)) return "formatting";
@@ -56,8 +68,18 @@ function likeness(input: MergeInput, answer: string, landed: string): string | n
 	return lines(answer) === lines(landed) ? "order of additions" : "formatting, order of additions";
 }
 
+function onlyHeadings(input: MergeInput, { reader, read }: Reading, answer: string, landed: string): boolean {
+	if (reader.read !== readMarkdown || input.ours === null || input.theirs === null) return false;
+	const outline = (text: string | null) => (read(text) as Markdown | null)?.outline ?? [];
+	return ownHeadings({ base: outline(input.base), ours: outline(input.ours), theirs: outline(input.theirs), answer: outline(answer), landed: outline(landed) });
+}
+
 export function compareFile(input: MergeInput, answer: string | null, landed: string | null): Compared {
 	if (answer === landed) return { outcome: "exact" };
-	const reason = answer === null || landed === null ? null : likeness(input, answer, landed);
-	return reason === null ? { outcome: "wrong", reason: difference(answer, landed) } : { outcome: "equivalent", reason };
+	const wrong: Compared = { outcome: "wrong", reason: difference(answer, landed) };
+	const reading = readingOf(input);
+	if (reading === null || answer === null || landed === null) return wrong;
+	const reason = likeness(input, reading, answer, landed);
+	if (reason !== null) return { outcome: "equivalent", reason };
+	return onlyHeadings(input, reading, answer, landed) ? { ...wrong, mark: "own headings" } : wrong;
 }

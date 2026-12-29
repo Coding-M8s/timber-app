@@ -2,6 +2,7 @@
 // "theirs", and main after B is the answer. A case is a pair that Git cannot merge.
 import { type Entry, type Group, groupsOf, LOG_ARGS, type Pair, pairsOf, parseLog } from "./groups";
 import { git, gitParts, type Objects, readObjects } from "./git";
+import { unreadable } from "./readable";
 import { commitWriter, type CommitWriter, type Merge, mergeAll, type NewCommit, type Written, writeCommits } from "./scratch";
 import type { CaseWriter } from "./store";
 import { count, type Tally } from "./tally";
@@ -224,13 +225,15 @@ interface Differing {
 	merged: (string | null)[];
 }
 
-async function addCase(objects: Objects, cases: CaseWriter, one: Built, conflicted: Set<string>): Promise<void> {
+async function addCase(objects: Objects, cases: CaseWriter, one: Built, conflicted: Set<string>, left: Tally): Promise<void> {
 	const id = idOf(one.pair);
 	const text = async ({ oid }: Side) => (oid === null ? null : textAt(objects, oid));
 	const files = [];
 	for (const file of one.files.filter(each => conflicted.has(each.path))) {
 		files.push({ path: file.path, base: await text(file.base), ours: await text(file.ours), theirs: await text(file.theirs), landed: await text(file.landed) });
 	}
+	const reason = unreadable(files);
+	if (reason !== null) return count(left, reason);
 	cases.add(
 		{ id, kind: "main", files: files.map(({ path, base, ours, theirs }) => ({ path, base, ours, theirs })) },
 		{ id, commit: one.pair.b.last, files: files.map(({ path, landed }) => ({ path, text: landed })), ci: "unknown" },
@@ -248,7 +251,7 @@ async function sortMerges(objects: Objects, built: Built[], merges: Merge[], cas
 		const differs = one.files.some((file, n) => !conflicted.has(file.path) && merged[n] !== file.landed.oid);
 		if (!merge.clean) {
 			if (differs) count(left, "Git merges another file of it differently than it landed");
-			else await addCase(objects, cases, one, conflicted);
+			else await addCase(objects, cases, one, conflicted, left);
 		} else if (differs) {
 			count(left, "merges without a conflict, though not to what landed");
 			differing.push({ one, merged });

@@ -91,6 +91,13 @@ describe("the main set", () => {
 		["removed", lines("1", "2"), lines("1", "two"), null],
 		["changed", three, lines("1", "two", "3"), lines("1", "TWO", "3")],
 		["inside", three, lines("1", "x", "y", "3"), lines("1", "x", "new", "y", "3")],
+		["within", three, lines("1", "x", "y", "2", "3"), lines("1", "x", "new", "y", "2", "3")],
+		["below", three, lines("1", "x", "y", "2", "3"), lines("1", "x", "y", "new", "2", "3")],
+		["above", three, lines("1", "x", "y", "2", "3"), lines("1", "new", "x", "y", "2", "3")],
+		["broken.ts", lines("f();"), lines("if (a) {", "f();", "}"), lines("if (a) {", "f();", "}", "else { g(); }")],
+		["whole.ts", lines("f();"), lines("if (a) {", "f();", "}"), lines("if (a) {", "f();", "}", "g();")],
+		["always-broken.ts", lines("f(;"), lines("if (a) {", "f(;", "}"), lines("if (a) {", "f(;", "}", "else { g(); }")],
+		["broken.txt", lines("f();"), lines("if (a) {", "f();", "}"), lines("if (a) {", "f();", "}", "else { g(); }")],
 		["only", three, lines("1", "3"), lines("1", "new", "3")],
 		["apart", lines("1", "2", "3", "4", "5"), lines("one", "2", "3", "4", "5"), lines("one", "2", "3", "4", "five")],
 		["binary", "a\0", "b\0", "c\0"],
@@ -120,10 +127,12 @@ describe("the main set", () => {
 	const inputOf = (name: string) => inputsOf(cases).find(input => input.files.some(file => file.path === name));
 
 	test("keeps the pairs Git cannot merge, with B without A as theirs", () => {
-		expect(inputsOf(cases).map(input => input.files[0]!.path).sort()).toEqual(["adjacent", "noeol", "removed", "replaced"]);
+		expect(inputsOf(cases).map(input => input.files[0]!.path).sort()).toEqual(["above", "adjacent", "always-broken.ts", "below", "broken.txt", "noeol", "removed", "replaced", "whole.ts"]);
 		expect(inputOf("adjacent")!.files[0]).toEqual({ path: "adjacent", base: lines("a", "b"), ours: lines("a", "A", "b"), theirs: lines("a", "B", "b") });
 		expect(inputOf("replaced")!.files[0]!.theirs).toBe(lines("1", "2", "new", "3"));
 		expect(inputOf("noeol")!.files[0]!.theirs).toBe("a\nB");
+		// Right at the edge of what A added is a place the base has too.
+		expect(["below", "above"].map(name => inputOf(name)!.files[0]!.theirs)).toEqual([lines("1", "new", "2", "3"), lines("1", "new", "2", "3")]);
 		expect(inputOf("removed")!.files[0]!.theirs).toBeNull();
 	});
 
@@ -141,6 +150,8 @@ describe("the main set", () => {
 			"the earlier change names no issue": scenarios.length,
 			"B changed a line A added": 1,
 			"B wrote inside A's replacement": 1,
+			"B wrote inside A's addition": 1,
+			"theirs does not parse, though the other versions do": 1,
 			"B wrote where A only removed": 1,
 			"merges without a conflict": 1,
 			"a file is not text": 1,
@@ -155,7 +166,7 @@ describe("the main set", () => {
 	});
 
 	test("lays the cases down with nothing of the answers among the inputs", () => {
-		const folder = join(root, "main-cache", "cases", `${cases.main}-v2`);
+		const folder = join(root, "main-cache", "cases", `${cases.main}-v3`);
 		const seen = filesUnder(join(folder, "inputs")).map(path => readFileSync(path, "utf8"));
 		for (const answer of cases.inputs.map(({ id }) => cases.answer(id))) {
 			for (const file of answer.files) if (file.text !== null) expect(seen).not.toContain(file.text);
@@ -176,7 +187,7 @@ describe("the main set", () => {
 		const without = await load(repository, "no-gh-cache", undefined, log);
 		expect(without.inputs.length).toBe(cases.inputs.length);
 		expect(log.join("\n")).toContain("FAILED to read force pushes");
-		expect(existsSync(join(root, "no-gh-cache", "cases", `${cases.main}-v2`))).toBe(false);
+		expect(existsSync(join(root, "no-gh-cache", "cases", `${cases.main}-v3`))).toBe(false);
 		// The run can still read them, from a folder that is no cache.
 		expect(inputsOf(without)).toEqual(inputsOf(cases));
 		expect(everything(without).answers).toEqual(everything(cases).answers);
