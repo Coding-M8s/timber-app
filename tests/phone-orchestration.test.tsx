@@ -50,7 +50,7 @@ const withMerged = (sources: Awaited<ReturnType<typeof demo>>["sources"], branch
 function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"] & Pick<PhoneWorkerSources, "questions">, read = true, notice: string | null = null) {
 	const board = createPhoneOrchestration(TIMBER);
 	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice, plan: null, offer: null };
-	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onOpenArena={() => undefined} onDispatch={() => undefined} onPlan={() => undefined} onReview={() => undefined} />);
+	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onOpenArena={() => undefined} onDispatch={() => undefined} onPlan={() => undefined} onReview={() => undefined} planFolds={{ plans: {}, keep: () => undefined }} />);
 }
 
 /** Each group's name and count, in the order they are drawn. */

@@ -5,10 +5,12 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import { orchestratorIn } from "../src/mainview/components/Orchestrator";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
-import { PLAN_TEXT, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
+import { PLAN_TEXT, approvedHeading, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
 import { addAnswer, addRows, modelTools, problemOf, raceChange, raceHereOf, sentRow } from "../src/mainview/crew-plan-rows";
 import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker, withWorkerHandedOut } from "../src/shared/crew-plan";
+import { readCollapsedPlans, withPlanCollapsed } from "../src/shared/collapsed-plans";
 import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
+import { choosePlanCollapsed, defaultLayout, forgetRepository, readLayout, sameLayout } from "../src/shared/layout";
 import { manualClock } from "./support/clock";
 
 /** The orchestrator's plan (issue 1238): how it is read, and what its card says. The runner is tests/crew-plan-runner.test.ts's. */
@@ -28,7 +30,7 @@ function card(change: Partial<CrewPlanViewProps> & { view: CrewPlanView }): stri
 			dispatches={undefined} draft={{ rows: change.view.proposed?.rows ?? [], comment: "" }} busy={false} failure={null}
 			agents={[{ name: "Codex", command: "codex" }]} locations={null} signIns={null} kinds={{}} lists={{}}
 			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onRemoveAdded={nothing} onAsk={nothing} onPause={nothing}
-			onAnswerAdd={nothing} addDrafts={{ read: () => undefined, keep: nothing }}
+			onAnswerAdd={nothing} addDrafts={{ read: () => undefined, keep: nothing }} collapsed={false} onCollapse={nothing}
 			{...change}
 		/>,
 	);
@@ -171,6 +173,57 @@ describe("what the plan card shows", () => {
 	});
 });
 
+describe("a collapsed approved plan (issue 1513)", () => {
+	const approved = { id: "a", goal: "Tidy up.", rows: [row(), typo] };
+	const waiting = view({
+		paused: true, proposed: proposed([fresh]), approved,
+		asks: [{ id: "q", session: "s", worker: "GH-99", brief: "More work.", agent: "Codex", reason: "GH-99 is not in the approved plan." }],
+		adds: [{ id: "b".repeat(32), session: "s", from: "Claude Code", path: "/work/timber-side", worker: "GH-13", brief: "Do it.", agent: "Codex", heard: true }],
+	});
+
+	test("is one line with the number of tasks, its goal and tasks gone, and everything that waits still there", () => {
+		const open = card({ view: view({ approved }) });
+		expect(open).toContain('aria-expanded="true" aria-controls="crew-plan-approved-a"');
+		expect(open).toContain('id="crew-plan-approved-a"');
+		expect(open).toContain("Tidy up.");
+
+		const shut = card({ view: waiting, collapsed: true });
+		expect(shut).toContain('aria-expanded="false">');
+		expect(shut).not.toContain("aria-controls");
+		expect(shut).toContain("Approved plan: 2 tasks</button>");
+		// The goal and the tasks are the approved plan's alone: the proposed one above has the same goal and stays.
+		expect(shut).not.toContain("Not handed out yet");
+		expect(shut).not.toContain("-- fix-typo");
+		for (const words of [PLAN_TEXT.clear, PLAN_TEXT.resume, PLAN_TEXT.paused, PLAN_TEXT.proposed, PLAN_TEXT.approve, PLAN_TEXT.sendBack, PLAN_TEXT.start, PLAN_TEXT.addToPlan]) expect(shut).toContain(words);
+	});
+
+	test("says one task or several", () => {
+		expect(approvedHeading(1, false)).toBe("Approved plan: 1 task");
+		expect(approvedHeading(8, false)).toBe("Approved plan: 8 tasks");
+		expect(approvedHeading(8, true)).toBe(PLAN_TEXT.approved);
+	});
+
+	test("is kept by repository and plan, so a newly approved one starts open, and an open one is not kept", () => {
+		const shut = withPlanCollapsed({ "/work/other": "z" }, REPOSITORY, "a", true);
+		expect(shut).toEqual({ "/work/other": "z", [REPOSITORY]: "a" });
+		expect(withPlanCollapsed(shut, REPOSITORY, "a", true)).toBe(shut);
+		expect(withPlanCollapsed(shut, REPOSITORY, "next", false)).toBe(shut);
+		expect(withPlanCollapsed(shut, REPOSITORY, "a", false)).toEqual({ "/work/other": "z" });
+		expect(readCollapsedPlans({ "/a": "p", "/b": 7, "/c": "", "": "p" })).toEqual({ "/a": "p" });
+		for (const bad of [null, "x", ["/a"]]) expect(readCollapsedPlans(bad)).toEqual({});
+	});
+
+	test("is saved with the window's layout, and forgotten with its repository", () => {
+		const layout = choosePlanCollapsed(defaultLayout(), REPOSITORY, "a", true);
+		const read = readLayout(JSON.parse(JSON.stringify(layout)));
+		expect(read.collapsedPlans).toEqual({ [REPOSITORY]: "a" });
+		expect(sameLayout(layout, read)).toBe(true);
+		expect(sameLayout(layout, defaultLayout())).toBe(false);
+		expect(choosePlanCollapsed(layout, REPOSITORY, "a", true)).toBe(layout);
+		expect(forgetRepository(layout, REPOSITORY).collapsedPlans).toEqual({});
+	});
+});
+
 describe("the card over the app's store", () => {
 	const settle = async () => {
 		for (let round = 0; round < 12; round++) await Bun.sleep(0);
@@ -197,6 +250,37 @@ describe("the card over the app's store", () => {
 		expect(await engine.crewReply(request)).toMatchObject({ decision: "rejected", text: "Later." });
 		await settle();
 		expect(shown()).toBe("");
+	});
+
+	test("a collapsed plan is saved, and the one approved next starts open (issue 1513)", async () => {
+		const engine = createMockEngine(sampleRepositories);
+		const store = createAppStore(engine, manualClock().schedule);
+		store.start();
+		await settle();
+		await store.savePreferences({ showOrchestration: true });
+		await store.locateAgents();
+		await settle();
+		await store.runOrchestrator(REPOSITORY, orchestratorIn(store.getState(), REPOSITORY).target!, null);
+		await settle();
+		const session = store.getState().terminals.find(one => one.orchestrator)!.id;
+		const approve = async (branch: string) => {
+			const request = (await engine.crewCommand(session, { command: "propose", text: JSON.stringify({ tasks: [{ title: "Do it", brief: "Do it.", branch }] }) }))!;
+			expect(await engine.crewReply(request)).toBeNull();
+			await settle();
+			const { proposed } = store.getState().crewPlans[REPOSITORY]!;
+			await store.decideCrewPlan({ repository: REPOSITORY, planId: proposed!.id, revision: proposed!.revision, decision: "approve", rows: proposed!.rows });
+			await settle();
+			return store.getState().crewPlans[REPOSITORY]!.approved!.id;
+		};
+		const shown = () => renderToStaticMarkup(<StoreProvider store={store}><CrewPlanCard repository={REPOSITORY} /></StoreProvider>);
+		const first = await approve("tidy-one");
+		store.setPlanCollapsed(REPOSITORY, first, true);
+		await settle();
+		expect(shown()).toContain("Approved plan: 1 task");
+		expect((await engine.loadLayout()).collapsedPlans).toEqual({ [REPOSITORY]: first });
+		expect(await approve("tidy-two")).not.toBe(first);
+		expect(shown()).toContain('aria-expanded="true"');
+		expect(shown()).toContain("-- tidy-two");
 	});
 });
 

@@ -11,7 +11,7 @@ import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
-import { FoldIcon } from "./CommitGraph";
+import { FoldIcon } from "./FoldIcon";
 
 /** The sections about the repository, between Graph and Review. */
 export type FactsSectionId = Exclude<ChangesSection, "graph" | "review">;

@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { PLAN_TEXT, briefLine, describeRowState, describeRowWho, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
+import { PlanFold } from "../../mainview/components/PlanFold";
 import { useStillPress } from "../../mainview/components/card-addons/still";
+import { type CollapsedPlans, planCollapsed } from "../../shared/collapsed-plans";
 import { addedNote } from "../../shared/crew-added";
 import { type CrewAsk, type CrewPlanView, type CrewRow, REPORT_BRIEF, type RowIssue } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
@@ -81,6 +83,9 @@ export interface PlanCardViewProps {
 	onPause: (paused: boolean) => void;
 	onAsk: (ask: CrewAsk, approve: boolean) => void;
 	onReview: () => void;
+	/** The approved plan shows as its one-line heading (issue 1513). */
+	collapsed: boolean;
+	onCollapse: (collapsed: boolean) => void;
 }
 
 /** The tasks outside the approved plan that wait for the person. */
@@ -117,19 +122,26 @@ function ProposedPart({ view }: { view: CrewPlanView }) {
 	);
 }
 
-function ApprovedPart({ view: { repository, approved }, dispatches }: { view: CrewPlanView; dispatches: DispatchState | undefined }) {
+type ApprovedProps = Pick<PlanCardViewProps, "view" | "dispatches" | "collapsed" | "onCollapse">;
+
+function ApprovedPart({ view: { repository, approved }, dispatches, collapsed, onCollapse }: ApprovedProps) {
 	if (approved === null) return null;
+	const body = `plan-approved-${approved.id}`;
 	return (
 		<div role="group" aria-label={PLAN_TEXT.approved}>
-			<h3 className="plan-heading">{PLAN_TEXT.approved}</h3>
-			{approved.goal !== "" && <p className="plan-brief">{approved.goal}</p>}
-			<ol className="plan-rows">{approved.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} state={describeRowState(row, dispatches)} />)}</ol>
+			<h3 className="plan-heading"><PlanFold tasks={approved.rows.length} open={!collapsed} body={body} className="plan-fold" onCollapse={onCollapse} /></h3>
+			{!collapsed && (
+				<div id={body}>
+					{approved.goal !== "" && <p className="plan-brief">{approved.goal}</p>}
+					<ol className="plan-rows">{approved.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} state={describeRowState(row, dispatches)} />)}</ol>
+				</div>
+			)}
 		</div>
 	);
 }
 
 /** The orchestrator's plan on the board (issue 1243), in the desktop card's words. Holds no state. */
-export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview }: PlanCardViewProps) {
+export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview, collapsed, onCollapse }: PlanCardViewProps) {
 	const { repository, proposed, asks, paused } = view;
 	const adds = view.adds?.length ?? 0;
 	const waits = proposed !== null || asks.length > 0 || adds > 0;
@@ -147,7 +159,7 @@ export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview }
 						{adds > 0 && <p className="plan-note">{PLAN_CARD_TEXT.adds(adds)}</p>}
 						<AsksPart repository={repository} asks={asks} off={off} onAsk={onAsk} />
 						<ProposedPart view={view} />
-						<ApprovedPart view={view} dispatches={dispatches} />
+						<ApprovedPart view={view} dispatches={dispatches} collapsed={collapsed} onCollapse={onCollapse} />
 					</div>
 				</li>
 			</ul>
@@ -161,10 +173,17 @@ export interface PlanCardProps {
 	view: CrewPlanView;
 	dispatches: DispatchState | undefined;
 	onReview: () => void;
+	planFolds: PlanFolds;
+}
+
+/** The approved plans collapsed on this phone (issue 1513), and the press that collapses or opens one. */
+export interface PlanFolds {
+	plans: CollapsedPlans;
+	keep: (repository: string, planId: string, collapsed: boolean) => void;
 }
 
 /** The plan's card with its presses: each sent once, what went wrong said over the cards, and the plan read again. */
-export function PlanCard({ engine, board, view, dispatches, onReview }: PlanCardProps) {
+export function PlanCard({ engine, board, view, dispatches, onReview, planFolds }: PlanCardProps) {
 	const [busy, setBusy] = useState(false);
 	const press = async (run: (engine: PhoneEngine) => Promise<Sent>) => {
 		if (engine === null || busy) return;
@@ -181,6 +200,8 @@ export function PlanCard({ engine, board, view, dispatches, onReview }: PlanCard
 			view={view} dispatches={dispatches} off={engine === null || busy} onReview={onReview}
 			onPause={paused => void press(live => sendPlanPause(live, { repository, paused }))}
 			onAsk={(ask, approve) => void press(live => sendPlanTask(live, { repository, id: ask.id, approve }))}
+			collapsed={planCollapsed(planFolds.plans, repository, view.approved?.id ?? "")}
+			onCollapse={collapsed => planFolds.keep(repository, view.approved!.id, collapsed)}
 		/>
 	);
 }

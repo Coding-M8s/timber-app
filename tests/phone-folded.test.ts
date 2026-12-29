@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { changedFolds, openAround, openFolded, readFolded, serializeFolded, toggleFolded } from "../src/phone/folded";
+import { changedFolds, openAround, openFolded, readFolded, toggleFolded } from "../src/phone/folded";
 import { groupFoldKey } from "../src/phone/moves";
 
 describe("the repositories the phone's Workspace list has folded", () => {
@@ -10,7 +10,7 @@ describe("the repositories the phone's Workspace list has folded", () => {
 
 	test("a saved list reads back in its order, and a repeated path counts once", () => {
 		expect(readFolded("[]")).toEqual([]);
-		expect(readFolded(serializeFolded(["/work/b", "/work/a"]))).toEqual(["/work/b", "/work/a"]);
+		expect(readFolded(JSON.stringify(["/work/b", "/work/a"]))).toEqual(["/work/b", "/work/a"]);
 		expect(readFolded("[\"/work/a\", \"/work/b\", \"/work/a\"]")).toEqual(["/work/a", "/work/b"]);
 	});
 
@@ -54,7 +54,7 @@ describe("folded groups (issue 913)", () => {
 		const folded = toggleFolded(["/work/a"], groupFoldKey("w"));
 		expect(folded).toEqual(["/work/a", "group:w"]);
 		expect(toggleFolded(folded, groupFoldKey("w"))).toEqual(["/work/a"]);
-		expect(readFolded(serializeFolded(folded))).toEqual(folded);
+		expect(readFolded(JSON.stringify(folded))).toEqual(folded);
 	});
 
 	test("a folded group and a repository whose path looks like its key are told apart by the key's prefix alone", () => {

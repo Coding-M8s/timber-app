@@ -5115,6 +5115,13 @@ phone. See docs/design.md, Phone orchestration, for how they look.
   with briefs near the 4000 character limit are too large.
 - A phone is told of no sign-in, so a task barred by one is refused by the
   desktop, with why.
+- **The approved plan collapses** (issue 1513) as on the desktop (docs/design.md,
+  The orchestrator's plan): its heading is a button at least 44px high, in the
+  same words and from the same component. This phone keeps its own choice, as
+  plan ids by repository path in localStorage under
+  `timber-phone-collapsed-plans` (`src/shared/collapsed-plans.ts`, through
+  `PhonePlatform.collapsedPlans`), so it holds over a reload and does not move
+  the desktop's. Disconnect forgets it, and the demo's is never saved.
 - "Clear plan" is not offered to a phone. A task that did not start says so
   only at the desktop, since a phone is sent no dispatch failures.
 

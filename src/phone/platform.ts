@@ -75,6 +75,12 @@ export interface PhonePlatform {
 		set(value: string): void;
 		clear(): void;
 	};
+	/** The approved plans collapsed to one line (issue 1513), as `src/shared/collapsed-plans.ts` reads them, or null when none is kept. */
+	collapsedPlans: {
+		get(): string | null;
+		set(value: string): void;
+		clear(): void;
+	};
 	/** The files opened lately in each worktree, as `src/shared/recent-files.ts` writes them, or null when none is kept (issue 915). */
 	recentFiles: {
 		get(): string | null;
@@ -208,6 +214,7 @@ const APPEARANCE_KEY = "timber-phone-appearance";
 const WORKTREE_COLORS_KEY = "timber-phone-worktree-colors";
 const ORCHESTRATION_KEY = "timber-phone-orchestration";
 const FOLDED_KEY = "timber-phone-folded";
+const COLLAPSED_PLANS_KEY = "timber-phone-collapsed-plans";
 const RECENT_FILES_KEY = "timber-phone-recent-files";
 const CONNECTION_LOG_KEY = "timber-phone-connection-log";
 /** Each draft is under this and its own name. */
@@ -264,6 +271,7 @@ export function browserPlatform(): PhonePlatform {
 		keepTyping: kept(storage, KEEP_TYPING_KEY),
 		keptTyping: browserDrafts(storage, KEPT_TYPING_PREFIX),
 		folded: keptAndCleared(storage, FOLDED_KEY),
+		collapsedPlans: keptAndCleared(storage, COLLAPSED_PLANS_KEY),
 		recentFiles: keptAndCleared(storage, RECENT_FILES_KEY),
 		reportButton: kept(storage, REPORT_BUTTON_KEY),
 		reports: browserReports(storage),

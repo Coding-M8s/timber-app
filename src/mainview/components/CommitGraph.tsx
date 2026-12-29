@@ -17,6 +17,7 @@ import { CommitCard } from "./CommitCard";
 import { type HoverCardParts, useHoverCard } from "./HoverCard";
 import { LineCounts } from "./LineCounts";
 import { FileIcon } from "./FileIcon";
+import { FoldIcon } from "./FoldIcon";
 import { KindLetter } from "./KindLetter";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 
@@ -24,14 +25,6 @@ import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 const LANE = 12;
 const ROW = 24;
 const SCOPES = ["branch", "all"] as const;
-
-export function FoldIcon({ open }: { open: boolean }) {
-	return (
-		<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-			<path d={open ? "M3 6l5 5 5-5" : "M6 3l5 5-5 5"} />
-		</svg>
-	);
-}
 
 /** The lines and the dot of one row, in a box as wide as the widest row read, cut at `MAX_DRAWN_LANES`. */
 function Lanes({ row, lanes, colorOf, merge }: { row: GraphRow; lanes: number; colorOf: (color: GraphRow["color"]) => string; merge: boolean }) {
