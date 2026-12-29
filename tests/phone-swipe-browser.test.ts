@@ -112,6 +112,37 @@ describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () 
 		expect(await topLine()).toBe(at);
 	});
 
+	/**
+	 * Has xterm yield between its writes while `window.slow` is on, as a slow machine's long redraw does: the clock it
+	 * measures its turns with runs fast, and each turn after the first comes a while later (`window.turns` holds those).
+	 */
+	const SLOW_WRITES = `(() => {
+		const [later, drop, date, clock] = [window.setTimeout, window.clearTimeout, Date.now, performance.now.bind(performance)];
+		let ahead = 0;
+		window.turns = new Set();
+		Date.now = () => date() + (window.slow ? ahead += 20 : ahead);
+		performance.now = () => clock() + (window.slow ? ahead += 20 : ahead);
+		window.setTimeout = (run, ms, ...rest) => {
+			if (!window.slow || ms) return later(run, ms, ...rest);
+			const turn = later(() => { window.turns.delete(turn); run(...rest); }, 100);
+			window.turns.add(turn);
+			return turn;
+		};
+		window.clearTimeout = turn => { window.turns.delete(turn); drop(turn); };
+	})()`;
+
+	test("a pinch keeps the place also where its redraw takes long enough for the screen's new size to be heard half way (issue 1527)", async () => {
+		await openLines(300, SLOW_WRITES);
+		// Far enough back that the program's own screen is under the phone's, also after the pinch made that hold more.
+		for (let count = 0; count < 8; count += 1) await drag(250);
+		const at = await topLine();
+		await phone!.evaluate(`window.slow = true`);
+		await pinchRedraws(200, 90);
+		await phone!.until(`window.turns.size === 0 && document.querySelector(".xterm-rows").textContent.includes("line-")`, "the redraws were over");
+		await frames();
+		expect(Math.abs(await topLine() - at)).toBeLessThanOrEqual(1);
+	});
+
 	test("up in the history a pinch, a selection, and a program that takes the whole screen keep the place, with the newest line one tap away", async () => {
 		await openLines();
 		for (let count = 0; count < 3; count += 1) await drag(250);

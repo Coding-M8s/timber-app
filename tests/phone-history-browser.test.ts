@@ -242,6 +242,8 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page's c
 		const failNext = { value: true };
 		const before = [fingerprint(primary), fingerprint(worktree)];
 		await openChanges(worktree, { handlers: counting(counted, failNext)(realHandlers()) });
+		// Keeps every watch of the list's end, to say again what Chrome may say late: that the end came into view.
+		await phone!.evaluate(`(() => { const Real = window.IntersectionObserver; window.endNotices = []; window.IntersectionObserver = class extends Real { constructor(heard, options) { super(heard, options); window.endNotices.push(() => heard([{ isIntersecting: true }], this)); } }; })()`);
 		await openHistory();
 		await phone!.until(`document.querySelectorAll("[data-screen=commits] button[data-commit]").length === ${HISTORY_PAGE}`, "the first page showed");
 		await scrollToEnd();
@@ -251,6 +253,8 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page's c
 		expect((await shownHashes())).toEqual(hashes.slice(0, HISTORY_PAGE));
 		// No sentinel, and nothing asks again by itself.
 		expect(await phone!.evaluate(`Boolean(document.querySelector("[data-sentinel]"))`)).toBe(false);
+		// Nor does a notice that was on its way as the end of the list went (issue 1527).
+		expect(await phone!.evaluate(`(async () => { window.endNotices.forEach(notice => notice()); await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); return [window.endNotices.length > 0, Boolean(document.querySelector("[data-page-problem]"))]; })()`)).toEqual([true, true]);
 		await scrollToEnd();
 		await Bun.sleep(500);
 		expect(counted.failures).toBe(1);

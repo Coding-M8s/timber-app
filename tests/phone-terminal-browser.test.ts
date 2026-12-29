@@ -108,11 +108,26 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await terminals.close(id);
 		});
 
+		test("the keyboard leaves nothing to scroll to under a screen it made shorter (issue 1527)", async () => {
+			const id = await openShort(Array.from({ length: 45 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
+			await showing("line-45.");
+			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length > 24`, "the rows filled the pane");
+			await showKeyboard();
+			await phone!.keyboard(300);
+			// xterm leaves its own text field on the row the cursor was at, which is below the screen now.
+			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 24`, "the screen got shorter");
+			await phone!.until(`(() => { const pane = document.querySelector(".terminal-pane"); return pane.scrollHeight <= Math.ceil(document.querySelector(".terminal-host").getBoundingClientRect().height); })()`, "the pane ended where the screen does");
+			await terminals.close(id);
+		});
+
 		test("swiping back shows the history, and the keyboard closing there follows new output again", async () => {
 			const id = await openShort(Array.from({ length: 45 }, (_, at) => `line-${at + 1}.`).join("\r\n"));
 			await showing("line-45.");
 			await showKeyboard();
 			await phone!.keyboard(300);
+			// The screen as it was stands over the keys too, until the keyboard has taken its room. A swipe over that
+			// taller screen goes on to the history's first line.
+			await phone!.until(`document.querySelectorAll(".xterm-rows > div").length === 24`, "the keyboard made the screen shorter");
 			await atBottom("the last line stood over the keys with the keyboard up");
 			const box = await phone!.evaluate<{ x: number; y: number }>(`(() => { const pane = document.querySelector(".terminal-pane").getBoundingClientRect(); return { x: pane.left + pane.width / 2, y: pane.top + 40 }; })()`);
 			await phone!.finger.down(box);

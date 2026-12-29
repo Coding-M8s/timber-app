@@ -326,9 +326,14 @@ export async function openSettings(): Promise<void> {
 }
 
 /** Open Settings and press Disconnect. */
-export async function disconnectFromSettings(): Promise<void> {
+export async function disconnectFromSettings({ demo = false } = {}): Promise<void> {
 	await openSettings();
+	await phone!.evaluate(`window.beforeDisconnect = true`);
 	await phone!.tap("[data-action=disconnect]");
+	// A paired iPhone tab loads the page again (issue 860), and the old page may show Welcome first: what is read there
+	// can land on the new page before it drew anything. Leaving the demo loads nothing again.
+	const loaded = demo ? "" : "window.beforeDisconnect === undefined && ";
+	await phone!.until(`${loaded}document.querySelector("[data-screen=welcome]")`, demo ? "Welcome showed" : "the page loaded again, on Welcome");
 }
 
 export const connectionShown = () => phone!.evaluate<string>(`document.querySelector("[data-connection]").textContent`);

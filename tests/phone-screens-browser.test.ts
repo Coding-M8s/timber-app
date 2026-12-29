@@ -206,7 +206,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelectorAll("button[data-worktree]").length === ${sampleRepositories.reduce((sum, repository) => sum + repository.worktrees.length, 0) + 3} && !document.querySelector(".pull").textContent`, "the list was read again");
 
 		// Disconnect leaves the demo for Welcome, with nothing saved and no socket.
-		await disconnectFromSettings();
+		await disconnectFromSettings({ demo: true });
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBeNull();
 		expect(await phone!.evaluate(`document.querySelector("#pairing-reason")`)).toBeNull();
@@ -326,7 +326,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.tap(".button-second");
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
 		await phone!.evaluate(`localStorage.setItem("timber-phone-desktop", "saved-desktop-for-the-test")`);
-		await disconnectFromSettings();
+		await disconnectFromSettings({ demo: true });
 		await onScreen("welcome");
 		expect(await savedDesktop()).toBe("saved-desktop-for-the-test");
 	});
@@ -557,6 +557,8 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelector("${section("api-server")} .group-status")`, "folded again");
 		const name = () => phone!.evaluate<{ shown: number; whole: boolean }>(`(() => { const name = document.querySelector("${section("api-server")} .repository-name"); return { shown: name.clientWidth, whole: name.scrollWidth <= name.clientWidth }; })()`);
 		const failedWord = () => phone!.evaluate<string>(`getComputedStyle(document.querySelector("${section("api-server")} .fetch-failed")).display`);
+		// Both words come with answers of their own, asked again after the reconnect.
+		await phone!.until(`document.querySelector("${section("api-server")} .fetch-failed") && document.querySelector("${section("api-server")} .pulls-failed")`, "the fetch and the pull requests had failed");
 		for (const width of [320, 360]) {
 			await phone!.resize(width);
 			await phone!.until(`window.innerWidth === ${width}`, `the page was ${width}px wide`);
@@ -648,6 +650,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the worktree showed");
 		await phone!.tap("button[data-worktree]");
 		await onScreen("worktree");
+		await phone!.until(`document.querySelectorAll("[data-session]").length === ${sessions.length}`, "every session showed");
 		const icons = await phone!.evaluate<Record<string, { className: string; viewBox: string; paths: string[]; size: number[]; color: string }>>(`Object.fromEntries([...document.querySelectorAll("[data-session]")].map(row => {
 			const svg = row.querySelector("svg");
 			return [row.dataset.session, {

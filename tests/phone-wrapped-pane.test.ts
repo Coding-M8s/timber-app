@@ -20,6 +20,7 @@ function made(options: { columns?: number; wrapAt?: number | null } = {}) {
 	const pane = createWrappedPane({
 		mirror: {
 			columns: () => options.columns ?? 50,
+			drawingAnew: () => false,
 			toSource: ({ row }) => {
 				const found = [...rows].find(([, line]) => line === row);
 				return found === undefined ? null : { row: found[0], col: 0 };

@@ -2029,8 +2029,12 @@ button.status {
 	margin-top: auto;
 	width: max-content;
 	padding: 8px;
-	/* A width set in place of this one ends at the widest line drawn (issue 1220): what is blank past it is cut. */
-	overflow-x: clip;
+	/*
+	 * A width set in place of this one ends at the widest line drawn (issue 1220): what is blank past it is cut. So is
+	 * what hangs under the screen: xterm leaves its own text field on the row the cursor was at when the keyboard makes
+	 * the screen shorter, and a swipe would scroll that blank room before the history (issue 1527).
+	 */
+	overflow: clip;
 }
 
 /* Room under the last row for a handle, while text is selected. The margin takes it back, so no text moves. */

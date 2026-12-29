@@ -44,6 +44,8 @@ export interface Mirror {
 	refresh(done?: () => void): void;
 	/** Runs `done` once all that was written shows. */
 	flush(done: () => void): void;
+	/** Whether the display is reset and not yet written again: what it holds then is no place to read from (issue 1527). */
+	drawingAnew(): boolean;
 	/** The desktop's cell, a row of the source's buffer, under a cell of the display's buffer. */
 	toSource(spot: Keep): Keep | null;
 	/** The cell of the display's buffer that shows a cell of the source's buffer. */
@@ -164,6 +166,7 @@ export function createMirror({ source, display, width, agent, rows: room }: Mirr
 	let gone = false;
 	let busy = false;
 	let dirty = false;
+	let anew = false;
 	let waiting: (() => void)[] = [];
 	let syncTimer: ReturnType<typeof setTimeout> | null = null;
 	let syncExpired = false;
@@ -354,6 +357,7 @@ export function createMirror({ source, display, width, agent, rows: room }: Mirr
 		if (Math.max(holds, screen.length) !== Math.max(held, screen.length) && reading !== null && !alternate) rebuild = true;
 		const wrapAt = width();
 		const all = begin(wrapAt);
+		anew = all;
 		const whole = alternate;
 		const from = whole ? 0 : mark === null ? 0 : mark.line + 1;
 		const laid = layOut(from, wrapAt);
@@ -361,6 +365,7 @@ export function createMirror({ source, display, width, agent, rows: room }: Mirr
 		if (!whole) markCommitted(laid.upTo, laid.offset);
 		const next = written(screen, source.cols);
 		const finish = () => {
+			anew = false;
 			if (!whole) {
 				// One at a time: there may be more lines than a call takes arguments.
 				for (const line of laid.past) {
@@ -459,6 +464,7 @@ export function createMirror({ source, display, width, agent, rows: room }: Mirr
 		flush(done) {
 			after("", done);
 		},
+		drawingAnew: () => anew,
 		toSource,
 		toDisplay,
 		word(spot) {
