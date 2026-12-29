@@ -89,6 +89,12 @@ The four files `landing-order`, `landing-run`, `landing-state`, and
 `land-script` were run three more times on a busy machine: 34 pass, 0 fail
 each time.
 
+The first push was refused by the pre-push hook: `bun run check:audit` found
+four functions of `scripts/land.ts` with no measured coverage, as its tests ran
+it only as a separate process. The tests now also call its `main` directly,
+with two cases more: `bun run test tests/land-script.test.ts`, 5 pass, 0 fail,
+14 s.
+
 ### A real landing
 
 `bun scripts/land.ts <repository> one two clash1 clash2 fine --check '<command>'`

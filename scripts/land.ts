@@ -73,19 +73,20 @@ async function loadMerge(module: string): Promise<MergeFile> {
 	return loaded.mergeFile as MergeFile;
 }
 
-async function runner(wanted: LandArguments, timber: string, print: (line: string) => void): Promise<{ landings: LandingRunner; repository: string }> {
+async function runner(wanted: LandArguments, timber: string, print: (line: string) => void, environment: Record<string, string | undefined>): Promise<{ landings: LandingRunner; repository: string }> {
 	const status = async () => ({ state: "ready" as const, source: "path" as const, path: timber, version: "" });
-	const reader = createRepositoryReader(status);
+	const reader = createRepositoryReader(status, environment);
 	const read = await reader.find(realpathSync(wanted.repository));
 	if (read.outcome !== "read") throw new Error(read.outcome === "failed" ? read.message : `${wanted.repository} is not a Git repository.`);
 	const repository = read.repository.path;
 	let shown: LandingStep | undefined;
 	const landings = createLandingRunner({
-		timber: createWorktreeCommands({ timber: status, isListed: async path => path === repository, findRepository: path => reader.reload(path) }),
+		timber: createWorktreeCommands({ timber: status, isListed: async path => path === repository, findRepository: path => reader.reload(path), environment }),
 		repository: path => reader.reload(path),
-		setUp: wanted.setup ? createLandingSetUp({ timber: status }) : async () => null,
+		setUp: wanted.setup ? createLandingSetUp({ timber: status, environment }) : async () => null,
 		...(wanted.merge === null ? {} : { merge: await loadMerge(wanted.merge) }),
 		store: createLandingStore(),
+		environment,
 		changed: landing => {
 			const step = landing?.steps.at(-1);
 			if (step === undefined || (step.at === shown?.at && step.text === shown.text)) return;
@@ -96,18 +97,18 @@ async function runner(wanted: LandArguments, timber: string, print: (line: strin
 	return { landings, repository };
 }
 
-export async function main(argv: readonly string[], print: (line: string) => void): Promise<number> {
+export async function main(argv: readonly string[], print: (line: string) => void, environment: Record<string, string | undefined> = process.env): Promise<number> {
 	const wanted = readArguments(argv);
 	if (wanted === null) {
 		print(USAGE);
 		return 2;
 	}
-	const found = await findTimber();
+	const found = await findTimber(environment);
 	if (found.state !== "ready") {
 		print("Timber is needed for a landing, and no usable one was found.");
 		return 1;
 	}
-	const { landings, repository } = await runner(wanted, found.path, print);
+	const { landings, repository } = await runner(wanted, found.path, print, environment);
 	const planned = await landings.plan({ repository, branches: wanted.branches });
 	if (planned.outcome !== "planned") {
 		print(planned.message);
