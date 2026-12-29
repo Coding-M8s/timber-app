@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-The app has no published release yet. Security fixes go into `main`. Once
-releases exist, fixes go into the latest release only.
+Security fixes go into `main` and the next release. Only the latest release is
+supported; installed apps offer to update to it.
 
 ## Report a vulnerability
 
@@ -48,4 +48,4 @@ These are expected behavior, not vulnerabilities:
 - Agents, terminals, editors, and hooks run as trusted programs with your
   permissions. A repository's Timber configuration is trusted shell code;
   read it before using Timber in that repository.
-- Local builds are unsigned.
+- Builds are unsigned during the beta. Each release has a `SHA256SUMS.txt`.

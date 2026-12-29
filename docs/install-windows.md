@@ -7,9 +7,8 @@ has been tried on; see [what has been verified](verification/README.md).
 There are two ways in:
 
 - **[From a release](#from-a-release)**: download the installer from GitHub.
-  Use this once a release is published.
 - **[From source](#from-source)**: build the same installer yourself with
-  `bun run build`. Use this until then, or to try an unreleased change.
+  `bun run build`, to try an unreleased change.
 
 Either way you get the same installer, `Timber-Setup.exe`, and the same
 installed app.
@@ -49,10 +48,6 @@ installed app.
    info", then "Run anyway". It installs for your user only and starts the
    app.
 
-As of 2026-11-24 no release has been published: the only one,
-v0.1.0-beta.1, is still a draft, which only people with write access to the repository can see. Until
-one is published, build from source.
-
 ## From source
 
 You need Git and [Bun](https://bun.sh) 1.4.4 or newer. Install Bun in
@@ -83,7 +78,7 @@ An installer copied to another machine through a browser or chat counts as
 downloaded there, so expect the SmartScreen step above.
 
 To run the app from the source folder without installing it, use
-`bun run start` instead; see the [commands](../README.md#commands). That copy
+`bun run start` instead; see the [commands](../CONTRIBUTING.md#commands). That copy
 uses the Timber on your PATH, not a bundled one, unless
 `bun run fetch:timber` ran first.
 

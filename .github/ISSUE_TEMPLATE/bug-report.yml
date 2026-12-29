@@ -41,6 +41,7 @@ body:
     attributes:
       label: How you run the app
       options:
+        - Installed from a release
         - bun run dev or bun run start
         - bun run dev:web (sample data)
         - Installed local build
@@ -51,7 +52,7 @@ body:
     id: timber-version
     attributes:
       label: Timber version
-      description: Output of `timber --version`.
+      description: From Settings, About, or `timber --version`.
     validations:
       required: true
 

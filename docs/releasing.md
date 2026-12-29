@@ -15,7 +15,8 @@ apps update to it once it is published (see
    [raising the bundled Timber](#raising-the-bundled-timber)).
 2. **Set the version.** Change `version` in `package.json`, the one place it
    is written (see [app identity](architecture.md#app-identity)), in a pull
-   request, and merge it.
+   request, and merge it. Settings, About shows it, so its kept screen changes
+   too (`bun run test:screens:update`).
 3. **Tag the merged commit and push the tag.**
 
    ```bash
@@ -27,12 +28,15 @@ apps update to it once it is published (see
 4. **Wait for the workflow.** Under Actions, "Release" runs one build job
    per platform, then the release job.
 5. **Check the draft.** Under Releases, the draft "Timber v0.2.0" holds
-   `linux-x64-Timber-Setup.tar.gz`, `win-x64-Timber-Setup.zip`, the update
-   files (`stable-linux-x64-Timber.tar.zst`, `stable-linux-x64-update.json`,
+   `install.sh`, `linux-x64-Timber-Setup.tar.gz`,
+   `win-x64-Timber-Setup.zip`, the update files
+   (`stable-linux-x64-Timber.tar.zst`, `stable-linux-x64-update.json`,
    `stable-linux-x64-checksum.json`, and the same three for `win`), and
-   `SHA256SUMS.txt`. Its notes are `.github/release-notes.md` followed by
-   the pull requests GitHub lists since the last release. Install each
-   build on a clean machine and start it before publishing.
+   `SHA256SUMS.txt`. Its notes are `.github/release-notes.md`, followed, from
+   the second release on, by the pull requests GitHub lists since the last
+   one. Install each build on a clean machine and start it before publishing.
+   `install.sh` sees only published releases, so for the draft unpack the
+   archive and run `./installer`.
 6. **Publish the draft, as the latest release and not as a pre-release.**
    Installed apps look only at the newest published release that is not a
    pre-release (`releases/latest/download`), so a pre-release, or a draft,
@@ -73,6 +77,9 @@ apps update to it once it is published (see
   uploads them beside the installer. Their names are fixed: the updater
   asks for them by name under `release.baseUrl`. A missing one fails the
   build, and `sha256sum` fails the release job, so no draft lacks them.
+- **Attaches `install.sh`** (`scripts/install.sh`), the Linux install
+  command in the README. It and the README's download links use the newest
+  published release, so they work only once there is one.
 - **Only the release job can write.** The workflow reads the repository;
   the release job alone gets `contents: write`, to create the draft. It
   writes `SHA256SUMS.txt` with `sha256sum` and calls
@@ -82,8 +89,8 @@ apps update to it once it is published (see
 - **A pull request that changes the workflow, `package.json`, `bun.lock`,
   `timber-pin.json`, `electrobun.config.ts`, or one of the scripts it runs
   (`scripts/check-release-tag.ts`, `scripts/fetch-timber.ts`,
-  `scripts/pin-timber.ts`, `scripts/bundled-timber-copy.ts`) runs the
-  builds** without the release job, so a version or a dependency that breaks
+  `scripts/pin-timber.ts`, `scripts/install.sh`,
+  `scripts/bundled-timber-copy.ts`) runs the builds** without the release job, so a version or a dependency that breaks
   a build shows before a tag does. A pull request runs the builds and checks
   the update files, without the typechecks and tests: CI already runs those
   on every pull request.
