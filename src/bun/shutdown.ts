@@ -44,6 +44,8 @@ export interface ShutdownDependencies {
 	/** The agents' status commands, in process groups of their own too. */
 	stopSignIns: () => void;
 	stopUsage: () => void;
+	/** A landing's check or setup runs in a process group of its own (./landing.ts). Not waited for. */
+	stopLandings: () => unknown;
 	stopAlerts: () => void;
 	/** Reading which agent is typed into a Terminal chip. */
 	stopTypedWatch: () => void;
@@ -103,6 +105,7 @@ export function createShutdown(dependencies: ShutdownDependencies): Shutdown {
 			dependencies.stopSpeech();
 			dependencies.stopSignIns();
 			dependencies.stopUsage();
+			void dependencies.stopLandings();
 			dependencies.stopAlerts();
 			dependencies.stopTypedWatch();
 			void dependencies.stopNotices();

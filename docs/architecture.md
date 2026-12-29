@@ -841,7 +841,7 @@ Timber's safety logic must exist once. The app follows two rules:
    [watching for changes](#watching-for-changes)). Git is invoked as an
    executable plus an argument array.
 
-Six things are not read-only and do not go through Timber, because Timber
+Seven things are not read-only and do not go through Timber, because Timber
 has no command for them:
 
 - **Fetching** (see [fetching](#fetching)). It writes only remote-tracking
@@ -866,6 +866,12 @@ has no command for them:
   staged file) and deleting listed untracked files (`git clean -f`, never
   `-d` or `-x`). They write only the files named, on disk and in the index,
   never a ref or a commit, and never a folder or an ignored file.
+- **A landing's commits** (see
+  [landing finished branches](#landing-finished-branches)): one commit per
+  landed branch, made with `git commit-tree`, and `git reset --keep` to it in
+  the landing's own worktree, which Timber made. No other branch, worktree,
+  index, or ref is written, and nothing is pushed until the person approves,
+  through `timber pr`.
 - **Commits** (see [committing](#committing)), from the Changes view:
   `git commit -F -`, which adds one commit of what is staged on the
   worktree's current branch. It never amends, stages, or pushes, and never
@@ -7292,6 +7298,52 @@ entry that is not usable; api-server has none; and billing acts out a Timber
 without the list. `timberMock.setBackups(path, list)` changes one (`null` for
 the sample), and `timberMock.endBackupCommands("refused")`, `("partial")`, or
 `("no-result")` chooses how a restore, delete, or removal ends.
+
+## Landing finished branches
+
+The landing engine (issue 1537) takes finished local branches and makes one
+tested stack of them, which one approval turns into one pull request.
+
+- **Parts.** The shapes and pure decisions are in `src/shared/landing.ts`,
+  the order in `src/shared/landing-order.ts`, and the runner in
+  `src/bun/landing.ts`, one for the app, built by `createLandingParts`
+  (`src/bun/engine-parts.ts`). The window asks it with `planLanding`,
+  `readLanding`, `startLanding`, `changeLanding`, and `approveLanding`, and
+  hears `onLandingChanged` with the whole state. A phone may ask none of
+  these. `scripts/land.ts` does a whole landing from a terminal. The mock
+  engine acts the flow out (`src/mainview/engine/mock-landing.ts`).
+- **The plan is read-only.** `git merge-tree --write-tree` predicts the
+  conflicts of each branch with main, and of each pair on top of main. The
+  objects this makes go to a temporary folder
+  (`GIT_OBJECT_DIRECTORY`, with the repository's as alternates), removed
+  afterwards, so no ref, index, file, or object of the repository changes. A
+  branch whose worktree has uncommitted changes, or an operation in
+  progress, is set aside and not touched.
+- **Order.** The fewest branches that conflict with an earlier one, then the
+  fewest shared conflicted files: exact for up to 14 branches that touch each
+  other, a heuristic beyond, and always the same answer for the same input. A
+  branch built on another chosen one stays after it.
+- **Combine.** Timber makes the landing branch and its worktree, with the
+  command shown first, and its setup scripts run. Each branch becomes one
+  commit, by the branch's author. A file Git cannot merge goes to an injected
+  merge function, which refuses every file until there is one: the branch is
+  set aside with the file and why, and the landing goes on.
+- **Check and search.** The check is a command line run in the landing
+  worktree. A failure runs once more, so only two failures in a row count.
+  Then main alone is checked, the first branch that breaks the stack is found
+  by halving, and it is told apart: it breaks alone, or together with named
+  earlier ones. It is set aside, the stack is rebuilt without it, and checked
+  again.
+- **State.** One landing per repository, saved in `landings.json` beside the
+  settings after every step. Stop, and quitting the app, kill the check and
+  keep what was done; `continue` goes on from there.
+- **Approve.** It takes the commit the check passed on and the command shown.
+  A landing without a check command can be made but not approved.
+  When main or any branch has moved since, nothing is opened and the person is
+  offered a new check. Otherwise `timber pr` publishes the landing branch and
+  opens one pull request.
+- **Not done.** Nothing merges the pull request, removes the landing worktree
+  (that is Timber's Done), or updates the landed branches.
 
 ## Arenas
 

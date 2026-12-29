@@ -139,7 +139,7 @@ import { type EngineCoreParts, createEngineCore, windowRequests } from "./engine
 import { applyForPhone } from "./phone-removal";
 import { createRemovals } from "./removals";
 import { endWorktreeSessions } from "./worktree-sessions";
-import { createAppOrchestration, createListParts, createSessionParts, createWakes } from "./engine-parts";
+import { createAppOrchestration, createListParts, createSessionParts, createWakes, createLandingParts } from "./engine-parts";
 import { createBackupCommands } from "./backups";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
@@ -1052,6 +1052,7 @@ const shutdown = createShutdown({
 		shownLimits.stop();
 		usage.stopAll();
 	},
+	stopLandings: () => landings.close(),
 	stopAlerts: () => {
 		alerts.stop();
 		// First, so quitting takes nothing back: the sessions may live on in the session host.
@@ -1299,6 +1300,15 @@ const speech = createSpeechService({
 	engine: createSpeechEngine({ model: speechModel.path }),
 	tell: status => events.tell("speechChanged", status),
 });
+// Landing finished branches as one tested stack (issue 1537). A check's output is private: never log it.
+const landings = createLandingParts({
+	settingsFile,
+	repositories,
+	worktrees,
+	timber: () => timber.current(),
+	turns,
+	changed: (landing, repository) => events.tell("landingChanged", { repository, landing }),
+});
 /**
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's
  * build (`by: "phone"`). Parts made further down are reached through a function, asked only once the app runs.
@@ -1330,6 +1340,7 @@ const engineParts: EngineCoreParts = {
 	reviewLoops: orchestration.reviewLoops,
 	scorecard: orchestration.scorecard,
 	speech,
+	landings,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),

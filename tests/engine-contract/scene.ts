@@ -34,7 +34,15 @@ export const MERGING = { operation: "merge", conflicted: "tracked.txt" } as cons
 /** What the scene has modified in the primary checkout too, for the suite of files two worktrees both change. */
 export const OVERLAPPING = "tracked.txt";
 
+/**
+ * The finished branches of a scene to land: `one` and `other` each write `tracked.txt` their own way, and
+ * `notes` adds a file.
+ */
+export const LANDING = { one: "land/one", other: "land/other", notes: "land/notes" } as const;
+
 export interface Scene {
+	/** Whether the branches of `LANDING` are there, and the repository says who commits. */
+	landing: boolean;
 	/** Whether the linked worktree is in the merge `MERGING` describes, in place of its modified and untracked files. */
 	merging: boolean;
 	/** Whether the primary checkout has `OVERLAPPING` modified, as the linked worktree does. */
@@ -52,7 +60,7 @@ export interface Scene {
 }
 
 /** Make the scene in a new temporary folder. Each suite makes its own, so a write in one never reaches another. */
-export function makeScene({ merging = false, overlapping = false } = {}): Scene {
+export function makeScene({ merging = false, overlapping = false, landing = false } = {}): Scene {
 	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-contract-")));
 	const primary = makeRepository(root, SCENE.name);
@@ -65,18 +73,36 @@ export function makeScene({ merging = false, overlapping = false } = {}): Scene 
 		writeFileSync(join(linked, "new.txt"), "new\n");
 	}
 	if (overlapping) writeFileSync(join(primary, OVERLAPPING), "three\n");
+	if (landing) makeLandingBranches(primary);
 	const unlisted = makeRepository(root, "unlisted");
 	const app = join(root, "app");
 	mkdirSync(app);
-	return { merging, overlapping, root, primary, linked, app, unlisted };
+	return { landing, merging, overlapping, root, primary, linked, app, unlisted };
+}
+
+/** Say who commits in the repository, as a landing's commits need, and sign nothing. */
+function setIdentity(primary: string): void {
+	git(primary, "config", "user.name", "Timber Test");
+	git(primary, "config", "user.email", "test@example.invalid");
+	git(primary, "config", "commit.gpgsign", "false");
+}
+
+/** One commit on each branch of `LANDING`, made in the primary checkout, which ends on `main` as it was. */
+function makeLandingBranches(primary: string): void {
+	setIdentity(primary);
+	for (const [branch, file, text] of [[LANDING.one, "tracked.txt", "one side\n"], [LANDING.other, "tracked.txt", "other side\n"], [LANDING.notes, "notes.txt", "notes\n"]] as const) {
+		git(primary, "switch", "--quiet", "-c", branch, "main");
+		writeFileSync(join(primary, file), text);
+		git(primary, "add", file);
+		git(primary, "commit", "--quiet", "-m", `Write ${file}`);
+		git(primary, "switch", "--quiet", "main");
+	}
 }
 
 /** Commit another `tracked.txt` on each branch, and merge `main` into `feat/x`, which stops on it. */
 function startMerge(primary: string, linked: string): void {
 	// Continue commits as the app does, with the repository's own identity and no signing.
-	git(primary, "config", "user.name", "Timber Test");
-	git(primary, "config", "user.email", "test@example.invalid");
-	git(primary, "config", "commit.gpgsign", "false");
+	setIdentity(primary);
 	for (const [checkout, text] of [[primary, "main\n"], [linked, "feat\n"]] as const) {
 		writeFileSync(join(checkout, MERGING.conflicted), text);
 		git(checkout, "commit", "-am", `Write ${text.trim()}`);

@@ -44,9 +44,20 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Rewritten by); the menu and the palette for every diverged branch whose
   upstream has its name, never the remote's default. Not the force-pushed
   mark, which says a fetch found an upstream rewritten. src/bun/force-push.ts.
+- **Held-out case.** A replayed conflict (scripts/replay-landing.ts) left
+  out of what those who tune the merge see, chosen by a salt they do not have.
+- **Landing.** Turning finished local branches into one tested stack on a
+  branch of its own, with one approval that opens one pull request. A
+  repository has one at a time. `Landing` in src/shared/landing.ts,
+  src/bun/landing.ts, scripts/land.ts.
+- **Landing branch.** The branch, `landing/<date>`, and its worktree that
+  Timber makes for a landing, holding one commit per landed branch.
 - **Picked chop.** While the chops panel is searched, the result Enter runs: the
   first, until Up or Down picks another (issue 1452). The keyboard stays in the
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.
+- **Set aside.** A branch a landing leaves out, with the reason: a file the
+  merge refused, the check, uncommitted changes, or a branch it is built on.
+  Nothing of it is changed. `SetAsideReason` in src/shared/landing.ts.
 - **Tile.** A favorite chop as the chops panel draws it: a button that one
   click runs (issue 1453). src/mainview/components/ChopTile.tsx.
 - **Running chop.** A chop whose command still runs in a session of the

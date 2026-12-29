@@ -1,3 +1,4 @@
+import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { RemovalRow } from "./removals";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
@@ -2319,4 +2320,50 @@ export interface Engine extends EngineEventSubscriptions {
 	listPhoneReports(): Promise<SavedPhoneReport[]>;
 	/** Remove a phone: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
+	/**
+	 * What landing these local branches of a repository would do (issue 1537,
+	 * ./landing.ts): which of them really conflict, the order with the fewest
+	 * conflicts, which cannot take part and why, the landing branch's name, and
+	 * the command that would make its worktree. Read-only: no file, index, or
+	 * ref changes. `failed` for a repository not in the list, or when it cannot
+	 * be read. Twenty branches take a few seconds.
+	 */
+	planLanding(request: LandingPlanRequest): Promise<LandingPlanAnswer>;
+	/**
+	 * The one landing of a repository, as it stands: its phase, the order, what
+	 * landed and what was set aside, and every step so far. Null when there is
+	 * none: never started, or forgotten.
+	 * It is saved, so it is still there after a restart, `stopped` when the app
+	 * closed on it. `onLandingChanged` tells the whole state again each time it
+	 * changes.
+	 */
+	readLanding(repository: string): Promise<Landing | null>;
+	/**
+	 * Start what a plan showed: its branches at their commits, its main, its
+	 * branch name, and its command, plus the check to run. Refused when main or
+	 * a branch moved since, when the command differs from the one that would run
+	 * now, and while the repository has a landing that is not opened or
+	 * forgotten. Answers once it is under way; the rest is told by
+	 * `onLandingChanged`: Timber makes the landing worktree, the branches are
+	 * combined, and the check runs, down to `ready` or `failed`. The branches
+	 * and their worktrees are never written. Not safe to call again blindly.
+	 */
+	startLanding(request: LandingStartRequest): Promise<LandingAnswer>;
+	/**
+	 * Stop, continue, start again, or forget the landing named by `id` (see
+	 * `LandingChangeRequest.action`). Refused when that is not the repository's
+	 * landing. `continue` answers `moved` when main or a branch is not where it
+	 * was. `forget` answers `done` with a null landing.
+	 */
+	changeLanding(request: LandingChangeRequest): Promise<LandingAnswer>;
+	/**
+	 * The person approves the commit the check passed on: Timber opens one pull
+	 * request from the landing branch to main, with the command shown first
+	 * (`landingPullRequestCommand` in ./landing.ts). Only in `ready`, and
+	 * refused when the landing had no check, as nothing was tested. `moved`
+	 * when main or a branch is no longer where the check saw it: nothing was
+	 * opened. A pull request Timber could not open leaves the landing `ready`,
+	 * with the reason. Not safe to call again blindly.
+	 */
+	approveLanding(request: LandingApproveRequest): Promise<LandingAnswer>;
 }

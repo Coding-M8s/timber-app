@@ -1,0 +1,198 @@
+// One branch put on the landing as one commit (issue 1537). Git merges what it can; the rest goes to the merge.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LandedBranch, MergeAnswer, MergeFile, MergeInput } from "../shared/landing";
+import { type Git, type MergedTree, type Stage, conflictFiles, parseMerge } from "./landing-git";
+
+export const refuseEveryFile: MergeFile = () => ({ ok: false, reason: "Git cannot merge it, and there is no merge for it yet" });
+
+/** The conflicts a merge of file texts can decide. Every other one is about more than a file's text. */
+const TEXT_CONFLICTS = new Set(["CONFLICT (contents)", "CONFLICT (add/add)", "CONFLICT (modify/delete)"]);
+const TEXT_MODES = new Set(["100644", "100755"]);
+
+export type Combined =
+	| { kind: "landed"; landed: LandedBranch }
+	| { kind: "nothing" }
+	| { kind: "refused"; file: string; why: string };
+
+export interface CombineInput {
+	git: Git;
+	/** The repository's primary checkout. */
+	cwd: string;
+	branch: string;
+	head: string;
+	/** The commit this one goes on. */
+	tip: string;
+	main: string;
+	/** The head of the chosen branch this one is built on, which is in the landing already. */
+	base: string | null;
+	merge: MergeFile;
+}
+
+interface Refusal {
+	file: string;
+	why: string;
+}
+
+/** Why Git's conflicts are not all about the text of files, or null when they are. */
+function notText(merged: MergedTree): Refusal | null {
+	const binary = merged.messages.find(message => message.type === "CONFLICT (binary)");
+	if (binary) return { file: binary.paths[0]!, why: "It is not a text file" };
+	const other = merged.messages.find(message => message.type.startsWith("CONFLICT") && !TEXT_CONFLICTS.has(message.type));
+	if (other) return { file: other.paths[0]!, why: `Git reports ${other.type.slice("CONFLICT ".length)}` };
+	if (merged.stages.length === 0) return { file: conflictFiles(merged)[0] ?? "a file", why: "Git names no versions to merge" };
+	return null;
+}
+
+/** The mode the merged file gets, or null when the two sides changed it differently. */
+function modeOf(stages: readonly Stage[]): string | null {
+	const [base, ours, theirs] = [1, 2, 3].map(number => stages.find(stage => stage.stage === number)?.mode);
+	if (ours === undefined || theirs === undefined) return ours ?? theirs ?? null;
+	if (ours === theirs) return ours;
+	if (ours === base) return theirs;
+	return theirs === base ? ours : null;
+}
+
+/** The text of a blob, or null when it is not UTF-8 text. */
+function textOf(bytes: Uint8Array): string | null {
+	if (bytes.includes(0)) return null;
+	try {
+		return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+	} catch {
+		return null;
+	}
+}
+
+/** The three versions of one conflicted file, or why they cannot be merged as text. */
+function inputOf(path: string, stages: readonly Stage[], blobs: ReadonlyMap<string, Uint8Array>): { input: MergeInput; mode: string } | Refusal {
+	if (path.includes("�")) return { file: path, why: "Its name is not UTF-8" };
+	if (!stages.every(stage => TEXT_MODES.has(stage.mode))) return { file: path, why: "It is not a regular file" };
+	const mode = modeOf(stages);
+	if (mode === null) return { file: path, why: "Both sides changed whether it can be run" };
+	const texts = [1, 2, 3].map(number => {
+		const stage = stages.find(candidate => candidate.stage === number);
+		return stage === undefined ? null : textOf(blobs.get(stage.id)!) ?? undefined;
+	});
+	if (texts.includes(undefined)) return { file: path, why: "It is not a UTF-8 text file" };
+	const [base, ours, theirs] = texts as (string | null)[];
+	return { input: { path, base: base!, ours: ours!, theirs: theirs! }, mode };
+}
+
+/** A merge that throws refuses the file. */
+function ask(merge: MergeFile, input: MergeInput): MergeAnswer {
+	try {
+		return merge(input);
+	} catch (error) {
+		return { ok: false, reason: `The merge failed: ${error instanceof Error ? error.message : String(error)}` };
+	}
+}
+
+interface Decided {
+	path: string;
+	mode: string;
+	text: string | null;
+	rules: string[];
+}
+
+async function decide({ git, cwd, merge }: CombineInput, merged: MergedTree): Promise<Decided[] | Refusal> {
+	const refusal = notText(merged);
+	if (refusal) return refusal;
+	const blobs = await git.blobs(cwd, [...new Set(merged.stages.map(stage => stage.id))]);
+	const decided: Decided[] = [];
+	for (const path of conflictFiles(merged)) {
+		const read = inputOf(path, merged.stages.filter(stage => stage.path === path), blobs);
+		if ("why" in read) return read;
+		const answer = ask(merge, read.input);
+		if (!answer.ok) return { file: path, why: answer.reason };
+		decided.push({ path, mode: read.mode, text: answer.text, rules: answer.rules });
+	}
+	return decided;
+}
+
+/** The merged tree with each decided file in place of the one with conflict marks, built in an index of its own. */
+async function writeTree({ git, cwd }: CombineInput, tree: string, decided: readonly Decided[]): Promise<string> {
+	const folder = mkdtempSync(join(tmpdir(), "timber-landing-index-"));
+	const options = { environment: { GIT_INDEX_FILE: join(folder, "index") } };
+	try {
+		await git.run(cwd, ["read-tree", tree], options);
+		let entries = "";
+		for (const { path, mode, text } of decided) {
+			if (text === null) entries += `0 ${"0".repeat(tree.length)}\t${path}\0`;
+			else entries += `${mode} ${(await git.run(cwd, ["hash-object", "-w", "--stdin", "--no-filters"], { input: text })).trim()}\t${path}\0`;
+		}
+		await git.run(cwd, ["update-index", "-z", "--index-info"], { ...options, input: entries });
+		return (await git.run(cwd, ["write-tree"], options)).trim();
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+}
+
+interface Written {
+	name: string;
+	email: string;
+	date: string;
+	message: string;
+}
+
+/** The branch's own commits, oldest first; its last commit when all of its own are merges. */
+async function commitsOf({ git, cwd, head, base, main }: CombineInput): Promise<Written[]> {
+	const format = ["log", "-z", "--reverse", "--topo-order", "--format=%an%x00%ae%x00%aI%x00%B"];
+	let output = await git.run(cwd, [...format, "--no-merges", head, `^${base ?? main}`]);
+	if (output === "") output = await git.run(cwd, [...format, "-1", head]);
+	const fields = output.split("\0");
+	const commits: Written[] = [];
+	for (let at = 0; at + 3 < fields.length; at += 4) commits.push({ name: fields[at]!, email: fields[at + 1]!, date: fields[at + 2]!, message: fields[at + 3]!.trim() });
+	return commits;
+}
+
+/**
+ * Programs that commit under their own name are not co-authors. Told apart by their own addresses, or by a whole name
+ * that is an assistant's: a person may be called Claude, or have "cursor" in a name.
+ */
+const MACHINE_EMAIL = /\[bot\]|^(noreply@(anthropic\.com|openai\.com|x\.ai)|cursoragent@cursor\.com|(\d+\+)?copilot@users\.noreply\.github\.com)$/i;
+const MACHINE_NAME = /\[bot\]$|^(claude( code| (opus|sonnet|haiku|fable)( [\d.]+)?)?|(openai )?codex|chatgpt|(github )?copilot|cursor agent|gemini( code assist)?|grok)$/i;
+
+const isMachine = ({ name, email }: Written): boolean => MACHINE_EMAIL.test(email) || MACHINE_NAME.test(name.trim());
+
+/** Who the one commit is by, and what it says. */
+export function squashed(commits: readonly Written[], branch: string): { author: Written; message: string } {
+	const counts = new Map<string, number>();
+	for (const commit of commits) counts.set(commit.email, (counts.get(commit.email) ?? 0) + 1);
+	const most = Math.max(...counts.values());
+	const author = commits.find(commit => counts.get(commit.email) === most)!;
+	const [first, ...rest] = commits;
+	const listed = rest.length === 0 ? "" : `\n\n${rest.map(commit => `- ${commit.message.split("\n")[0]}`).join("\n")}`;
+	const others = new Map(commits.filter(commit => commit.email !== author.email && !isMachine(commit)).map(commit => [commit.email, commit.name]));
+	const trailers = [...others].map(([email, name]) => `Co-authored-by: ${name} <${email}>`).join("\n");
+	const message = `${first!.message || `Land ${branch}`}${listed}`;
+	return { author, message: trailers === "" ? message : `${message}\n\n${trailers}` };
+}
+
+/** One commit on `tip`, by the branch's author and committed by the repository's identity. No hook runs, nothing is signed. */
+async function commit(input: CombineInput, tree: string): Promise<string> {
+	const { git, cwd, branch, tip } = input;
+	const { author, message } = squashed(await commitsOf(input), branch);
+	const made = await git.run(cwd, ["commit-tree", "--no-gpg-sign", tree, "-p", tip], {
+		input: `${message}\n`,
+		environment: { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_AUTHOR_DATE: author.date },
+	});
+	return made.trim();
+}
+
+export async function combine(input: CombineInput): Promise<Combined> {
+	const { git, cwd, branch, head, tip, base } = input;
+	const ran = await git.attempt(cwd, ["merge-tree", "--write-tree", "-z", ...(base === null ? [] : [`--merge-base=${base}`]), tip, head]);
+	if (ran.code > 1) throw new Error(`git merge-tree could not merge ${branch}: ${ran.stderr.trim()}`);
+	const merged = parseMerge(ran.stdout, ran.code);
+	let { tree } = merged;
+	let files: LandedBranch["merged"] = [];
+	if (!merged.clean) {
+		const decided = await decide(input, merged);
+		if (!Array.isArray(decided)) return { kind: "refused", ...decided };
+		tree = await writeTree(input, tree, decided);
+		files = decided.map(({ path, rules }) => ({ path, rules }));
+	}
+	if (tree === (await git.run(cwd, ["rev-parse", `${tip}^{tree}`])).trim()) return { kind: "nothing" };
+	return { kind: "landed", landed: { branch, commit: await commit(input, tree), merged: files } };
+}
