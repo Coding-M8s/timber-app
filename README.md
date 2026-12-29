@@ -82,11 +82,13 @@ agents need to report their status. An agent must be its own `.exe`, not a
 ## Updates and privacy
 
 The app looks for a new version after it starts and every six hours, downloads
-it, and offers "Restart to update". It never restarts by itself.
+it, and offers "Restart to update". It never restarts by itself. Updating is
+new in this beta: if it fails, install again the same way, over the old one.
 
 The app has no analytics and needs no account. By itself it asks GitHub for
 new versions, fetches your repositories' remotes, reads their pull requests,
-and asks your agents for their plan limits.
+and asks your agents for their plan limits. If Bun, the runtime it is built
+on, crashes, Bun may send its own developers a crash report.
 
 To remove it, use Settings, About, Uninstall on Linux, or Installed apps on
 Windows.

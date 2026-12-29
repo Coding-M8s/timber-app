@@ -28,6 +28,11 @@ In each of the first four:
 - `uninstall --quiet --delete-data` exited 0 and left no Timber file under
   `~/.local/share`.
 
+Those ran as root. In another `ubuntu:24.04`, as a normal user with `sudo` and
+only `/usr/local/bin`, `/usr/bin`, and `/bin` on `PATH`, the script installed
+the packages through `sudo` and the app under that user's home, and a second
+run installed over the first.
+
 `objdump -T` over the installed app: `libNativeWrapper.so` needs `GLIBC_2.38`
 and `GLIBCXX_3.4.32`, the newest of all its files.
 
@@ -51,3 +56,5 @@ and `GLIBCXX_3.4.32`, the newest of all its files.
 - The real download, which needs a published release.
 - An update from one release to the next.
 - This build on Windows, and on a real Linux desktop.
+- Step 4 of "Raising the bundled Timber" in [releasing](../releasing.md): New,
+  Open, Rebase, and Done by hand in the built app with Timber 0.5.10.
