@@ -126,7 +126,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("discardin
 			const row = ${ROW("src/total.ts")}.getBoundingClientRect();
 			return [...${ROW("src/total.ts")}.querySelectorAll(".change-file-action")].every(button => {
 				const box = button.getBoundingClientRect();
-				return getComputedStyle(button).visibility === "visible" && box.left >= row.left && box.right <= row.right && box.top >= row.top - 1 && box.bottom <= row.bottom + 1;
+				return getComputedStyle(button).visibility === "visible" && getComputedStyle(button.parentElement).opacity === "1" && box.left >= row.left && box.right <= row.right && box.top >= row.top - 1 && box.bottom <= row.bottom + 1;
 			});
 		})()`);
 		expect(fits).toBe(true);

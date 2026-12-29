@@ -12,3 +12,9 @@ Run on Linux x64 with Bun 1.5.0, Git 2.98.0, Chromium 159.0.8154.112, and WebKit
 - `bunx --no-install fallow audit --base origin/main`: no issues in 9 changed files, with styling advisories, one of them for the new `:has(:focus-visible)` selector.
 - Looked at before and after screenshots of the Changes view after a click with the pointer moved away, taken against the mock engine.
 - Not tried: the built desktop app, Windows, macOS, the full suite.
+
+After the pull request opened, two older checks of a shown button (`ACTION_SHOWN` and the fit of a row's two buttons) were made to look at opacity too, as `visibility` alone no longer tells:
+
+- `bun run test tests/stage-files-browser.test.ts tests/discard-files-browser.test.ts`: 17 pass, 0 fail.
+- `bun run test:webkit tests/stage-files-browser.test.ts tests/discard-files-browser.test.ts`: 17 pass, 0 fail.
+- `bun run typecheck`: no errors.
