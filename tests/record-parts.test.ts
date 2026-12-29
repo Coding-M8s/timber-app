@@ -188,6 +188,12 @@ describe("a test file's record", () => {
 	const read = (path: string) => ({ kind: "read" as const, path });
 	const run = (path: string, ...args: string[]) => ({ kind: "run" as const, path, args: [path, ...args] });
 
+	test("names the downloaded Timber as a program, not by its files", () => {
+		const timber = "/p/vendor/timber/v1/linux-x64/timber";
+		expect(makeRecord([run(timber), read(timber), { kind: "missing", path: "/p/vendor/timber/v1/linux-x64/dirname" }], [], places))
+			.toEqual({ programs: ["timber"] });
+	});
+
 	test("leaves out names that are new in every run", () => {
 		expect(makeRecord([read("/p/.fallow/cache.bin.LNNmtL.tmp"), { kind: "missing", path: "/p/http_127.0.0.1_34243.indexeddb.blob" }, read("/p/.fallowrc.json")], [], places))
 			.toEqual({ files: [".fallowrc.json"] });
