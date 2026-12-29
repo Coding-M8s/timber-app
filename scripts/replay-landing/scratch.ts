@@ -2,7 +2,7 @@
 // merges them. Nothing is ever written in the repository it copies.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { git, inParallel, tryGit } from "./git";
+import { AT_ONCE, git, inParallel, startGit, tryGit } from "./git";
 
 /** Makes the clone when there is none, and brings `main` of the repository into it. */
 export async function prepareClone(repository: string, clone: string, main: string, origin: string): Promise<void> {
@@ -29,7 +29,7 @@ async function fetchHalving(clone: string, commits: string[]): Promise<void> {
 /** Fetches the commits from the origin, a few chunks at a time. */
 export async function fetchCommits(clone: string, commits: string[]): Promise<void> {
 	const chunks = Array.from({ length: Math.ceil(commits.length / FETCH_CHUNK) }, (_, at) => commits.slice(at * FETCH_CHUNK, (at + 1) * FETCH_CHUNK));
-	await inParallel(chunks, chunk => fetchHalving(clone, chunk), 6);
+	await inParallel(chunks, chunk => fetchHalving(clone, chunk), 2);
 }
 
 /** A file of a commit to write: a blob by id or its text, or null to remove it. */
@@ -66,15 +66,50 @@ function commitCommand(commit: NewCommit, mark: number): (string | Buffer)[] {
 	];
 }
 
-/** Writes all the commits through one `git fast-import`, and gives their ids in order. */
+export interface CommitWriter {
+	add(commit: NewCommit): Promise<void>;
+	/** The ids of the commits, in the order they were added. */
+	finish(): Promise<string[]>;
+	/** Ends the process; does nothing more after `finish`. */
+	close(): Promise<void>;
+}
+
+let marksFiles = 0;
+
+/** One `git fast-import`, fed commit by commit: of a commit written, only the count stays here. */
+export function commitWriter(clone: string): CommitWriter {
+	// Two writers may be open at once.
+	const marks = join(clone, `replay-marks-${process.pid}-${++marksFiles}`);
+	const child = startGit(clone, ["fast-import", "--quiet", "--force", `--export-marks=${marks}`]);
+	let count = 0;
+	return {
+		add: async commit => {
+			for (const part of commitCommand(commit, ++count)) child.stdin.write(part);
+			await child.stdin.flush();
+		},
+		finish: async () => {
+			await child.stdin.end();
+			await child.done();
+			const ids = new Map(readFileSync(marks, "utf8").trim().split("\n").map(line => line.split(" ") as [string, string]));
+			return Array.from({ length: count }, (_, at) => ids.get(`:${at + 1}`)!);
+		},
+		close: async () => {
+			await child.stop();
+			rmSync(marks, { force: true });
+		},
+	};
+}
+
+/** Writes all the commits, and gives their ids in order. */
 export async function writeCommits(clone: string, commits: NewCommit[]): Promise<string[]> {
 	if (commits.length === 0) return [];
-	const marks = join(clone, "replay-marks");
-	const stream = Buffer.concat(commits.flatMap((commit, at) => commitCommand(commit, at + 1)).map(part => Buffer.from(part)));
-	await git(clone, ["fast-import", "--quiet", "--force", `--export-marks=${marks}`], stream);
-	const ids = new Map(readFileSync(marks, "utf8").trim().split("\n").map(line => line.split(" ") as [string, string]));
-	rmSync(marks);
-	return commits.map((_, at) => ids.get(`:${at + 1}`)!);
+	const writer = commitWriter(clone);
+	try {
+		for (const commit of commits) await writer.add(commit);
+		return await writer.finish();
+	} finally {
+		await writer.close();
+	}
 }
 
 export interface Stage {
@@ -114,11 +149,9 @@ function parseMerges(output: string): Merge[] {
 	return merges;
 }
 
-const PROCESSES = 8;
-
 /** Merges each of the sides, through a few processes. The commit ids are the labels on conflict markers. */
 export async function mergeAll(clone: string, sides: Sides[]): Promise<Merge[]> {
-	const size = Math.ceil(sides.length / PROCESSES);
+	const size = Math.ceil(sides.length / AT_ONCE);
 	const parts = Array.from({ length: size && Math.ceil(sides.length / size) }, (_, at) => sides.slice(at * size, (at + 1) * size));
 	return (await inParallel(parts, part => mergePart(clone, part))).flat();
 }

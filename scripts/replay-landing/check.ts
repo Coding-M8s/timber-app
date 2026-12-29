@@ -1,6 +1,6 @@
 // The second step of scoring (issue 1537): a result that is not byte for byte what landed must typecheck
 // and pass the tests that cover it, in a checkout of the landed commit with the merge's files in it.
-import type { CaseAnswer, CaseKind, CaseScore, CleanPair } from "./types";
+import type { CaseAnswer, CaseKind, CaseScore, CleanPair, KeptScore } from "./types";
 
 export interface Written {
 	path: string;
@@ -85,7 +85,7 @@ export async function checkCase(checker: Checker, score: CaseScore, answer: Case
 }
 
 /** The results that need checking, equivalent ones first. */
-export function toCheck(scores: CaseScore[]): CaseScore[] {
+export function toCheck<T extends KeptScore>(scores: T[]): T[] {
 	const open = scores.filter(score => !score.exact && score.outcome !== "refused");
 	return [...open.filter(score => score.outcome !== "wrong"), ...open.filter(score => score.outcome === "wrong")];
 }

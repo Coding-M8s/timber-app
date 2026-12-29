@@ -1,7 +1,7 @@
 // What the replay writes (issue 1537): the JSON, and what the page shows. Pure.
 import type { Excerpt } from "./excerpt";
 import { GOAL_PERCENT, type Totals } from "./score";
-import type { CaseKind, CaseScore, Cases } from "./types";
+import type { CaseKind, CaseScore, Cases, KeptScore } from "./types";
 
 export interface ReportFile {
 	path: string;
@@ -37,7 +37,7 @@ export interface Report {
 
 export const GIT_NOTE = "Every case was chosen because git conflicts in it, so plain git merge can be expected to get none right.";
 
-export function reportCase({ files, ...score }: CaseScore): ReportCase {
+export function reportCase({ files, ...score }: KeptScore): ReportCase {
 	return { ...score, files: files.map(({ path, outcome, reason, rules }) => ({ path, outcome, rules, ...(reason === undefined ? {} : { reason }) })) };
 }
 

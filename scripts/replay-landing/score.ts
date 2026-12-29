@@ -1,7 +1,7 @@
 // How a case came out, and what the cases add up to (issue 1537). Pure.
 import type { MergeAnswer } from "../../src/shared/landing";
 import { compareFile } from "./compare";
-import type { CaseAnswer, CaseInput, CaseKind, CaseOutcome, CaseScore, FileOutcome, FileScore } from "./types";
+import type { CaseAnswer, CaseInput, CaseKind, CaseOutcome, CaseScore, FileOutcome, FileScore, KeptScore } from "./types";
 
 export const NOT_CHECKED = "not checked: run with --check";
 
@@ -59,18 +59,18 @@ export const GOAL_PERCENT = 90;
 
 const empty = (): Tally => ({ all: 0, right: 0, exact: 0, equivalent: 0, unchecked: 0, wrong: 0, refused: 0 });
 
-function countCase(tally: Tally, score: CaseScore): void {
+function countCase(tally: Tally, score: KeptScore): void {
 	tally.all++;
 	tally[score.outcome]++;
 	if (score.outcome === "right") tally[score.exact ? "exact" : "equivalent"]++;
 }
 
-function countFile(tally: Tally, file: FileScore): void {
+function countFile(tally: Tally, file: KeptScore["files"][number]): void {
 	tally.all++;
 	tally[file.outcome]++;
 }
 
-export function totalsOf(scores: CaseScore[]): Totals {
+export function totalsOf(scores: KeptScore[]): Totals {
 	const cases = { all: empty(), main: empty(), pull: empty() };
 	const files = { all: empty(), main: empty(), pull: empty() };
 	for (const score of scores) {

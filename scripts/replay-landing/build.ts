@@ -1,13 +1,13 @@
 // Builds the cases of the replay, or reads them from the cache (issue 1537).
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { git, tryGit } from "./git";
-import { type PushEvent, readCi, readEvents, type Repo, repoOf } from "./github";
-import { type Found, mainSet } from "./main-set";
+import { type PushEvent, readCi, readEvents, repoOf } from "./github";
+import { mainSet } from "./main-set";
 import { peopleOf } from "./people";
 import { pullSet } from "./pull-set";
 import { prepareClone } from "./scratch";
-import { readCases, writeCases } from "./store";
+import { type CaseWriter, caseWriter, readCases } from "./store";
 import { leftOf, type Tally } from "./tally";
 import type { Cases } from "./types";
 
@@ -37,43 +37,25 @@ async function peopleIn(clone: string): Promise<string[]> {
 	return peopleOf(log.split(/[\0\n]/));
 }
 
-/** Fills in what CI said of each landed commit; false when GitHub could not be asked. */
-async function addCi(options: LoadOptions, repo: Repo | null, found: Found): Promise<boolean> {
-	const commits = [...new Set(found.answers.map(answer => answer.commit))];
-	const states = await readCi(options.repository, repo, commits, options.log);
-	for (const answer of found.answers) answer.ci = states?.get(answer.commit) ?? "unknown";
-	return states !== null;
-}
-
-/** Both sets, and whether all they were built from could be read. */
-async function build(options: LoadOptions, repository: string, clone: string, main: string): Promise<{ cases: Cases; complete: boolean }> {
+/** Builds both sets into `cases` and finishes it in `folder`, or in `unfinished` when not all could be read. */
+async function build(options: LoadOptions, repository: string, clone: string, main: string, cases: CaseWriter, folder: string, unfinished: string): Promise<string> {
 	const origin = await originOf(repository);
 	const repo = repoOf(origin);
 	const injected = options.events !== undefined && options.events !== null;
 	await prepareClone(repository, clone, main, origin);
 	const [mainLeft, pullLeft]: [Tally, Tally] = [new Map(), new Map()];
 	options.log("building the cases from main");
-	const fromMain = await mainSet(clone, main, mainLeft);
-	options.log(`main: ${fromMain.inputs.length} cases; reading the force pushes`);
+	const mainPairs = await mainSet(clone, main, mainLeft, cases);
+	options.log(`main: ${cases.count("main")} cases; reading the force pushes`);
 	const events = options.events ?? (await readEvents(repository, repo, options.log));
-	const fromPulls = await pullSet(clone, main, events ?? [], pullLeft);
-	options.log(`pull requests: ${fromPulls.inputs.length} cases of ${events?.length ?? 0} force pushes`);
-	const found: Found = {
-		inputs: [...fromMain.inputs, ...fromPulls.inputs],
-		answers: [...fromMain.answers, ...fromPulls.answers],
-		cleanPairs: [...fromMain.cleanPairs, ...fromPulls.cleanPairs],
-	};
-	const ci = injected || (await addCi(options, repo, found));
-	const cases: Cases = {
-		main,
-		clone,
-		inputs: found.inputs,
-		answers: new Map(found.answers.map(answer => [answer.id, answer])),
-		cleanPairs: found.cleanPairs,
-		left: [...leftOf("main", mainLeft), ...leftOf("pull", pullLeft)],
-		people: await peopleIn(clone),
-	};
-	return { cases, complete: ci && events !== null };
+	const pullPairs = await pullSet(clone, main, events ?? [], pullLeft, cases);
+	options.log(`pull requests: ${cases.count("pull")} cases of ${events?.length ?? 0} force pushes`);
+	// What CI said of each landed commit; null when GitHub could not be asked.
+	const states = injected ? undefined : await readCi(options.repository, repo, cases.commits(), options.log);
+	const to = states !== null && events !== null ? folder : unfinished;
+	const rest = { main, cleanPairs: [...mainPairs, ...pullPairs], left: [...leftOf("main", mainLeft), ...leftOf("pull", pullLeft)], people: await peopleIn(clone) };
+	cases.finish(to, rest, answer => (injected ? answer.ci : states?.get(answer.commit) ?? "unknown"));
+	return to;
 }
 
 /** The cases of the repository's `main`, from the cache when it holds them. */
@@ -86,7 +68,13 @@ export async function loadCases(options: LoadOptions): Promise<Cases> {
 	const cached = !options.rebuild && existsSync(clone) ? readCases(folder, clone) : null;
 	if (cached) return cached;
 	mkdirSync(join(cache, "cases"), { recursive: true });
-	const { cases, complete } = await build(options, repository, clone, main);
-	if (complete) writeCases(folder, cases);
-	return cases;
+	const unfinished = join(cache, "unfinished");
+	rmSync(unfinished, { recursive: true, force: true });
+	const writer = caseWriter(`${folder}.tmp-${process.pid}`);
+	try {
+		return readCases(await build(options, repository, clone, main, writer, folder, unfinished), clone)!;
+	} catch (error) {
+		writer.discard();
+		throw error;
+	}
 }
