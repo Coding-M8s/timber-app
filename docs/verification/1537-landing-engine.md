@@ -7,10 +7,10 @@ Timber 0.5.10.
 
 `bun scripts/replay-landing.ts` on `main` at 8e634966, with plain `git merge`:
 
-- 499 cases: 371 from groups of commits on `main`, 128 from pull requests
-  before and after a rebase. 648 files. It was 505 cases and 656 files until six
-  were left out (below).
-- 0 right, 0 wrong, 499 refused. This is expected: a case is kept because Git
+- 475 cases: 347 from groups of commits on `main`, 128 from pull requests
+  before and after a rebase. 621 files. It was 505 cases at first, then 499, and
+  30 in all were left out by rules added later (below).
+- 0 right, 0 wrong, 475 refused. This is expected: a case is kept because Git
   conflicts in it. The goal (right at least 90%, wrong 0) is not met.
 - Building took 71 s, and 108 s on a busy computer. From the cache the score
   took between 29 s and 78 s, depending on what else ran.
@@ -26,14 +26,15 @@ Left out, by reason:
 | --- | --- | --- |
 | main | merges without a conflict | 2109 |
 | main | the earlier change names no issue | 755 |
-| main | B changed a line A added | 638 |
+| main | B changed a line A added | 631 |
 | main | A made or removed the file | 612 |
 | main | a file is not text | 60 |
+| main | B wrote inside A's addition | 31 |
 | main | B wrote where A only removed | 25 |
 | main | B wrote inside A's replacement | 22 |
 | main | the two diff algorithms disagree | 6 |
-| main | merges without a conflict, though not to what landed | 1 |
-| pull | not a rebase onto newer main | 303 |
+| main | theirs does not parse, though the other versions do | 1 |
+| pull | not a rebase onto newer main | 305 |
 | pull | the push also changed other files | 149 |
 | pull | the landed text has words neither side has | 49 |
 | pull | merges without a conflict | 37 |
@@ -41,22 +42,25 @@ Left out, by reason:
 | pull | the push also changed lines outside the conflict | 9 |
 | pull | a file is not text | 2 |
 
-GitHub lists 714 force pushes of merged pull requests, and still had both
+GitHub lists 716 force pushes of merged pull requests, and still had both
 commits of every one. The issue expected far fewer usable ones: its count of
 239 in the 50 newest pull requests is `totalCount`, which counts events of
 every type. Filtered, they are 22.
 
 What to know when reading a score:
 
-- CI passed on the landed commit of 397 cases, failed on 95, and did not run
-  on 7. An exact result is right in all of them, with weaker evidence in the 95.
-- 38 pairs merge cleanly to something other than what landed. Whether they
+- CI passed on the landed commit of 378 cases, failed on 90, and did not run
+  on 7. An exact result is right in all of them, with weaker evidence in the 90.
+- 37 pairs merge cleanly to something other than what landed. Whether they
   fail typecheck together is only collected with `--check`.
 - The merge under test runs in a process of its own with an empty folder. It
   gets a path and three texts, never a case id, a commit, or an answer. It is
   not a sandbox: a module written to cheat could read the cache.
-- Without `--salt`, the output holds every case with its answer. Whoever tunes
-  a merge should get only the output of a run with `--salt`.
+- Without `--salt-file`, the output holds every case with its answer. Whoever
+  tunes a merge should get only the output of a run with `--salt-file <path>`.
+  The file holds the salt, and the end of its line does not count. There is no
+  `--salt` any more, as it showed in the list of processes. Keep the file where
+  the merge under test and its author do not look.
 - One landing can be both a main case and a pull case, and chance may hold
   out only one of the two.
 
@@ -147,6 +151,57 @@ Checks: the six `tests/replay-landing-*.test.ts` files, 184 pass, 0 fail;
 `bun run typecheck` and `bun run check:fallow:quick`, no issues. Not run:
 `--check` over the results, so nothing equivalent has become right yet. One
 comparison is slow, about 85 s (`docs/design.md` in pull-1172, as before).
+
+### Cases nobody could have written, left out after a second score
+
+**These rules came after a second score of the merge from issue 1538 was seen.**
+They look only at how a case was built, never at a merge's answer, and the merge
+was not read or run. They left out 24 cases in total, all from `main`:
+
+| Rule | Pairs | Cases that were in the set |
+| --- | --- | --- |
+| B wrote inside A's addition | 31 | 23 |
+| "Theirs" of a script does not parse, though base, ours and the landed file do | 1 | 1 |
+
+Of the other 8 pairs of the first rule, 7 were left out before for another reason
+(B also changed a line A added), and 1 merged cleanly.
+
+"B without A" takes out the lines A added. When B wrote among them, B's lines
+stayed behind on their own, as a lone `<SettingsGear />` between two functions in
+main-c8c808827-0e0e12c65. The hunks alone decide it: the lines A added no longer
+stand together in B's file.
+
+A line B wrote directly above or below A's block does not count as inside. That
+place is there without A too, so taking the block out leaves a file with one
+reading, and two additions at one place are the very conflict the replay is for.
+Where such a line needed A's block after all, the second rule finds it if the
+file no longer parses. One that parses and makes no sense is still not noticed.
+
+The first rule is strict where Git could draw A's block in two places, as over a
+blank line that stands above and below it: in 2 of the 23 cases B's lines are at
+the edge of the other drawing. They are left out too, as in doubt.
+
+main-03fdbe0c0-3e75626ae, main-464d46a96-b6a6a5ec9 and main-f425e1ab4-b84d31381
+went by the first rule, main-01889af98-a1df9e0d9 by the second. The pull requests'
+cases are real commits; the second rule was applied to them alike and left out
+none. The cases have a new cache folder (`-v3`).
+
+**"Own headings"** is a mark on a wrong Markdown file, and changes no score. The
+answer holds exactly the landed blocks, and each stands under the headings, of
+all levels, that its own side gave it, while an added one landed under others. A
+block is a paragraph with the lists and code after it. The mark is stricter than
+that in two ways: the blocks must also be in their own side's order, and what one
+side added in one piece must still be in one, so that nothing else can hide
+behind it. The summary, `report.json` (`ownHeadings` in the totals, `mark` on the
+file) and the page count the cases with nothing else wrong. Both
+main-ee7c1aef8-e72302d70 and pull-540-4630a7aa9-19a260e88 get it when each side's
+addition is put under its own heading.
+
+Checks: the seven `tests/replay-landing-*.test.ts` files, 204 pass, 0 fail;
+`bun run typecheck` and `bun run check:fallow:quick`, no issues. Highest summed
+RSS: 1104 MB for a rebuild with plain `git merge` (117 s), and 847 MB for a run
+from the cache with Git's union text for every file (393 s). That run marked no
+file: a union puts both additions where they meet, under one heading.
 
 ### Memory
 

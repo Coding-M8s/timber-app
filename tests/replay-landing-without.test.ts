@@ -5,6 +5,7 @@ import { beyondConflict, parseMarked } from "../scripts/replay-landing/conflict"
 import { issueOf } from "../scripts/replay-landing/groups";
 import { isHeldOut } from "../scripts/replay-landing/held-out";
 import { peopleOf } from "../scripts/replay-landing/people";
+import { unreadable } from "../scripts/replay-landing/readable";
 import { linesOf, textOf } from "../scripts/replay-landing/text";
 import { parseHunks, withoutA } from "../scripts/replay-landing/without";
 
@@ -28,9 +29,25 @@ describe("B without A", () => {
 		expect(without("a\nb", "A\nb", "A\nB", "@@ -1 +1 @@\n", "@@ -2 +2 @@\n")).toEqual({ ok: true, text: "a\nB" });
 	});
 
+	test("makes no file when B wrote inside what A added, and does when B wrote at its edge", () => {
+		const at = (z: string, b: string) => without("a\nb\n", "a\nA1\nA2\nb\n", z, "@@ -1,0 +2,2 @@\n", b);
+		expect(at("a\nA1\nB\nA2\nb\n", "@@ -2,0 +3 @@\n")).toEqual({ ok: false, reason: "B wrote inside A's addition" });
+		expect(at("a\nB\nA1\nA2\nb\n", "@@ -1,0 +2 @@\n")).toEqual({ ok: true, text: "a\nB\nb\n" });
+		expect(at("a\nA1\nA2\nB\nb\n", "@@ -3,0 +4 @@\n")).toEqual({ ok: true, text: "a\nB\nb\n" });
+	});
+
 	test("puts back lines A removed where B left their place alone", () => {
 		expect(without("a\nb\nc\nd\n", "a\nc\nd\n", "a\nc\nD\n", "@@ -2 +1,0 @@\n", "@@ -3 +3 @@\n")).toEqual({ ok: true, text: "a\nb\nc\nD\n" });
 	});
+});
+
+test("theirs that does not parse counts only where every other version there is does", () => {
+	const [good, bad] = ["f();\n", "f(;\n"];
+	const why = (base: string | null, ours: string | null, theirs: string | null, landed: string | null, path = "a.ts") => unreadable([{ path, base, ours, theirs, landed }]);
+	const reason = "theirs does not parse, though the other versions do";
+	expect([why(good, good, bad, good), why(null, good, bad, good), why(good, good, bad, good, "a.jsx")]).toEqual([reason, reason, reason]);
+	const kept = [why(good, good, good, good), why(bad, good, bad, good), why(good, bad, bad, good), why(good, good, bad, bad), why(good, good, null, good), why(good, good, bad, good, "a.md")];
+	expect(kept).toEqual([null, null, null, null, null, null]);
 });
 
 describe("conflict markers", () => {

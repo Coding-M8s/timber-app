@@ -1,6 +1,7 @@
 // Replay the conflicts that really happened here and score a merge over them (issue 1537).
-//   bun scripts/replay-landing.ts [--merge <module>] [--check] [--salt <text> [--held-out]]
+//   bun scripts/replay-landing.ts [--merge <module>] [--check] [--salt-file <path> [--held-out]]
 //     [--main <ref>] [--cache <folder>] [--out <folder>] [--rebuild]
+// The salt is read from a file, so that it never shows in a list of processes.
 // Exit 0 when it scored, whatever the score; 2 for bad arguments.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,7 +25,7 @@ const MOST_CODE = 12_000_000;
 
 const OPTIONS = {
 	merge: { type: "string", default: GIT_MERGE },
-	salt: { type: "string" },
+	"salt-file": { type: "string" },
 	"held-out": { type: "boolean", default: false },
 	check: { type: "boolean", default: false },
 	main: { type: "string", default: "origin/main" },
@@ -73,6 +74,16 @@ function folders(repository: string, cache: string, out: string): string | null 
 	return inside(repository, out) && !artifacts ? "--out must be outside the repository, or in its artifacts/" : null;
 }
 
+/** The salt in a file, without the end of its line; an error's words never hold it. */
+function readSalt(path: string): { salt: string } | { wrong: string } {
+	try {
+		const salt = readFileSync(path, "utf8").replace(/\r?\n$/, "");
+		return salt === "" ? { wrong: "--salt-file names an empty file" } : { salt };
+	} catch {
+		return { wrong: "--salt-file cannot be read" };
+	}
+}
+
 /** What was asked for, or what is wrong with it. */
 function parse(args: string[], repository: string): Arguments | string {
 	let values;
@@ -81,13 +92,15 @@ function parse(args: string[], repository: string): Arguments | string {
 	} catch (error) {
 		return (error as Error).message;
 	}
-	const salted = values.salt === "" ? "--salt needs a text" : values["held-out"] && !values.salt ? "--held-out needs --salt" : null;
-	if (salted !== null) return salted;
+	const file = values["salt-file"];
+	if (values["held-out"] && file === undefined) return "--held-out needs --salt-file";
+	const read = file === undefined ? { salt: undefined } : readSalt(file);
+	if ("wrong" in read) return read.wrong;
 	const cache = resolve(values.cache ?? defaultCache());
 	const out = resolve(values.out ?? join(cache, "out"));
 	const misplaced = folders(repository, cache, out);
 	if (misplaced !== null) return misplaced;
-	return { merge: values.merge, salt: values.salt, heldOut: values["held-out"], check: values.check, main: values.main, cache, out, rebuild: values.rebuild };
+	return { merge: values.merge, salt: read.salt, heldOut: values["held-out"], check: values.check, main: values.main, cache, out, rebuild: values.rebuild };
 }
 
 interface Selected {

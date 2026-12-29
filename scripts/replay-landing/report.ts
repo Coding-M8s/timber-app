@@ -7,6 +7,7 @@ export interface ReportFile {
 	path: string;
 	outcome: CaseScore["files"][number]["outcome"];
 	reason?: string;
+	mark?: "own headings";
 	rules: string[];
 }
 
@@ -38,7 +39,7 @@ export interface Report {
 export const GIT_NOTE = "Every case was chosen because git conflicts in it, so plain git merge can be expected to get none right.";
 
 export function reportCase({ files, ...score }: KeptScore): ReportCase {
-	return { ...score, files: files.map(({ path, outcome, reason, rules }) => ({ path, outcome, rules, ...(reason === undefined ? {} : { reason }) })) };
+	return { ...score, files: files.map(({ path, outcome, reason, mark, rules }) => ({ path, outcome, rules, ...(reason === undefined ? {} : { reason }), ...(mark === undefined ? {} : { mark }) })) };
 }
 
 export function goalLine({ percentRight, goalMet, cases }: Totals): string {
@@ -52,6 +53,7 @@ export function summary(report: Report): string[] {
 	return [
 		`${all.all} cases (${report.scored}): ${all.right} right (${all.exact} exact, ${all.equivalent} equivalent), ${all.unchecked} unchecked, ${all.wrong} wrong, ${all.refused} refused.`,
 		`${files.all} files: ${files.exact} exact, ${files.equivalent} equivalent, ${files.wrong} wrong, ${files.refused} refused.`,
+		`${all.ownHeadings} wrong cases (${files.ownHeadings} files) differ only in "own headings": text stands under the heading its own side gave it, and landed under another.`,
 		report.goal,
 		...(report.heldOut === null ? [] : [`${report.heldOut} cases are held out${report.scored === "held out" ? " and were scored" : " and were not scored"}.`]),
 		...(report.failingTogether === null ? [] : [`${report.failingTogether} pairs merge cleanly but fail typecheck together.`]),

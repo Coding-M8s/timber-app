@@ -150,11 +150,15 @@ function writeList(list: SyntaxNode, children: SyntaxNode[], reading: Reading, o
 	out.push({ kind: list.name, items }, ...rest);
 }
 
-/** The whole file as a node; null when the parser could not read all of it. */
-export function read(tree: Tree, source: string, language: Language): Node | null {
+export function isBroken(tree: Tree): boolean {
 	let broken = false;
 	tree.iterate({ enter: node => { broken ||= node.type.isError; } });
-	if (broken) return null;
+	return broken;
+}
+
+/** The whole file as a node; null when the parser could not read all of it. */
+export function read(tree: Tree, source: string, language: Language): Node | null {
+	if (isBroken(tree)) return null;
 	const parts: Node["parts"] = [];
 	write(tree.topNode, { source, language }, parts);
 	return { parts };

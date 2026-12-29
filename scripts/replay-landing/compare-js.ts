@@ -1,8 +1,8 @@
 // JavaScript and TypeScript for comparing (issue 1537): which siblings are a list, and which of them
 // may move. Pure. When in doubt an item stays where it is.
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 import { parser } from "@lezer/javascript";
-import { childrenOf, type Language, read, textOf } from "./compare-syntax";
+import { childrenOf, isBroken, type Language, read, textOf } from "./compare-syntax";
 import type { Independent, Item, Node } from "./compare-tree";
 
 type Described = Omit<Item, "node">;
@@ -315,7 +315,14 @@ function covered(source: string, path: string): string {
 	return patterns.reduce((text, [pattern, cover]) => text.replace(pattern, found => cover.repeat(found.length)), source);
 }
 
-export function readScript(source: string, path: string): Node | null {
+function treeOf(source: string, path: string): Tree {
 	const dialect = path.endsWith(".ts") ? "ts" : path.endsWith(".tsx") ? "ts jsx" : "jsx";
-	return read(parser.configure({ dialect }).parse(covered(source, path)), source, LANGUAGE);
+	return parser.configure({ dialect }).parse(covered(source, path));
 }
+
+export const readScript = (source: string, path: string): Node | null => read(treeOf(source, path), source, LANGUAGE);
+
+export const isScript = (path: string): boolean => /\.(tsx?|jsx?|mjs)$/.test(path);
+
+/** Whether the parser can read all of a script. */
+export const parses = (source: string, path: string): boolean => !isBroken(treeOf(source, path));

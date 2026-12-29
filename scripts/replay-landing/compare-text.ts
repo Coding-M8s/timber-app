@@ -1,6 +1,7 @@
 // Markdown and JSON for comparing (issue 1537). Pure. Code fences stay byte for byte.
 import { marked, type Token, type Tokens } from "marked";
-import type { Item, Node } from "./compare-tree";
+import type { Placed } from "./compare-headings";
+import { type Item, keyOf, type Node } from "./compare-tree";
 
 const item = (name: string, parts: Node["parts"]): Item => ({ name, node: { parts }, touches: [] });
 
@@ -82,12 +83,45 @@ function sections(tokens: Token[], out: Node["parts"]): void {
 	out.push({ kind: "sections", items });
 }
 
-export function readMarkdown(source: string): Node {
+/** The headings and units of a file in their order, each with the headings it stands under. */
+function outlineOf(front: string, tokens: Token[]): Placed[] {
+	const out: Placed[] = front ? [{ text: front, under: "", heading: false }] : [];
+	let above: { depth: number; text: string }[] = [];
+	let unit: Node["parts"] | null = null;
+	const under = () => above.map(({ text }) => text).join("\u0000");
+	const close = () => {
+		if (unit !== null) out.push({ text: keyOf({ parts: unit }), under: under(), heading: false });
+		unit = null;
+	};
+	for (const token of tokens) {
+		if (token.type === "space") continue;
+		if (token.type === "heading") {
+			close();
+			const { depth, text } = token as Tokens.Heading;
+			above = above.filter(heading => heading.depth < depth);
+			out.push({ text: `${depth} ${text}`, under: under(), heading: true });
+			above.push({ depth, text: `${depth} ${text}` });
+			continue;
+		}
+		if (token.type === "paragraph") close();
+		unit ??= [];
+		block(token, unit);
+	}
+	close();
+	return out;
+}
+
+export interface Markdown extends Node {
+	outline: Placed[];
+}
+
+export function readMarkdown(source: string): Markdown {
 	// Front matter is YAML, whose line breaks count.
 	const front = /^---\n[\s\S]*?\n---(\n|$)/.exec(source)?.[0] ?? "";
 	const parts: Node["parts"] = front ? [front] : [];
-	sections(marked.lexer(source.slice(front.length)), parts);
-	return { parts };
+	const tokens = marked.lexer(source.slice(front.length));
+	sections(tokens, parts);
+	return { parts, outline: outlineOf(front, tokens) };
 }
 
 function value(data: unknown): Node["parts"] {
