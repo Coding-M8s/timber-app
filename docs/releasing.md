@@ -25,8 +25,10 @@ apps update to it once it is published (see
    git push origin v0.2.0
    ```
 
-4. **Wait for the workflow.** Under Actions, "Release" runs one build job
-   per platform, then the release job.
+4. **Wait for the workflow.** Under Actions, "Release" runs the
+   tests in shards and one build job per platform, all at once, then the
+   release job. When a test shard failed for a reason that is not the app's,
+   such as a slow runner, "Re-run failed jobs" runs only that shard again.
 5. **Check the draft.** Under Releases, the draft "Timber v0.2.0" holds
    `install.sh`, `linux-x64-Timber-Setup.tar.gz`,
    `win-x64-Timber-Setup.zip`, the update files
@@ -51,11 +53,13 @@ apps update to it once it is published (see
 - **Builds on the platform it targets.** `build-linux` runs on Ubuntu 24.04
   and `build-windows` on Windows Server 2025. Each installs with the frozen
   lockfile, checks that the tag is `v` plus the version in `package.json`
-  (`scripts/check-release-tag.ts`), runs `bun run typecheck` and `bun run test`,
-  then `bun run build`. Linux also runs `bun run typecheck:desktop` and
-  puts the pinned Timber on PATH, as CI does, so the tests that need Timber
-  run there; on Windows they are skipped, as in CI. The tag check, the
-  typechecks, and the tests run on a tag only.
+  (`scripts/check-release-tag.ts`), runs `bun run typecheck`, then
+  `bun run build`. Linux also runs `bun run typecheck:desktop`. The tag check
+  and the typechecks run on a tag only.
+- **Tests beside the builds.** On a tag, `test-linux` runs `bun run test` in
+  eight shards, set up as CI's are, with the pinned Timber on PATH, and
+  `test-windows` in two. On Windows the tests that need Timber are skipped,
+  as in CI.
 - **Ships Timber inside the app.** `bun run build` downloads the Timber
   release pinned in `timber-pin.json` for the platform, checks each file's
   SHA-256 against the pin, and stops when one does not match, so no draft
@@ -63,14 +67,14 @@ apps update to it once it is published (see
   Timber's `LICENSE` and `THIRD_PARTY_NOTICES.txt` go into the app beside
   it.
 - **Never ships an older Timber.** On a tag, the Linux build runs
-  `bun scripts/pin-timber.ts --check` before the tests and fails when the
+  `bun scripts/pin-timber.ts --check` before it builds and fails when the
   pin is not the newest Timber release. The pin stays, instead of the build
   taking whatever is newest: every pull request is then tested with the
   Timber people get, and each download is checked against a reviewed
   checksum.
-- **A failing check stops the release.** The release job needs both build
-  jobs, so a failed check, test, or build on either platform leaves no
-  draft. Fix it on `main`, then move the tag: `git push origin :v0.2.0`,
+- **A failing check stops the release.** The release job needs every test
+  shard and both build jobs, so a failed check, test, or build on either
+  platform leaves no draft. Fix it on `main`, then move the tag: `git push origin :v0.2.0`,
   tag again, and push.
 - **Attaches what installed apps update from.** Each build checks with
   `ls` that its bundle and both update manifests are in `artifacts/`, and

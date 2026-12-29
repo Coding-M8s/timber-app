@@ -75,20 +75,35 @@ test("each platform builds on its own runner, after the checks", () => {
 		const at = (command: string) => steps.findIndex(run => run.startsWith(command));
 		expect(at("bun install --frozen-lockfile")).toBe(0);
 		expect(at("bun scripts/check-release-tag.ts")).toBeGreaterThan(at("bun install"));
-		for (const check of ["bun run typecheck", "bun run test"]) {
-			expect(at(check)).toBeGreaterThan(at("bun install"));
-			expect(at(check)).toBeLessThan(at("bun run build"));
-		}
+		expect(at("bun run typecheck")).toBeGreaterThan(at("bun install"));
+		expect(at("bun run typecheck")).toBeLessThan(at("bun run build"));
 	}
 });
 
 /** The checks each build runs before it builds a release. CI runs them on every pull request (issue 973). */
 const tagOnlyChecks = {
-	"build-linux": ["bun run typecheck", "bun run typecheck:desktop", "bun run test"],
-	"build-windows": ["bun run typecheck", "bun run test"],
+	"build-linux": ["bun run typecheck", "bun run typecheck:desktop"],
+	"build-windows": ["bun run typecheck"],
 } as const;
 
-test("on a pull request the builds skip the typechecks and tests, and a tag runs them after install and before the build (issue 973)", () => {
+test("a tag runs the tests in shards beside the builds, as CI does, and a pull request skips them", () => {
+	const ci = workflow("ci.yml");
+	for (const [name, runner, count] of [["test-linux", "ubuntu-24.04", 8], ["test-windows", "windows-2025", 2]] as const) {
+		const job = release.jobs[name]!;
+		expect(job["runs-on"]).toBe(runner);
+		expect(job.if).toBe("startsWith(github.ref, 'refs/tags/')");
+		expect(job.needs).toBeUndefined();
+		// Every shard from 1 to the count: one left out would leave its files untested.
+		expect(job.strategy).toEqual({ "fail-fast": false, matrix: { shard: Array.from({ length: count }, (_, index) => index + 1) } });
+		expect(runs(job).at(-1)).toBe(`bun run test --shard=\${{ matrix.shard }}/${count}`);
+		for (const step of job.steps) expect(step.if).toBeUndefined();
+	}
+	// The Linux shards are set up as CI's are.
+	expect(runs(release.jobs["test-linux"]!).slice(0, -1)).toEqual(runs(ci.jobs.test!).slice(0, -1));
+	expect(release.jobs["test-linux"]!.strategy).toEqual(ci.jobs.test!.strategy);
+});
+
+test("on a pull request the builds skip the typechecks, and a tag runs them after install and before the build (issue 973)", () => {
 	const onTag = "startsWith(github.ref, 'refs/tags/')";
 	for (const name of builds) {
 		const steps = release.jobs[name]!.steps;
@@ -104,14 +119,13 @@ test("on a pull request the builds skip the typechecks and tests, and a tag runs
 			expect(index(run)).toBeGreaterThan(index("bun install --frozen-lockfile"));
 			expect(index(run)).toBeLessThan(index("bun run build"));
 		}
-		// What a pull request is there to catch still runs on it: install, Timber, the build, and its files.
+		// What a pull request is there to catch still runs on it: install, the build with its Timber, and its files.
 		const always = [
 			steps[index("bun install --frozen-lockfile")]!,
 			steps[index("bun run build")]!,
 			steps.find(step => step.name === "Check the update files")!,
 			steps.find(step => step.uses?.startsWith("actions/upload-artifact@"))!,
 		];
-		if (name === "build-linux") always.push(steps.find(step => step.name === "Install Timber")!);
 		for (const step of always) expect(step.if).toBeUndefined();
 	}
 });
@@ -127,11 +141,11 @@ test("the tag check reads the tag from the environment through bash on every pla
 	}
 });
 
-test("the release waits for both builds, and only it may write", () => {
+test("the release waits for every test shard and both builds, and only it may write", () => {
 	expect(release.permissions).toEqual({ contents: "read" });
-	expect(release.jobs.release!.needs).toEqual([...builds]);
+	expect(release.jobs.release!.needs).toEqual(["test-linux", "test-windows", ...builds]);
 	expect(release.jobs.release!.permissions).toEqual({ contents: "write" });
-	for (const name of builds) expect(release.jobs[name]!.permissions).toBeUndefined();
+	for (const [name, job] of Object.entries(release.jobs)) if (name !== "release") expect(job.permissions).toBeUndefined();
 });
 
 /** What each platform's build makes for a release: its installer, and what installed apps update from. */
@@ -204,7 +218,7 @@ test("CI and the release test with the Timber the app bundles", () => {
 });
 
 test("CI and the release fetch the pinned Chrome before the screenshot tests run", () => {
-	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "build-linux"]] as const) {
+	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "test-linux"]] as const) {
 		const steps = workflow(name).jobs[job]!.steps;
 		const fetched = steps.findIndex(step => step.name === "Fetch the pinned Chrome");
 		const tests = steps.findIndex(step => step.run?.trim().startsWith("bun run test") === true);
@@ -217,7 +231,7 @@ test("CI and the release fetch the pinned Chrome before the screenshot tests run
 
 test("CI and the release start Chrome once, alone, before the tests start several at a time", () => {
 	const warmUp = "timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank";
-	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "build-linux"]] as const) {
+	for (const [name, job] of [["ci.yml", "test"], ["release.yml", "test-linux"]] as const) {
 		const steps = workflow(name).jobs[job]!.steps;
 		const chrome = steps.findIndex(step => step.name === "Start Chrome once");
 		const tests = steps.findIndex(step => step.run?.trim().startsWith("bun run test") === true);
@@ -366,14 +380,13 @@ test("every desktop build fetches and checks the pinned Timber before it builds"
 	expect(release.on.pull_request).toMatchObject({ paths: expect.arrayContaining(["timber-pin.json", "scripts/fetch-timber.ts", "scripts/bundled-timber-copy.ts"]) });
 });
 
-test("a tag whose bundled Timber is not the newest release stops before the tests and the build", () => {
+test("a tag whose bundled Timber is not the newest release stops before the build", () => {
 	const steps = release.jobs["build-linux"]!.steps;
 	const checks = steps.filter(step => step.run?.trim() === "bun scripts/pin-timber.ts --check");
 	expect(checks).toHaveLength(1);
 	expect(checks[0]!.if).toBe("startsWith(github.ref, 'refs/tags/')");
 	const at = (run: string) => steps.findIndex(step => step.run?.trim() === run);
 	expect(steps.indexOf(checks[0]!)).toBeGreaterThan(at("bun install --frozen-lockfile"));
-	expect(steps.indexOf(checks[0]!)).toBeLessThan(at("bun run test"));
 	expect(steps.indexOf(checks[0]!)).toBeLessThan(at("bun run build"));
 });
 
