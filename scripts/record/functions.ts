@@ -21,7 +21,7 @@ export interface Instrumented {
 }
 
 /** A node of the syntax tree, as far as this reads one. */
-interface Node {
+export interface Node {
 	type: string;
 	start: number;
 	end: number;
@@ -41,11 +41,11 @@ const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFu
 /** The name a node is known by, or "". */
 const named = (node: unknown): string => (isNode(node) && typeof node.name === "string" ? node.name : "");
 
-type Found = (body: Node, name: string, depth: number) => void;
+type Found = (body: Node, name: string, depth: number, node: Node) => void;
 
 /** One node: its body, when it is a function with one, and then what is in it. */
 function visit(node: Node, found: Found, depth: number, name: string): void {
-	if (FUNCTIONS.has(node.type) && isNode(node.body)) found(node.body, named(node.id) || name, depth);
+	if (FUNCTIONS.has(node.type) && isNode(node.body)) found(node.body, named(node.id) || name, depth, node);
 	const given = named(node.id) || named(node.key);
 	for (const child of Object.values(node)) if (typeof child === "object" && child !== null) walk(child, found, depth + 1, given);
 }
@@ -54,6 +54,16 @@ function visit(node: Node, found: Found, depth: number, name: string): void {
 function walk(value: unknown, found: Found, depth = 0, name = ""): void {
 	if (Array.isArray(value)) for (const item of value) walk(item, found, depth, name);
 	else if (isNode(value)) visit(value, found, depth, name);
+}
+
+/** A function with a body: its node, its body, the name it is known by, and how deep in the tree it lies. */
+export interface FunctionNode { node: Node; body: Node; name: string; depth: number }
+
+/** The functions of a parsed program, in the order of the numbers `instrument` gives them, from 1. */
+export function functionsIn(program: unknown): FunctionNode[] {
+	const found: FunctionNode[] = [];
+	walk(program, (body, name, depth, node) => found.push({ node, body, name, depth }));
+	return found;
 }
 
 interface Insertion { at: number; text: string; closes: boolean; depth: number }
@@ -89,10 +99,10 @@ export function instrument(source: string, file: string): Instrumented | null {
 	const position = positions(source);
 	const functions: FunctionRange[] = [];
 	const inserted: Insertion[] = [];
-	walk(parsed.program, (body, name, depth) => {
+	for (const { body, name, depth } of functionsIn(parsed.program)) {
 		functions.push([...position(body.start), ...position(body.end), name]);
 		inserted.push(...insertions(body, `globalThis.${HIT}?.(${JSON.stringify(file)},${functions.length})`, depth));
-	});
+	}
 	// Before the first statement, so that a file that throws while it loads is still told of, and after the comments
 	// and directives, which must stay first.
 	const load = `globalThis.${HIT}?.(${JSON.stringify(file)},0);`;

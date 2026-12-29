@@ -117,7 +117,7 @@ export function killProcessesOf(run: string): void {
 }
 
 /** Bun's default test file names: `.test`, `_test`, `.spec`, or `_spec` before a JavaScript or TypeScript extension. */
-const TEST_FILE = /[._](test|spec)\.[cm]?[jt]sx?$/i;
+export const TEST_FILE = /[._](test|spec)\.[cm]?[jt]sx?$/i;
 
 /**
  * The test files under `root`, as forward-slash paths relative to it,

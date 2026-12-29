@@ -14,9 +14,20 @@ Start the workflow by hand, in the Actions tab or with:
 gh workflow run test-choice.yml -f choice='bun "$CHOICE_TOOLS/scripts/my-choice.ts"'
 ```
 
+To score [`test:change`](test-change.md), record the map at the commit being
+measured, so that planted bugs are chosen for as in daily use; past changes are
+compared with their own base and the newer map is taken to describe it:
+
+```bash
+gh workflow run record.yml --ref <branch>   # once it ends, once more
+gh workflow run test-choice.yml --ref <branch> -f map='<id> <id>' \
+  -f choice='bun "$CHOICE_TOOLS/scripts/test-change.ts" --paths --as-recorded --base "$CHOICE_BASE"'
+```
+
 | Input | Meaning | Default |
 | --- | --- | --- |
 | `choice` | The command to score. Empty scores the baselines alone. | empty |
+| `map` | Runs of [Record test dependencies](test-records.md) on one commit, separated by spaces, whose maps the command is given, united, in `TIMBER_TEST_MAP`. | empty |
 | `part` | `development` or `sealed` ([below](#the-seed-and-the-sealed-part)). | `development` |
 | `seed` | Orders the sample; a sealed run's also chooses its cases. | the committed one |
 | `bugs` | Planted bugs. | 200 |

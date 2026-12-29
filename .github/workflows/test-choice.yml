@@ -12,6 +12,10 @@ on:
         description: "Shell command that prints the test files to run (empty: score the baselines alone)"
         type: string
         default: ""
+      map:
+        description: "Runs of Record test dependencies on one commit, whose maps, united, the choice is given in TIMBER_TEST_MAP (empty: none)"
+        type: string
+        default: ""
       part:
         description: "Which cases: the development half, or the third the seed holds back"
         type: choice
@@ -70,6 +74,26 @@ jobs:
       - run: bun scripts/test-choice.ts collect --out cases.json
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # Several recordings of the commit, united: code that runs only sometimes is otherwise missed. A rerun of a
+      # recording replaces its map, so each is a run of its own.
+      - if: inputs.map != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAP_RUNS: ${{ inputs.map }}
+        run: |
+          for run in $MAP_RUNS; do
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'test-map-*' --dir "maps/$run"
+          done
+          mapfile -t maps < <(find maps -name map.json.gz | sort)
+          bun scripts/record/cli.ts merge map.json.gz "${maps[@]}"
+      - if: inputs.map != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: map
+          path: map.json.gz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cases
@@ -115,6 +139,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cases
+      - if: inputs.map != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: map
+          path: ${{ runner.temp }}/test-map
+      - if: inputs.map != ''
+        run: echo "TIMBER_TEST_MAP=$RUNNER_TEMP/test-map/map.json.gz" >> "$GITHUB_ENV"
       # The script stops starting cases in time to leave results.
       - name: Score this shard's cases
         env:
