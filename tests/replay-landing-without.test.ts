@@ -38,7 +38,7 @@ describe("conflict markers", () => {
 	const merged = "top\n<<<<<<< ooo\nmine\n||||||| bbb\nold\n=======\nyours\n>>>>>>> ttt\n<<<<<<< not-ours\nend\n";
 
 	test("counts only the markers with these labels", () => {
-		expect(parseMarked(merged, labels)).toEqual({ segments: ["top\n", "<<<<<<< not-ours\nend\n"], blocks: "mine\nold\nyours\n" });
+		expect(parseMarked(merged, labels)).toEqual({ segments: ["top\n", "<<<<<<< not-ours\nend\n"], blocks: "mine\nold\nyours\n", ours: "mine\n", theirs: "yours\n" });
 	});
 
 	test("says why a landed file is more than a way out of the conflict", () => {
@@ -46,6 +46,31 @@ describe("conflict markers", () => {
 		expect(beyond("top\nmine yours\n<<<<<<< not-ours\nend\n")).toBeNull();
 		expect(beyond("changed\nmine\n<<<<<<< not-ours\nend\n")).toBe("the push also changed lines outside the conflict");
 		expect(beyond("top\nsurprise\n<<<<<<< not-ours\nend\n")).toBe("the landed text has words neither side has");
+	});
+
+	test("leaves out a landed file with a word more often than a merge could give it", () => {
+		const reason = "the landed text has words neither side has";
+		const beyond = (resolution: string) => beyondConflict(`top\n${resolution}<<<<<<< not-ours\nend\n`, merged, labels, ["", "", ""]);
+		expect(beyond("yours\nmine\n")).toBeNull();
+		expect(beyond("mine\nyours\nyours\n")).toBe(reason);
+		// The base's words do not count: once taken back, or twice.
+		expect(beyond("mine\nold\n")).toBe(reason);
+		const twice = "top\n<<<<<<< ooo\nmine\n||||||| bbb\nold old\n=======\nyours\n>>>>>>> ttt\n";
+		expect(beyondConflict("top\nold old\n", twice, labels, ["", "", ""])).toBe(reason);
+	});
+
+	test("keeps a landed file with a line both sides added twice, though the conflict holds it once", () => {
+		const shared = "top\n<<<<<<< ooo\nmine\n||||||| bbb\n=======\nyours\n>>>>>>> ttt\nend\n";
+		const beyond = (landed: string) => beyondConflict(landed, shared, labels, ["top\n", "top\nmine\nend\n", "top\nyours\nend\n"]);
+		expect(beyond("top\nmine\nend\nyours\nend\n")).toBeNull();
+		expect(beyond("top\nmine\nend\nend\nyours\nend\n")).toBe("the landed text has words neither side has");
+	});
+
+	test("counts ours and theirs together when there are no markers, and not the base", () => {
+		const beyond = (landed: string) => beyondConflict(landed, "", labels, ["old old\n", "mine\n", "yours mine\n"]);
+		expect(beyond("mine yours mine\n")).toBeNull();
+		expect(beyond("mine mine mine\n")).toBe("the landed text has words neither side has");
+		expect(beyond("old\n")).toBe("the landed text has words neither side has");
 	});
 });
 

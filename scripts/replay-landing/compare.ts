@@ -2,7 +2,7 @@
 // the two sides' additions to one list, or neither. Pure and strict: in doubt it is wrong.
 import type { MergeInput } from "../../src/shared/landing";
 import { apart, readStyles } from "./compare-css";
-import { readScript } from "./compare-js";
+import { independent, readScript } from "./compare-js";
 import { readJson, readMarkdown } from "./compare-text";
 import { always, type Independent, keyOf, namesOf, type Node, sameButOrder } from "./compare-tree";
 
@@ -16,7 +16,7 @@ interface Reader {
 	independent: Independent;
 }
 
-const script: Reader = { read: readScript, independent: always };
+const script: Reader = { read: readScript, independent };
 const READERS: Record<string, Reader> = {
 	ts: script, tsx: script, js: script, jsx: script, mjs: script,
 	css: { read: readStyles, independent: apart },
@@ -41,7 +41,13 @@ function difference(answer: string | null, landed: string | null): string {
 function likeness(input: MergeInput, answer: string, landed: string): string | null {
 	const reader = READERS[input.path.slice(input.path.lastIndexOf(".") + 1)];
 	if (!reader) return null;
-	const read = (text: string | null) => text === null ? null : reader.read(text, input.path);
+	// The versions are often the same text, and reading a big one takes a while.
+	const seen = new Map<string, Node | null>();
+	const read = (text: string | null) => {
+		if (text === null) return null;
+		if (!seen.has(text)) seen.set(text, reader.read(text, input.path));
+		return seen.get(text)!;
+	};
 	const [mine, theirs] = [read(answer), read(landed)];
 	if (!mine || !theirs) return null;
 	if (keyOf(mine) === keyOf(theirs)) return "formatting";

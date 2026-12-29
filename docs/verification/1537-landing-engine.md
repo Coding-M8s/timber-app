@@ -7,9 +7,10 @@ Timber 0.5.10.
 
 `bun scripts/replay-landing.ts` on `main` at 8e634966, with plain `git merge`:
 
-- 505 cases: 371 from groups of commits on `main`, 134 from pull requests
-  before and after a rebase. 656 files.
-- 0 right, 0 wrong, 505 refused. This is expected: a case is kept because Git
+- 499 cases: 371 from groups of commits on `main`, 128 from pull requests
+  before and after a rebase. 648 files. It was 505 cases and 656 files until six
+  were left out (below).
+- 0 right, 0 wrong, 499 refused. This is expected: a case is kept because Git
   conflicts in it. The goal (right at least 90%, wrong 0) is not met.
 - Building took 71 s, and 108 s on a busy computer. From the cache the score
   took between 29 s and 78 s, depending on what else ran.
@@ -34,7 +35,7 @@ Left out, by reason:
 | main | merges without a conflict, though not to what landed | 1 |
 | pull | not a rebase onto newer main | 303 |
 | pull | the push also changed other files | 149 |
-| pull | the landed text has words neither side has | 43 |
+| pull | the landed text has words neither side has | 49 |
 | pull | merges without a conflict | 37 |
 | pull | merges without a conflict, and the push changed more | 37 |
 | pull | the push also changed lines outside the conflict | 9 |
@@ -47,8 +48,8 @@ every type. Filtered, they are 22.
 
 What to know when reading a score:
 
-- CI passed on the landed commit of 402 cases, failed on 95, and did not run
-  on 8. An exact result is right in all of them, with weaker evidence in the 95.
+- CI passed on the landed commit of 397 cases, failed on 95, and did not run
+  on 7. An exact result is right in all of them, with weaker evidence in the 95.
 - 38 pairs merge cleanly to something other than what landed. Whether they
   fail typecheck together is only collected with `--check`.
 - The merge under test runs in a process of its own with an empty folder. It
@@ -73,6 +74,80 @@ Checks:
   the 38 clean pairs (20 s).
 - Not tried: a whole run with `--check`, macOS, Windows, the full suite.
 
+### What counts as equivalent, corrected after a first score
+
+A first run of the merge from issue 1538 gave 45 wrong files in 38 open cases.
+In 32 of those cases every wrong file had exactly the landed lines in another
+order. **The scorer was changed after that score was seen**, so scores from
+before and after cannot be compared. The merge was not read or run for this.
+The rule is still the approved one: exactly the landed code, or the same after
+ignoring only formatting and the order of independent additions to one list.
+
+To count what each change moved, two texts that know nothing of that merge were
+scored with the old and the new code, over the first 505 cases: Git's own
+`merge-file --union`, ours first (655 files), and the landed text with each
+neighboring pair of one side's and the other's added lines swapped (502 files).
+
+| | Exact | Equivalent | Wrong, same lines | Wrong, other lines |
+| --- | --- | --- | --- | --- |
+| Union, before | 61 | 183 | 31 | 380 |
+| Union, after | 61 | 195 | 22 | 377 |
+| Swapped, before | 0 | 141 | 361 | 0 |
+| Swapped, after | 0 | 180 | 322 | 0 |
+
+41 files in 40 cases went from wrong to equivalent in one or both, and none the
+other way. Every one was looked at: the script files line by line, the Markdown
+files by where each moved entry starts and ends. No harmful one was found.
+
+| Change | Files moved |
+| --- | --- |
+| A Markdown paragraph with the lists, code and tables after it is one item | 13 |
+| TypeScript the parser cannot read is covered before parsing: `let a!: T`, `a is T` of an arrow function, a comment alone in JSX | 11 |
+| An import, specifier, union member or property signature that replaced another counts as added, as its order means nothing | 8 |
+| The change above, or: a removal elsewhere in a list no longer stops its additions from moving. Either is enough | 5 |
+| A `const` whose value runs nothing and reads no member may move past what does not use it | 3 |
+| Switch cases that end by leaving, with literal labels, may move | 1 |
+| A second import from a module the file already imports counts as added | 0 |
+
+The last moved none here, but it is what the import cases pull-320-9ef47a82c and
+main-030066ca4-798470ad1 needed. Before the second change, 76 of the 386 landed script files could
+not be read, so they could only be exact or wrong; now 8 cannot.
+
+Stricter than before, though no file changed for it: a class may not pass one it
+uses, nor a field one it reads; `a` and `"a"` are one key; both versions of an
+item must be free to move; and what one side added together in Markdown stays
+together. Statements that run something, spreads, computed keys, overloads,
+`default` and cases that fall through, numbered lists, and CSS that can override
+stay strict. Each looser rule has a pair in
+`tests/replay-landing-compare.test.ts` that is now equal and pairs that must stay
+wrong. Another test takes every equal pair and loses, doubles and changes each
+line of it: always wrong, but for a doubled `;` alone on its line, which is an
+empty statement and counts as formatting.
+
+Still wrong on purpose, of the cases named in the request:
+main-ee7c1aef8-e72302d70 and pull-540-4630a7aa9-19a260e88. One side added a `##`
+section and the other a paragraph below the section before it. In the other order
+that paragraph stands under another heading, which is not the order of one list.
+In the union text of main-e45ce880f-46bfbd0f9 a `describe` stands outside the one
+it landed in, so that is wrong too.
+
+**Cases a person also edited** are now left out when the landed text has a word
+more often than any merge could give it, and not only when a word is new. The
+rule looks at the base, ours, theirs and the landed text. A merge can have what
+is outside the conflicts with both sides' parts, or what the base has with all
+that each side added. Six cases left, each a real edit made while rebasing, for
+"the landed text has words neither side has": pull-68-2d30e38e8-f5dfd8a15,
+pull-646-11bb20317-2f2a25362, pull-646-af3c62378-ea3d91b65,
+pull-643-e4b2d607c-5555b3c0c, pull-699-510effcfb-93024e4bd and
+pull-542-cdfcdff25-2d260c395. An edit that only removes or reorders known words
+is still not noticed. The main cases are the same under `diff -r`. The cases have
+a new cache folder (`-v2`), so the next run builds them again.
+
+Checks: the six `tests/replay-landing-*.test.ts` files, 184 pass, 0 fail;
+`bun run typecheck` and `bun run check:fallow:quick`, no issues. Not run:
+`--check` over the results, so nothing equivalent has become right yet. One
+comparison is slow, about 85 s (`docs/design.md` in pull-1172, as before).
+
 ### Memory
 
 The first version held every text of every case at once: a rebuild was seen
@@ -92,7 +167,7 @@ Highest use of `bun scripts/replay-landing.ts --main 8e634966` with plain
 `/usr/bin/time -v` gave 572524 kB and 414240 kB for the largest process. A
 peak shorter than 0.2 s could be missed.
 
-The cases and scores are the same as before:
+The cases and scores were the same after that change as before it:
 
 - The same 505 cases in the same order, and every input and answer file is the
   same under `diff -r`, as are the CI states and the counts of what was left
@@ -104,8 +179,20 @@ The cases and scores are the same as before:
   tree. That commit holds the time it was made, so it differs in every build.
 
 Checks: the six `tests/replay-landing-*.test.ts` files, 124 pass, 0 fail.
+
+Measured again after the change to what is equivalent, the second with a merge
+that gives Git's union text for every file, so that all of them are compared and
+shown:
+
+| Run | Summed RSS | Summed PSS | Largest process | Time |
+| --- | --- | --- | --- | --- |
+| Rebuild and score, new cache | 1096 MB | 917 MB | 398 MB | 93 s |
+| Score the union texts from the cache | 852 MB | 832 MB | 852 MB | 325 s |
+
+The 2.2 GB seen while scoring did not come back here. Its cause was not looked
+into: it was another merge, and perhaps the code from before the first change.
 Not measured: a run with `--check`, which also runs typechecks and tests in a
-checkout, and a run with another merge than plain `git merge`.
+checkout.
 
 ## Part 2: the engine, its contract, and the mock
 
