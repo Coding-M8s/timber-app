@@ -273,8 +273,9 @@ factory and a scene, a temporary real repository made by
 worktree has checked out. `mock.test.ts` runs every suite on the mock engine,
 given the scene as its pretend data, built from the scene's description and
 never from what the main process read. `bun.test.ts` runs them on the main
-process's engine, both the window's build and a phone's. Each suite makes
-its own scene, since some cases write.
+process's engine as the window's build answers, and `phone.test.ts` as a
+phone's build does, in two files so that each shard of CI can take one. Each
+suite makes its own scene, since some cases write.
 
 - **The main process's engine.** `src/bun/index.ts` starts the window and
   cannot be loaded in a test, so the requests it answers, every one a phone
@@ -296,8 +297,8 @@ its own scene, since some cases write.
   of issue 867 is not used, and what a Git write tells the watch. Left out
   of the answers: the force-push marks, sidebar tags, and seen reviews that
   `index.ts` adds to the shown list (`shown`).
-- **The phone's path.** `bun.test.ts` runs the suites over the phone's build
-  too (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
+- **The phone's path.** `phone.test.ts` runs the suites over the phone's build
+  (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
   stay with `tests/phone-bridge.test.ts`. The requests of the suites a
   phone may not ask (`readLocalBranches`, `readStashes`,
   `readRepositoryCounts`, `renameTerminal`, and `shareBotOverview` among
@@ -425,7 +426,11 @@ and React's checks run as in `bun run dev:web`, and keeps the output in
 pages and `mount-test-app.tsx`, that file, `vite.config.ts`,
 `vite.file-icons.ts`, `package.json`, `bun.lock`, `tsconfig.json`,
 `timber-pin.json`, and the devkit's `package.json`, so a change to any of them
-builds again on the next run, and an unchanged checkout reuses the build.
+builds again on the next run, and an unchanged checkout reuses the build. The
+test's server tells the browser to keep the built scripts (issue 1508), so a
+test that loads its page again does not fetch and compile them again. Styles
+and other built files are loaded each time: with those kept too, Chrome
+sometimes did not update what was under the pointer after rows moved.
 
 The phone page is built once the same way (issue 1423). `phonePageFolder` in
 `tests/support/phone-page-build.ts` runs `vite build` with

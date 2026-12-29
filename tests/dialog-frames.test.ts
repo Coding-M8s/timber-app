@@ -12,7 +12,7 @@ import { type Preferences, readPreferences, writePreferences } from "../src/shar
  * read from the settings file, and what the store keeps once "Remember each
  * dialog's size and place" is on. The pull back into a smaller window and
  * what a drag leaves to remember are in dialog-frame.test.ts, and all of it in
- * a browser is in dialog-window-browser.test.ts.
+ * a browser is in dialog-remember-browser.test.ts.
  */
 
 const SETTINGS = { left: 40, top: 30, width: 900, height: 600 };
