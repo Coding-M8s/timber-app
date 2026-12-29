@@ -18,6 +18,8 @@ const repo = (name: string, branches: string[] = ["main"]): Repository => ({ ...
 const list: ShownList = {
 	repositories: [repo("api", ["main", "fix", "wip"]), repo("billing"), repo("web")],
 	groups: { groups: [{ id: "w", name: "Work" }, { id: "t", name: "Tools" }], membership: { "/r/api": "w", "/r/billing": "w" } },
+	tags: DEFAULT_TAGS,
+	sidebarTags: emptySidebarTags(),
 	folded: [],
 };
 const ignore = () => {};

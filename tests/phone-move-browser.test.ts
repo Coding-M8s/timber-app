@@ -36,6 +36,7 @@ function model() {
 	return {
 		repositories: [repository("api", ["main", "fix", "wip"]), repository("billing", ["main", "two"]), repository("web", ["main", "a", "b", "c", "d", "e", "f", "g"]), repository("docs", ["main"])],
 		groups: { groups: [{ id: "w", name: "Work" }, { id: "t", name: "Tools" }], membership: { "/r/api": "w", "/r/billing": "w" } } as RepositoryGroups,
+		sidebarTags: emptySidebarTags(),
 	};
 }
 
@@ -44,7 +45,7 @@ type Model = ReturnType<typeof model>;
 const stateOf = (desktop: Model): SidebarState => ({
 	repositories: desktop.repositories.map(each => each.path),
 	worktreeOrders: Object.fromEntries(desktop.repositories.map(each => [each.path, each.worktrees.map(row => row.path)])),
-	groups: desktop.groups, sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "purple",
+	groups: desktop.groups, sidebarTags: desktop.sidebarTags, tags: [...DEFAULT_TAGS], mergedName: "purple",
 });
 
 /** A desktop that really reorders what it is asked to and, as the real one does, tells the phones the new order before it answers. */
@@ -190,6 +191,25 @@ describe.skipIf(browserPath === null)("moving in the phone's list", () => {
 		expect(await phone!.evaluate(`document.querySelector("[data-screen=workspace]") !== null`)).toBe(true);
 		// What was moved is said to a screen reader, from the list the desktop told.
 		await phone!.until(`document.querySelector("[data-move-said]").textContent === "wip moved, 2 of 3"`, "the move was said");
+	});
+
+	test("rows of one tag sit together, a tag set on the desktop moves its row at once, and a drag stays among its tag (issue 1526)", async () => {
+		const { calls, desktop, announce } = await openList();
+		desktop.sidebarTags = { ...emptySidebarTags(), worktrees: { "/r/web": { "/r/web/main": "review", "/r/web/b": "review" } } };
+		announce();
+		const drawn = `[...document.querySelectorAll("[data-worktree-path^='/r/web/']")].map(item => item.getAttribute("data-worktree-path").slice(7)).join(",")`;
+		await phone!.until(`${drawn} === "a,c,d,e,f,g,main,b"`, "the Review rows moved after the Work rows");
+		await hold(row("web", "main") + " .row-name");
+		// Over a Work row nothing of it shows a line: the first Review place is where the row is already.
+		await phone!.finger.move(await over(row("web", "e")));
+		expect(await phone!.evaluate(`document.querySelector("[data-drop]") === null`)).toBe(true);
+		const last = await phone!.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector(${quote(row("web", "b"))}).getBoundingClientRect(); return { x: box.left + 80, y: box.bottom - 4 }; })()`);
+		await phone!.finger.move(last);
+		await phone!.until(`document.querySelector("[data-drop=after]") !== null`, "a line showed under the last Review row");
+		await phone!.finger.up();
+		await phone!.until(`${drawn} === "a,c,d,e,f,g,b,main"`, "the row went to the end of Review");
+		expect(calls).toEqual([{ method: "reorderWorktrees", repository: "/r/web", order: ["a", "c", "d", "e", "f", "g", "b", "main"].map(name => `/r/web/${name}`) }]);
+		await phone!.until(`document.querySelector("[data-move-said]").textContent === "main moved, 2 of 2 in Review"`, "the move was said");
 	});
 
 	test("a repository dropped on a group goes into it, and a group dropped before another moves", async () => {

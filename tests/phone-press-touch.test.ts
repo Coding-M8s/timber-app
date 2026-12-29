@@ -5,6 +5,7 @@ import { LIST_CHANGED, MOVE_OFFLINE, type Movable, type MoveCall, type ShownList
 import { PRESS_MS, type PressTarget } from "../src/phone/press";
 import { type PressTouch, createPressTouch } from "../src/phone/press-touch";
 import type { Repository } from "../src/shared/model";
+import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
 /*
  * The page's side of a press and hold (issues 912 and 913), on stand-ins for the page that answer only what it asks:
@@ -16,7 +17,7 @@ import type { Repository } from "../src/shared/model";
 const template = sampleRepositories[0]!;
 const repo = (name: string, branches: string[]): Repository => ({ ...template, path: `/r/${name}`, name, worktrees: branches.map(branch => ({ ...template.worktrees[0]!, id: `${name}:${branch}`, path: `/r/${name}/${branch}`, branch })) });
 /** Three worktrees in api, each row 50 tall from 0; billing is beside it. */
-const list = (): ShownList => ({ repositories: [repo("api", ["main", "fix", "wip"]), repo("billing", ["main"])], groups: { groups: [], membership: {} }, folded: [] });
+const list = (): ShownList => ({ repositories: [repo("api", ["main", "fix", "wip"]), repo("billing", ["main"])], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: { groups: [], membership: {} }, folded: [] });
 
 const FIX: PressTarget = { kind: "worktree", repository: "/r/api", worktree: "/r/api/fix" };
 const ROWS: Record<string, number> = { "/r/api/main": 0, "/r/api/fix": 50, "/r/api/wip": 100 };

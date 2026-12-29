@@ -16,6 +16,7 @@ import {
 	canMove,
 	describeHere,
 	describePlace,
+	drawnRowsOf,
 	foldedGroupIds,
 	groupFoldKey,
 	isListed,
@@ -28,6 +29,8 @@ import {
 import type { Repository } from "../src/shared/model";
 import { type RepositoryGroup, type RepositoryGroups, moveGroupAmong, placeInOrder, preorder, shownOrder } from "../src/shared/repository-groups";
 import { applyOrder, moveBefore } from "../src/shared/repository-order";
+import { DEFAULT_TAGS, type SidebarTags, type Tag, emptySidebarTags } from "../src/shared/worktree-tags";
+import { type Boxes, landingAt } from "../src/phone/move-drag";
 
 /*
  * Moving in the phone's Workspace list (issue 913). The central test sweeps the pointer over the boxes the desktop
@@ -53,7 +56,7 @@ function fixture(folded: readonly string[] = [groupFoldKey("z")]): ShownList {
 		groups: [group("w", "Work"), group("a", "Client A", "w"), group("d", "Deep", "a"), group("b", "Client B", "w"), group("p", "Personal"), group("z", "Archive"), group("o", "Old", "z")],
 		membership: { "/r/billing": "w", "/r/api": "w", "/r/web": "a", "/r/deep1": "d", "/r/ben": "b", "/r/old1": "o", "/r/arch1": "z" },
 	};
-	return { repositories, groups, folded };
+	return { repositories, tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups, folded };
 }
 
 const repositoryMovables = (list: ShownList): Movable[] => list.repositories.map(repository => ({ kind: "repository", path: repository.path }));
@@ -263,7 +266,7 @@ describe("what stepping reaches is what a drag can reach", () => {
 
 describe("stepCall", () => {
 	test("is the call for the next place, and null at an end", () => {
-		const list: ShownList = { repositories: sampleRepositories, groups: { groups: [], membership: {} }, folded: [] };
+		const list: ShownList = { repositories: sampleRepositories, tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: { groups: [], membership: {} }, folded: [] };
 		const [first, second] = sampleRepositories.map(each => each.path);
 		expect(stepCall(list, { kind: "repository", path: second! }, -1)).toEqual(callFor(list, { kind: "repository", path: second! }, { kind: "repository", group: null, before: first! }));
 		expect(stepCall(list, { kind: "repository", path: second! }, -1)).not.toBeNull();
@@ -321,7 +324,7 @@ describe("stepPlace", () => {
 
 	test("skips a place where a group of the same name is", () => {
 		const groups: RepositoryGroups = { groups: [group("x", "Taxes"), group("y", "Other"), group("t", "taxes", "y")], membership: {} };
-		const names: ShownList = { repositories: [repo("one")], groups, folded: [] };
+		const names: ShownList = { repositories: [repo("one")], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups, folded: [] };
 		const taxes: Movable = { kind: "group", id: "x" };
 		expect(callFor(names, taxes, { kind: "group", parent: "y", before: null })).toBeNull();
 		expect(callFor(names, taxes, { kind: "group", parent: "y", before: "t" })).toBeNull();
@@ -359,7 +362,7 @@ describe("stepPlace", () => {
 	});
 
 	test("a lone thing cannot move", () => {
-		const alone: ShownList = { repositories: [repo("only")], groups: { groups: [], membership: {} }, folded: [] };
+		const alone: ShownList = { repositories: [repo("only")], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: { groups: [], membership: {} }, folded: [] };
 		expect(canMove(alone, { kind: "repository", path: "/r/only" })).toBe(false);
 		expect(canMove(alone, { kind: "worktree", repository: "/r/only", path: "/r/only/main" })).toBe(false);
 		expect(canMove(list, repository("billing"))).toBe(true);
@@ -443,11 +446,15 @@ describe("structureKey", () => {
 			{ ...list, groups: { ...list.groups, membership: { "/r/billing": "w" } } },
 		];
 		for (const changed of changes) expect(structureKey(changed)).not.toBe(key);
+		// A worktree in another tag group has other places, even when it is drawn where it was.
+		const last = { ...list, sidebarTags: { ...emptySidebarTags(), worktrees: { "/r/billing": { "/r/billing/old": "review" } } } };
+		expect(structureKey(last)).not.toBe(key);
 	});
 
-	test("does not change for sync, counts, tags, availability, folds, or the order the membership is written in", () => {
+	test("does not change for sync, counts, a tag's name or color, availability, folds, or the order the membership is written in", () => {
 		const same: ShownList[] = [
 			{ ...list, folded: [] },
+			{ ...list, tags: DEFAULT_TAGS.map(tag => ({ ...tag, name: `${tag.name} 2`, color: 5 as const })) },
 			{ ...list, folded: [groupFoldKey("w"), "/r/billing"] },
 			{ ...list, repositories: list.repositories.map(each => ({ ...each, available: !each.available, failure: "offline", worktrees: each.worktrees.map(worktree => ({ ...worktree, sync: { kind: "no-upstream" } as never, changes: null as never })) })) },
 			{ ...list, groups: { ...list.groups, membership: Object.fromEntries(Object.entries(list.groups.membership).reverse()) } },
@@ -499,6 +506,54 @@ describe("words", () => {
 	test("fold keys", () => {
 		expect(groupFoldKey("z")).toBe("group:z");
 		expect(foldedGroupIds(["/r/billing", "group:z", "group:w"])).toEqual(["z", "w"]);
+	});
+});
+
+describe("worktrees grouped by tag (issue 1526)", () => {
+	const RELEASE: Tag = { id: "tag-1", name: "Release", color: 3 };
+	const NAMES = ["r1", "w1", "x1", "r2", "w2", "w3"];
+	const pathOf = (name: string) => `/r/shop/${name}`;
+	const sidebarTags: SidebarTags = { ...emptySidebarTags(), worktrees: { "/r/shop": { [pathOf("r1")]: "review", [pathOf("r2")]: "review", [pathOf("x1")]: "tag-1" } } };
+	const list: ShownList = { repositories: [repo("shop", NAMES)], tags: [...DEFAULT_TAGS, RELEASE], sidebarTags, groups: { groups: [], membership: {} }, folded: [] };
+	const thing = (name: string): Movable => ({ kind: "worktree", repository: "/r/shop", path: pathOf(name) });
+	const DRAWN = ["w1", "w2", "w3", "r1", "r2", "x1"];
+	const boxes = { worktrees: () => DRAWN.map((name, index) => ({ path: pathOf(name), top: index * 60, height: 60 })) } as unknown as Boxes;
+	const order = (names: string[]) => ({ method: "reorderWorktrees" as const, repository: "/r/shop", order: names.map(pathOf) });
+
+	test("the rows are drawn one tag after another, each in its saved order", () => {
+		expect(drawnRowsOf(list, list.repositories[0]!).plain.map(worktree => worktree.branch)).toEqual(DRAWN);
+	});
+
+	test("a move stays in the tag group, and the order sent is the one shown", () => {
+		expect(callFor(list, thing("r1"), { kind: "worktree", before: null })).toEqual(order(["w1", "w2", "w3", "r2", "r1", "x1"]));
+		expect(callFor(list, thing("w3"), { kind: "worktree", before: pathOf("w1") })).toEqual(order(["w3", "w1", "w2", "r1", "r2", "x1"]));
+		expect(callFor(list, thing("w1"), { kind: "worktree", before: pathOf("r1") })).toBeNull();
+		expect(callFor(list, thing("r2"), { kind: "worktree", before: null })).toBeNull();
+	});
+
+	test("Move up and Move down stop at the group's edges, and a row alone in its tag cannot move", () => {
+		expect(stepPlace(list, thing("w3"), 1)).toBeNull();
+		expect(stepPlace(list, thing("r1"), -1)).toBeNull();
+		expect(stepPlace(list, thing("r1"), 1)).toEqual({ kind: "worktree", before: null });
+		expect(canMove(list, thing("x1"))).toBe(false);
+	});
+
+	test("wherever the finger is, a drag lands in the group and its line is drawn on one of the group's rows", () => {
+		for (const name of DRAWN) {
+			const group = DRAWN.filter(each => each[0] === name[0]).map(pathOf);
+			for (let y = -20; y < DRAWN.length * 60 + 20; y += 5) {
+				const { place, mark } = landingAt(list, thing(name), y, boxes);
+				if (place!.before !== null) expect(group).toContain(place!.before);
+				if (mark !== null) expect(group).toContain(mark.id);
+			}
+		}
+		expect(landingAt(list, thing("w1"), 400, boxes)).toEqual({ place: { kind: "worktree", before: null }, mark: { on: "worktree", id: pathOf("w3"), drop: "after" } });
+	});
+
+	test("the place counts the rows of the tag and names it", () => {
+		expect(describeHere(list, thing("w2"))).toBe("2 of 3 in Work");
+		expect(describeHere(list, thing("r2"))).toBe("2 of 2 in Review");
+		expect(describeHere({ ...list, sidebarTags: emptySidebarTags() }, thing("r1"))).toBe("1 of 6");
 	});
 });
 
@@ -570,7 +625,7 @@ describe("runMove", () => {
 
 describe("against the mock engine", () => {
 	async function listOf(engine: ReturnType<typeof createMockEngine>): Promise<ShownList> {
-		return { repositories: await engine.listRepositories(), groups: await engine.listRepositoryGroups(), folded: [] };
+		return { repositories: await engine.listRepositories(), tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: await engine.listRepositoryGroups(), folded: [] };
 	}
 
 	test("a repository, a worktree, a group, and a repository into a group each move for real", async () => {

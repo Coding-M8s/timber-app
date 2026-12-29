@@ -13,6 +13,8 @@ import { timber, experiment, item, timberHead, clientsHeader, phone, screen, eva
 setUpPhoneColors();
 
 const linked = timber.worktrees.find(worktree => worktree.path.endsWith("feat-github-issue-lookup"))!;
+/** A row with another of its tag beside it, so a hold lifts it (issue 1526). */
+const movable = sampleRepositories[1]!.worktrees.find(worktree => worktree.primary)!;
 const sheet = () => evaluate<boolean>(`document.querySelector("[data-sheet=color]") !== null`);
 const sheetTitle = () => evaluate<string>(`document.querySelector("[data-sheet=color] .sheet-title")?.textContent ?? ""`);
 const hasSheet = (open: boolean) => phone!.until(`${open ? "" : "!"}document.querySelector("[data-sheet=color]")`, open ? "the sheet opened" : "the sheet closed");
@@ -29,10 +31,8 @@ describe.skipIf(browserPath === null)("a press and hold on the Workspace list op
 		// The row is read out with its tag's name, so the color is never the only sign.
 		expect(await evaluate(`document.querySelector(${JSON.stringify(`${row} .worktree-row`)}).getAttribute("aria-label")`)).toBe("feat/github-issue-lookup Worktree, Tag: Review");
 
-		await holdUntilLifted(phone!, `${row} .row-name`);
-		// Held, it could still be dragged (issue 913), so the sheet waits for the release. The release must not open the worktree or press anything in the sheet.
-		expect(await sheet()).toBe(false);
-		await phone!.finger.up();
+		// Alone in its tag (issue 1526) it has nowhere to be dragged, so its sheet opens once the hold is over. The release must not open the worktree or press anything in the sheet.
+		await pressAndHold(phone!, `${row} .row-name`);
 		await hasSheet(true);
 		expect(await sheetTitle()).toBe("Tag of feat/github-issue-lookup");
 		await Bun.sleep(700);
@@ -227,7 +227,7 @@ describe.skipIf(browserPath === null)("a press and hold on the Workspace list op
 		await openDemo();
 		// Chrome sends no click after a long touch, so the events are sent here. Each group is one task.
 		const send = (events: string) => evaluate(`(() => {
-			const row = document.querySelector(${JSON.stringify(`${item(linked.path)} .worktree-row`)});
+			const row = document.querySelector(${JSON.stringify(`${item(movable.path)} .worktree-row`)});
 			const pointer = type => row.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: "touch", clientX: 100, clientY: 300 }));
 			const click = () => row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
 			${events}

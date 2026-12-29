@@ -19,6 +19,7 @@ import { PRESS_SLOP, type PressTarget } from "../src/phone/press";
 import { LIST_CHANGED, MOVE_OFFLINE, type Movable, type MoveCall, type ShownList, structureKey } from "../src/phone/moves";
 import type { Repository } from "../src/shared/model";
 import type { RepositoryGroups } from "../src/shared/repository-groups";
+import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
 /*
  * A press and hold on the phone's list (issues 912 and 913): when it lifts, when it drags and when it opens the sheet,
@@ -35,7 +36,7 @@ const repo = (name: string, branches: string[] = ["main"]): Repository => ({ ...
 function list(): ShownList {
 	const repositories = [repo("api", ["main", "fix", "wip"]), repo("billing"), repo("web"), repo("docs")];
 	const groups: RepositoryGroups = { groups: [{ id: "w", name: "Work" }, { id: "t", name: "Tools" }], membership: { "/r/api": "w", "/r/billing": "w" } };
-	return { repositories, groups, folded: [] };
+	return { repositories, tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups, folded: [] };
 }
 
 const worktree: Movable = { kind: "worktree", repository: "/r/api", path: "/r/api/fix" };

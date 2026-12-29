@@ -496,8 +496,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   dialog and the phone's Dispatch screen both start one, and both boards show
   it as one card. See arena, pick.
 - **Pinned worktree.** A row the person pinned from its menu (issue 848): it
-  sits first in its repository, with the other pinned rows in their saved
-  order, and moves only among them. Kept in the window's layout per
+  sits first in its repository, with the other pinned rows, grouped by tag
+  among themselves, and moves only among those of its **tag group**. Kept in the window's layout per
   repository, not shared with phones; a worktree that leaves the list drops
   its pin. `pinnedWorktrees` in src/shared/layout.ts;
   src/mainview/sidebar-pins.ts.
@@ -681,6 +681,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   field, with Git: a fast-forward, or, for a base with commits of its own,
   a base backup first and then a move, which Undo puts back. Not Pull, which
   is a worktree row's action. `syncBaseSteps` in src/shared/base-ref.ts.
+- **Tag group.** The rows of one repository with the same tag, drawn together
+  in their saved order, one tag after another in the order of Settings (issue
+  1526). A row moves only inside it. It has no heading and is not saved. Pinned
+  rows have tag groups of their own, before the rest. Not a group of
+  repositories. src/shared/row-blocks.ts.
 - **Task line.** One line a program appends to its session's status file
   (`TIMBER_APP_STATUS`) to report a task: the pairs of an OSC 7501 report
   with `id` required, such as `id=advisor-review:state=working`. For a

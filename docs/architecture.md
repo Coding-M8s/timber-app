@@ -1524,7 +1524,7 @@ words and rules are pure, in `src/mainview/sidebar-picks.ts`.
   `createCleanUpSession` with `keepsLoss`, so a worktree whose `lossOf` is
   a known loss is Ready with that loss on its row instead of Skipped, while
   an unknown is still Skipped. The agent worktrees nested under the picked
-  rows (`pickedCandidates`, from `nestedRowsOf`) are candidates too, but
+  rows (`pickedCandidates`, from `nestingOf`) are candidates too, but
   start unticked (`unticked`), and the dialog's box ticks or unticks them
   all with `tickMany`, whether their previews have arrived or not. The
   primary checkout is never a candidate. Remove hands the ticked rows to
@@ -10408,12 +10408,21 @@ is shown; the module keeps no copy of its own.
 
 Pinned worktrees (issue 848) are not part of the arrangement: they are the
 window's own, kept in the layout (`pinnedWorktrees`), and phones do not see
-them. `nestedRowsOf` (src/mainview/agent-worktree-rows.ts) puts the pinned
-top-level rows first (`pinnedFirst` in src/mainview/sidebar-pins.ts), and
-both the sidebar and the store's moves read it. A move or an Alt+Up or
-Alt+Down of a row stays in its block (`beforeInOrder`, `stepInBlock`) and
-still goes through `moveWorktrees`, which saves the whole top-level order,
-pinned rows first, so the saved order phones read keeps them near the top.
+them. The tag groups (issue 1526) are not part of it either: they are only
+how the one saved order is drawn, worked out from the tags each time, so
+nothing more is saved and a tag set anywhere moves its row at once.
+`src/shared/row-blocks.ts` holds the rules for the window and the phone. A
+`BlockRank` gives a row's block by its path: `tagRank` is the place of its tag
+in Settings, Work's for a tag that was removed, and `sidebarRank`
+(src/mainview/sidebar-pins.ts) puts the pinned blocks before the rest. The
+phone uses `tagRank` alone. `inBlocks` sorts the rows, keeping the saved order
+in each block; `nestedRowsOf` (src/mainview/agent-worktree-rows.ts) does so to
+the top-level rows, after the agent worktrees are nested, and both the sidebar
+and the store's moves read it. A move or an Alt+Up or Alt+Down of a row stays
+in its block (`moveInBlock`, `stepInBlock`, which refuse a place in another)
+and still goes through `moveWorktrees`, which saves the whole top-level order
+as shown, pinned rows first, so the saved order phones read keeps them near
+the top. A move that changes nothing in its block saves nothing.
 The store drops the pins of worktrees a read of their repository no longer
 lists (`keepListedPins`), only from a read that listed its worktrees; a
 read that failed keeps them, as `keepLastGood` keeps its rows, and
