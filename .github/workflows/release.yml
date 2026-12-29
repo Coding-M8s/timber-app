@@ -13,7 +13,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"]
+    paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"]
 
 permissions:
   contents: read
@@ -43,6 +43,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: bun scripts/check-release-tag.ts "$TAG"
+      # The app and the Timber CLI never drift apart: a release ships the
+      # newest Timber, or there is no release.
+      - name: Check that the bundled Timber is the newest release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bun scripts/pin-timber.ts --check
       # The tests that list real repositories run the real Timber: the one
       # the app bundles (timber-pin.json), checked against its SHA-256. It
       # installs on a pull request too, which tries scripts/fetch-timber.ts.
