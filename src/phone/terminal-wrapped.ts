@@ -10,7 +10,7 @@ import { goToLine } from "./terminal-scroll";
  */
 
 interface WrappedPaneParts {
-	mirror: Pick<Mirror, "columns" | "toSource" | "toDisplay">;
+	mirror: Pick<Mirror, "columns" | "drawingAnew" | "toSource" | "toDisplay">;
 	/** The program's own terminal, which is on no page. */
 	program: Terminal;
 	/** The terminal on the page. */
@@ -67,7 +67,8 @@ export function createWrappedPane({ mirror, program, shown, scroller, host, scre
 
 		/** The line at the top of a pane scrolled to `scrollTop`, or null for one that follows its last lines. Wrapping anew renumbers the lines, not the program's cells. */
 		reading(scrollTop: number, following = false): Reading | null {
-			if (following) return null;
+			// A display half drawn, as a resize may hear it, would name the program's first row: the draw keeps the line itself.
+			if (following || mirror.drawingAnew()) return null;
 			const over = (scrollTop - screenTop()) / rowHeight();
 			const viewport = shown.buffer.active.viewportY;
 			const top = viewport + Math.floor(over);

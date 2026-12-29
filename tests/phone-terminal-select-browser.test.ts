@@ -373,7 +373,8 @@ describe.skipIf(browserPath === null)("selecting text in the phone's terminal", 
 		// More output than the screen keeps while text is selected is dropped, and the latest line shows after Cancel.
 		await noSelection();
 		print(lines("alpha bravo-charlie delta", "second line here"));
-		await showing("bravo-charlie");
+		// The screen before holds these words too, and a third line: the new one is drawn once that line is gone.
+		await phone!.until(`(() => { const text = document.querySelector(".xterm-rows")?.textContent ?? ""; return text.includes("bravo-charlie") && !text.includes("third-line"); })()`, "the two new lines were drawn");
 		await holdOn(await charAt("bravo-charlie", 3));
 		await phone!.finger.up();
 		const chunk = `${"x".repeat(65_534)}\r\n`;

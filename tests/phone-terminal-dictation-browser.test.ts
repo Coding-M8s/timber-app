@@ -153,8 +153,9 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			before = await enter();
 			await phone!.tap(`[data-key="ctrl"]`);
 			expect(await ctrl()).toBe("true");
-			await phone!.tap(".mic");
-			await phone!.until(`document.querySelector(".mic").getAttribute("aria-pressed") === "true"`, "listening");
+			// The button is pressed already while it starts, and words said then are heard by nothing.
+			await tapToListen();
+			expect(await mic()).toEqual(["Recording. Tap to stop", "true", "mic"]);
 			expect(await ctrl()).toBe("false");
 			await fire("result", [["d", false]]);
 			await phone!.tap(".mic");
@@ -166,7 +167,7 @@ describe.skipIf(browserPath === null)("a terminal on the phone", () => {
 			await fire("result", [["rm everything", true]]);
 			await phone!.tap(`[data-key="esc"]`);
 			await idle();
-			await phone!.tap(".mic");
+			await tapToListen();
 			await fire("result", [["again", true]]);
 			await heard("again");
 			await phone!.tap(".stop");

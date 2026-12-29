@@ -54,6 +54,11 @@ export function useCommitHistory(engine: PhoneEngine, repository: string, worktr
 function useNextPage(readPage: ReadPage, kept: { current: CommitList | null }, put: (list: CommitList) => void) {
 	const [next, setNext] = useState<NextPage>(IDLE);
 	const asking = useRef(false);
+	/**
+	 * The list whose next page failed. Set as the answer comes, not with the draw after it: the end of the list is still
+	 * watched until then, and Chrome may say it is in view even after the watch was let go (issue 1527).
+	 */
+	const failed = useRef<CommitList | null>(null);
 	const alive = useRef(true);
 	useEffect(() => {
 		alive.current = true;
@@ -64,7 +69,7 @@ function useNextPage(readPage: ReadPage, kept: { current: CommitList | null }, p
 
 	const loadMore = useCallback(() => {
 		const before = kept.current;
-		if (asking.current || before === null || !wantsMore(before)) return;
+		if (asking.current || before === null || before === failed.current || !wantsMore(before)) return;
 		asking.current = true;
 		setNext({ reading: true, problem: null, of: before });
 		/** An answer that ends after the list changed is not used, but the page is no longer being read. */
@@ -72,13 +77,19 @@ function useNextPage(readPage: ReadPage, kept: { current: CommitList | null }, p
 			asking.current = false;
 			if (!alive.current) return;
 			const { list, problem } = nextPageAnswered(kept.current, before, answer);
+			failed.current = problem === null ? null : before;
 			if (list !== null) put(list);
 			setNext({ reading: false, problem, of: before });
 		};
 		readPage(before.tips, before.commits.length).then(settle, (error: unknown) => settle({ outcome: "failed", message: messageOf(error) }));
 	}, [readPage, kept, put]);
 
+	const retry = useCallback(() => {
+		failed.current = null;
+		loadMore();
+	}, [loadMore]);
+
 	// A problem about a list that was replaced is gone with it.
 	const shown = next.problem !== null && next.of !== kept.current ? IDLE : next;
-	return { next: { reading: shown.reading, problem: shown.problem }, loadMore, retry: loadMore };
+	return { next: { reading: shown.reading, problem: shown.problem }, loadMore, retry };
 }
