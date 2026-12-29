@@ -41,7 +41,7 @@ const ROW_END = (path: string) => `(() => {
 })()`;
 /** A point over no file row. */
 const AWAY = { x: 500, y: 500 };
-const ACTION_SHOWN = (path: string) => `getComputedStyle(${ROW(path)}.querySelector(".change-file-action")).visibility === "visible"`;
+const ACTION_SHOWN = (path: string) => `${ROW_END(path)} === "buttons"`;
 
 // Not tried on Windows yet, so it does not run there.
 describe.skipIf(browserPath === null || process.platform === "win32")("staging and unstaging in a real browser", () => {

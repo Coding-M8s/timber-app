@@ -4155,9 +4155,9 @@ plan, has a "Race" box.
   pointer leaves, also while its diff is open (issue 1517)
   (a conflicted file's buttons have their own line, below);
   Tab goes from the file to its button, also right after a click. Space on a file does the same as
-  its button, and Enter still opens its diff. Each group's heading ends
-  with Stage all, Unstage all, or Mark all resolved, for the files the
-  group shows through the filter. Above the groups, the row with the
+  its button, and Enter still opens its diff. Each group's heading has
+  Stage all, Unstage all, or Mark all resolved at its end, for the files the
+  group shows through the filter, with only Discard all (below) after it. Above the groups, the row with the
   counts has one more Stage all, at its end, for the whole list: one
   `git add` of every file shown in Unstaged and Untracked through the
   filter, and its label says how many ("Stage all: 4 files"). It never
