@@ -9,6 +9,8 @@ import { filesUnder } from "../../tests/support/build-cache";
 import { MAP_VERSION, mergeMaps, summarize, unite, withMissing, type BuildRecord, type TestMap, type TestRecord } from "./format";
 import { instrument, isSource } from "./functions";
 import { JOURNAL_VARIABLE, readJournal, RECORD_VARIABLE, ROOT_VARIABLE } from "./journal";
+import { skippedTests } from "./junit";
+import { firstLine, programs } from "./programs";
 import { makeBuildRecord, makeRecord, type Places } from "./record";
 import { runEvents, TRACE_ARGS, type TraceEvent } from "./trace";
 import type { BuildNotes } from "./vite";
@@ -61,28 +63,6 @@ export function shardOf({ files, durations }: Suite, shard: { index: number; cou
 		lightest.files.push(file);
 	}
 	return shards[shard.index - 1]!.files;
-}
-
-const firstLine = (command: string[]): string => {
-	const run = spawnSync(command[0]!, command.slice(1), { encoding: "utf8" });
-	return run.status === 0 ? run.stdout.trim().split("\n")[0]! : "";
-};
-
-/** The programs the tests need, and the ones missing: without them a test skips what it would have used. */
-function programs(): { versions: Record<string, string>; missing: string[] } {
-	const chrome = process.env.CHROME_BIN || ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"].map(name => Bun.which(name)).find(found => found !== null);
-	const pinned = fetchedChrome();
-	const found: Record<string, string> = {
-		bun: Bun.version,
-		git: firstLine(["git", "--version"]),
-		timber: Bun.which("timber") ? firstLine(["timber", "--version"]) : "",
-		chrome: chrome ? firstLine([chrome, "--version"]) : "",
-		"chrome-pinned": pinned ? firstLine([pinned, "--version"]) : "",
-	};
-	return {
-		versions: Object.fromEntries(Object.entries(found).filter(([, version]) => version !== "")),
-		missing: Object.keys(found).filter(name => found[name] === ""),
-	};
 }
 
 /** Instrumented copies of the sources, for Bun to load instead. Returns the files Bun then does not open itself. */
@@ -163,13 +143,6 @@ async function recordBuild(run: Run, name: string): Promise<BuildRecord> {
 	const entries = readJournal(journal);
 	const events: TraceEvent[] = runEvents(readTraces(folder), root, toldBy(entries));
 	return makeBuildRecord(events, entries, new Set(notes.instrumented), run.places);
-}
-
-/** The names of the tests a JUnit report says were skipped. */
-export function skippedTests(report: string): string[] {
-	const named = { quot: "\"", apos: "'", lt: "<", gt: ">", amp: "&" };
-	return [...report.matchAll(/<testcase name="([^"]*)"[^>]*?(?<!\/)>\s*<skipped/g)]
-		.map(match => match[1]!.replace(/&(quot|apos|lt|gt|amp);/g, (_, name: keyof typeof named) => named[name]));
 }
 
 /** One run of a test file: what it used, and whether it passed. */

@@ -2,7 +2,8 @@
 
 A test record says what one test file depends on. The **test map** holds the
 record of every test file at one commit. [Choosing which tests a change can
-break](test-change.md), and reusing a result another worktree has, are both built on it, so
+break](test-change.md), and [reusing a result another worktree
+has](test-change.md#reusing-results), are both built on it, so
 the rule throughout is: a dependency that cannot be followed is named as
 unknown, never left out.
 
