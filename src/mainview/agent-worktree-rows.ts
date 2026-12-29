@@ -1,8 +1,8 @@
 import { type NestedRows, nestAgentWorktrees } from "../shared/agent-worktrees";
 import type { Repository, Worktree } from "../shared/model";
 import { groupArenaRows } from "./arena-format";
-import { type Layout, pinsOf } from "../shared/layout";
-import { pinnedFirst } from "./sidebar-pins";
+import { inBlocks } from "../shared/row-blocks";
+import { type RankState, sidebarRank } from "./sidebar-pins";
 import type { AppState } from "./store/state";
 
 /**
@@ -10,21 +10,24 @@ import type { AppState } from "./store/state";
  * attempts apart, and the other rows split into those at the top level and
  * the agent worktrees under each. Pure.
  */
-/** The state the rows are read from. Without the layout no row is pinned, as when only the agent worktrees are asked for. */
-type RowsState = Pick<AppState, "arenas" | "agentParents"> & { layout?: Pick<Layout, "pinnedWorktrees"> };
+export function nestedRowsOf(state: NestingState & RankState, repository: Repository): NestedRows<Worktree> {
+	const nested = nestingOf(state, repository);
+	// Pinned rows first (issue 848), then by tag (issue 1526), only at the top level: an agent worktree stays under its row, whatever its tag.
+	return { ...nested, top: inBlocks(nested.top, sidebarRank(state, repository.path)) };
+}
 
-export function nestedRowsOf(state: RowsState, repository: Repository): NestedRows<Worktree> {
-	const nested = nestAgentWorktrees(groupArenaRows(repository.worktrees, state.arenas[repository.path]).plain, state.agentParents[repository.path]);
-	// Pinned rows first (issue 848), only at the top level: an agent worktree stays under its row.
-	const top = state.layout === undefined ? nested.top : pinnedFirst(nested.top, pinsOf(state.layout, repository.path));
-	return top === nested.top ? nested : { ...nested, top: [...top] };
+type NestingState = Pick<AppState, "arenas" | "agentParents">;
+
+/** Which rows sit under which, in the saved order: for what needs only the agent worktrees under a row. */
+export function nestingOf(state: NestingState, repository: Repository): NestedRows<Worktree> {
+	return nestAgentWorktrees(groupArenaRows(repository.worktrees, state.arenas[repository.path]).plain, state.agentParents[repository.path]);
 }
 
 /** The path of the worktree whose list of agent worktrees holds this one, or null when it is at the top level or not listed. */
 export function agentListHolding(state: Pick<AppState, "arenas" | "agentParents" | "repositories">, repositoryPath: string, worktreeId: string): string | null {
 	const repository = state.repositories.find(candidate => candidate.path === repositoryPath);
 	if (!repository) return null;
-	for (const [parent, children] of nestedRowsOf(state, repository).children) {
+	for (const [parent, children] of nestingOf(state, repository).children) {
 		if (children.some(child => child.id === worktreeId)) return parent;
 	}
 	return null;

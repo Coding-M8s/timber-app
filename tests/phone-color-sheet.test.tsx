@@ -144,7 +144,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 	});
 
 	test("the sheet draws each choice as a pressable chip with its words, and while the phone is not connected the choices are off and it says why", () => {
-		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, pullRequests: undefined, onCleanUp: ignore, onRemove: ignore, onClose: ignore, move: { list: { repositories: sampleRepositories, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
+		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, pullRequests: undefined, onCleanUp: ignore, onRemove: ignore, onClose: ignore, move: { list: { repositories: sampleRepositories, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
 		const off = renderToStaticMarkup(<ColorSheet {...props} connected={false} />);
 		expect(off).toContain('data-sheet="color"');
 		expect(off).toContain("Not connected to Timber, so nothing can be changed.");

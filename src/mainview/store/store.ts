@@ -67,7 +67,7 @@ import { type ListedChop, commandChops, findListedChop, listedChops } from "../.
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShown } from "../../shared/own-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, pinsOf, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
@@ -79,8 +79,9 @@ import type { IssueLookup } from "../../shared/issues";
 import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
 import type { NewArenaRequest, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
-import { applyOrder, moveBefore, moveInOrder, orderWithShown } from "../../shared/repository-order";
-import { beforeInOrder, stepInBlock } from "../sidebar-pins";
+import { applyOrder, moveInOrder, orderWithShown } from "../../shared/repository-order";
+import { type BlockRank, moveInBlock, stepInBlock } from "../../shared/row-blocks";
+import { sidebarRank } from "../sidebar-pins";
 import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
 import { type PortAddressResult, withPortAddress } from "../../shared/port-addresses";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
@@ -4243,26 +4244,24 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/**
-	 * Move a row of a repository to the place `placeOf` gives in the shown top-level order, as `moveBefore` takes it, or
-	 * nowhere when it gives undefined. A row stays in its block, pinned or not (issue 848), and the whole top-level order
-	 * is saved pinned first.
+	 * Give a repository's rows the order `orderOf` makes of the shown top-level one, or leave them when it gives null. A
+	 * row stays in its block, by its pin (issue 848) and its tag (issue 1526), and the whole top-level order is saved as
+	 * shown.
 	 */
-	function moveInBlock(repository: string, path: string, placeOf: (shown: string[], pins: readonly string[]) => string | null | undefined): Promise<void> {
+	function rearrange(repository: string, orderOf: (shown: string[], rank: BlockRank) => string[] | null): Promise<void> {
 		const listed = state.repositories.find(candidate => candidate.path === repository);
 		if (!listed) return Promise.resolve();
-		const shown = movableWorktrees(listed);
-		if (!shown.includes(path)) return Promise.resolve();
-		const place = placeOf(shown, pinsOf(state.layout, repository));
-		return place === undefined ? Promise.resolve() : showWorktreeOrder(listed, moveBefore(shown, path, place));
+		const order = orderOf(movableWorktrees(listed), sidebarRank(state, repository));
+		return order === null ? Promise.resolve() : showWorktreeOrder(listed, order);
 	}
 
 	/** Move a row before `before` in its block, or with null to the block's end. */
 	function moveWorktree(repository: string, path: string, before: string | null): Promise<void> {
-		return moveInBlock(repository, path, (shown, pins) => before === path ? undefined : beforeInOrder(shown, pins, path, before));
+		return rearrange(repository, (shown, rank) => moveInBlock(shown, rank, path, before));
 	}
 
 	function stepWorktree(repository: string, path: string, step: -1 | 1): Promise<void> {
-		return moveInBlock(repository, path, (shown, pins) => stepInBlock(shown, pins, path, step));
+		return rearrange(repository, (shown, rank) => stepInBlock(shown, rank, path, step));
 	}
 
 	function stepRepository(path: string, step: -1 | 1): Promise<void> {

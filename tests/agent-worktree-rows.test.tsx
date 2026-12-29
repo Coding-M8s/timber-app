@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { nestAgentWorktrees } from "../src/shared/agent-worktrees";
 import type { ArenaList } from "../src/shared/arenas";
 import type { Worktree } from "../src/shared/model";
+import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 import { agentListHolding, nestedRowsOf, shownAgentRows } from "../src/mainview/agent-worktree-rows";
 import { AgentWorktreeList } from "../src/mainview/components/AgentWorktreeList";
 import { describeAgentList } from "../src/mainview/components/agent-worktrees-parts";
@@ -22,6 +23,8 @@ const A1 = agent("a1b2c3d4e5f60718");
 const B7 = agent("b7e09f1233aa4c21");
 const C4 = agent("c40d5a8812ef9b30");
 const D9 = agent("d91f3e0745bc6a12");
+/** The state that groups the rows, with nothing pinned and every row Work. */
+const UNGROUPED = { layout: { pinnedWorktrees: {} }, preferences: { tags: [...DEFAULT_TAGS] }, sidebarTags: emptySidebarTags() };
 const pathsOf = (list: readonly Worktree[] | undefined) => list?.map(worktree => worktree.path);
 const nested = () => nestAgentWorktrees(worktrees, sampleAgentWorktreeParents);
 
@@ -78,10 +81,21 @@ describe("the rows that show", () => {
 	test("an arena's attempts are not nested, and a parent that is one leaves its rows at the top", () => {
 		// Only what grouping reads: an arena that was read, with one attempt Git still has, at the search worktree.
 		const arenas = { state: "listed", arenas: [{ outcome: "read", name: "search", attempts: [{ git: "ok", path: SEARCH }] }] } as unknown as ArenaList;
-		const state = { arenas: { [repository.path]: arenas }, agentParents: { [repository.path]: sampleAgentWorktreeParents } };
+		const state = { ...UNGROUPED, arenas: { [repository.path]: arenas }, agentParents: { [repository.path]: sampleAgentWorktreeParents } };
 		const rows = nestedRowsOf(state, repository);
 		expect(pathsOf(rows.top)).toEqual([MAIN, B7, C4, D9, LINKS]);
 		expect(pathsOf(rows.children.get(MAIN))).toEqual([A1]);
+	});
+
+	test("rows are grouped by tag at the top level only: an agent worktree stays under its parent, whatever its own tag (issue 1526)", () => {
+		const tagged = { [MAIN]: "review", [B7]: "review", [LINKS]: "work" };
+		const state = { ...UNGROUPED, sidebarTags: { ...emptySidebarTags(), worktrees: { [repository.path]: tagged } }, arenas: {}, agentParents: { [repository.path]: sampleAgentWorktreeParents } };
+		const rows = nestedRowsOf(state, repository);
+		expect(pathsOf(rows.top)).toEqual([SEARCH, LINKS, MAIN]);
+		expect(pathsOf(rows.children.get(SEARCH))).toEqual([B7, C4, D9]);
+		// Shift-click picks over the rows in the order drawn, and a filter keeps it.
+		expect([...shownAgentRows(rows, worktrees, "", [SEARCH]).drawn]).toEqual([SEARCH, B7, C4, D9, LINKS, MAIN]);
+		expect(pathsOf(shownAgentRows(rows, [byPath(MAIN), byPath(LINKS)], "i", []).top)).toEqual([LINKS, MAIN]);
 	});
 
 	test("the list that holds a worktree is found by its identity", () => {

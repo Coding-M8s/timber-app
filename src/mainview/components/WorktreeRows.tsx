@@ -2,7 +2,7 @@ import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useRef
 import type { Worktree } from "../../shared/model";
 import { dragsNow, moveStep, pressBy, worktreeDropPlace, worktreeStaysPut } from "../repository-drag";
 import { useStore } from "../store/react";
-import { blockOf } from "../sidebar-pins";
+import { type BlockRank, blockOf } from "../../shared/row-blocks";
 
 export interface WorktreeRowsProps {
 	/** The path of the repository the rows belong to. They never move out of it. */
@@ -12,10 +12,10 @@ export interface WorktreeRowsProps {
 	/** Whether they can be moved: no filter is typed or on in the Filters menu, and there are at least two. */
 	movable: boolean;
 	/**
-	 * The pinned rows' paths (issue 848). They come first, and a row moves
-	 * only among the rows of its block, pinned or not.
+	 * Which block each row is in, by its pin (issue 848) and its tag (issue
+	 * 1526). The rows come block after block, and one moves only in its own.
 	 */
-	pins: readonly string[];
+	rank: BlockRank;
 	/** What comes first in the list and never moves: the Issues row. */
 	first?: ReactNode;
 	/** The row of one worktree. */
@@ -50,7 +50,7 @@ interface Press {
  * a row never leaves its repository, the Issues row, or its arena. The ones
  * that came before and after it are only drawn here, never measured.
  */
-export function WorktreeRows({ repository, worktrees, movable, pins, first, render, after }: WorktreeRowsProps) {
+export function WorktreeRows({ repository, worktrees, movable, rank, first, render, after }: WorktreeRowsProps) {
 	const store = useStore();
 	const list = useRef<HTMLUListElement>(null);
 	const press = useRef<Press | null>(null);
@@ -61,8 +61,8 @@ export function WorktreeRows({ repository, worktrees, movable, pins, first, rend
 	const rowOf = (path: string) => [...(list.current?.querySelectorAll<HTMLElement>("li[data-row-path]") ?? [])].find(item => item.dataset.rowPath === path);
 
 	const paths = worktrees.map(worktree => worktree.path);
-	// The rows a row moves among: those of its block, pinned or not.
-	const blockPaths = (path: string) => blockOf(paths, pins, path);
+	// The rows a row moves among: those of its block.
+	const blockPaths = (path: string) => blockOf(paths, rank, path);
 	const movesHere = (path: string) => movable && blockPaths(path).length >= 2;
 
 	/** The row the pointer is at, among the others of its block: the path it would go before, or null for the block's end. */
@@ -134,7 +134,7 @@ export function WorktreeRows({ repository, worktrees, movable, pins, first, rend
 		requestAnimationFrame(() => rowOf(path)?.querySelector<HTMLElement>(".row")?.focus());
 	}
 
-	// Measured in the dragged row's block, so the end of the pinned block shows under its last row.
+	// Measured in the dragged row's block, so the line for the block's end shows under its last row.
 	const block = drag ? blockPaths(drag.path) : paths;
 	const mark = drag && !worktreeStaysPut(block, drag.path, drag.before) ? drag : null;
 	const last = block[block.length - 1];

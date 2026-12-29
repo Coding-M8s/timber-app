@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { drawnRowsOf } from "../src/phone/moves";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -173,9 +174,9 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		await onScreen("workspace");
 		await phone!.until(`document.querySelector("button[data-worktree]")`, "the sample worktrees showed");
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(shownOrder.map(repository => repository.name));
-		// The demo's sample arena (issue 920) adds three attempts, which the list draws under its header.
+		// The rows of one tag sit together (issue 1526). The demo's sample arena (issue 920) adds three attempts, which the list draws under its header.
 		const shown = (await shownRows()).map(row => row.id);
-		expect(shown.filter(id => !id.includes("arena-retry-backoff"))).toEqual(shownOrder.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
+		expect(shown.filter(id => !id.includes("arena-retry-backoff"))).toEqual(shownOrder.flatMap(repository => drawnRowsOf({ ...browserSampleTags, arenas: undefined }, repository).plain.map(worktree => worktree.id)));
 		expect(shown.filter(id => id.includes("arena-retry-backoff"))).toHaveLength(3);
 		const rows = Object.fromEntries((await shownRows()).map(row => [row.name, row]));
 		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "2", behind: "" });

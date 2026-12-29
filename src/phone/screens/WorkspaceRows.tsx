@@ -22,14 +22,14 @@ import { ORCHESTRATION_SWITCH_TEXT, describeRowCount } from "../orchestration";
 import { ISSUES_TEXT, describeIssuesButton } from "../issue-screen-format";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers, pickableReview } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
-import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../../mainview/arena-format";
+import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader } from "../../mainview/arena-format";
 import { pullRequestLabel } from "../../mainview/pull-request-format";
 import { seenIn, unseenStatuses } from "../../mainview/seen-status";
 import { tagStyle } from "../../mainview/tag-style";
 import { describeRepositoryHead } from "../../mainview/repository-head-format";
 import { GROUP_NEEDS_LOOK_TITLE, type ShownGroup, groupNeedsLook } from "../../mainview/sidebar-groups";
 import { type DragLook, dragAttributes, moveKey } from "../move-held";
-import { arrangedOf, groupFoldKey } from "../moves";
+import { arrangedOf, drawnRowsOf, groupFoldKey } from "../moves";
 import { type PhoneRowLook, phoneRowLook } from "../workspace-rows";
 import { repositoryProblem, worktreeName, worktreeTag } from "../phone-format";
 import { type PressTarget, movableOf } from "../press";
@@ -324,9 +324,9 @@ function RepositorySection({ repository, ...props }: WorkspaceListProps & { repo
 	);
 }
 
-/** The plain worktrees, then each arena with its attempts under its header, in the order the sidebar draws them. */
+/** The plain worktrees, one tag's after another's (issue 1526), then each arena with its attempts under its header, in the order the sidebar draws them. */
 function WorktreeRows({ repository, ...props }: WorkspaceListProps & { repository: Repository }) {
-	const grouped = groupArenaRows(repository.worktrees, props.arenas[repository.path]);
+	const grouped = drawnRowsOf(props, repository);
 	return (
 		<>
 			{grouped.plain.map(worktree => <WorktreeItem key={worktree.id} repository={repository} worktree={worktree} {...props} />)}

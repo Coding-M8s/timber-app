@@ -1042,9 +1042,16 @@ window takes the order and the groups from that event
 of its own is not saved yet.
 
 - **The rules are the desktop's.** `src/phone/moves.ts` works out the places
-  with the sidebar's own functions: a worktree moves only inside its
-  repository, and a repository goes into or out of a group. A group goes beside
+  with the sidebar's own functions: a worktree moves only among
+  the rows of its tag in its repository, and a repository goes into or out of a group. A group goes beside
   or into another, never into itself or too deep.
+- **Rows of one tag sit together** (issue 1526), one tag after another in the
+  order of Settings, as in the sidebar. `drawnRowsOf` in `src/phone/moves.ts`
+  sorts the rows with the window's own functions (`src/shared/row-blocks.ts`).
+  A drag's line, Move up, and Move down stay inside the group, a worktree alone
+  in its tag has nowhere else to go, and a tag set on either side moves the row
+  at once. A tag that changes during a drag of the list ends the drag, as any
+  change of the list does; a tag's new name or color does not.
 - **One press and hold, then drag or let go.** A finger held 500 ms within 10px
   (issue 912's hold) on a repository header, a group header, or a worktree row
   lifts it: the phone vibrates where it can, and the thing is drawn half faded.
@@ -1063,7 +1070,9 @@ of its own is not saved yet.
   and before any movement opens the sheet too, as does one it takes away after
   asking for its menu; one it takes during a drag ends the drag with no call.
 - **Move up and Move down.** The sheet of a press and hold says, after the tags or
-  colors, where the thing is ("Place: 2 of 3 in Work") and has the two moves, each with
+  colors, where the thing is ("Place: 2 of 3 in Work", where Work is the group of
+  a repository or, when the repository shows more than one tag, the tag of a
+  worktree) and has the two moves, each with
   where it would go ("Before billing", "Into Work", "Out of Work, to the end").
   They go through every place a drag can drop it, one at a time. The sheet stays
   open between moves, the place is a live region, and a row that can do nothing
@@ -1088,10 +1097,13 @@ of its own is not saved yet.
 - **Limits.** An order longer than 40,000 bytes is refused on the phone with
   "Move it on the desktop.", since one message holds 64 KiB. The phone draws an
   agent's worktrees and an arena's attempts as plain rows, where the desktop
-  nests them, and cannot tell them apart. A worktree moved past only such rows
+  nests them, and cannot tell an agent's from the others, so on the phone it sits
+  with its own tag's rows. A worktree moved past only such rows
   looks the same on the desktop, and the desktop's next move of a worktree in that
   repository puts those rows after the others. Fetch and + stay 36px, as before;
-  everything this issue added is at least 44px.
+  everything this issue added is at least 44px. The desktop's pins are not shown,
+  so a move on the phone may put a pinned row after one that is not; the desktop
+  still draws its pinned rows first.
 
 The hold is a state machine with no page in it (`src/phone/move-drag.ts`), fed
 by one set of listeners on the list (`src/phone/press-touch.ts`), so the drag and
@@ -4254,8 +4266,8 @@ the desktop's sidebar, each named by its label. Both pages group the rows with
 A press and hold on the header does nothing: the colors of issue 912 are for
 repositories and groups, and a color the desktop gave an arena's header is not
 drawn on the phone. An attempt's row is a worktree's row, so a press and hold
-opens its tag sheet. As in the desktop's sidebar, the plain rows move among
-each other and an attempt does not move: it is never lifted, and its sheet's
+opens its tag sheet. As in the desktop's sidebar, the plain rows of one tag
+move among each other and an attempt does not move: it is never lifted, and its sheet's
 Move up and Move down are off and say why (`whyFixed` in `src/phone/moves.ts`).
 
 **The Arena screen** has one card per attempt: its label, its agent, its

@@ -1010,7 +1010,8 @@ change them here first when they change.
   stay. Alt+Up and Alt+Down move a focused row one place and the keyboard
   stays on it; the row's tooltip ends with "Drag to reorder, or press Alt+Up
   or Alt+Down." and its `aria-keyshortcuts` names the keys. A row never
-  leaves its repository: the places are the other rows of its own list, so a
+  leaves its repository, nor its tag's rows (issue 1526, below): the places
+  are the other rows of its tag in its own list, so a
   pointer above them lands first, below them last, and over another
   repository, a group, or outside the sidebar lands at one of those two ends,
   never in another place. The Issues row stays first, with the Orchestration
@@ -1024,19 +1025,22 @@ change them here first when they change.
   old place until the next move.
   The first worktree selected when the app opens is the first in the saved
   order, so with `main` moved down it is no longer the primary checkout.
-  Pins do not change it: a pinned row drawn above it is not the one
-  selected. That row may turn
+  Pins and tag groups do not change it: a row drawn above it for its pin or
+  its tag is not the one selected. That row may turn
   out to be an agent worktree once the transcripts are read (issue 503);
   its list then opens, so it stays in sight.
 - A worktree row can be pinned (issue 848): Pin in its menu, Unpin once it
   is pinned, both acting at once with no confirm, as Snooze does. Pinned
-  rows sit first in their repository, right under the Issues row, in their
-  saved drag order among themselves; the rest follow in theirs. A pinned
+  rows sit first in their repository, right under the Issues row,
+  grouped by tag (issue 1526), each tag's in their saved drag order; the rest
+  follow in the same way. A pinned
   row shows a small pin before its name, and its description starts with
   "Pinned.". A row moves only among the rows of its own block: dragged, its
   places are the other pinned rows (or the others), the line for the end of
   the pinned block shows under the last pinned row, and Alt+Up and Alt+Down
-  stop at the block's edges, so a drag never pins or unpins. A row alone in
+  stop at the block's edges, so a drag never pins or unpins. Since issue
+  1526 each tag's rows are a block of their own, among the pinned rows and
+  among the others. A row alone in
   its block does not say it can move. Unpinning puts the row back at its
   place in the saved order; a move while it was pinned saved the order with
   it near the top, so it returns there. Only a top-level row has Pin: an arena's
@@ -1299,6 +1303,22 @@ change them here first when they change.
   letters, and shapes. The row is also tinted in its tag's color, unless
   Settings, Tags, "Worktree colors" is Left edge only (issue 1414), and a
   merged pull request draws the row's name in the merged purple (see Look).
+- Inside each repository the rows of one tag sit together, one tag after
+  another in the order of the tags in Settings: Work first, then Review,
+  then the others (issue 1526). A tag with no worktrees takes no space, and
+  there is no heading and no setting: the colors already mark each group.
+  Pinned rows stay first, grouped by tag among themselves. In a group the
+  rows keep their saved order, and a drag, Alt+Up, and Alt+Down move a row
+  only inside its group: the line never shows outside it, a move never
+  changes a tag, and a row alone in its group does not say it can move.
+  Setting a row's tag, here or on a phone, moves it to that tag's group at
+  once, at its place in the saved order, and the selected row stays
+  selected. A tag removed in Settings puts its rows among Work's. The
+  primary checkout follows its tag like any other row. Agent worktrees stay
+  under their parent, whatever their own tag, and the Issues row, arenas,
+  and backups stay where they are. The filters keep the groups, and
+  Shift-click picks rows in the order shown. The phone's Workspace list
+  groups the same way.
 - The row's menu (a right-click, Shift+F10, or the context menu key) has
   "Tag" before Done. It opens the tags beside the menu, each with its color
   and the current one checked, by a click, Enter, Space, Right, or the

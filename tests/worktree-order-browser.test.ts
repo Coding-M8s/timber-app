@@ -117,6 +117,56 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving wo
 		expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(row("timber", first))}).title`)).toEndWith("Drag to reorder, or press Alt+Up or Alt+Down.");
 	}, 30_000);
 
+	test("rows of one tag sit together, and a drag and the keys stay among them, with the line on their own rows (issue 1526)", async () => {
+		const [a, b, c, d, ...rest] = (await order()).split(",") as [string, string, string, string, ...string[]];
+		expect(rest).toEqual([]);
+		// a and c become Review: they move after the Work rows at once, and the selected one stays selected.
+		await page.click(row("timber", a));
+		await page.until(`${SELECTED} === ${JSON.stringify(a)}`, "the first row was selected");
+		await page.evaluate(`(async () => {
+			const store = window.timberTestStore;
+			const [first] = store.getState().repositories;
+			for (const name of ${JSON.stringify([a, c])}) await store.setWorktreeTag(first.path, first.worktrees.find(each => each.path.endsWith("/" + name)).path, "review");
+		})()`);
+		await page.until(`${ORDER("timber")} === ${JSON.stringify([b, d, a, c].join(","))}`, "the Review rows moved after the Work rows");
+		expect(await page.evaluate<string>(SELECTED)).toBe(a);
+		// Work's first row dragged below every row: the line is under the last Work row, and it lands there.
+		const below = await page.middle(row("timber", c));
+		await page.dragTo(await page.middle(row("timber", b)), { x: below.x, y: below.bottom + 20 });
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".rows > li.drop-after, .rows > li.drop-before")].map(item => item.dataset.rowPath.split("/").pop() + " " + item.className)`)).toEqual([`${d} drop-after`]);
+		await page.release();
+		await page.until(`${ORDER("timber")} === ${JSON.stringify([d, b, a, c].join(","))}`, "the row went to the end of Work");
+		// Review's last row dragged to the top: before the first Review row.
+		const top = await page.middle(row("timber", d));
+		await page.dragTo(await page.middle(row("timber", c)), { x: top.x, y: 2 });
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".rows > li.drop-after, .rows > li.drop-before")].map(item => item.dataset.rowPath.split("/").pop() + " " + item.className)`)).toEqual([`${a} drop-before`]);
+		await page.release();
+		await page.until(`${ORDER("timber")} === ${JSON.stringify([d, b, c, a].join(","))}`, "the row went first in Review");
+		// Alt+Up stops at the group's first row, and Alt+Down moves inside it.
+		await page.evaluate(`document.querySelector(${JSON.stringify(row("timber", c))}).focus()`);
+		await page.press("ArrowUp", "alt");
+		await page.press("ArrowDown", "alt");
+		await page.until(`${ORDER("timber")} === ${JSON.stringify([d, b, a, c].join(","))}`, "only Alt+Down moved the row");
+		await page.until(`${ACTIVE_ROW} === ${JSON.stringify(c)}`, "the keyboard stayed on the row");
+	}, 30_000);
+
+	test("a tag picked with the keyboard moves the row to its tag's group, and the keyboard stays on it (issue 1526)", async () => {
+		const [first, ...rest] = (await order()).split(",") as [string, ...string[]];
+		await page.evaluate(`document.querySelector(${JSON.stringify(row("timber", first))}).focus()`);
+		await page.press("F10", "shift");
+		await page.until(`document.querySelector('.worktree-menu[role="menu"]') !== null`, "the row's menu opened");
+		await page.evaluate(`[...document.querySelectorAll('.worktree-menu [aria-haspopup="menu"]')].find(entry => entry.textContent.startsWith("Tag")).focus()`);
+		await page.press("ArrowRight");
+		await page.until(`document.activeElement?.closest(".worktree-submenu") !== null`, "the tags opened with the keyboard in them");
+		await page.press("ArrowDown");
+		expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe("Review");
+		await page.press("Enter");
+		await page.until(`${ORDER("timber")} === ${JSON.stringify([...rest, first].join(","))}`, "the row moved after the Work rows");
+		// Two frames later too, once every late focus is done.
+		await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+		expect(await page.evaluate<string>(ACTIVE_ROW)).toBe(first);
+	}, 30_000);
+
 	test("while a filter is typed, nothing moves and the row does not say it can", async () => {
 		await page.click(".filter");
 		await page.type("e");

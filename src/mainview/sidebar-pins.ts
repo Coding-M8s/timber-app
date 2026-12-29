@@ -1,44 +1,19 @@
-import { stepBefore } from "../shared/repository-order";
+import { type Layout, pinsOf } from "../shared/layout";
+import { type BlockRank, tagRank } from "../shared/row-blocks";
+import type { AppState } from "./store/state";
+
+/** The state that says which block of its repository a row is in. */
+export type RankState = Pick<AppState, "sidebarTags"> & { layout: Pick<Layout, "pinnedWorktrees">; preferences: Pick<AppState["preferences"], "tags"> };
 
 /**
- * Pinned worktrees (issue 848): a pinned row sits first in its repository,
- * the pinned rows in their saved order (issue 418), then the rest in theirs.
- * A row moves only among the rows of its own block, pinned or not, so a drag
- * or Alt+Up and Alt+Down never pins or unpins it. Pure, so it is tested
- * without a window. The pins are kept in the layout (`pinnedWorktrees`).
+ * The blocks of the window's sidebar: the pinned rows first (issue 848),
+ * grouped by tag among themselves (issue 1526), then the rest by tag. A row
+ * moves only in its block, so a drag or Alt+Up and Alt+Down never pins,
+ * unpins, or retags it. The pins are the window's own, kept in the layout
+ * (`pinnedWorktrees`), so the phone groups by `tagRank` alone.
  */
-
-/** The rows with the pinned ones first, each block in the order it had. The same array when nothing moves. */
-export function pinnedFirst<Row extends { path: string }>(rows: readonly Row[], pins: readonly string[]): readonly Row[] {
-	if (pins.length === 0) return rows;
-	const pinned = rows.filter(row => pins.includes(row.path));
-	if (pinned.length === 0) return rows;
-	const ordered = [...pinned, ...rows.filter(row => !pins.includes(row.path))];
-	return ordered.every((row, at) => row === rows[at]) ? rows : ordered;
-}
-
-/** The paths of the block `path` is in: the pinned ones, or the rest, in the order of `order`. */
-export function blockOf(order: readonly string[], pins: readonly string[], path: string): string[] {
-	const pinned = pins.includes(path);
-	return order.filter(candidate => pins.includes(candidate) === pinned);
-}
-
-/**
- * Where a row goes in the whole pinned-first `order`, as `moveBefore` takes
- * it, when it is moved before `before` in its block (null for the block's
- * end). The end of the pinned block is before the first row that is not
- * pinned. Undefined when `before` is in the other block, so the move is
- * refused.
- */
-export function beforeInOrder(order: readonly string[], pins: readonly string[], path: string, before: string | null): string | null | undefined {
-	const block = blockOf(order, pins, path);
-	if (before !== null) return block.includes(before) ? before : undefined;
-	if (!pins.includes(path)) return null;
-	return order.find(candidate => !pins.includes(candidate)) ?? null;
-}
-
-/** Where a row goes when Alt+Up (-1) or Alt+Down (1) moves it one place in its block, as `beforeInOrder` says it; undefined at the block's edge. */
-export function stepInBlock(order: readonly string[], pins: readonly string[], path: string, step: -1 | 1): string | null | undefined {
-	const before = stepBefore(blockOf(order, pins, path), path, step);
-	return before === undefined ? undefined : beforeInOrder(order, pins, path, before);
+export function sidebarRank({ layout, preferences: { tags }, sidebarTags }: RankState, repository: string): BlockRank {
+	const pins = pinsOf(layout, repository);
+	const byTag = tagRank(tags, sidebarTags, repository);
+	return path => byTag(path) + (pins.includes(path) ? 0 : tags.length);
 }

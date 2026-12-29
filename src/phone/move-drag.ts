@@ -1,6 +1,6 @@
 import { dropPlace, groupDropPlace, worktreeDropPlace, worktreeStaysPut } from "../mainview/repository-drag";
 import { type GroupDropMark, type RepositoryDropMark, dropSlotsOf, groupDropMark, groupDropSlotsOf, groupDropTarget, repositoryDropMark } from "../mainview/sidebar-groups";
-import { LIST_CHANGED, type Movable, type MoveCall, MOVE_OFFLINE, type Place, type ShownList, arrangedOf, movingIn } from "./moves";
+import { LIST_CHANGED, type Movable, type MoveCall, MOVE_OFFLINE, type Place, type ShownList, arrangedOf, movingWith } from "./moves";
 import { type PressTarget, movedTooFar } from "./press";
 
 /**
@@ -88,8 +88,8 @@ function groupLanding(list: ShownList, id: string, y: number, boxes: Boxes): Lan
 }
 
 function worktreeLanding(list: ShownList, movable: { repository: string; path: string }, y: number, boxes: Boxes): Landing {
-	// Only the rows that move are places: an arena's attempts are drawn below them and stay there.
-	const paths = movingIn(list, movable.repository);
+	// Only the rows of its tag are places (issue 1526), so the line never shows among another tag's or an arena's attempts.
+	const paths = movingWith(list, movable);
 	const rows = boxes.worktrees(movable.repository).filter(row => row.path !== movable.path && paths.includes(row.path));
 	const before = worktreeDropPlace(rows.map(row => ({ path: row.path, middle: row.top + row.height / 2 })), y);
 	const place: Place = { kind: "worktree", before };

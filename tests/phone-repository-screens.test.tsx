@@ -221,7 +221,7 @@ describe("Remove repository in a repository's sheet", () => {
 	const engine = {} as PhoneEngine;
 	const sheet = (part: PressedPart, connected = true, running = false) => renderToStaticMarkup(
 		<ColorSheet part={part} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} engine={engine} connected={connected} pullRequests={undefined} onCleanUp={ignore} onRemove={ignore} onClose={ignore}
-			move={{ list: { repositories: [repository], groups: emptyGroups(), folded: [] }, running, problem: null, onMove: ignore, onDismiss: ignore }} />);
+			move={{ list: { repositories: [repository], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: emptyGroups(), folded: [] }, running, problem: null, onMove: ignore, onDismiss: ignore }} />);
 	const row = (markup: string) => /<button[^>]*data-action="remove-repository"[^>]*>/.exec(markup)?.[0] ?? null;
 
 	test("it is the last row, after Move down, and also there for an unavailable repository", () => {
@@ -240,7 +240,7 @@ describe("Remove repository in a repository's sheet", () => {
 		expect(markup.indexOf('data-action="clean-up-merged"')).toBeLessThan(markup.indexOf('data-action="remove-repository"'));
 		const offline = renderToStaticMarkup(
 			<ColorSheet part={{ kind: "repository", repository }} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} engine={null} connected={false} pullRequests={undefined} onCleanUp={ignore} onRemove={ignore} onClose={ignore}
-				move={{ list: { repositories: [repository], groups: emptyGroups(), folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore }} />);
+				move={{ list: { repositories: [repository], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: emptyGroups(), folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore }} />);
 		expect(cleanUp(offline)).toContain('aria-disabled="true"');
 		expect(offline).toContain(CLEAN_UP_NOT_CONNECTED);
 		expect(cleanUp(sheet({ kind: "worktree", repository, worktree: repository.worktrees[0]! }))).toBeNull();

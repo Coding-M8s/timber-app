@@ -18,7 +18,8 @@ import { BackupsSection } from "./BackupsSection";
 import { WorktreeRow } from "./WorktreeRow";
 import { WorktreeRows } from "./WorktreeRows";
 import { pinsOf } from "../../shared/layout";
-import { blockOf } from "../sidebar-pins";
+import { blockOf } from "../../shared/row-blocks";
+import { sidebarRank } from "../sidebar-pins";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
@@ -526,17 +527,18 @@ function worktreeList(props: ListProps, rows: ShownRows) {
 	const { repository, query, filtering } = props;
 	// Rows can be moved among each other unless a filter is on. Attempts of an arena, and agent worktrees, stay where they are.
 	const movable = canMoveWorktrees(rows.agents.top.length, filtering);
-	// Pinned rows come first (issue 848), and each moves only among the rows of its block, so one alone in it does not move.
+	// Pinned rows come first (issue 848), then each tag's (issue 1526), and a row moves only among the rows of its block, so one alone in it does not move.
 	const pins = pinsOf(props.state.layout, repository.path);
+	const rank = sidebarRank(props.state, repository.path);
 	const paths = rows.agents.top.map(worktree => worktree.path);
-	const movesInBlock = (path: string) => movable && blockOf(paths, pins, path).length >= 2;
+	const movesInBlock = (path: string) => movable && blockOf(paths, rank, path).length >= 2;
 	return (
 		<>
 			<WorktreeRows
 				repository={repository.path}
 				worktrees={rows.agents.top}
 				movable={movable}
-				pins={pins}
+				rank={rank}
 				// The board comes first in each repository, then its Orchestration board while Settings shows it (issue 1090). While a filter is typed, only worktrees are searched, so they step aside.
 				first={query === "" && boardRows(props.state.preferences, repository.path)}
 				render={worktree => rowOf(props, worktree, undefined, movesInBlock(worktree.path), pins.includes(worktree.path))}

@@ -151,7 +151,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	const connected = engine !== null && status !== "not-connected";
 	const cleanUp = useHeaderCleanUp(engine, connected);
 	// A press and hold on a row or header opens its sheet (issue 912), or drags it once the finger moves (issue 913). The rest of that touch must not pull the list.
-	const press = useListPress({ scroller, repositories, arenas, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
+	const press = useListPress({ scroller, repositories, arenas, tags, sidebarTags, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	// A tag, a group, or a repository told by the desktop changes the rows above the view: the row at the top stays there.
 	useSpot(scroller, spot ?? null, repositories !== null, LIST_PLACES);

@@ -4,7 +4,7 @@ import { CLEAN_UP_LIMIT } from "../../shared/removals";
 import { worktreeLabel } from "../format";
 import { snoozeEntry } from "../sleep-format";
 import { describeNestedChoice, describePickedDoneHeading, describePickedOverLimit, describeSleepConfirmTitle, describeSleepEffect, describeSleepSubmit, pickedDoneReason } from "../sidebar-picks";
-import { nestedRowsOf } from "../agent-worktree-rows";
+import { nestingOf } from "../agent-worktree-rows";
 import { useAppState, useStore } from "../store/react";
 import { type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
 import { type AppState, type DialogRequest, chipsOf, isBeingRemoved, isSnoozed, runningSessionCount, sessionsOf } from "../store/state";
@@ -17,7 +17,7 @@ type PickedRequest = Extract<DialogRequest, { kind: "picked-worktrees" }>;
 export function pickedCandidates(state: Pick<AppState, "arenas" | "agentParents">, repository: Repository, paths: readonly string[]): { picked: Worktree[]; nested: Worktree[] } {
 	const picked = paths.flatMap(path => repository.worktrees.filter(worktree => worktree.path === path));
 	const pickedPaths = new Set(picked.map(worktree => worktree.path));
-	const children = nestedRowsOf(state, repository).children;
+	const children = nestingOf(state, repository).children;
 	const nested = picked.flatMap(worktree => (children.get(worktree.path) ?? []).filter(child => !pickedPaths.has(child.path)));
 	return { picked, nested };
 }

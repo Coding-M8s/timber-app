@@ -1,13 +1,14 @@
 import { type ArenaRows, arenaTitle, groupArenaRows } from "../mainview/arena-format";
 import { describeListNotice } from "../mainview/format";
 import { type ShownGroup, arrangeSidebar, shownGroupsOf } from "../mainview/sidebar-groups";
-import { worktreeStaysPut } from "../mainview/repository-drag";
 import type { ArenaList } from "../shared/arenas";
 import type { Repository } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { orderFits } from "../shared/phone/order-params";
 import { type RepositoryGroups, childrenOf, descendantsOf, groupLabel, moveGroupAmong, placeInOrder, shownOrder } from "../shared/repository-groups";
-import { moveBefore, orderWithShown } from "../shared/repository-order";
+import { orderWithShown } from "../shared/repository-order";
+import { type BlockRank, blockOf, inBlocks, moveInBlock, tagRank } from "../shared/row-blocks";
+import { type SidebarTags, type Tag, tagOf, worktreeTagId } from "../shared/worktree-tags";
 import { worktreeName } from "./phone-format";
 
 /**
@@ -28,6 +29,9 @@ export interface ShownList {
 	repositories: readonly Repository[];
 	/** Each repository's arenas (issue 920), by its path: an arena's attempts stay under its header and do not move. */
 	arenas?: Readonly<Record<string, ArenaList>> | undefined;
+	/** The tags in the order of Settings, and each worktree's: the rows of one tag sit together and move among each other (issue 1526). */
+	tags: readonly Tag[];
+	sidebarTags: SidebarTags;
 	groups: RepositoryGroups;
 	folded: readonly string[];
 }
@@ -63,7 +67,7 @@ export const groupFoldKey = (id: string): string => `${GROUP_FOLD_PREFIX}${id}`;
 export const foldedGroupIds = (folded: readonly string[]): string[] => folded.filter(key => key.startsWith(GROUP_FOLD_PREFIX)).map(key => key.slice(GROUP_FOLD_PREFIX.length));
 
 /** The sections as the desktop's sidebar arranges them with nothing typed in the filter: groups with their repositories, then the loose ones. */
-export function arrangedOf(list: ShownList) {
+export function arrangedOf(list: Pick<ShownList, "repositories" | "groups" | "folded">) {
 	const rows = list.repositories.map(repository => ({ repository, matches: [] as readonly unknown[] }));
 	return arrangeSidebar(rows, list.groups, foldedGroupIds(list.folded), "");
 }
@@ -71,11 +75,14 @@ export function arrangedOf(list: ShownList) {
 type Arranged = ReturnType<typeof arrangedOf>;
 type Shown = ShownGroup<Arranged["loose"][number]>;
 
-/** What the list is made of, apart from how it looks: it changes when the list, any order, an arena's attempts, the groups, or who is in them change, and not for sync, counts, tags, or folds. */
+/** What the list is made of, apart from how it looks: it changes when the list, any order, an arena's attempts, the groups, who is in them, or the tag group a worktree is in change, and not for sync, counts, a tag's name or color, or folds. */
 export function structureKey(list: ShownList): string {
 	const members = Object.entries(list.groups.membership).sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0));
 	return JSON.stringify([
-		list.repositories.map(repository => [repository.path, repository.worktrees.map(worktree => worktree.path), movingIn(list, repository.path)]),
+		list.repositories.map(repository => {
+			const rank = rankIn(list, repository.path);
+			return [repository.path, repository.worktrees.map(worktree => worktree.path), movingIn(list, repository.path).map(path => [path, rank(path)])];
+		}),
 		list.groups.groups.map(group => [group.id, group.name, group.parent ?? null]),
 		members,
 	]);
@@ -83,13 +90,22 @@ export function structureKey(list: ShownList): string {
 
 const repositoryOf = (list: ShownList, path: string): Repository | undefined => list.repositories.find(repository => repository.path === path);
 
-/** A repository's rows as the list draws them: its plain worktrees, and its arenas with their attempts. */
-function rowsOf(list: ShownList, path: string): ReturnType<typeof groupArenaRows> {
-	return groupArenaRows(repositoryOf(list, path)?.worktrees ?? [], list.arenas?.[path]);
+/** Which tag group each of a repository's rows is in. The desktop's pins are its own, so they do not count here. */
+const rankIn = (list: Pick<ShownList, "tags" | "sidebarTags">, repository: string): BlockRank => tagRank(list.tags, list.sidebarTags, repository);
+
+/** A repository's rows as the list draws them: its plain worktrees, those of one tag after those of another, and its arenas with their attempts. */
+export function drawnRowsOf(list: Pick<ShownList, "arenas" | "tags" | "sidebarTags">, { path, worktrees }: Pick<Repository, "path" | "worktrees">): ReturnType<typeof groupArenaRows> {
+	const { plain, arenas } = groupArenaRows(worktrees, list.arenas?.[path]);
+	return { plain: inBlocks(plain, rankIn(list, path)), arenas };
 }
 
-/** The paths of a repository's worktrees that move among each other, in order: every one but its arenas' attempts, as on the desktop. */
-export const movingIn = (list: ShownList, path: string): string[] => rowsOf(list, path).plain.map(worktree => worktree.path);
+const rowsOf = (list: ShownList, path: string) => drawnRowsOf(list, { path, worktrees: repositoryOf(list, path)?.worktrees ?? [] });
+
+/** The paths of a repository's worktrees that move, in the order shown: every one but its arenas' attempts, as on the desktop. */
+const movingIn = (list: ShownList, path: string): string[] => rowsOf(list, path).plain.map(worktree => worktree.path);
+
+/** The paths of the rows a worktree moves among, itself too, in the order shown: those of its tag. None for an arena's attempt or one not listed. */
+export const movingWith = (list: ShownList, { repository, path }: { repository: string; path: string }): string[] => blockOf(movingIn(list, repository), rankIn(list, repository), path);
 
 /** The arena a thing is an attempt of, or null for anything else. */
 function arenaAround(list: ShownList, movable: Movable): ArenaRows | null {
@@ -164,10 +180,10 @@ function groupPlacesIn(shown: readonly Shown[], self: string, parent: string | n
 	return [...found, { kind: "group", parent, before: null }];
 }
 
-/** Every place a worktree can go: before each other one of its repository that moves, then the end. None for an arena's attempt. */
+/** Every place a worktree can go: before each other one of its tag group, then the group's end. None for an arena's attempt. */
 function worktreePlaces(list: ShownList, movable: { repository: string; path: string }): Place[] {
-	const paths = movingIn(list, movable.repository);
-	if (!paths.includes(movable.path)) return [];
+	const paths = movingWith(list, movable);
+	if (paths.length === 0) return [];
 	return [...paths.filter(path => path !== movable.path).map((path): Place => ({ kind: "worktree", before: path })), { kind: "worktree", before: null }];
 }
 
@@ -207,13 +223,14 @@ function groupAttempt(list: ShownList, id: string, place: Place): Attempt {
 }
 
 function worktreeAttempt(list: ShownList, movable: { repository: string; path: string }, place: Place): Attempt {
-	const paths = movingIn(list, movable.repository);
-	if (place.kind !== "worktree" || !paths.includes(movable.path)) return NOWHERE;
+	const paths = movingWith(list, movable);
+	if (place.kind !== "worktree" || paths.length === 0) return NOWHERE;
 	if (place.before !== null && !paths.includes(place.before)) return NOWHERE;
-	if (worktreeStaysPut(paths, movable.path, place.before)) return ALREADY;
+	const moved = moveInBlock(movingIn(list, movable.repository), rankIn(list, movable.repository), movable.path, place.before);
+	if (moved === null) return ALREADY;
 	// The rows moved among, then the arenas' attempts as they were: the order the desktop's own move saves.
 	const all = repositoryOf(list, movable.repository)?.worktrees.map(worktree => worktree.path) ?? [];
-	return { call: { method: "reorderWorktrees", repository: movable.repository, order: orderWithShown(all, moveBefore(paths, movable.path, place.before)) }, same: false };
+	return { call: { method: "reorderWorktrees", repository: movable.repository, order: orderWithShown(all, moved) }, same: false };
 }
 
 function attempt(list: ShownList, movable: Movable, place: Place): Attempt {
@@ -310,28 +327,35 @@ export function describePlace(list: ShownList, movable: Movable, place: Place): 
 	return across.into ? lead : `${lead}, to the end`;
 }
 
-/** The things the thing is ordered among now, with the group they are in, if any. */
-function siblingsOf(list: ShownList, movable: Movable): { ids: string[]; own: string; group: string | null } {
+/** The name of a worktree's tag when its repository shows more than one tag's rows, so a count says which rows it counts; else null. */
+function tagShown(list: ShownList, { repository, path }: { repository: string; path: string }, siblings: number): string | null {
+	return siblings === movingIn(list, repository).length ? null : tagOf(list.tags, worktreeTagId(list.sidebarTags, repository, path)).name;
+}
+
+/** The things the thing is ordered among now, with the name of the group or tag they are in, if any. */
+function siblingsOf(list: ShownList, movable: Movable): { ids: string[]; own: string; within: string | null } {
+	const labelOf = (group: string | null) => (group === null ? null : groupLabel(list.groups.groups, group));
 	if (movable.kind === "repository") {
 		const arranged = arrangedOf(list);
 		const group = homeOf(arranged, movable.path);
-		return { ids: membersOf(arranged, group), own: movable.path, group };
+		return { ids: membersOf(arranged, group), own: movable.path, within: labelOf(group) };
 	}
 	if (movable.kind === "group") {
 		const parent = containerOf(list, movable) as string | null;
-		return { ids: childrenOf(list.groups.groups, parent).map(group => group.id), own: movable.id, group: parent };
+		return { ids: childrenOf(list.groups.groups, parent).map(group => group.id), own: movable.id, within: labelOf(parent) };
 	}
-	return { ids: movingIn(list, movable.repository), own: movable.path, group: null };
+	const ids = movingWith(list, movable);
+	return { ids, own: movable.path, within: tagShown(list, movable, ids.length) };
 }
 
-/** Where the thing is now, for a screen reader: "2 of 5", or "2 of 3 in Work", or for an arena's attempt the arena it is under. Empty when it is not listed. */
+/** Where the thing is now, for a screen reader: "2 of 5", or "2 of 3 in Work" for a group or a tag, or for an arena's attempt the arena it is under. Empty when it is not listed. */
 export function describeHere(list: ShownList, movable: Movable): string {
 	if (!isListed(list, movable)) return "";
 	const arena = arenaAround(list, movable);
 	if (arena !== null) return `under ${arenaTitle(arena.name)}`;
-	const { ids, own, group } = siblingsOf(list, movable);
+	const { ids, own, within } = siblingsOf(list, movable);
 	const count = `${ids.indexOf(own) + 1} of ${ids.length}`;
-	return group === null ? count : `${count} in ${groupLabel(list.groups.groups, group)}`;
+	return within === null ? count : `${count} in ${within}`;
 }
 
 /** The words for a move the engine did not save. */
