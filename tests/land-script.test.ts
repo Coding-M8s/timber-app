@@ -1,14 +1,22 @@
 // `bun scripts/land.ts` from a terminal (issue 1537): one whole landing with the installed Timber.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { USAGE, readArguments } from "../scripts/land";
-import { makeWorld } from "./support/landing";
+import { USAGE, main, readArguments } from "../scripts/land";
+import { type World, makeWorld } from "./support/landing";
 import { windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, git, realTimber } from "./support/timber";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
 const SCRIPT = join(import.meta.dir, "..", "scripts", "land.ts");
+
+/** The script's own `main`, in this process, with the world's environment: the exit code and what it printed. */
+async function land(world: World, ...args: string[]): Promise<{ code: number; printed: string }> {
+	const lines: string[] = [];
+	const code = await main([world.repository, ...args], line => lines.push(line), { ...world.environment, PATH: process.env.PATH });
+	return { code, printed: lines.join("\n") };
+}
 
 describe("scripts/land.ts", () => {
 	test("reads its arguments, and refuses what it cannot use", () => {
@@ -17,21 +25,52 @@ describe("scripts/land.ts", () => {
 		expect(Bun.spawnSync([process.execPath, SCRIPT], { stdout: "pipe" }).stdout.toString().trim()).toBe(USAGE);
 	});
 
-	test.skipIf(realTimber === null || windows)("lands branches, prints each step, and pushes nothing", () => {
+	test.skipIf(realTimber === null || windows)("lands branches, prints each step, and pushes nothing", async () => {
 		const made = makeWorld();
 		try {
 			made.branch("good", { "good.txt": "x\n" });
 			made.branch("bad", { "bad.flag": "x\n" });
 			const refs = git(made.remote, "for-each-ref");
-			const environment = { ...made.environment, PATH: process.env.PATH };
-			const ran = Bun.spawnSync([process.execPath, SCRIPT, made.repository, "good", "bad", "--check", "[ ! -f bad.flag ]", "--name", "landing/test"], { env: environment, stdout: "pipe", stderr: "pipe" });
-			const printed = ran.stdout.toString();
+			const { code, printed } = await land(made, "good", "bad", "--check", "[ ! -f bad.flag ]", "--name", "landing/test");
 			expect(printed).toContain("Order: good, bad");
 			expect(printed).toContain("  $ timber new --base refs/remotes/origin/main --no-setup");
 			expect(printed).toContain("The check passed.\nBranch: landing/test\n");
 			expect(printed).toContain("Set aside bad: The check fails with this branch alone on main\nNot pushed.");
-			expect(ran.exitCode).toBe(0);
+			expect(code).toBe(0);
 			expect(git(made.remote, "for-each-ref")).toBe(refs);
+		} finally {
+			made.remove();
+		}
+	});
+
+	test.skipIf(realTimber === null || windows)("says when nothing was tested, and takes a merge", async () => {
+		const made = makeWorld({ "shared.txt": "base\n" });
+		try {
+			made.branch("left", { "shared.txt": "left\n" });
+			made.branch("right", { "shared.txt": "right\n" });
+			const module = join(made.root, "merge.ts");
+			writeFileSync(module, 'export const mergeFile = ({ ours, theirs }) => ({ ok: true, text: ours + theirs, rules: ["both"] });\n');
+			const { code, printed } = await land(made, "left", "right", "--merge", module, "--no-setup");
+			expect(printed).toContain("  right with left: shared.txt");
+			expect(printed).toContain("Nothing was tested: no --check was given, so this is not a tested landing.");
+			expect(printed).not.toContain("Set aside");
+			expect(code).toBe(0);
+		} finally {
+			made.remove();
+		}
+	});
+
+	test.skipIf(realTimber === null || windows)("ends with 1 when nothing can land, and shows what the check printed", async () => {
+		const made = makeWorld();
+		try {
+			made.branch("good", { "good.txt": "x\n" });
+			const missing = await land(made, "missing");
+			expect(missing.printed).toContain("Set aside missing: There is no local branch of this name");
+			expect(missing.printed).toEndWith("Nothing to land. Not pushed.");
+			expect(missing.code).toBe(1);
+			const failing = await land(made, "good", "--check", "echo broken; exit 1");
+			expect(failing.printed).toContain("Not landed. The check fails on main itself, so no branch is to blame.\nThe check printed:\nbroken\n");
+			expect(failing.code).toBe(1);
 		} finally {
 			made.remove();
 		}
