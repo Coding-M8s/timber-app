@@ -8,6 +8,9 @@ Run on 2026-12-29 on Linux x86_64 with Docker 29.10.2.
   `linux-x64-Timber-Setup.tar.gz` (106 MB) and the three update files, with
   version 0.1.0-beta.2 in the update manifest.
 
+The version became 0.1.0 after these checks. The container trials below were not
+run again for it: only the number and the word "beta" in the docs changed.
+
 ## `scripts/install.sh` in clean containers
 
 The archive was that build. No release is published yet, so a stand-in `curl`

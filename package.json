@@ -1,6 +1,6 @@
 {
   "name": "timber-app",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0",
   "private": true,
   "description": "Desktop app for Timber: every worktree, agent, and terminal in one window.",
   "license": "SEE LICENSE IN LICENSE",
