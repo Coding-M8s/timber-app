@@ -16,6 +16,10 @@ say "Windows protected your PC". Choose "More info", then "Run anyway".
 one release to the next. The `stable-*` files are for that; you do not need
 them.
 
+The builds are not signed during the beta. The Linux command checks its
+download against `SHA256SUMS.txt`; for Windows, compare
+`Get-FileHash win-x64-Timber-Setup.zip` with its line there.
+
 You need Git. Timber comes with the app. More about installing, checking the
 download, and removing it: [Linux](https://github.com/Coding-M8s/timber-app/blob/main/docs/install-linux.md),
 [Windows](https://github.com/Coding-M8s/timber-app/blob/main/docs/install-windows.md).
