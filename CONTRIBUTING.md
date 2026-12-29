@@ -24,7 +24,21 @@ submit it and agree that it is licensed under those same terms.
 
 ## Set up
 
-Follow the [quick start](README.md#quick-start). Then:
+You need Git and Bun 1.4.4. On Linux, the desktop app also needs the
+[libraries an installed app does](docs/install-linux.md#what-you-need).
+
+```bash
+bun install --frozen-lockfile
+bun run dev:web
+```
+
+`bun run dev` runs the desktop app. Its first run downloads the Electrobun
+toolchain into `~/.hutch/` and the SDK into the project's `.hutch/`. It uses
+the newest Timber release on your PATH, or the pinned one after
+`bun run fetch:timber` (see
+[the bundled Timber](docs/architecture.md#the-bundled-timber)).
+
+Before a pull request:
 
 ```bash
 bun run typecheck
@@ -101,6 +115,34 @@ git config core.hooksPath .githooks
 
 A worktree runs the hooks its checked-out commit has, so a branch cut before
 a hook was added gets it once rebased onto `main`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `bun run dev:web` | Interface in a browser, sample data, hot reload |
+| `bun run dev:phone` | [Phone page](docs/phone.md#the-demo) in a browser on the demo (sample data), port 5174 |
+| `bun run start` | Desktop app, built once; ends when the window closes |
+| `bun run dev` | Desktop app, rebuilt and relaunched on change. [Keeps watching](docs/architecture.md#desktop-development-commands) after the window closes (Ctrl+C stops it) |
+| `bun run dev:hmr` | Desktop app with interface hot reload; ends when the window closes |
+| `bun run test` | Unit tests in parallel ([running tests](#running-tests)), including Git tests in temporary repositories. The ones that list real repositories need Timber and are skipped without it. A few drive an installed Chrome or Chromium (`CHROME_BIN` names another) and are skipped without one. On Linux x64 the screenshot tests need `bun run fetch:chrome` first |
+| `bun run test:desktop` | Build the app and test it under xvfb: quit and start again, pane Copy and Paste, and tab drag, Linux only ([the desktop test](docs/architecture.md#the-desktop-test)) |
+| `bun run test:webkit` | The browser tests listed for WebKit, in WebKitGTK through WebKitWebDriver under xvfb, Linux only ([browser tests](docs/architecture.md#browser-tests)) |
+| `bun run typecheck` | Type check without the Electrobun toolchain |
+| `bun run typecheck:desktop` | Type check against the real Electrobun SDK |
+| `bun run check:fallow` | Unused files, exports, and dependencies, import cycles, and complexity and risk scores; run `bun run coverage` first ([Fallow](#set-up)) |
+| `bun run check:fallow:quick` | The same without complexity and risk scores, in seconds |
+| `bun run coverage` | Every test with coverage, written to `coverage/` for Fallow's risk scores ([how](docs/architecture.md#test-coverage-for-fallow)) |
+| `bun run build:web` | Build the interface only |
+| `bun run check:build` | Build the interface and fail on any warning, as CI does |
+| `bun run build` | Build the desktop app |
+| `bun run pin:timber` | Bundle the newest Timber release ([raising it](docs/releasing.md#raising-the-bundled-timber)); `--check` only says whether it is bundled |
+| `bun run icons` | Remake the [app icons](docs/architecture.md#app-identity) from the logo (needs ImageMagick) |
+
+`bun run build` makes an installer, not an app that runs in place: running
+`build/stable-linux-x64/Timber/bin/launcher` replaces the Timber you have
+installed. See
+[installing the Linux build](docs/architecture.md#installing-the-linux-build).
 
 ## Running tests
 

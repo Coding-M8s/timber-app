@@ -62,7 +62,7 @@ test("the tag check exits with 1 and names the mismatch, and 0 on a match", () =
 test("a version tag starts the release, and changes to the workflow, version, or dependencies build without releasing", () => {
 	expect(release.on.push).toEqual({ tags: ["v*"] });
 	expect(release.on.pull_request).toEqual({
-		paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"],
+		paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/install.sh", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"],
 	});
 	expect(release.jobs.release!.if).toBe("startsWith(github.ref, 'refs/tags/v')");
 });
@@ -155,14 +155,16 @@ test("each build checks for and uploads its installer and update files, and fail
 
 test("the release is a draft with the installers, the update files, and their checksums", () => {
 	const job = release.jobs.release!;
-	const files = [releaseFiles["build-linux"][0], releaseFiles["build-windows"][0], ...releaseFiles["build-linux"].slice(1), ...releaseFiles["build-windows"].slice(1)];
+	const files = ["install.sh", releaseFiles["build-linux"][0], releaseFiles["build-windows"][0], ...releaseFiles["build-linux"].slice(1), ...releaseFiles["build-windows"].slice(1)];
 	const sums = job.steps.find(step => step.name === "Write the checksums")!;
-	expect(sums.run?.trim()).toBe("sha256sum $FILES > SHA256SUMS.txt");
+	expect(sums.run?.trim()).toBe("cp ../scripts/install.sh .\nsha256sum $FILES > SHA256SUMS.txt");
 	expect(sums.env?.FILES?.trim().split(/\s+/)).toEqual(files);
 	const create = job.steps.find(step => step.name === "Create the draft release")!;
 	expect(create.env?.FILES?.trim().split(/\s+/)).toEqual(files);
 	expect(create.run).toContain("gh release create \"$TAG\" --draft --verify-tag");
 	expect(create.run).toContain("$FILES SHA256SUMS.txt");
+	// The list of pull requests only once there is a release to count from.
+	expect(create.run).toContain('if gh release view --json tagName; then changes="--generate-notes"; fi');
 	// The tag reaches the script through the environment, never pasted into it.
 	expect(runs(job).join("\n")).not.toContain("${{");
 });

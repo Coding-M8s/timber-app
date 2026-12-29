@@ -13,7 +13,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"]
+    paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/install.sh", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"]
 
 permissions:
   contents: read
@@ -154,10 +154,12 @@ jobs:
       # is made.
       - name: Write the checksums
         working-directory: release
-        run: sha256sum $FILES > SHA256SUMS.txt
+        run: |
+          cp ../scripts/install.sh .
+          sha256sum $FILES > SHA256SUMS.txt
         env:
           FILES: >-
-            linux-x64-Timber-Setup.tar.gz win-x64-Timber-Setup.zip
+            install.sh linux-x64-Timber-Setup.tar.gz win-x64-Timber-Setup.zip
             stable-linux-x64-Timber.tar.zst stable-linux-x64-update.json stable-linux-x64-checksum.json
             stable-win-x64-Timber.tar.zst stable-win-x64-update.json stable-win-x64-checksum.json
       - name: Create the draft release
@@ -167,10 +169,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           FILES: >-
-            linux-x64-Timber-Setup.tar.gz win-x64-Timber-Setup.zip
+            install.sh linux-x64-Timber-Setup.tar.gz win-x64-Timber-Setup.zip
             stable-linux-x64-Timber.tar.zst stable-linux-x64-update.json stable-linux-x64-checksum.json
             stable-win-x64-Timber.tar.zst stable-win-x64-update.json stable-win-x64-checksum.json
         run: |
+          # What changed since the last published release. The first has none
+          # before it: GitHub would list every pull request ever merged.
+          changes=""
+          if gh release view --json tagName; then changes="--generate-notes"; fi
           gh release create "$TAG" --draft --verify-tag --title "Timber $TAG" \
-            --notes-file ../.github/release-notes.md --generate-notes \
+            --notes-file ../.github/release-notes.md $changes \
             $FILES SHA256SUMS.txt

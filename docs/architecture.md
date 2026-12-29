@@ -17049,6 +17049,11 @@ menu entry template `Timber.desktop`. `artifacts/` holds the same installer
 packed as `linux-x64-Timber-Setup.tar.gz`, plus the update bundles. To run
 the app from the checkout without installing it, use `bun run dev`.
 
+People install a release with `scripts/install.sh`, which checks what the app
+needs, downloads the newest release, and runs this installer (see
+[installing on Linux](install-linux.md)). It refuses a glibc older than 2.38,
+because Electrobun's `libNativeWrapper.so` needs `GLIBC_2.38`.
+
 Running `bin/launcher` installs without asking. With Electrobun 2.0.6 it
 writes, under the user's home folder (with `XDG_DATA_HOME` set, that folder
 replaces `~/.local/share` below; the desktop shortcut stays in `~/Desktop`):
@@ -17095,7 +17100,7 @@ folder is missing. It looks only at `~/Desktop` and ignores
 Deleting the shortcut is safe, but running the installer again puts it back.
 Whether an update does too was not tried. The shortcut is accepted for now,
 and is listed under
-[open decisions](#open-decisions) to look at again before a first release.
+[open decisions](#open-decisions).
 
 **Removing it.** The easy way is Settings, About, Uninstall, which runs the
 uninstaller below with both arguments and then quits; see
@@ -17372,8 +17377,8 @@ other `X11 Error:` line is not explained by it. See the issue 64 run under
 3. **Timber actions.** New and open, rebase with a base picker, done with the
    safe and "delete anyway" confirmations.
 4. **Changes.** Diff against the base, the last commit, or a backup.
-   The working tree against the index and the last commit is built (see
-   [the Changes view](#the-changes-view)).
+   Built: the working tree against the index and the last commit, and the
+   branch against its base (see [the Changes view](#the-changes-view)).
 5. **Settings.** Editor, agents, scripts, layout. Built: layout, editor,
    agents, and Timber's settings, edited and saved through Timber's
    settings commands (issue 22).
@@ -17462,7 +17467,7 @@ Electrobun's updater (`src/bun/app-updates.ts`, issue 32).
 - **Linux desktop shortcut.** Electrobun's installer adds one to `~/Desktop`
   without asking, and offers no way to turn that off (see
   [installing the Linux build](#installing-the-linux-build)). Accepted for
-  now. Revisit before a first release.
+  the first release.
 - **A sharper logo.** The icons above 256 pixels are scaled up from a
   256 pixel logo (see [app identity](#app-identity)). They need a larger or
   vector original before a first release on macOS. The app's identity
