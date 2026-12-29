@@ -7325,22 +7325,29 @@ tested stack of them, which one approval turns into one pull request.
   branch built on another chosen one stays after it.
 - **Combine.** Timber makes the landing branch and its worktree, with the
   command shown first, and its setup scripts run. Each branch becomes one
-  commit, by the branch's author. A file Git cannot merge goes to an injected
+  commit, by the branch's author, with the people its commits name as
+  co-authors at the end and no assistants. A branch built on other chosen ones
+  is merged with a throwaway commit that has their heads as parents beside the
+  tip, so that Git finds every merge base itself, also when the branch took a
+  newer main. A file Git cannot merge goes to an injected
   merge function, which refuses every file until there is one: the branch is
   set aside with the file and why, and the landing goes on.
 - **Check and search.** The check is a command line run in the landing
   worktree. A failure runs once more, so only two failures in a row count.
   Then main alone is checked, the first branch that breaks the stack is found
   by halving, and it is told apart: it breaks alone, or together with named
-  earlier ones. It is set aside, the stack is rebuilt without it, and checked
-  again.
+  earlier ones. It is set aside for good, the stack is rebuilt without it, and
+  checked again. What combining set aside (a refused file, nothing to land, a
+  branch built on such a one) held only for the stack before, so each rebuild
+  decides it anew (`forNow` in `src/bun/landing-store.ts`).
 - **State.** One landing per repository, saved in `landings.json` beside the
   settings after every step. Stop, and quitting the app, kill the check and
   keep what was done; `continue` goes on from there.
 - **Approve.** It takes the commit the check passed on and the command shown.
   A landing without a check command can be made but not approved.
   When main or any branch has moved since, nothing is opened and the person is
-  offered a new check. Otherwise `timber pr` publishes the landing branch and
+  offered a new check. The worktree is looked at last, after the remote
+  answered. Otherwise `timber pr` publishes the landing branch and
   opens one pull request.
 - **Not done.** Nothing merges the pull request, removes the landing worktree
   (that is Timber's Done), or updates the landed branches.

@@ -233,6 +233,32 @@ check only together.
   passed. Every original branch was at the commit it had before, and the
   remote still had only `main`.
 
+### After review round 1
+
+Six findings, all fixed: a stacked branch that merged main undid later work on
+main; its commit got the wrong author; a branch refused because of one set aside
+later was never tried again; forgetting during Continue left a landing running;
+the worktree was looked at before the wait on the remote; and assistants'
+trailers were kept while people named in later commits were lost.
+
+One more was found while fixing the third: the search left out a branch with
+nothing to land, so one built on it could be checked without its change and
+blamed.
+
+- `bun run test tests/landing-run.test.ts tests/landing-state.test.ts
+  tests/landing-order.test.ts tests/mock-landing.test.ts
+  tests/land-script.test.ts`: 52 pass, 0 fail. The nine new tests fail on the
+  engine from before (38 pass, 9 fail, without `land-script`).
+- `bun run test tests/engine-contract/bun.test.ts
+  tests/engine-contract/mock.test.ts tests/landing-setup.test.ts
+  tests/engine-drift.test.ts tests/shutdown.test.ts tests/engine-core.test.ts`:
+  347 pass, 1 skip, 0 fail.
+- `bun run typecheck`, `bun run typecheck:desktop`, and
+  `bun run check:fallow:quick`: no issues.
+
+A commit made in the landing worktree in the moment between the last look and
+Timber's push would still be published: the app cannot hold the worktree still.
+
 ### Not checked, and known limits
 
 - Opening a real pull request: only the refusals before it and a stand-in for

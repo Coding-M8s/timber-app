@@ -115,6 +115,81 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		expect(made.originals()).toBe(originals);
 	});
 
+	test("keeps what main did after a stacked branch merged it, and the branch's author", async () => {
+		const made = world();
+		const as = (name: string, ...args: string[]) => git(made.repository, "-c", `user.name=${name}`, "-c", `user.email=${name.toLowerCase()}@example.invalid`, ...args);
+		const commitAs = (name: string, message: string, files: Record<string, string>) => {
+			for (const [file, text] of Object.entries(files)) writeFileSync(join(made.repository, file), text);
+			git(made.repository, "add", "-A");
+			as(name, "commit", "--quiet", "-m", message);
+		};
+		made.branch("below", { "below.txt": "x\n" });
+		commitAs("Mel", "Main changes line 5", changed(5, "main's own"));
+		commitAs("Mel", "Main adds a file", { "main.txt": "x\n" });
+		git(made.repository, "checkout", "--quiet", "-b", "stacked", "below");
+		as("Ann", "merge", "--quiet", "--no-edit", "main");
+		commitAs("Ann", "Ann's own change", { "stacked.txt": "x\n" });
+		git(made.repository, "checkout", "--quiet", "main");
+		made.advanceMain({ "shared.txt": LINES });
+		const { start, finished } = harness(made);
+		await start(["stacked", "below"], "true");
+		const landing = await finished();
+		expect(landing).toMatchObject({ phase: "ready", setAside: [] });
+		expect(landing.landed.map(entry => entry.branch)).toEqual(["below", "stacked"]);
+		expect(readFileSync(join(landing.worktree!, "shared.txt"), "utf8")).toBe(LINES);
+		expect(existsSync(join(landing.worktree!, "stacked.txt"))).toBe(true);
+		expect(landedLog(landing)).toEqual(["Ann's own change|Ann", "Change on below|Timber Test"]);
+		expect(git(landing.worktree!, "log", "-1", "--format=%B").trim()).toBe("Ann's own change");
+	});
+
+	test("lands a stacked branch when main changed the same line again after the merge", async () => {
+		const made = world();
+		made.branch("below", { "below.txt": "x\n" });
+		made.advanceMain(changed(5, "main once"));
+		git(made.repository, "checkout", "--quiet", "-b", "stacked", "below");
+		git(made.repository, "merge", "--quiet", "--no-edit", "main");
+		git(made.repository, "checkout", "--quiet", "main");
+		made.branch("stacked", { "stacked.txt": "x\n" });
+		made.advanceMain(changed(5, "main twice"));
+		const { start, finished } = harness(made);
+		await start(["below", "stacked"], "true");
+		const landing = await finished();
+		expect(landing).toMatchObject({ phase: "ready", setAside: [] });
+		expect(readFileSync(join(landing.worktree!, "shared.txt"), "utf8")).toContain("main twice\n");
+	});
+
+	test("tries a refused branch again, with those built on it, once the one it met is set aside", async () => {
+		const made = world();
+		made.branch("bad", { ...changed(3, "bad"), "bad.flag": "x\n" });
+		// With one built on it too, landing it first costs no more than landing the others first.
+		made.branch("on-bad", { "on-bad.txt": "x\n" }, "bad");
+		made.branch("good", changed(3, "good"));
+		made.branch("on-good", { "on-good.txt": "x\n" }, "good");
+		const { start, finished } = harness(made);
+		await start(["bad", "on-bad", "good", "on-good"], "[ ! -f bad.flag ]");
+		const landing = await finished();
+		expect(landing.phase).toBe("ready");
+		expect(landing.setAside).toEqual([{ branch: "bad", reason: { kind: "breaks-alone" } }, { branch: "on-bad", reason: { kind: "needs", branch: "bad" } }]);
+		expect(landing.landed.map(entry => entry.branch)).toEqual(["good", "on-good"]);
+		const said = landing.steps.map(step => step.text);
+		expect(said).toContain("good lands after all");
+		expect(said.filter(text => text.startsWith("Set aside good"))).toHaveLength(1);
+	});
+
+	test("lands a branch whose change was in one that is set aside later, and does not blame the one built on it", async () => {
+		const made = world();
+		made.branch("bad", { "same.txt": "x\n", "bad.flag": "x\n" });
+		made.branch("same", { "same.txt": "x\n" });
+		made.branch("on-same", { "on-same.txt": "x\n" }, "same");
+		const { start, finished } = harness(made);
+		// What is built on `same` fails without it, and must not be blamed for that.
+		await start(["bad", "same", "on-same"], "[ ! -f bad.flag ] && { [ ! -f on-same.txt ] || [ -f same.txt ]; }");
+		const landing = await finished();
+		expect(landing.phase).toBe("ready");
+		expect(landing.setAside).toEqual([{ branch: "bad", reason: { kind: "breaks-alone" } }]);
+		expect(landing.landed.map(entry => entry.branch)).toEqual(["same", "on-same"]);
+	});
+
 	test("merges a conflicted file with the merge it was given, and records its rules", async () => {
 		const made = world();
 		made.branch("one", changed(3, "one"));

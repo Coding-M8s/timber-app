@@ -48,6 +48,16 @@ describe("the mock's landings (issue 1537)", () => {
 		expect((await finished(engine)).setAside).toEqual([{ branch: "spare/b", reason: { kind: "breaks-alone" } }]);
 	});
 
+	test("a refused branch lands once the one it met is set aside", async () => {
+		const engine = mock();
+		engine.setLandingConflicts(REPOSITORY, [{ branch: "spare/b", with: "spare/a", files: ["a.txt"] }]);
+		engine.breakLanding(REPOSITORY, "spare/a");
+		const landing = await finished(engine);
+		expect(landing.setAside).toEqual([{ branch: "spare/a", reason: { kind: "breaks-alone" } }]);
+		expect(landing.landed.map(entry => entry.branch).sort()).toEqual(["spare/b", "spare/c"]);
+		expect(landing.steps.map(step => step.text)).toContain("spare/b lands after all");
+	});
+
 	test("a check that fails once blames nobody", async () => {
 		const engine = mock();
 		engine.failLandingCheckOnce(REPOSITORY);

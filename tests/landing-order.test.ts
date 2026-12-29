@@ -124,6 +124,24 @@ describe("the one commit of a branch", () => {
 	});
 });
 
+describe("the message of a branch's one commit", () => {
+	const commit = (name: string, message: string) => ({ name, email: `${name.toLowerCase()}@example.invalid`, date: "2026-01-01T00:00:00Z", message });
+	const message = (...commits: ReturnType<typeof commit>[]) => squashed(commits, "b").message;
+
+	test("names every person once at the end, from the commits and from what they say, and no assistant", () => {
+		expect(message(
+			commit("Ann", "First\n\nWhy it is so.\n\nFixes: 12\nCo-Authored-By: Claude <noreply@anthropic.com>\nCo-authored-by: Bob <bob@example.invalid>"),
+			commit("Ann", "Second\n\nco-authored-by: Cleo <cleo@example.invalid>\nCo-authored-by: Ann <ANN@example.invalid>"),
+			commit("Bob", "Third\n\nCo-authored-by: Codex"),
+		)).toBe("First\n\nWhy it is so.\n\n- Second\n- Third\n\nFixes: 12\nCo-authored-by: Bob <bob@example.invalid>\nCo-authored-by: Cleo <cleo@example.invalid>");
+	});
+
+	test("leaves a subject like a trailer, and names the branch when nothing is left", () => {
+		expect(message(commit("Ann", "Fix: the thing"))).toBe("Fix: the thing");
+		expect(message(commit("Ann", "Co-authored-by: Claude <noreply@anthropic.com>"))).toBe("Land b");
+	});
+});
+
 describe("a landing's words", () => {
 	const main = { ref: "refs/remotes/origin/main", commit: "1".repeat(40) };
 
