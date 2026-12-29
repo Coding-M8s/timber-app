@@ -408,6 +408,14 @@ async function answerRoute(route: TestPageRoutes[string] | undefined, request: R
 	}
 }
 
+/**
+ * A built script is kept by the browser, so a test's reload does not fetch and compile the app's scripts again.
+ * It cannot go stale: the build's folder is named by a hash of its sources, and each server has a port of its
+ * own. Only scripts: with every built file kept, Chrome sometimes did not update what was under the pointer
+ * after rows moved, and the commit graph's hover card stayed open (7 of 20 CI runs, issue 1508).
+ */
+const KEPT = { "cache-control": "max-age=31536000, immutable" };
+
 /** A file of the build, or 404: for no such file, a path that does not decode, and one an encoded ".." would take out of the build. */
 async function builtFile(folder: string, pathname: string): Promise<Response> {
 	let path: string;
@@ -417,7 +425,7 @@ async function builtFile(folder: string, pathname: string): Promise<Response> {
 		return new Response(null, { status: 404 });
 	}
 	const file = Bun.file(path);
-	return path.startsWith(folder) && await file.exists() ? new Response(file) : new Response(null, { status: 404 });
+	return path.startsWith(folder) && await file.exists() ? new Response(file, path.endsWith(".js") ? { headers: KEPT } : {}) : new Response(null, { status: 404 });
 }
 
 type Send = <Result = unknown>(method: string, params?: Record<string, unknown>) => Promise<Result>;
