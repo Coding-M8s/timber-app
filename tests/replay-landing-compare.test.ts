@@ -47,6 +47,43 @@ const order: Row[] = [
 	added("JSON array elements", "a.json", all => `{"x": [\n${all.join(",\n")}\n]}`, ['"a"'], '"b"', '"c"'),
 ];
 
+/** A row from the items of each version's one list. */
+function listed(name: string, path: string, wrap: (lines: string[]) => string, base: string[], ours: string[], theirs: string[], answer: string[], landed: string[]): Row {
+	return [name, path, wrap(base), wrap(ours), wrap(theirs), wrap(answer), wrap(landed)];
+}
+
+/** Ours put `o` where `gone` was, theirs added `t`: landed has the two the other way round. */
+const replaced = (name: string, path: string, wrap: (lines: string[]) => string, gone: string, o: string, t: string): Row =>
+	listed(name, path, wrap, [gone], [o], [gone, t], [o, t], [t, o]);
+
+const array = inside("const x = [", "];", ",");
+const object = inside("const x = {", "};", ",");
+const members = inside("class X {", "}");
+const switched = inside("switch (x) {", "}");
+/** Markdown blocks, a blank line between them, under one heading. */
+const prose = (all: string[]) => ["# T", ...all].join("\n\n") + "\n";
+const [one, two, three] = ["One.\n\n- a", "Two.\n\n- b", "Three.\n\n```\nc\n```"];
+
+/** Looser than a plain addition on each side, and still the same. */
+const freely: Row[] = [
+	replaced("an import replaced beside an added one", "a.ts", lines, 'import { a } from "a";', 'import { b } from "b";', 'import { c } from "c";'),
+	added("a second import from a module", "a.ts", lines, ['import { a } from "a";'], 'import { b } from "a";', 'import { c } from "c";'),
+	replaced("an import specifier replaced", "a.ts", inside("import {", '} from "a";', ","), "a", "b", "c"),
+	replaced("an export specifier replaced", "a.ts", inside("export {", "};", ","), "a", "b", "c"),
+	replaced("a union member replaced", "a.ts", inside("type X =", ";"), '| "a"', '| "b"', '| "c"'),
+	replaced("a property signature replaced", "a.ts", inside("interface X {", "}", ";"), "a: string", "b(): void", "c?: number"),
+	listed("an element added far from one removed", "a.ts", array, ["a", "b", "c"], ["b", "c", "o"], ["a", "b", "c", "t"], ["b", "c", "o", "t"], ["b", "c", "t", "o"]),
+	added("constants", "a.ts", lines, [], "const b = 1;", "export const c = [2, { d: -1, e: true, f: null, g: `x`, h: /y/ }] as const;"),
+	added("constants of arithmetic and functions", "a.ts", lines, [], "const b = (1 + 2) * 3 satisfies number;", "const c = { d: () => e(), f() { return 1; }, g: function () {} };"),
+	added("classes that use nothing of each other", "a.ts", lines, [], "class B {}", "class C extends D {}"),
+	added("switch cases", "a.ts", switched, [], "case 1: break;", 'case "b": return 2;'),
+	added("switch cases with blocks and comments", "a.ts", switched, ["case 0: break;"], "// about one\n\tcase 1: {\n\t\tconst y = 1;\n\t\tbreak;\n\t}", "case 2: // two\n\tcase 3:\n\t\tf();\n\t\t// why\n\t\tthrow e; // gone"),
+	// What the grammar cannot read by itself.
+	added("functions beside a type predicate, a sure variable and a JSX comment", "a.tsx", lines, ["const a = (b: unknown): b is string => true;", "let c!: number;", "const d = <p>\n{/* it's one */}\n<b/></p>;"], "function e() {}", "function f() {}"),
+	added("Markdown paragraphs with what follows them", "a.md", prose, ["Intro."], one, two),
+	listed("one side's two paragraphs kept together", "a.md", prose, [], [one, two], [three], [one, two, three], [three, one, two]),
+];
+
 /** Not the same, whatever it looks like. */
 const near: Row[] = [
 	plain("swapped arguments", "a.ts", "f(a, b);\n", "f(b, a);\n"),
@@ -80,7 +117,48 @@ const near: Row[] = [
 	added("constants", "a.ts", lines, [], "const b = 1;", "const c = b;"),
 	added("imports made for what they do", "a.ts", lines, [], 'import "b";', 'import "c";'),
 	added("static fields that call", "a.ts", inside("class X {", "}"), [], "static b = f();", "static c = g();"),
-	added("switch cases", "a.ts", inside("switch (x) {", "}"), [], "case 1: break;", "case 2: break;"),
+	listed("an import that only changed, moved", "a.ts", lines, ['import { a } from "a";'], ['import { a, b } from "a";'], ['import { a } from "a";', 'import { c } from "c";'], ['import { a, b } from "a";', 'import { c } from "c";'], ['import { c } from "c";', 'import { a, b } from "a";']),
+	listed("two imports of a module, one added and one changed", "a.ts", lines, ['import { a } from "a";'], ['import { b } from "a";', 'import { d } from "a";'], ['import { a } from "a";', 'import { c } from "c";'], ['import { b } from "a";', 'import { d } from "a";', 'import { c } from "c";'], ['import { b } from "a";', 'import { c } from "c";', 'import { d } from "a";']),
+	replaced("an array element replaced beside an added one", "a.ts", array, "a", "b", "c"),
+	replaced("a function replaced beside an added one", "a.ts", lines, "function a() {}", "function b() {}", "function c() {}"),
+	replaced("a bullet replaced beside an added one", "a.md", lines, "- a", "- b", "- c"),
+	replaced("an object property replaced beside an added one", "a.ts", object, "a: 1", "b: 2", "c: 3"),
+	listed("one of two same bullets removed", "a.md", lines, ["- x", "- y", "- x"], ["- y", "- x", "- o"], ["- x", "- y", "- x", "- t"], ["- y", "- x", "- o", "- t"], ["- y", "- x", "- t", "- o"]),
+	added("a constant that calls", "a.ts", lines, [], "const b = f();", "const c = 1;"),
+	added("a constant that reads a member", "a.ts", lines, [], "const b = x.y;", "const c = 1;"),
+	added("a let", "a.ts", lines, [], "let b = 1;", "const c = 2;"),
+	added("a constant taken apart", "a.ts", lines, [], "const { b } = x;", "const c = 2;"),
+	added("an array with a spread", "a.ts", lines, [], "const b = [...x];", "const c = 2;"),
+	added("an object with a getter", "a.ts", lines, [], "const b = { get d() { return 1; } };", "const c = 2;"),
+	added("a function in a constant that uses the other", "a.ts", lines, [], "const b = () => c;", "const c = 2;"),
+	added("a type that uses the other constant", "a.ts", lines, [], "const b = 1 as typeof c;", "const c = 2;"),
+	added("a class extending an added class", "a.ts", lines, [], "class B {}", "class C extends B {}"),
+	added("a class that uses an added constant", "a.ts", lines, [], "const b = 1;", "class C { d() { return b; } }"),
+	added("a test that uses an added constant", "a.test.ts", lines, [], "const b = 1;", 'test("c", () => b);'),
+	added("a field that uses a field", "a.ts", members, [], "b = 1;", "c = this.b;"),
+	added("a field that passes the object on", "a.ts", members, [], "b = 1;", "c = [this];"),
+	added("a field that reads a getter", "a.ts", members, ["get d() { return this.b; }"], "b = 1;", "c = this.d;"),
+	plain("a type predicate about another name", "a.ts", "const a = (b: any, c: any): b is string => true;\n", "const a = (b: any, c: any): c is string => true;\n"),
+	plain("a type predicate gone", "a.ts", "const a = (b: any): b is true => true;\n", "const a = (b: any): true => true;\n"),
+	plain("a sure variable no longer sure", "a.ts", "let a!: number;\n", "let a: number;\n"),
+	plain("a JSX comment changed", "a.tsx", "const a = <p>{/* one */}</p>;\n", "const a = <p>{/* two */}</p>;\n"),
+	plain("a JSX comment gone", "a.tsx", "const a = <p>{/* one */}<b/></p>;\n", "const a = <p><b/></p>;\n"),
+	added("a field named twice, once quoted", "a.ts", members, [], "a = 1;", '"a" = 2;'),
+	added("a key and the same key quoted", "a.ts", object, [], "a: 1", '"a": 2'),
+	added("a case that falls through", "a.ts", switched, [], "case 1: f();", "case 2: break;"),
+	added("a base case that falls through", "a.ts", switched, ["case 0: f();", "case 9: break;"], "case 1: break;", "case 2: break;"),
+	added("the default case", "a.ts", switched, [], "default: return;", "case 1: break;"),
+	added("cases with a label in common", "a.ts", switched, [], "case 1: case 2: break;", "case 2: return;"),
+	added("a constant right in a case", "a.ts", switched, [], "case 1: const a = 1; break;", "case 2: break;"),
+	added("a case that is not a literal", "a.ts", switched, [], "case X: break;", "case 2: break;"),
+	added("a case ending in a condition", "a.ts", switched, [], "case 1: if (y) break;", "case 2: break;"),
+	["a comment moved to the next case", "a.ts", "", "", "", switched(["case 1:", "// about", "break;", "case 2: break;"]), switched(["case 1:", "break;", "case 2:", "// about", "break;"])],
+	["a comment after the last case's end", "a.ts", switched([]), switched(["case 1: break;"]), switched(["case 2: break;"]), switched(["case 1: break;", "case 2: break;", "// about"]), switched(["case 2: break;", "case 1: break;", "// about"])],
+	listed("lists swapped under their paragraphs", "a.md", prose, [], [one], [two], [one, two], ["Two.\n\n- a", "One.\n\n- b"]),
+	listed("one side's paragraphs torn apart", "a.md", prose, [], [one, two], [three], [one, two, three], [one, three, two]),
+	listed("one side's paragraphs swapped", "a.md", prose, [], [one, two], [three], [one, two, three], [three, two, one]),
+	listed("a paragraph under another heading", "a.md", prose, ["## A", "## B"], ["## A", "One.", "## B"], ["## A", "## B", "Two."], ["## A", "One.", "## B", "Two."], ["## A", "Two.", "## B", "One."]),
+	added("added numbered items", "a.md", lines, ["1. a"], "2. b", "3. c"),
 	added("overloads", "a.ts", inside("interface X {", "}", ";"), [], "(a: string): 1", "(a: any): 2"),
 	added("shorthand and longhand", "a.css", inside("a {", "}", ";"), [], "margin: 0", "margin-top: 1px"),
 	added("rules that set the same property", "a.css", lines, [], "a { color: red }", ".b { color: blue }"),
@@ -109,6 +187,26 @@ describe("compareFile", () => {
 
 	test.each(near)("wrong: %s", (...row: Row) => {
 		expect(outcome(row).outcome).toBe("wrong");
+	});
+
+	test.each(freely)("order of additions, freely: %s", (...row: Row) => {
+		expect(outcome(row)).toEqual({ outcome: "equivalent", reason: expect.stringContaining("order of additions") });
+	});
+
+	test("a line lost, doubled or changed is wrong, in every pair that is the same", () => {
+		const passed: string[] = [];
+		for (const [name, path, base, ours, theirs, answer, landed] of [...formatting, ...order, ...freely]) {
+			const all = answer.split("\n");
+			const broken = all.flatMap((line, at) => {
+				if (line.trim() === "") return [];
+				const changed = [...line.matchAll(/[\p{L}\p{N}_]+/gu)].map(word => [`${line.slice(0, word.index)}zz${line.slice(word.index + word[0].length)}`]);
+				// A `;` alone on its line, doubled, is an empty statement, which counts as formatting.
+				const doubled = line.trim() === ";" ? [] : [[line, line]];
+				return [[], ...doubled, ...changed].map(now => all.toSpliced(at, 1, ...now).join("\n"));
+			});
+			for (const text of broken) if (compareFile({ path, base, ours, theirs }, text, landed).outcome !== "wrong") passed.push(`${name}: ${JSON.stringify(text)}`);
+		}
+		expect(passed).toEqual([]);
 	});
 
 	test("says where the first difference is, without the code", () => {

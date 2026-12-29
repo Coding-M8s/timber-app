@@ -17,6 +17,8 @@ export interface Language {
 	/** Whether the node's children are a list that may be compared as one. */
 	isList(node: SyntaxNode, source: string): boolean;
 	describe(item: SyntaxNode[], list: SyntaxNode, source: string): Omit<Item, "node">;
+	/** For a list whose items have no separator, as a switch's clauses: the children that open one. */
+	opens?(list: string): ReadonlySet<string> | null;
 }
 
 export interface Reading {
@@ -85,6 +87,34 @@ function keep(node: SyntaxNode, found: Segment[], before: string[], source: stri
 	(sameLine ? last.after : before).push(comment(node, source));
 }
 
+const sameLine = (from: SyntaxNode, to: SyntaxNode, source: string) => !source.slice(from.to, to.from).includes("\n");
+
+/**
+ * The segments of a list whose items run from what opens them to what opens the next. A comment stays where it
+ * stands: after a statement on its line or between statements in that item, above an opening in the next.
+ */
+function opened(children: SyntaxNode[], opens: ReadonlySet<string>, reading: Reading): { found: Segment[]; rest: string[] } {
+	const { source, language } = reading;
+	const found: Segment[] = [];
+	let waiting: SyntaxNode[] = [];
+	for (const child of children) {
+		const last = found.at(-1);
+		const isComment = language.comments.has(child.name);
+		if (isComment && last && sameLine(last.nodes.at(-1)!, child, source)) last.nodes.push(child);
+		else if (isComment) waiting.push(child);
+		else if (BRACKETS.has(child.name)) continue;
+		else if (!last || (opens.has(child.name) && !opens.has(last.nodes.findLast(node => !language.comments.has(node.name))!.name))) {
+			found.push({ nodes: [child], before: waiting.map(node => comment(node, source)), after: [] });
+			waiting = [];
+		} else {
+			last.nodes.push(...waiting, child);
+			waiting = [];
+		}
+	}
+	found.at(-1)?.nodes.push(...waiting);
+	return { found, rest: found.length > 0 ? [] : waiting.map(node => comment(node, source)) };
+}
+
 /** The list's children in segments, one for each item, and the comments left at the end. */
 function segments(list: SyntaxNode, children: SyntaxNode[], reading: Reading): { found: Segment[]; rest: string[] } {
 	const { source, language } = reading;
@@ -109,7 +139,8 @@ function segments(list: SyntaxNode, children: SyntaxNode[], reading: Reading): {
 }
 
 function writeList(list: SyntaxNode, children: SyntaxNode[], reading: Reading, out: Node["parts"]): void {
-	const { found, rest } = segments(list, children, reading);
+	const opens = reading.language.opens?.(list.name);
+	const { found, rest } = opens ? opened(children, opens, reading) : segments(list, children, reading);
 	const items = found.map(({ nodes, before, after }) => {
 		const parts: Node["parts"] = [...before];
 		for (const node of nodes) write(node, reading, parts);

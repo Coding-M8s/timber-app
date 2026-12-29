@@ -50,12 +50,27 @@ function block(token: Token, out: Node["parts"]): void {
 	else out.push(`${token.type} ${token.raw.trimEnd()}`);
 }
 
+/**
+ * The blocks above a section's first subsection, as a list of units: a paragraph with every block up to the next
+ * one, so that its lists, code and tables stay with it.
+ */
+function units(tokens: Token[], out: Node["parts"]): void {
+	const items: Item[] = [];
+	for (const token of tokens.filter(token => token.type !== "space")) {
+		const paragraph = token.type === "paragraph";
+		if (paragraph || items.length === 0) items.push(item(paragraph ? `p ${wrapped((token as Tokens.Paragraph).text)}` : token.type, []));
+		block(token, items.at(-1)!.node.parts);
+	}
+	// Also when empty, so that the lists after it keep their places.
+	out.push({ kind: "blocks", items, whole: true });
+}
+
 /** Blocks as sections of the highest heading level among them, each with its own sections inside. */
 function sections(tokens: Token[], out: Node["parts"]): void {
 	const depths = tokens.filter(token => token.type === "heading").map(token => (token as Tokens.Heading).depth);
 	const depth = Math.min(...depths);
 	const starts = tokens.flatMap((token, index) => token.type === "heading" && (token as Tokens.Heading).depth === depth ? [index] : []);
-	for (const token of tokens.slice(0, starts[0] ?? tokens.length)) block(token, out);
+	units(tokens.slice(0, starts[0] ?? tokens.length), out);
 	if (starts.length === 0) return;
 	const items = starts.map((start, index) => {
 		const heading = tokens[start] as Tokens.Heading;

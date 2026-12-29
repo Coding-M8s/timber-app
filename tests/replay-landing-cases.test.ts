@@ -155,7 +155,7 @@ describe("the main set", () => {
 	});
 
 	test("lays the cases down with nothing of the answers among the inputs", () => {
-		const folder = join(root, "main-cache", "cases", `${cases.main}-v1`);
+		const folder = join(root, "main-cache", "cases", `${cases.main}-v2`);
 		const seen = filesUnder(join(folder, "inputs")).map(path => readFileSync(path, "utf8"));
 		for (const answer of cases.inputs.map(({ id }) => cases.answer(id))) {
 			for (const file of answer.files) if (file.text !== null) expect(seen).not.toContain(file.text);
@@ -176,7 +176,7 @@ describe("the main set", () => {
 		const without = await load(repository, "no-gh-cache", undefined, log);
 		expect(without.inputs.length).toBe(cases.inputs.length);
 		expect(log.join("\n")).toContain("FAILED to read force pushes");
-		expect(existsSync(join(root, "no-gh-cache", "cases", `${cases.main}-v1`))).toBe(false);
+		expect(existsSync(join(root, "no-gh-cache", "cases", `${cases.main}-v2`))).toBe(false);
 		// The run can still read them, from a folder that is no cache.
 		expect(inputsOf(without)).toEqual(inputsOf(cases));
 		expect(everything(without).answers).toEqual(everything(cases).answers);
