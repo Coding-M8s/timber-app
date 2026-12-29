@@ -28,10 +28,15 @@ export function chromeZipUrl(version: string): string {
 	return `https://storage.googleapis.com/chrome-for-testing-public/${version}/linux64/chrome-linux64.zip`;
 }
 
-/** Where fetched Chromes are kept: under XDG_CACHE_HOME when it is an absolute path, else ~/.cache. */
-export function chromeCache(env: Record<string, string | undefined> = process.env, home: string = homedir()): string {
+/** Where the tests keep what every worktree shares: under XDG_CACHE_HOME when it is an absolute path, else ~/.cache. */
+export function testsCache(env: Record<string, string | undefined> = process.env, home: string = homedir()): string {
 	const named = env.XDG_CACHE_HOME;
-	return join(named && isAbsolute(named) ? named : join(home, ".cache"), "timber-app-tests", "chrome");
+	return join(named && isAbsolute(named) ? named : join(home, ".cache"), "timber-app-tests");
+}
+
+/** Where fetched Chromes are kept. */
+export function chromeCache(env: Record<string, string | undefined> = process.env, home: string = homedir()): string {
+	return join(testsCache(env, home), "chrome");
 }
 
 /** The folder of one pin. Part of the hash is in its name, so a pin whose hash changes for the same version is fetched again. */

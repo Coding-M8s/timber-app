@@ -16,11 +16,73 @@ folder and fetch a commit. CI still runs every test.
 | --- | --- |
 | `--list` | The choice and the reasons, with each file's usual time. |
 | `--paths` | The picked files alone, one a line. |
+| `--fresh` | Run everything picked, [reusing no result](#reusing-results). |
 | `--map <file>` | Use this map. `TIMBER_TEST_MAP` names one too. |
 | `--fetch` | Download the newest map recorded on `main`, even if one is kept. |
 | `--as-recorded --base <ref>` | Compare with `<ref>`, and take the map as describing it. For [measuring](test-choice.md), not for daily use. |
 
 Arguments after `--` go to `bun test`.
+
+## Reusing results
+
+A picked test file that already passed on this machine, with everything it
+depends on as it is now, is not run. The output names each such file, and when
+and in which worktree it passed. `--list` shows them too. CI reuses nothing.
+
+A result's **key** is a hash (`scripts/test-reuse/`). It holds:
+
+- every file of the working tree, ignored ones too, so results are shared only
+  between worktrees with identical files. Left out are the folders tools write
+  for themselves: `node_modules`, `vendor`, `coverage`, `.fallow`,
+  `.cottontail-tmp`, `.claude`, the Superpowers folders, and `.hutch` but for
+  its `devkit`, which the test pages are built from
+- what the test's record names beyond that: paths it looked for, folders it
+  listed, files outside the project, programs it started, and the content of the
+  packages it read
+- every installed package's version
+- the versions of Bun, Git, Timber, and both Chromes, and the Timber programs
+- the environment, but for variables that name one terminal or agent session,
+  and with a `PATH` folder made for one session (named by an id, or Codex's
+  `codex-arg0` folder) standing for what it holds
+- Git's settings, `.env` files, `~/.bunfig.toml`, and when Timber's settings
+  file last changed
+
+The whole tree is in the key because a record was made at the map's commit.
+Code changed since may read a file the record does not name, and most picked
+tests run changed code. A key narrowed to the record's files could miss such a
+file and reuse a wrong result. The price: after any edit, to a document too,
+nothing is reused until it passes again.
+
+A file is never reused when its record is missing or
+[unknown](test-records.md#why-a-record-is-unknown). Nothing is reused or kept
+when every test runs, when arguments are passed to `bun test`, with
+`--as-recorded`, on WebKit, or when a variable that makes a test run write
+files is set, such as `TIMBER_UPDATE_SCREENS`.
+
+A result is kept only when the whole run passed, the file skipped no test that
+ran where it was recorded, and nothing in its key changed while the run went
+on. One file of every twenty reusable ones, and at least one, runs anyway. If
+it fails, or a `--fresh` run fails a file that has a kept result, the command
+says `A KEPT RESULT WAS WRONG` and removes the result.
+
+Results are kept in `~/.cache/timber-app-tests/results`, or
+`$XDG_CACHE_HOME/timber-app-tests/results`, or where `TIMBER_TEST_RESULTS`
+says: one file for each, written whole, so that several worktrees can write at
+once. A result is taken for 14 days after it passed, and then removed.
+
+What no key sees:
+
+- The clock, fonts, system libraries, and a running service.
+- A change that starts to read something outside the working tree's files that
+  the record does not name: the project's Git data, a file under the home
+  folder, or a folder left out above. Or that starts another program, or reaches
+  the network. The map sees it when it is recorded again.
+- Files that Chrome and `gh` write for themselves as they run, which are left
+  out on purpose.
+- A page build kept in `node_modules/.cache` from before a late `bun install`:
+  it is built again for a change of sources or `bun.lock` alone.
+
+A repository inside the tree, a submodule among them, turns reuse off.
 
 ## The map
 
