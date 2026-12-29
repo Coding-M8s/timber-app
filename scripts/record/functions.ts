@@ -2,6 +2,7 @@
 // Both the recorder and whoever reads its map use this, so a function has the same number in each.
 // Parsed with the parser Vite builds with (Oxc), which knows all of TypeScript.
 import { parseSync } from "vite";
+import { positions } from "../source-positions";
 import { HIT } from "./journal";
 
 /**
@@ -53,22 +54,6 @@ function visit(node: Node, found: Found, depth: number, name: string): void {
 function walk(value: unknown, found: Found, depth = 0, name = ""): void {
 	if (Array.isArray(value)) for (const item of value) walk(item, found, depth, name);
 	else if (isNode(value)) visit(value, found, depth, name);
-}
-
-/** Line and column, from 1, of each offset asked for. */
-function positions(source: string): (offset: number) => [number, number] {
-	const starts = [0];
-	for (let at = source.indexOf("\n"); at !== -1; at = source.indexOf("\n", at + 1)) starts.push(at + 1);
-	return offset => {
-		let low = 0;
-		let high = starts.length - 1;
-		while (low < high) {
-			const middle = Math.ceil((low + high) / 2);
-			if (starts[middle]! <= offset) low = middle;
-			else high = middle - 1;
-		}
-		return [low + 1, offset - starts[low]! + 1];
-	};
 }
 
 interface Insertion { at: number; text: string; closes: boolean; depth: number }
