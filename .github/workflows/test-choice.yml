@@ -1,0 +1,183 @@
+name: Measure a test choice
+
+# What a short test run misses (issue 1505; docs/test-choice.md). Started by
+# hand: it plants bugs in the source and checks out past failed runs, and says
+# which of them a choice of test files would not have caught. It runs for
+# hours, so no more than `jobs` of its runners are busy at once, and pull
+# requests are not held up behind it.
+on:
+  workflow_dispatch:
+    inputs:
+      choice:
+        description: "Shell command that prints the test files to run (empty: score the baselines alone)"
+        type: string
+        default: ""
+      part:
+        description: "Which cases: the development half, or the third the seed holds back"
+        type: choice
+        options: [development, sealed]
+        default: development
+      seed:
+        description: "Seed. A sealed run needs its own, of 32 or more random hex characters"
+        type: string
+        default: ""
+      bugs:
+        description: "Planted bugs"
+        type: number
+        default: 200
+      group:
+        description: "Most bugs planted together under the full suite"
+        type: number
+        default: 12
+      merged:
+        description: "Most merged pull requests to time, newest first"
+        type: number
+        default: 100
+      jobs:
+        description: "Most jobs at once"
+        type: number
+        default: 8
+
+concurrency:
+  group: test-choice
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SHARDS: 16
+
+jobs:
+  # The past changes, read from GitHub. Nothing of them runs here, and no
+  # later job gets a token that can read more than the repository.
+  collect:
+    runs-on: ubuntu-24.04
+    # It waits out the API's hourly rate limit, up to an hour at a time.
+    timeout-minutes: 360
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/test-choice.ts collect --out cases.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cases
+          path: cases.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  # These jobs run code with planted bugs and code of past changes, so they
+  # hold no token and write no Actions cache.
+  score:
+    name: score (${{ matrix.shard }}/16)
+    needs: collect
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.jobs || 8) }}
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      # A sealed seed says which cases the run uses, so it is masked before
+      # any step could print it: read from the event, never from an expression.
+      - name: Mask the seed
+        run: |
+          seed=$(jq -r '.inputs.seed // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$seed" ]; then
+            echo "::add-mask::$seed"
+            echo "TEST_CHOICE_SEED=$seed" >> "$GITHUB_ENV"
+          fi
+      # The whole history: past changes are checked out from it.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: Start Chrome once
+        run: timeout 120 google-chrome --headless=new --no-sandbox --no-first-run --disable-extensions --dump-dom about:blank
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cases
+      # The script stops starting cases in time to leave results.
+      - name: Score this shard's cases
+        env:
+          CHOICE: ${{ inputs.choice }}
+          PART: ${{ inputs.part }}
+          BUGS: ${{ inputs.bugs }}
+          GROUP: ${{ inputs.group }}
+          MERGED: ${{ inputs.merged }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          bun scripts/test-choice.ts score --cases cases.json --part "${PART:-development}" --shard "$SHARD/$SHARDS" \
+            --bugs "${BUGS:-200}" --group "${GROUP:-12}" --merged "${MERGED:-100}" --minutes 300 \
+            --choice="$CHOICE" --work "$RUNNER_TEMP/test-choice" --out "results/$SHARD.json"
+      # Sealed results are encrypted with the seed (scripts/test-choice/seed.ts).
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-${{ matrix.shard }}
+          path: results/${{ matrix.shard }}.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  # After every shard has ended, also a failed one: only here are a sealed
+  # run's cases named.
+  report:
+    needs: [collect, score]
+    if: ${{ always() && needs.collect.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Mask the seed
+        run: |
+          seed=$(jq -r '.inputs.seed // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$seed" ]; then
+            echo "::add-mask::$seed"
+            echo "TEST_CHOICE_SEED=$seed" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cases
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - name: Report
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          shopt -s nullglob
+          bun scripts/test-choice.ts report --cases cases.json --part "${PART:-development}" --shards "$SHARDS" --out report.md results/*.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report
+          path: report.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90

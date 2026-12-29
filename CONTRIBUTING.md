@@ -108,6 +108,9 @@ On Linux x64, run `bun run fetch:chrome` once first: without the
 [screenshot tests](#screenshot-tests)' Chrome, their three files fail, and
 `bun run coverage` stops before it writes its map.
 
+What a shorter run would miss is measured on GitHub Actions; see
+[docs/test-choice.md](docs/test-choice.md).
+
 ```bash
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
