@@ -1,4 +1,7 @@
-// The landing engine's shared shapes (issue 1537): what lands finished branches as one tested stack. Pure.
+// The landing engine (issue 1537): what lands finished branches as one tested stack, and the shapes its parts share. Pure.
+import { prResultArguments } from "./timber-pr";
+import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "./timber-result";
+import { newWorktreeArguments } from "./worktree-commands";
 
 /** One conflicted file, as a merge is handed it. null: there is no file on that side. */
 export interface MergeInput {
@@ -13,3 +16,219 @@ export type MergeAnswer = { ok: true; text: string | null; rules: string[] } | {
 
 /** A merge of one file. It is pure, and refuses instead of throwing. */
 export type MergeFile = (input: MergeInput) => MergeAnswer;
+
+/** A branch chosen to land, at the commit the person saw. */
+export interface LandingBranch {
+	name: string;
+	head: string;
+}
+
+/** Two branches, or a branch and main, that Git cannot merge by itself, and the files. */
+export interface LandingConflict {
+	/** The branch. */
+	branch: string;
+	/** The other branch; null for main. */
+	with: string | null;
+	files: string[];
+}
+
+/** Why a branch does not land. Each names what a person needs to act on it. */
+export type SetAsideReason =
+	/** The merge would not decide a file. */
+	| { kind: "refused"; file: string; why: string }
+	/** The check fails with this branch alone on main. */
+	| { kind: "breaks-alone" }
+	/** The check passes with this branch alone, and fails once these land too. */
+	| { kind: "breaks-together"; with: string[] }
+	/** It is built on a branch that was set aside. */
+	| { kind: "needs"; branch: string }
+	/** Its worktree has uncommitted changes. Nothing in it was touched. */
+	| { kind: "uncommitted"; worktree: string }
+	/** It changes nothing that is not on main or in the landing already. */
+	| { kind: "nothing-to-land" }
+	/** Git could not read it as a branch to merge. */
+	| { kind: "unreadable"; why: string };
+
+export interface SetAside {
+	branch: string;
+	reason: SetAsideReason;
+}
+
+/** A branch that is in the landing, as one commit. */
+export interface LandedBranch {
+	branch: string;
+	/** Its commit on the landing branch. */
+	commit: string;
+	/** The conflicted files the merge decided, with its rules; empty when Git merged it alone. */
+	merged: { path: string; rules: string[] }[];
+}
+
+/** One line of what a landing did, for the screen and the terminal. Newest last. */
+export interface LandingStep {
+	at: string;
+	text: string;
+	/** The command that is about to run, shown before it does. */
+	command?: string;
+}
+
+export type LandingPhase =
+	/** Checking the branches, and working out conflicts and the order. */
+	| "planning"
+	/** Timber makes the landing worktree, and its setup scripts run. */
+	| "creating"
+	| "combining"
+	| "checking"
+	/** The check failed twice: looking for the branch that breaks it. */
+	| "searching"
+	/** The check passed on `commit`: waiting for the person. */
+	| "ready"
+	/** The person approved: Timber opens the pull request. */
+	| "opening"
+	| "opened"
+	/** The person stopped it, or the app closed on it. `continue` goes on from what was done. */
+	| "stopped"
+	/** It cannot go on: `message` says why. */
+	| "failed";
+
+/** Where a repository's landing stands. The whole state, as the event carries it. */
+export interface Landing {
+	id: string;
+	repository: string;
+	/** The branch, and the worktree once Timber made it. */
+	branch: string;
+	worktree: string | null;
+	/** What it lands on: the ref, and the commit it was at. */
+	main: { ref: string; commit: string };
+	check: string;
+	phase: LandingPhase;
+	/** What it is doing now, or why it stopped or failed, in a sentence. */
+	message: string;
+	/** The branches in the order they land. */
+	order: string[];
+	landed: LandedBranch[];
+	setAside: SetAside[];
+	/** The commit the check passed on; what `approveLanding` must be given. Null until then. */
+	commit: string | null;
+	/** The end of what the last failed check printed. Private: shown, never logged. */
+	output: string | null;
+	pullRequest: { number: number; url: string } | null;
+	steps: LandingStep[];
+}
+
+export interface LandingPlanRequest {
+	repository: string;
+	branches: string[];
+}
+
+/** What a landing would do, worked out without changing a file, the index, or a ref. */
+export interface LandingPlan {
+	branches: LandingBranch[];
+	main: { ref: string; commit: string };
+	conflicts: LandingConflict[];
+	order: string[];
+	/** Branches that cannot take part as they are. */
+	setAside: SetAside[];
+	/** The name for the landing branch. */
+	branch: string;
+	/** The command that makes the landing worktree. */
+	command: string;
+}
+
+export type LandingPlanAnswer = { outcome: "planned"; plan: LandingPlan } | { outcome: "failed"; message: string };
+
+/** Start what a plan showed: refused when main or a branch moved since. */
+export interface LandingStartRequest {
+	repository: string;
+	branches: LandingBranch[];
+	main: { ref: string; commit: string };
+	branch: string;
+	/** The check: a command line for the person's shell, run in the landing worktree. */
+	check: string;
+	/** The command the plan showed. */
+	command: string;
+}
+
+export interface LandingChangeRequest {
+	repository: string;
+	/** The landing the person sees. */
+	id: string;
+	/**
+	 * `stop` ends what runs and keeps what was done. `continue` goes on from there. `again` lands the same branches
+	 * anew, as they and main are now, on a new landing branch. `forget` drops the record; the worktree stays, for
+	 * Timber's Done.
+	 */
+	action: "stop" | "continue" | "again" | "forget";
+}
+
+export interface LandingApproveRequest {
+	repository: string;
+	id: string;
+	/** The exact commit the person saw. */
+	commit: string;
+	title: string;
+	body: string;
+	/** The command shown (`landingPullRequestCommand`). */
+	command: string;
+}
+
+/**
+ * `moved`: main or a branch is not where it was when the check passed. Nothing was opened, and `again` checks anew.
+ */
+export type LandingAnswer = { outcome: "done"; landing: Landing | null } | { outcome: "refused"; message: string } | { outcome: "moved"; message: string; moved: string[] };
+
+const REMOTES = "refs/remotes/";
+const HEADS = "refs/heads/";
+
+/** Main as `timber pr --base` takes it: `origin/main`, or `main` for a branch of this repository. */
+export function landingPullRequestBase(mainRef: string): string {
+	if (mainRef.startsWith(REMOTES)) return mainRef.slice(REMOTES.length);
+	return mainRef.startsWith(HEADS) ? mainRef.slice(HEADS.length) : mainRef;
+}
+
+/** The command that makes the landing worktree: `name` is the new branch, from main. */
+export function landingWorktreeCommand(repository: string, name: string, mainRef: string): string {
+	return describeTimberCommand(newWorktreeArguments({ repository, name, base: mainRef }, RESULT_FILE_PLACEHOLDER));
+}
+
+/** The request `approveLanding` makes of Timber, and `landingPullRequestCommand` words. */
+export function landingPullRequestArguments(landing: Pick<Landing, "worktree" | "main">, title: string, body: string) {
+	return { worktree: landing.worktree ?? "", title, body, base: landingPullRequestBase(landing.main.ref), draft: false, reviewers: [] as string[] };
+}
+
+/** The command approval shows, worded from the arguments that run. */
+export function landingPullRequestCommand(landing: Pick<Landing, "worktree" | "main">, title: string, body: string): string {
+	return describeTimberCommand(prResultArguments(landingPullRequestArguments(landing, title, body), RESULT_FILE_PLACEHOLDER));
+}
+
+/** Why a branch was set aside, in words. No folder of this computer is named: a pull request's text is public. */
+export function describeSetAside(reason: SetAsideReason): string {
+	switch (reason.kind) {
+		case "refused":
+			return `The merge would not decide ${reason.file}: ${reason.why}`;
+		case "breaks-alone":
+			return "The check fails with this branch alone on main";
+		case "breaks-together":
+			return `The check passes with this branch alone, and fails once it lands with ${reason.with.join(", ")}`;
+		case "needs":
+			return `It is built on ${reason.branch}, which was set aside`;
+		case "uncommitted":
+			return "Its worktree has uncommitted changes. Nothing in it was touched";
+		case "nothing-to-land":
+			return "It changes nothing that is not on main or in the landing already";
+		case "unreadable":
+			return reason.why;
+	}
+}
+
+const decided = ({ merged }: LandedBranch): string =>
+	merged.length === 0 ? "" : ` (the merge decided ${merged.map(file => `${file.path}: ${file.rules.join(", ")}`).join("; ")})`;
+
+/** The pull request a landing starts with: what landed, what was set aside and why, and what tested it. */
+export function landingPullRequestText(landing: Pick<Landing, "landed" | "setAside" | "check" | "commit">): { title: string; body: string } {
+	const { landed, setAside, check, commit } = landing;
+	const title = landed.length === 1 ? `Land ${landed[0]!.branch}` : `Land ${landed.length} finished branches`;
+	const parts = [`Landed, in this order:\n\n${landed.map(branch => `- ${branch.branch}${decided(branch)}`).join("\n")}`];
+	if (setAside.length > 0) parts.push(`Set aside:\n\n${setAside.map(({ branch, reason }) => `- ${branch}: ${describeSetAside(reason)}`).join("\n")}`);
+	parts.push(check === "" ? "No check was run: nothing here was tested." : `\`${check}\` passed on ${commit ?? "the combination"}.`);
+	return { title, body: parts.join("\n\n") };
+}

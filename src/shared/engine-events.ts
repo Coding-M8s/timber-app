@@ -6,6 +6,7 @@ import type { AppUpdateState } from "./app-update";
 import type { CrewQuestion } from "./crew";
 import type { CrewPlanView } from "./crew-plan";
 import type { DispatchState } from "./dispatch";
+import type { Landing } from "./landing";
 import type { RepositoryFetch } from "./git-fetch";
 import type { WorktreeHandoff } from "./handoff";
 import type { SavedPhoneReport } from "./phone/reports";
@@ -106,6 +107,12 @@ export const ENGINE_EVENTS = {
 	orchestratorSwitchChanged: { audience: "window", open: asIs<OrchestratorSwitchView>() },
 	/** A repository's review loops changed (issue 1245): it carries the whole list, as `Engine.readReviewLoops` answers it. */
 	reviewLoopsChanged: { audience: "window", open: asIs<ReviewLoopList>() },
+	/**
+	 * A repository's landing changed (issue 1537): the whole state, as
+	 * `Engine.readLanding` answers it, with the repository it is for. A null
+	 * landing: it was forgotten.
+	 */
+	landingChanged: { audience: "window", open: asIs<{ repository: string; landing: Landing | null }>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

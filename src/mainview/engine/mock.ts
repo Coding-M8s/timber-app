@@ -128,6 +128,7 @@ import { followSpeechSwitch } from "../../shared/speech-service";
 import type { AddHostRepositoryResult } from "../../shared/host-folders";
 import { createMockHostFolders } from "./mock-host-folders";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
+import { type LandingControls, createMockLanding } from "./mock-landing";
 import { withUnansweredReads } from "./unanswered-reads";
 
 /** A 40 digit hex name for a pretend commit, the same for the same text. Works in the browser, which has no Bun. */
@@ -557,7 +558,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls {
+export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
@@ -1703,6 +1704,18 @@ export function createMockEngine(
 		current = current.map(saved);
 		for (const [key, repository] of onDisk) onDisk.set(key, saved(repository));
 	};
+	// Landing finished branches (issue 1537): Timber's two commands are this mock's own.
+	const landings = createMockLanding({
+		repository: path => {
+			const found = current.find(candidate => candidate.path === path);
+			return found === undefined ? undefined : asRead(found);
+		},
+		branches: repository => (listedBranches(repository) ?? []).filter(branch => branch.kind === "local").map(branch => branch.selector),
+		create: request => engine.newWorktree(request),
+		pullRequest: request => engine.createPullRequest(request),
+		emit,
+		stepMilliseconds: commandMilliseconds,
+	});
 	// As the main process does: only a worktree listed right now, whose folder is there.
 	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, sleepingOrchestratorWorktrees, followUpSessions, followUp, ...terminals } = createMockTerminals(listedHere, () => preferences.agents, () => currentTimber(), () => preferences.sessionNames, (...asked) => arenas.arenaLaunch(...asked),
 	// Read when a workflow's agent starts, as the main process reads Timber's settings again then.
@@ -2099,6 +2112,7 @@ export function createMockEngine(
 		...usage,
 		refreshPlanLimits,
 		...createMockPhone(emit),
+		...landings,
 		...timberConfig,
 		...createMockThemeFiles(),
 		...sidebarIcons,

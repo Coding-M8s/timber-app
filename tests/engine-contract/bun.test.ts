@@ -10,6 +10,7 @@ import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
 import { historySuite } from "./suites/history";
+import { landingsSuite } from "./suites/landings";
 import { listedWorktreeSuite } from "./suites/listed-worktrees";
 import { reportsSuite } from "./suites/reports";
 import { repositorySuite } from "./suites/repositories";
@@ -39,6 +40,8 @@ if (realTimber !== null) {
 	speechSuite("main process's engine", bunEngine);
 	historySuite("main process's engine", bunEngine);
 	listedWorktreeSuite("main process's engine", bunEngine);
+	// A check runs in /bin/sh: not on Windows, as the terminal suite.
+	if (!windows) landingsSuite("main process's engine", bunEngine);
 	// A shell of its own, /bin/sh, as tests/editor-session.test.ts runs: not on Windows.
 	terminalSuite("main process's engine", bunEngine, { skip: windows, listens: true });
 }

@@ -70,3 +70,54 @@ Checks:
 - `--check` was tried on one case with the landed text (51 s) and on two of
   the 38 clean pairs (20 s).
 - Not tried: a whole run with `--check`, macOS, Windows, the full suite.
+
+## Part 2: the engine, its contract, and the mock
+
+Linux, run on 2026-12-29 with the installed Timber.
+
+| Command | Result |
+| --- | --- |
+| `bun run test` with the 17 files that cover the change (below) | 580 pass, 1 skip, 0 fail, 54 s |
+| `bun run typecheck` and `bun run typecheck:desktop` | no errors |
+| `bun run check:fallow:quick` | no issues |
+| `bunx --no-install fallow audit --base origin/main` | no failure; 10 complexity and 4 duplication warnings, without measured coverage |
+
+The files: `tests/engine-contract/{bun,mock,phone,desktop}.test.ts`,
+`tests/{engine-drift,desktop-requests,engine-events,event-hub,engine-core,store,shutdown}.test.ts`,
+`tests/{mock-landing,landing-setup,landing-order,landing-run,landing-state,land-script}.test.ts`.
+The four files `landing-order`, `landing-run`, `landing-state`, and
+`land-script` were run three more times on a busy machine: 34 pass, 0 fail
+each time.
+
+### A real landing
+
+`bun scripts/land.ts <repository> one two clash1 clash2 fine --check '<command>'`
+on a scratch repository with a bare remote and its own home folder. `clash1`
+and `clash2` write the same line; `one` and `two` merge cleanly and fail the
+check only together.
+
+- The plan named `clash2 with clash1: c.txt` before anything was made.
+- `clash2` was set aside with the file and the reason.
+- The check failed twice on the combination, passed on main, and the search
+  set `two` aside: it passes alone and fails once it lands with `one`.
+- It ended with exit code 0 on a landing branch of three commits, whose check
+  passed. Every original branch was at the commit it had before, and the
+  remote still had only `main`.
+
+### Not checked, and known limits
+
+- Opening a real pull request: only the refusals before it and a stand-in for
+  Timber's command were run.
+- Quitting the real app during a landing. The main process starts the stop and
+  does not wait for it; a landing found under way at the next start is shown
+  as stopped, which is tested on the runner.
+- Windows and macOS, the browser build, and the screen (issue 1538).
+- Until there is a merge for it, every file Git cannot merge is refused.
+- The plan leaves refs, index, files, and the names and content of objects as
+  they were. Git still updates the time of an object file that a trial merge
+  would have written again.
+- The mock does not act out branches built on each other.
+
+One miss: a shell glob that matched nothing left the file list of one `bun run
+test` empty, which started the full suite. It was stopped after about three
+minutes, and its results were not read.

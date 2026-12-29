@@ -10,6 +10,7 @@ const ORDER = [
 	"stopSpeech",
 	"stopSignIns",
 	"stopUsage",
+	"stopLandings",
 	"stopAlerts",
 	"stopTypedWatch",
 	"stopNotices",

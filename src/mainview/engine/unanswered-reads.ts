@@ -36,6 +36,7 @@ type Unanswered<Name extends RequestName> = (message: string, ...args: Parameter
  */
 export const UNANSWERED_READS = {
 	readIssue: message => issueLookupFailed(notHeard("the answer", message)),
+	planLanding: message => ({ outcome: "failed", message: notHeard("back about the landing plan", message) }),
 	readIssueTrackers: message => ({ ok: false, message: notHeard("back about the issue trackers", message) }),
 	readPullRequests: message => pullRequestListFailed(notHeard("the answer", message)),
 	readAlign: message => ({ outcome: "failed", message: notHeard("back about the branch", message) }),

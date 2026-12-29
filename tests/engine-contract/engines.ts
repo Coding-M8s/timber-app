@@ -14,10 +14,11 @@ import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/
 import { createSlackTokens, slackTokensFilePath } from "../../src/bun/slack-tokens";
 import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
 import type { PhoneCore } from "../../src/bun/phone-handlers";
+import { createWorktreeCommands } from "../../src/bun/worktree-commands";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
 import { createShownLimits, readAnew } from "../../src/bun/shown-limits";
 import { createUsageReader } from "../../src/bun/agent-usage";
-import { createAppOrchestration, createListParts, createSessionParts } from "../../src/bun/engine-parts";
+import { createAppOrchestration, createLandingParts, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import type { Orchestration } from "../../src/shared/orchestration-wiring";
 import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
@@ -42,8 +43,8 @@ import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
 import { createPhoneReports, phoneReportsFolder } from "../../src/bun/phone-reports";
-import { LEFTOVER, isolatedEnvironment } from "../support/timber";
-import { MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
+import { LEFTOVER, git, isolatedEnvironment } from "../support/timber";
+import { LANDING, MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
 /**
  * The requests the contract suites ask. A new request of the `Engine`
@@ -57,6 +58,7 @@ export type ContractEngine = Pick<Engine,
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
+	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 >;
 
@@ -75,8 +77,20 @@ export interface RunningEngine {
 	crewAdd(session: string, worker: string, text?: string): Promise<CrewRun>;
 	/** Write a file of a worktree of the scene as the person's editor would. */
 	edit(worktree: string, path: string, text: string): Promise<void>;
+	/** What a suite needs to drive a landing that the `Engine` contract does not say. */
+	landings: LandingDriver;
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
+}
+
+export interface LandingDriver {
+	/** Keep the next landing from running through by itself, where the engine would: the mock's runs at once. */
+	hold(): void;
+	release(): void;
+	/** Resolves when the repository's landing runs no more, or waits to be let go on. */
+	settled(repository: string): Promise<void>;
+	/** Give main a commit, as when a teammate's pull request is merged. */
+	moveMain(): void;
 }
 
 /** A crew command that was run. */
@@ -99,6 +113,7 @@ export interface SceneEngine {
 	heard(): HeardTerminalChanges | undefined;
 	speech(): RunningEngine["speech"];
 	receiveReport: RunningEngine["receiveReport"];
+	landings(): LandingDriver;
 	crewAdd: RunningEngine["crewAdd"];
 	/** Write a file of the scene (see `RunningEngine.edit`). */
 	edit: RunningEngine["edit"];
@@ -131,6 +146,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		engine: () => made(running).engine,
 		heard: () => made(running).heard,
 		speech: () => made(running).speech,
+		landings: () => made(running).landings,
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
 		edit: (worktree, path, text) => made(running).edit(worktree, path, text),
@@ -209,10 +225,12 @@ export const mockEngine: EngineFactory = async scene => {
 		worktrees: SCENE.worktrees.map(worktree => mockWorktree(scene, worktree)),
 	};
 	const worktreeBranches = new Set<string>(SCENE.worktrees.map(worktree => worktree.branch));
-	const spare = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
+	const spare: { selector: string; kind: "local" }[] = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
 	const savedSessions = memorySessionStorage();
 	savedSessions.write(JSON.stringify({ version: 1, worktrees: { [`contract:${scene.linked}`]: { shown: 0, sessions: [{ kind: "terminal", name: ASLEEP }] } } }));
+	if (scene.landing) spare.push(...Object.values(LANDING).map(selector => ({ selector, kind: "local" as const })));
 	const engine = createMockEngine([repository], undefined, { spareBranches: { [scene.primary]: spare }, savedSessions });
+	if (scene.landing) engine.setLandingConflicts(scene.primary, [{ branch: LANDING.other, with: LANDING.one, files: ["tracked.txt"] }]);
 	if (scene.merging) {
 		const conflict = { ours: true, theirs: true, submodule: false };
 		engine.setFileChanges(scene.linked, [{ change: { area: "conflicted", kind: "conflicted", path: MERGING.conflicted, previousPath: null, added: null, removed: null, version: "", conflict }, patch: "" }]);
@@ -246,6 +264,12 @@ export const mockEngine: EngineFactory = async scene => {
 	return {
 		engine,
 		speech: engine,
+		landings: {
+			hold: () => engine.holdLanding(true),
+			release: () => engine.holdLanding(false),
+			settled: path => engine.landingSettled(path),
+			moveMain: () => engine.moveLandingMain(scene.primary),
+		},
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
 		async edit(worktree, path, text) {
 			const saved = await engine.writeWorktreeFile({ repository: scene.primary, worktree, path, text, expected: null });
@@ -369,6 +393,17 @@ function bunEngineBy(by: By): EngineFactory {
 				present: (caller, ids) => crewHeard?.present(caller, ids),
 			},
 		});
+		// Timber makes the landing worktrees beside the scene's, with the scene's home: nothing of this machine's is read.
+		const landingTurns = createRepositoryTurns();
+		const landings = createLandingParts({
+			settingsFile,
+			repositories,
+			worktrees: createWorktreeCommands({ timber: async () => timber, isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns: landingTurns, environment }),
+			timber: async () => timber,
+			turns: landingTurns,
+			environment,
+			changed: () => {},
+		});
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
 		// Where a delete's result file is made.
 		const temporaryRoot = join(scene.app, "temporary");
@@ -469,6 +504,7 @@ function bunEngineBy(by: By): EngineFactory {
 			// For the model lists alone: no suite runs an arena.
 			arenas: arenaCommands,
 			speech: speech.service,
+			landings,
 			afterPreferencesSaved: (before, after) => followSpeechSwitch(speech.service, before, after),
 			recordings,
 			botOverviews,
@@ -489,6 +525,15 @@ function bunEngineBy(by: By): EngineFactory {
 			engine,
 			heard,
 			speech: speech.controls,
+			landings: {
+				hold: () => {},
+				release: () => {},
+				settled: path => landings.settled(path),
+				moveMain: () => {
+					const commit = git(scene.primary, "commit-tree", "main^{tree}", "-p", "main", "-m", "A teammate's commit").trim();
+					git(scene.primary, "update-ref", "refs/heads/main", commit);
+				},
+			},
 			receiveReport: (phone, note) => {
 				reportsReceived += 1;
 				phoneReports.save({ deviceId: "contract", name: phone }, { id: `contract-report-${String(reportsReceived).padStart(6, "0")}`, note, text: "What the page saw." });
@@ -523,6 +568,7 @@ function bunEngineBy(by: By): EngineFactory {
 			edit: async (worktree, path, text) => writeFileSync(join(worktree, path), text),
 			async close() {
 				speech.service.stop();
+				await landings.close();
 				await sessionParts.terminals.closeAll();
 			},
 		};
@@ -546,7 +592,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readFollowUps", "changeFollowUp", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

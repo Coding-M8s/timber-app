@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { type Orchestration, type OrchestrationMachine, createOrchestration } from "../shared/orchestration-wiring";
 import type { TerminalSession } from "../shared/terminal";
 import { leadsRepository } from "../shared/orchestrator";
@@ -19,6 +20,8 @@ import { createRepositoryReader } from "./repository-reader";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import type { SettingsHolder } from "./settings";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
+import { type LandingRunner, type LandingRunnerOptions, createLandingRunner, createLandingStore } from "./landing";
+import { createLandingSetUp } from "./landing-setup";
 import { type CrewAsks, type CrewAsksDependencies, type CrewSession, createCrewAsks } from "./crew";
 import { type RepositoryFacts, createRepositoryFacts } from "./repository-facts";
 import { type WorktreeTextSearch, createWorktreeTextSearch } from "./worktree-text-search";
@@ -194,5 +197,28 @@ export function createAppOrchestration(
 		reportsSaved: () => crew.reportsSaved(),
 		changes: createHandoverChanges(),
 		newId: () => crypto.randomUUID(),
+	});
+}
+
+export interface LandingPartsOptions {
+	settingsFile: string;
+	repositories: Pick<RepositoryList, "find">;
+	worktrees: LandingRunnerOptions["timber"];
+	timber: () => Promise<TimberStatus>;
+	turns?: RepositoryTurns;
+	environment?: Record<string, string | undefined>;
+	changed: LandingRunnerOptions["changed"];
+}
+
+/** Landing finished branches (issue 1537, ./landing.ts), saved in `landings.json` beside the settings. */
+export function createLandingParts({ settingsFile, repositories, worktrees, timber, turns, environment, changed }: LandingPartsOptions): LandingRunner {
+	return createLandingRunner({
+		timber: worktrees,
+		repository: path => repositories.find(path),
+		setUp: createLandingSetUp({ timber, ...environment && { environment } }),
+		store: createLandingStore(join(dirname(settingsFile), "landings.json")),
+		changed,
+		...turns && { turns },
+		...environment && { environment },
 	});
 }
