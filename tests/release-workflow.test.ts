@@ -62,7 +62,7 @@ test("the tag check exits with 1 and names the mismatch, and 0 on a match", () =
 test("a version tag starts the release, and changes to the workflow, version, or dependencies build without releasing", () => {
 	expect(release.on.push).toEqual({ tags: ["v*"] });
 	expect(release.on.pull_request).toEqual({
-		paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"],
+		paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"],
 	});
 	expect(release.jobs.release!.if).toBe("startsWith(github.ref, 'refs/tags/v')");
 });
@@ -362,6 +362,17 @@ test("every desktop build fetches and checks the pinned Timber before it builds"
 		expect(steps[0]).toBe("bun scripts/fetch-timber.ts");
 	}
 	expect(release.on.pull_request).toMatchObject({ paths: expect.arrayContaining(["timber-pin.json", "scripts/fetch-timber.ts", "scripts/bundled-timber-copy.ts"]) });
+});
+
+test("a tag whose bundled Timber is not the newest release stops before the tests and the build", () => {
+	const steps = release.jobs["build-linux"]!.steps;
+	const checks = steps.filter(step => step.run?.trim() === "bun scripts/pin-timber.ts --check");
+	expect(checks).toHaveLength(1);
+	expect(checks[0]!.if).toBe("startsWith(github.ref, 'refs/tags/')");
+	const at = (run: string) => steps.findIndex(step => step.run?.trim() === run);
+	expect(steps.indexOf(checks[0]!)).toBeGreaterThan(at("bun install --frozen-lockfile"));
+	expect(steps.indexOf(checks[0]!)).toBeLessThan(at("bun run test"));
+	expect(steps.indexOf(checks[0]!)).toBeLessThan(at("bun run build"));
 });
 
 test("a release build fails rather than ship without its Timber", () => {

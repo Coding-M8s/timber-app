@@ -9,10 +9,14 @@ apps update to it once it is published (see
 
 ## Steps
 
-1. **Set the version.** Change `version` in `package.json`, the one place it
+1. **Check the bundled Timber.** `bun run pin:timber --check` says whether
+   the app bundles the newest Timber release. A tag that bundles an older one
+   makes no release. When it is older, raise it first (see
+   [raising the bundled Timber](#raising-the-bundled-timber)).
+2. **Set the version.** Change `version` in `package.json`, the one place it
    is written (see [app identity](architecture.md#app-identity)), in a pull
    request, and merge it.
-2. **Tag the merged commit and push the tag.**
+3. **Tag the merged commit and push the tag.**
 
    ```bash
    git fetch origin
@@ -20,16 +24,16 @@ apps update to it once it is published (see
    git push origin v0.2.0
    ```
 
-3. **Wait for the workflow.** Under Actions, "Release" runs one build job
+4. **Wait for the workflow.** Under Actions, "Release" runs one build job
    per platform, then the release job.
-4. **Check the draft.** Under Releases, the draft "Timber v0.2.0" holds
+5. **Check the draft.** Under Releases, the draft "Timber v0.2.0" holds
    `linux-x64-Timber-Setup.tar.gz`, `win-x64-Timber-Setup.zip`, the update
    files (`stable-linux-x64-Timber.tar.zst`, `stable-linux-x64-update.json`,
    `stable-linux-x64-checksum.json`, and the same three for `win`), and
    `SHA256SUMS.txt`. Its notes are `.github/release-notes.md` followed by
    the pull requests GitHub lists since the last release. Install each
    build on a clean machine and start it before publishing.
-5. **Publish the draft, as the latest release and not as a pre-release.**
+6. **Publish the draft, as the latest release and not as a pre-release.**
    Installed apps look only at the newest published release that is not a
    pre-release (`releases/latest/download`), so a pre-release, or a draft,
    is never offered to them. Within six hours of publishing, an installed
@@ -54,6 +58,12 @@ apps update to it once it is published (see
   is made (see [the bundled Timber](architecture.md#the-bundled-timber)).
   Timber's `LICENSE` and `THIRD_PARTY_NOTICES.txt` go into the app beside
   it.
+- **Never ships an older Timber.** On a tag, the Linux build runs
+  `bun scripts/pin-timber.ts --check` before the tests and fails when the
+  pin is not the newest Timber release. The pin stays, instead of the build
+  taking whatever is newest: every pull request is then tested with the
+  Timber people get, and each download is checked against a reviewed
+  checksum.
 - **A failing check stops the release.** The release job needs both build
   jobs, so a failed check, test, or build on either platform leaves no
   draft. Fix it on `main`, then move the tag: `git push origin :v0.2.0`,
@@ -72,10 +82,11 @@ apps update to it once it is published (see
 - **A pull request that changes the workflow, `package.json`, `bun.lock`,
   `timber-pin.json`, `electrobun.config.ts`, or one of the scripts it runs
   (`scripts/check-release-tag.ts`, `scripts/fetch-timber.ts`,
-  `scripts/bundled-timber-copy.ts`) runs the builds** without the release
-  job, so a version or a dependency that breaks a build shows before a tag
-  does. A pull request runs the builds and checks the update files, without
-  the typechecks and tests: CI already runs those on every pull request.
+  `scripts/pin-timber.ts`, `scripts/bundled-timber-copy.ts`) runs the
+  builds** without the release job, so a version or a dependency that breaks
+  a build shows before a tag does. A pull request runs the builds and checks
+  the update files, without the typechecks and tests: CI already runs those
+  on every pull request.
 
 ## Raising the bundled Timber
 
@@ -83,15 +94,17 @@ The app ships the Timber release named in `timber-pin.json`, and nothing
 else names it. Raise it in a pull request of its own, reviewed like any
 other change.
 
-1. **Write the new pin.** Set `version` without the `v`, and copy each
-   SHA-256 from the release's `SHA256SUMS` files: the four binaries
-   (`timber-v<version>-linux-x64`, `-windows-x64.exe`, `-darwin-arm64`,
-   `-darwin-x64`), `LICENSE`, and `THIRD_PARTY_NOTICES.txt`.
+1. **Write the new pin.** This reads the newest release's `SHA256SUMS`
+   files and writes the version and every checksum. Name a version, such as
+   `bun run pin:timber 0.5.10`, for another release.
 
    ```bash
-   gh release download v0.1.5 -R Coding-M8s/timber -p 'SHA256SUMS*' -D /tmp/timber-sums
-   cat /tmp/timber-sums/SHA256SUMS*
+   bun run pin:timber
    ```
+
+   It says when Timber's `LICENSE` or notices changed. Settings, About, and
+   Settings, Timber, Executable show the version, so their kept screens
+   change too: `bun run test:screens:update` writes them.
 
 2. **Check it builds.** `bun run fetch:timber` downloads the new files and
    fails on any checksum that does not match. Then run `bun run test`, which

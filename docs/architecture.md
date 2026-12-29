@@ -1982,8 +1982,10 @@ Nothing that depends on Timber is offered until a usable one is found.
   bundled Timber and uses the timber on PATH.
 - **Development.** `bun run dev` and `bun run start` do not fetch it, so
   they use the timber on PATH unless `bun run fetch:timber` ran first.
-- **Raising the version** is a reviewed change; the steps are in
-  [releasing](releasing.md#raising-the-bundled-timber).
+- **Raising the version** is a reviewed change, written by
+  `bun run pin:timber`; the steps are in
+  [releasing](releasing.md#raising-the-bundled-timber). A release tag fails
+  when the pin is not the newest Timber release.
 
 ### The newest Timber release is required
 
