@@ -1,6 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
+import type { AgentId } from "../shared/agent-registry";
 import { type Axis, type ScrollRoom, paneBy, scrolledBy } from "./swipe";
-import { type WheelForm, type WheelPoint, takesWheel, wheelReport, wheelTurns } from "./terminal-wheel";
+import { type WheelForm, type WheelPoint, rowsATurn, takesWheel, wheelReport, wheelTurns } from "./terminal-wheel";
 import type { Point } from "./terminal-select";
 
 /**
@@ -30,8 +31,10 @@ export const goToNewest = (terminal: Lines & { readonly buffer: { readonly activ
 export interface ScrollerParts {
 	/** xterm as it is on the page. */
 	terminal: Pick<Terminal, "scrollToLine" | "scrollLines" | "buffer" | "onRender" | "cols" | "rows">;
-	/** The program's own terminal (issue 1220): what it asked for, and which of its cells a cell of the screen on the page shows, both from 0. */
-	program: { modes(): Pick<Terminal["modes"], "mouseTrackingMode">; cell(col: number, row: number): { col: number; row: number } };
+	/** The program's own terminal (issue 1220): what it asked for, its rows, and which of its cells a cell of the screen on the page shows, both from 0. */
+	program: { modes(): Pick<Terminal["modes"], "mouseTrackingMode">; rows(): number; cell(col: number, row: number): { col: number; row: number } };
+	/** The agent that runs in the session, which says how far a turn of the wheel goes. */
+	agent(): AgentId | undefined;
 	pane: HTMLElement;
 	/** xterm's screen as it is on the page. */
 	screen(): DOMRect;
@@ -54,7 +57,7 @@ export interface Scroller {
 	dispose(): void;
 }
 
-export function createScroller({ terminal, program: told, pane, screen, form, tell, hush, moved }: ScrollerParts): Scroller {
+export function createScroller({ terminal, program: told, agent, pane, screen, form, tell, hush, moved }: ScrollerParts): Scroller {
 	// What the pane did not take of the last move: it may round, and has no room for part of a row when the whole screen fits.
 	let left = { x: 0, y: 0 };
 	let travel = 0;
@@ -104,7 +107,9 @@ export function createScroller({ terminal, program: told, pane, screen, form, te
 		const pushed = paneBy(from, pixels, over.max);
 		if (pushed.top !== from) setTop(pushed.top);
 		if (pushed.left === 0) return true;
-		const { turns, left: rest } = wheelTurns(travel + pushed.left, over.row);
+		const full = terminal.buffer.active.type === "alternate";
+		const rows = rowsATurn(agent(), { full, shown: terminal.rows, program: told.rows() });
+		const { turns, left: rest } = wheelTurns(travel + pushed.left, over.row, rows);
 		travel = rest;
 		if (turns !== 0) say(wheelReport(form(), turns < 0 ? "up" : "down", wheelPoint(point)).repeat(Math.abs(turns)));
 		moved("program");

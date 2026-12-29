@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { type Axis, glideStep, glides, liftSpeed, paneBy, scrolledBy, swipeAxis } from "../src/phone/swipe";
 import { createScroller, goToLine, goToNewest } from "../src/phone/terminal-scroll";
 import { watchSwipe } from "../src/phone/terminal-swipe";
-import { clickAt, clickReport, takesWheel, watchWheelForm, wheelReport, wheelTurns } from "../src/phone/terminal-wheel";
+import { clickAt, clickReport, rowsATurn, takesWheel, watchWheelForm, wheelReport, wheelTurns } from "../src/phone/terminal-wheel";
 
 /* Issue 1160: one finger that scrolls the phone's terminal, with a stand-in page and clock. What a browser does with it is in phone-swipe-browser.test.ts. */
 
@@ -75,9 +75,18 @@ describe("the wheel of a program", () => {
 		expect(wheelReport("characters", "down", { ...at, col: 1 })).toBe("\x1b[Ma!#");
 	});
 
-	test("turns once for three rows, and only for a program that asked for it", () => {
-		expect([wheelTurns(29, 10), wheelTurns(-65, 10), wheelTurns(5, 0)]).toEqual([{ turns: 0, left: 29 }, { turns: -2, left: -5 }, { turns: 0, left: 0 }]);
+	test("turns once for its rows of travel, and only for a program that asked for it", () => {
+		expect([wheelTurns(29, 10, 3), wheelTurns(-65, 10, 3), wheelTurns(5, 0, 3)]).toEqual([{ turns: 0, left: 29 }, { turns: -2, left: -5 }, { turns: 0, left: 0 }]);
+		expect([wheelTurns(29, 10, 1), wheelTurns(-65, 10, 2.5)]).toEqual([{ turns: 2, left: 9 }, { turns: -2, left: -15 }]);
 		expect((["none", "x10", "vt200", "drag", "any"] as const).map(takesWheel)).toEqual([false, false, true, true, true]);
+	});
+
+	test("is a row of the program's own for Claude Code and Codex, as many of the phone's as that row is wrapped to (issue 1492)", () => {
+		const screen = { full: true, shown: 80, program: 40 };
+		expect([rowsATurn("claude", screen), rowsATurn("codex", screen)]).toEqual([2, 2]);
+		// Never less than a row of the phone's, and off the full screen the rows shown say nothing of the wrapping.
+		expect([rowsATurn("claude", { ...screen, shown: 12 }), rowsATurn("codex", { ...screen, full: false }), rowsATurn("claude", { ...screen, program: 0 })]).toEqual([1, 1, 1]);
+		expect([rowsATurn("opencode", screen), rowsATurn(undefined, screen)]).toEqual([3, 3]);
 	});
 
 	test("its form is read from the output as xterm reads it", async () => {
@@ -103,10 +112,10 @@ describe("the wheel of a program", () => {
 });
 
 /** An xterm whose own pixels are `off` rows wrong until it scrolls, as after a new text size. */
-function standInTerminal({ line = 50, base = 50, off = 0, tracking = "none" as Terminal["modes"]["mouseTrackingMode"] } = {}) {
+function standInTerminal({ line = 50, base = 50, off = 0, tracking = "none" as Terminal["modes"]["mouseTrackingMode"], type = "normal" as "normal" | "alternate" } = {}) {
 	let wrong = off;
 	const drawn: (() => void)[] = [];
-	const active = { viewportY: line, baseY: base };
+	const active = { viewportY: line, baseY: base, type };
 	const go = (to: number) => {
 		const next = Math.min(base, Math.max(0, to));
 		if (next === active.viewportY && wrong === 0) return;
@@ -142,8 +151,8 @@ test("a line of the history is found though xterm's own pixels are off", () => {
 });
 
 describe("what a swipe moves", () => {
-	function setUp(options: Parameters<typeof standInTerminal>[0] & { screenHeight?: number; takesInput?: boolean } = {}) {
-		const { screenHeight = 300, takesInput = true, ...rest } = options;
+	function setUp(options: Parameters<typeof standInTerminal>[0] & { screenHeight?: number; takesInput?: boolean; agent?: "claude"; programRows?: number } = {}) {
+		const { screenHeight = 300, takesInput = true, agent, programRows = 30, ...rest } = options;
 		const terminal = standInTerminal(rest);
 		let top = screenHeight - 260;
 		// As a browser holds a scroll place: within what there is to scroll, in whole pixels.
@@ -152,7 +161,8 @@ describe("what a swipe moves", () => {
 		const moved: string[] = [];
 		const scroller = createScroller({
 			terminal: terminal as never, pane: pane as unknown as HTMLElement, screen: () => ({ left: 0, top: 0, width: 800, height: 300 }) as DOMRect,
-			program: { modes: () => terminal.modes, cell: (col, row) => ({ col, row }) },
+			program: { modes: () => terminal.modes, rows: () => programRows, cell: (col, row) => ({ col, row }) },
+			agent: () => agent,
 			form: () => "cells", tell: () => takesInput ? bytes => void said.push(bytes) : undefined, hush: () => {}, moved: what => void moved.push(what),
 		});
 		const by = (pixels: number, axis: Axis = "y") => scroller.by(axis, pixels, { x: 15, y: 25 });
@@ -205,6 +215,26 @@ describe("what a swipe moves", () => {
 		expect(said[1]).toBe("\x1b[<64;2;3M".repeat(2));
 		by(75);
 		expect([place(), said[2]]).toEqual([[50, 40], "\x1b[<65;2;3M"]);
+	});
+
+	test("an agent's wheel turns once for each of its own rows as the phone shows it, with what is left kept (issue 1492)", () => {
+		// 30 rows of 10 pixels shown for the program's 15: one of its rows is two of the phone's.
+		const { said, by, place } = setUp({ agent: "claude", tracking: "any", base: 0, line: 0, type: "alternate", programRows: 15 });
+		const turned = () => said.splice(0).join("").split("\x1b[<").slice(1).map(report => report.slice(0, 2));
+		by(-40);
+		expect([place(), turned()]).toEqual([[0, 0], []]);
+		by(-30);
+		expect(turned()).toEqual(["64"]);
+		by(-10);
+		expect(turned()).toEqual(["64"]);
+		by(50);
+		expect([place(), turned()]).toEqual([[0, 40], []]);
+		by(10);
+		expect(turned()).toEqual(["65"]);
+		// Off the full screen a turn is one row of the phone's.
+		const inline = setUp({ agent: "claude", tracking: "any", base: 0, line: 0, programRows: 15 });
+		inline.by(-60);
+		expect(inline.said.join("").split("\x1b[<64;").length - 1).toBe(2);
 	});
 
 	test("nothing is told to a program that does not take it, one that takes no input, or from up in the history", () => {

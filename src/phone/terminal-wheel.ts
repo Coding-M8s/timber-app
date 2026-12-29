@@ -1,4 +1,5 @@
 import type { IDisposable, Terminal } from "@xterm/xterm";
+import type { AgentId } from "../shared/agent-registry";
 
 /**
  * The mouse wheel as the phone's terminal tells it to a program that scrolls by itself (issue 1160, see docs/phone.md).
@@ -67,9 +68,22 @@ export const takesWheel = (tracking: Terminal["modes"]["mouseTrackingMode"]): bo
 /** Rows of travel to one turn of the wheel: most programs scroll about this many for each. */
 const ROWS_A_TURN = 3;
 
-/** The whole turns in `pixels` of travel, and what is left for the next. */
-export function wheelTurns(pixels: number, rowHeight: number): { turns: number; left: number } {
-	const turn = rowHeight * ROWS_A_TURN;
+/** The agents seen to scroll one row of their own for each turn (issue 1492). Claude Code does more for turns that come fast. */
+const ONE_ROW_AGENTS: ReadonlySet<AgentId> = new Set(["claude", "codex"]);
+
+/**
+ * The phone's rows of travel to one turn. An agent's full screen is wrapped again at the phone's width (see ./mirror.ts), so
+ * one row of its own is about as many of the phone's as the screen `shown` has for each of the `program`'s, and never less than one.
+ */
+export function rowsATurn(agent: AgentId | undefined, screen: { full: boolean; shown: number; program: number }): number {
+	if (agent === undefined || !ONE_ROW_AGENTS.has(agent)) return ROWS_A_TURN;
+	// Off the full screen the rows shown may hold history too, which says nothing of the wrapping.
+	return screen.full && screen.program > 0 ? Math.max(1, screen.shown / screen.program) : 1;
+}
+
+/** The whole turns of `rows` rows each in `pixels` of travel, and what is left for the next. */
+export function wheelTurns(pixels: number, rowHeight: number, rows: number): { turns: number; left: number } {
+	const turn = rowHeight * rows;
 	if (!(turn > 0)) return { turns: 0, left: 0 };
 	const turns = Math.trunc(pixels / turn);
 	return { turns, left: pixels - turns * turn };

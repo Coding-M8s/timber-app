@@ -219,7 +219,7 @@ function TerminalTop({ worktree, session, live, notice, takes, size, onBack, sto
 
 /** What the phone's switch (issue 1161) asks of the terminal. */
 export function switchesOf(device: Pick<TerminalDevice, "tapCursor"> | undefined, session: TerminalSession): SwitchedOn {
-	return { agent: agentRuns(session), tapMoves: readSwitch(device?.tapCursor?.get()) };
+	return { agent: agentRuns(session), agentId: runningAgent(session), tapMoves: readSwitch(device?.tapCursor?.get()) };
 }
 
 /** The screen's one output (see `createTerminalOutput`): a late carriage return is dropped when the screen goes, the session changes, or the keys turn off. */
