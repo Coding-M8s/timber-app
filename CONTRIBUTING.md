@@ -111,7 +111,13 @@ On Linux x64, run `bun run fetch:chrome` once first: without the
 What a shorter run would miss is measured on GitHub Actions; see
 [docs/test-choice.md](docs/test-choice.md).
 
+While working, `bun run test:change --list` says which test files your change
+can break and why, and `bun run test:change` runs them
+([docs/test-change.md](docs/test-change.md)). Look at the list first: a change
+that runs everything is better left to CI.
+
 ```bash
+bun run test:change                   # the test files the change can break
 bun run test                          # every file, in parallel workers
 bun run test tests/terminals.test.ts  # one file, or a few
 bun run test:serial                   # one process, files still isolated, for debugging

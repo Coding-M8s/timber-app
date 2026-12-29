@@ -809,6 +809,11 @@ A recording mode of `scripts/test.ts` notes what each test file depends on,
 for choosing the tests a change can break and for reusing results. It is
 described in [test records](test-records.md).
 
+`bun run test:change` chooses by that map: scripts/test-change.ts, with its
+rules in scripts/test-change. Use it while working, to run what a change can
+break instead of guessing the files; CI still runs every test. See
+[running only the tests a change can break](test-change.md).
+
 ## Boundary with Timber
 
 Timber's safety logic must exist once. The app follows two rules:

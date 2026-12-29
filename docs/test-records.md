@@ -1,8 +1,8 @@
 # Test records
 
 A test record says what one test file depends on. The **test map** holds the
-record of every test file at one commit. Choosing which tests a change can
-break, and reusing a result another worktree has, are both built on it, so
+record of every test file at one commit. [Choosing which tests a change can
+break](test-change.md), and reusing a result another worktree has, are both built on it, so
 the rule throughout is: a dependency that cannot be followed is named as
 unknown, never left out.
 
@@ -94,15 +94,20 @@ Empty fields are left out.
 ### Rules for readers
 
 - A test file that is not in `tests`, or has `unknown`, depends on anything.
-  Its other fields are then only a lower bound.
+  Its other fields are then only a lower bound. [`test:change`](test-change.md#unknown-and-missing-records)
+  takes a page's window and a browser's last words as lost and no more.
 - A test that uses a build depends on everything that build's record holds.
 - Compare a change with `source` by character position. A change inside a body
   belongs to the innermost body that holds it, and reaches the tests whose
   `ran` has that number. Any other change is load-time code and reaches every
   test whose `ran` has the file. An insertion belongs to the innermost body
-  strictly around that point.
+  strictly around that point. A reader that compares syntax trees may narrow
+  a load-time change to what reads the changed value, as
+  [`test:change`](test-change.md#code) does.
 - A file that was deleted, renamed, or no longer parses reaches every test that
   names it anywhere. A new file has no record: the reader needs its own rule.
+  [`test:change`](test-change.md#code) picks the tests that ran any of a removed
+  file or read it whole.
 - A file in `files` reaches the test whatever part of it changed. Function
   detail never narrows that.
 - `checked`: only the file's being there matters, so removing or renaming it
@@ -121,7 +126,8 @@ Empty fields are left out.
   or the removal of a whole rule. An added rule, a changed selector or at-rule
   condition, `@keyframes`, `@font-face`, and anything else reaches every test
   with the file in `sheets`. With `rulesPartial`, treat every rule of `sheets`
-  as used.
+  as used. [`test:change`](test-change.md#style-sheets) narrows added rules,
+  and the short records, by the classes a selector needs.
 - Pins: `bun` is `.bun-version`, `timber` is `timber-pin.json`,
   `chrome-pinned` is `chrome-pin.json`. A change of `bun.lock` reaches the
   tests and builds that list the changed package.
