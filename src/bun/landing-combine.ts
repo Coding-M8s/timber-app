@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LandedBranch, MergeAnswer, MergeFile, MergedFile, MergeFileAside, MergeInput } from "../shared/landing";
+import type { Combined } from "../shared/landing-runner";
 import { type Git, type MergedTree, type Stage, conflictFiles, parseMerge } from "./landing-git";
 
 export const refuseEveryFile: MergeFile = () => ({ ok: false, reason: "Git cannot merge it, and there is no merge for it yet" });
@@ -10,11 +11,6 @@ export const refuseEveryFile: MergeFile = () => ({ ok: false, reason: "Git canno
 /** The conflicts a merge of file texts can decide. Every other one is about more than a file's text. */
 const TEXT_CONFLICTS = new Set(["CONFLICT (contents)", "CONFLICT (add/add)", "CONFLICT (modify/delete)"]);
 const TEXT_MODES = new Set(["100644", "100755"]);
-
-export type Combined =
-	| { kind: "landed"; landed: LandedBranch }
-	| { kind: "nothing" }
-	| { kind: "refused"; file: string; why: string };
 
 export interface CombineInput {
 	git: Git;

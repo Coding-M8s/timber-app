@@ -5,21 +5,10 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { REMOTE_HEADS_FORMAT, REMOTE_HEADS_PATTERN, parseRemoteHeads } from "../shared/fallback-base";
 import type { LandingBranch, LandingConflict, SetAside } from "../shared/landing";
+import type { LandingFacts } from "../shared/landing-runner";
 import { parseRebaseHeadName } from "../shared/git-parse";
-import { landingOrder } from "../shared/landing-order";
 import type { Repository, Worktree } from "../shared/model";
 import { type Git, type GitOptions, conflictFiles, mergeMany } from "./landing-git";
-import type { LandingMemory } from "./landing-store";
-
-export interface Planned {
-	/** The chosen branches that exist, at their commits. */
-	branches: LandingBranch[];
-	main: { ref: string; commit: string };
-	conflicts: LandingConflict[];
-	order: string[];
-	setAside: SetAside[];
-	deps: LandingMemory["deps"];
-}
 
 /** The ref a landing lands on: what Timber would rebase onto, as far as can be told offline. */
 export async function mainRefOf(git: Git, repository: Repository): Promise<string | null> {
@@ -46,15 +35,10 @@ export async function localHeads(git: Git, cwd: string): Promise<Map<string, str
 	}));
 }
 
-/** `landing/<date>`, with a number when a local branch or a known remote one has the name. */
-export async function landingBranchName(git: Git, cwd: string, date: Date): Promise<string> {
-	const two = (value: number) => String(value).padStart(2, "0");
-	const stem = `landing/${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+/** Whether a local branch or a known remote one has a name. */
+export async function takenBranchNames(git: Git, cwd: string): Promise<(name: string) => boolean> {
 	const refs = (await git.run(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])).split("\n");
-	const taken = (name: string) => refs.some(ref => ref === `refs/heads/${name}` || (ref.startsWith("refs/remotes/") && ref.endsWith(`/${name}`)));
-	let name = stem;
-	for (let number = 2; taken(name); number++) name = `${stem}-${number}`;
-	return name;
+	return name => refs.some(ref => ref === `refs/heads/${name}` || (ref.startsWith("refs/remotes/") && ref.endsWith(`/${name}`)));
 }
 
 /** The files Git keeps in a worktree's Git folder while it is in the middle of something. */
@@ -89,15 +73,17 @@ async function unfit(git: Git, cwd: string, head: string, main: string): Promise
 	return null;
 }
 
-/** For each branch, the chosen ones whose commits it holds and main does not. */
-export async function dependencies(git: Git, cwd: string, branches: readonly LandingBranch[], main: string): Promise<LandingMemory["deps"]> {
+/** For each branch, the other chosen ones whose commits it holds and main does not. */
+async function builtOn(git: Git, cwd: string, branches: readonly LandingBranch[], main: string): Promise<LandingFacts["builtOn"]> {
 	if (branches.length === 0) return {};
 	const listed = await git.run(cwd, ["rev-list", "--parents", ...branches.map(branch => branch.head), `^${main}`]);
 	const parents = new Map(listed.split("\n").filter(line => line !== "").map(line => {
 		const [commit, ...rest] = line.split(" ");
 		return [commit!, rest];
 	}));
-	const byHead = new Map(branches.map(branch => [branch.head, branch.name]));
+	// Several branches may be at one commit, and each of them is held with it.
+	const byHead = new Map<string, string[]>();
+	for (const { name, head } of branches) byHead.set(head, [...byHead.get(head) ?? [], name]);
 	return Object.fromEntries(branches.map(({ name, head }) => {
 		const reached = new Set([head]);
 		for (const commit of reached) for (const parent of parents.get(commit) ?? []) if (parents.has(parent)) reached.add(parent);
@@ -121,7 +107,7 @@ async function temporaryObjects(git: Git, cwd: string, folder: string): Promise<
 }
 
 /** Each branch with main, then each pair on top of main. */
-async function predict(git: Git, cwd: string, main: string, branches: readonly LandingBranch[], deps: LandingMemory["deps"]): Promise<LandingConflict[]> {
+async function predict(git: Git, cwd: string, main: string, branches: readonly LandingBranch[], deps: LandingFacts["builtOn"]): Promise<LandingConflict[]> {
 	const folder = mkdtempSync(join(tmpdir(), "timber-landing-objects-"));
 	try {
 		const options = await temporaryObjects(git, cwd, folder);
@@ -144,15 +130,15 @@ async function predict(git: Git, cwd: string, main: string, branches: readonly L
 	}
 }
 
-export interface PlanInput {
+export interface FactsInput {
 	git: Git;
 	repository: Repository;
 	names: readonly string[];
 	main: { ref: string; commit: string };
 }
 
-/** The plan for landing `names` on `main`. */
-export async function planBranches({ git, repository, names, main }: PlanInput): Promise<Planned> {
+/** What landing `names` on `main` would meet. */
+export async function landingFacts({ git, repository, names, main }: FactsInput): Promise<LandingFacts> {
 	const cwd = repository.path;
 	const heads = await localHeads(git, cwd);
 	const chosen = [...new Set(names)];
@@ -174,17 +160,7 @@ export async function planBranches({ git, repository, names, main }: PlanInput):
 		if (reason === null) taking.push({ name, head });
 		else setAside.push({ branch: name, reason });
 	}
-	const deps = await dependencies(git, cwd, taking, main.commit);
-	const conflicts = await predict(git, cwd, main.commit, taking, deps);
-	const order = landingOrder({ branches: taking.map(branch => branch.name), conflicts, dependsOn: new Map(Object.entries(deps)) });
-	// A branch built on one that cannot take part would land that one's work anyway.
-	const held = await dependencies(git, cwd, branches, main.commit);
-	const out = new Set(setAside.filter(entry => entry.reason.kind !== "nothing-to-land").map(entry => entry.branch));
-	for (const name of order) {
-		const needed = held[name]!.find(other => out.has(other));
-		if (needed === undefined) continue;
-		out.add(name);
-		setAside.push({ branch: name, reason: { kind: "needs", branch: needed } });
-	}
-	return { branches, main, conflicts, order: order.filter(name => !out.has(name)), setAside, deps };
+	const held = await builtOn(git, cwd, branches, main.commit);
+	const conflicts = await predict(git, cwd, main.commit, taking, held);
+	return { branches, taking: taking.map(branch => branch.name), conflicts, setAside, builtOn: held };
 }
