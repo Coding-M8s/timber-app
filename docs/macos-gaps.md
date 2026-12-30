@@ -1,0 +1,39 @@
+# What is missing or untested on macOS
+
+macOS is not supported yet, because there is no reliable way to test on it.
+This is the to-do list for when there is. It holds what a change left out on
+macOS, or shipped without trying it there, so nothing is forgotten.
+
+- **Add a line** in the same pull request as the change that skips macOS: what
+  does not work or was not tried, and where in the code or docs to start.
+- **Remove a line** in the pull request that builds it and tests it on a real
+  Mac, or, for something only untested, once the test passed and is recorded in
+  [docs/verification](verification/README.md).
+- No GitHub issue is needed for a line here. Windows gaps do get one; see
+  [AGENTS.md](../AGENTS.md).
+
+The first lines were collected from the code and docs on 2026-12-29, not on a
+Mac, and there may be more.
+
+## Not built
+
+| What | Where to start |
+| --- | --- |
+| A macOS release | [Releasing](releasing.md) |
+| Sessions that keep running after Timber quits | [What it would take](decision-kept-sessions.md#platforms), `src/bun/host-paths.ts` |
+| Recognizing an agent typed into a terminal, and bringing it back after a restart | `src/bun/foreground.ts` reads `/proc` |
+| Sleep, and coming back after a quit, for a workflow's own agent and an arena attempt; Arena's Keep while the winner's agent is open | Same reading of `/proc` |
+| Ports used by sessions, and clashes between them | `src/bun/ports.ts`, `src/bun/session-ports.ts` |
+| Telling whether a `timber crew ask` is still waited for | `src/bun/crew-waiting.ts` |
+| Restart from inside the app (offered today only for settings that apply to Linux) | `src/bun/restart.ts` |
+| Uninstall from inside the app | `src/bun/uninstall.ts` |
+| Relying on file events alone: the periodic check always stays on | `src/bun/local-file-system.ts` |
+
+## Built, not tried
+
+| What | Where to start |
+| --- | --- |
+| `timber crew` commands and their session folder | `src/bun/crew.ts`; Timber's contract says only Linux was tested |
+| Status hooks for agents | [Status hooks](architecture.md#status-hooks) |
+| Opening a review link by clicking it | [Design](design.md) |
+| HTTPS for the phone through the Tailscale app | `src/bun/tailscale.ts` |
