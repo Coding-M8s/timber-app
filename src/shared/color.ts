@@ -85,3 +85,11 @@ export function contrastRatio(color: string, background: string, base = "#000000
 	const [light, dark] = [luminance(solidFore), luminance(solidBack)].sort((one, other) => other - one) as [number, number];
 	return (light + 0.05) / (dark + 0.05);
 }
+
+/** The color with `ink` laid over it just enough to be readable, keeping its hue; undefined when no mix is. */
+export function readableShade(color: string, ink: string, readable: (candidate: string) => boolean): string | undefined {
+	const base = parseColor(color);
+	const foreground = parseColor(ink);
+	if (base === undefined || foreground === undefined) return undefined;
+	return [0.25, 0.5, 0.75].map(a => formatColor(over({ ...foreground, a }, base))).find(readable);
+}

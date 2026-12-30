@@ -24,6 +24,7 @@ import { type DialogFrames, readDialogFrames, salvageDialogFrames, sameDialogFra
 import { type EditorSetting, readEditorSetting, sameEditorSetting, writeEditorSetting } from "./editor";
 import { readCustomThemes, salvageCustomThemes, sameCustomThemes, writeCustomThemes } from "./custom-themes";
 import { type Theme, type ThemeChoice, defaultThemeChoice, readThemeChoice, sameThemeChoice, writeThemeChoice } from "./theme";
+import { LANDING_COLOR_KEYS, type LandingColors, readLandingColors } from "./landing-colors";
 import { PLAN_LIMITS_RANGES, type PlanLimitsColors, readPlanLimitsColors } from "./plan-limits-colors";
 import { DEFAULT_ZOOM, readZoom } from "./zoom";
 import { DEFAULT_REVIEW_TEXT_SIZE, readReviewTextSize } from "./review-text-size";
@@ -239,10 +240,13 @@ export interface Preferences {
 	agentFollowUpsOff: readonly AgentId[];
 	/**
 	 * Whether each repository has a Landing row, which opens the Landing screen
-	 * (issue 1538). Off by default, and so is a file saved before it. Off, the
+	 * (issue 1538), which people read as Mass-merge. On by default, and so is a
+	 * file saved before it. Off, the
 	 * row and the screen are hidden; a landing under way goes on.
 	 */
 	showLanding: boolean;
+	/** The colors picked for the states of a mass-merge (issue 1558, ./landing-colors.ts). Unset ones are the defaults. */
+	landingColors: LandingColors;
 	/** How the Landing screen shows the branches: rows (the default), or a square each on a card per step. */
 	landingView: LandingView;
 	/** The check command of each repository that has one, by its primary checkout, never in the repository. */
@@ -736,10 +740,16 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		write: value => value,
 	},
 	showLanding: {
-		fallback: () => false,
+		fallback: () => true,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	landingColors: {
+		fallback: () => ({}),
+		read: readLandingColors,
+		same: (one, other) => LANDING_COLOR_KEYS.every(key => one[key] === other[key]),
+		write: value => ({ ...value }),
 	},
 	landingView: {
 		fallback: () => "list",

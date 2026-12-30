@@ -868,6 +868,9 @@ export interface AppState {
 	/** The latest plan limit colors while their automatic save runs. */
 	planLimitsColorsPending: Preferences["planLimitsColors"] | null;
 	planLimitsColorsProblem: string | null;
+	/** The colors of a mass-merge as picked and not yet saved, or null. */
+	landingColorsPending: Preferences["landingColors"] | null;
+	landingColorsProblem: string | null;
 	/** Why the saved preferences could not be read on start. Null once a save worked. */
 	preferencesProblem: string | null;
 	/**
@@ -1325,6 +1328,8 @@ export const initialState: AppState = {
 	preferences: defaultPreferences(),
 	planLimitsColorsPending: null,
 	planLimitsColorsProblem: null,
+	landingColorsPending: null,
+	landingColorsProblem: null,
 	preferencesProblem: null,
 	agentLocations: null,
 	agentSignIns: null,

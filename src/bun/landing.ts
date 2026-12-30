@@ -50,11 +50,11 @@ function gitSteps(options: LandingRunnerOptions): LandingSteps {
 	async function trouble(landing: Landing, commits: ReadonlySet<string>): Promise<string | null> {
 		const cwd = landing.worktree!;
 		const on = await git.attempt(cwd, ["symbolic-ref", "--quiet", "HEAD"]);
-		if (on.stdout.trim() !== `refs/heads/${landing.branch}`) return `The landing worktree is no longer on ${landing.branch}.`;
+		if (on.stdout.trim() !== `refs/heads/${landing.branch}`) return `The mass-merge worktree is no longer on ${landing.branch}.`;
 		const head = await commitOf(git, cwd, "HEAD");
-		if (head === null || !commits.has(head)) return `${landing.branch} moved since the landing left it.`;
+		if (head === null || !commits.has(head)) return `${landing.branch} moved since the mass-merge left it.`;
 		const changes = await git.run(cwd, ["status", "--porcelain", "--untracked-files=no"]);
-		return changes === "" ? null : `The landing worktree has changed files:\n${changes.trimEnd()}`;
+		return changes === "" ? null : `The mass-merge worktree has changed files:\n${changes.trimEnd()}`;
 	}
 
 	return {

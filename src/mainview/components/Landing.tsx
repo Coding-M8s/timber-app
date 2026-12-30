@@ -105,7 +105,9 @@ function Header({ name, view, actions, summary, line, onView }: {
 	);
 }
 
-function Phases({ landing }: { landing: Landing }) {
+/** The phases line, which Cards leaves out: its rail says it. */
+function Phases({ landing, view }: { landing: Landing; view: LandingView }) {
+	if (view === "cards") return null;
 	return (
 		<ol className="landing-phases">
 			{phaseMarks(landing).map(mark => (
@@ -152,7 +154,7 @@ function useTyped(repository: string) {
 }
 
 /** The header's sentence, and the line under it. */
-function headerWords(landing: Landing | null | undefined, page: ReturnType<typeof landingPage>, pick: LandingPickState, actions: readonly Action[]): { summary: string; line: ReactNode } {
+function headerWords(landing: Landing | null | undefined, page: ReturnType<typeof landingPage>, pick: LandingPickState, actions: readonly Action[], view: LandingView): { summary: string; line: ReactNode } {
 	if (page === "pick") {
 		return { summary: describePickSummary(pick.ticked.length, pick.choices), line: pick.plan && <p className="orchestration-limit">{describeBase(pick.plan.main)}</p> };
 	}
@@ -162,7 +164,7 @@ function headerWords(landing: Landing | null | undefined, page: ReturnType<typeo
 		summary: describeSummary(landing, page),
 		line: (
 			<>
-				{page === "run" ? <Phases landing={landing} /> : <p className="orchestration-limit">{describeLimit(landing, page)}</p>}
+				{page === "run" ? <Phases landing={landing} view={view} /> : <p className="orchestration-limit">{describeLimit(landing, page)}</p>}
 				{page === "review" && landing.check === "" && <p className="orchestration-limit">{LANDING_TEXT.notApprovable}</p>}
 				{keeps && <p className="orchestration-limit">{LANDING_TEXT.keeps}</p>}
 			</>
@@ -197,7 +199,7 @@ function Screen({ repository }: { repository: Repository }) {
 	});
 	const actions = landingActions(landing, page, { change, show: next => store.showLandingView(path, landing!.id, next), refused: problem !== null });
 
-	const { summary, line } = headerWords(landing, page, pick, actions);
+	const { summary, line } = headerWords(landing, page, pick, actions, view);
 
 	const body = () => {
 		if (page === "pick") {

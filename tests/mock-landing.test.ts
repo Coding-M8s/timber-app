@@ -56,7 +56,7 @@ describe("the mock's landings (issue 1537)", () => {
 		const landing = await finished(engine);
 		expect(landing.setAside).toEqual([{ branch: "spare/a", reason: { kind: "breaks-alone" } }]);
 		expect(landing.landed.map(entry => entry.branch).sort()).toEqual(["spare/b", "spare/c"]);
-		expect(landing.steps.map(step => step.text)).toContain("spare/b lands after all");
+		expect(landing.steps.map(step => step.text)).toContain("spare/b is merged after all");
 	});
 
 	test("a branch built on the one that breaks the check is set aside with it", async () => {

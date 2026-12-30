@@ -46,9 +46,9 @@ function Sides({ repository, id, resolved }: { repository: string; id: string; r
 	if (answer.outcome === "failed") return <p className="crew-plan-problem" role="alert">{answer.message}</p>;
 	return (
 		<>
-			<LandingDiff title={`Ours, already in the landing: ${answer.oursFrom.join(", ") || "main"}`} path={path} side={answer.ours} />
+			<LandingDiff title={`Ours, already in the mass-merge: ${answer.oursFrom.join(", ") || "main"}`} path={path} side={answer.ours} />
 			<LandingDiff title={`Theirs: ${branch}`} path={path} side={answer.theirs} />
-			<LandingDiff title="Result: what lands" path={path} side={answer.result} />
+			<LandingDiff title="Result: what is merged" path={path} side={answer.result} />
 		</>
 	);
 }
@@ -97,10 +97,10 @@ function Conflicts({ landing, selection }: { landing: Landing; selection: Select
 export function LandingReview({ landing, view, selection, onOpen }: { landing: Landing; view: LandingView; selection: Selection; onOpen: (branch: string) => void }) {
 	const aside = <SetAsideGroup landing={landing} selection={selection} onOpen={onOpen} />;
 	return (
-		<div className="landing-columns review">
+		<div className={view === "cards" ? "landing-columns review tiles" : "landing-columns review"}>
 			<LandingColumn label="Branches">
 				{view === "cards"
-					? <><LandingGrid label="Branches" summary={describeEnded(landing)} squares={endedStates(landing)} selection={selection} />{aside}</>
+					? <><LandingGrid label="Branches" summary={`${describeEnded(landing)}.`} squares={endedStates(landing)} selection={selection} />{aside}</>
 					: <>{aside}<LandedList landing={landing} title={LANDING_TEXT.landed} selection={selection} /></>}
 			</LandingColumn>
 			<LandingColumn label={LANDING_TEXT.resolved}>

@@ -68,7 +68,7 @@ export function landingsSuite(engineName: string, factory: EngineFactory): void 
 			const started = await scene.engine().startLanding(request);
 			if (started.outcome !== "done" || started.landing === null) throw new Error(JSON.stringify(started));
 			const { id } = started.landing;
-			expect(await scene.engine().startLanding(request)).toEqual({ outcome: "refused", message: "This repository has a landing already. Forget it first." });
+			expect(await scene.engine().startLanding(request)).toEqual({ outcome: "refused", message: "This repository has a mass-merge already. Forget it first." });
 			expect((await scene.engine().changeLanding({ repository: repository(), id, action: "stop" })).outcome).toBe("done");
 			await scene.landings().settled(repository());
 			expect((await read()).phase).toBe("stopped");
@@ -107,7 +107,7 @@ export function landingsSuite(engineName: string, factory: EngineFactory): void 
 			const landing = await read();
 			expect(landing.phase).toBe("ready");
 			const approval = { repository: repository(), id: landing.id, commit: landing.commit!, title: "Land", body: "", command: landingPullRequestCommand(landing, "Land", "") };
-			expect(await scene.engine().approveLanding(approval)).toEqual({ outcome: "refused", message: "Nothing was tested, so this landing cannot be approved. Land again with a check." });
+			expect(await scene.engine().approveLanding(approval)).toEqual({ outcome: "refused", message: "Nothing was tested, so this mass-merge cannot be approved. Mass-merge again with a check." });
 			expect(await read()).toMatchObject({ phase: "ready", pullRequest: null });
 		});
 
@@ -134,7 +134,7 @@ export function landingsSuite(engineName: string, factory: EngineFactory): void 
 			expect(answer.result).toMatchObject({ added: 2, removed: 0, text: LANDING_LIST.merged });
 			expect(await scene.engine().readLandingMerge({ ...request, path: "tracked.txt" }))
 				.toEqual({ outcome: "failed", message: "The merge decided no such file of this branch." });
-			expect(await scene.engine().readLandingMerge({ ...request, id: "another" })).toEqual({ outcome: "failed", message: "This landing is not there any more." });
+			expect(await scene.engine().readLandingMerge({ ...request, id: "another" })).toEqual({ outcome: "failed", message: "This mass-merge is not there any more." });
 		});
 
 		test("a check command is suggested from the repository's files, and none outside the list", async () => {

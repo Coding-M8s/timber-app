@@ -46,30 +46,32 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   mark, which says a fetch found an upstream rewritten. src/bun/force-push.ts.
 - **Held-out case.** A replayed conflict (scripts/replay-landing.ts) left
   out of what those who tune the merge see, chosen by a salt they do not have.
-- **Landing.** Turning finished local branches into one tested stack on a
-  branch of its own, with one approval that opens one pull request. A
-  repository has one at a time, on its Landing screen, which goes through Pick,
-  Run, Review, and Approve. `Landing` in src/shared/landing.ts,
-  src/shared/landing-runner.ts, src/mainview/components/Landing.tsx,
-  scripts/land.ts.
-- **Landing runner.** A landing's phases and rules, one for the app and the
+- **Mass-merge.** Turning finished local branches into one tested stack on a
+  branch of its own, with one approval that opens one pull request. Also known
+  as landing, which is what the code calls it. A repository has one at a time,
+  on its Mass-merge screen, which goes through Pick, Run, Review, and Approve.
+  `Landing` in src/shared/landing.ts, src/shared/landing-runner.ts,
+  src/mainview/components/Landing.tsx, scripts/land.ts.
+- **Landing runner.** A mass-merge's phases and rules, one for the app and the
   mock engine alike; each gives it only coarse steps, such as planning,
   combining one branch, and running the check. src/shared/landing-runner.ts.
-- **Landing branch.** The branch, `landing/<date>`, and its worktree that
-  Timber makes for a landing, holding one commit per landed branch.
+- **Mass-merge branch.** The branch, `landing/<date>`, and its worktree that
+  Timber makes for a mass-merge, holding one commit per merged branch.
 - **Merge by structure.** Merging a file both sides changed by its code's parts
   instead of its lines, or refusing with a reason. `mergeFile` in
   src/shared/structural-merge.ts.
 - **Picked chop.** While the chops panel is searched, the result Enter runs: the
   first, until Up or Down picks another (issue 1452). The keyboard stays in the
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.
-- **Set aside.** A branch a landing leaves out, with the reason: a file the
+- **Set aside.** A branch a mass-merge leaves out, with the reason: a file the
   merge refused, the check, uncommitted changes, or a branch it is built on.
   Nothing of it is changed. `SetAsideReason` in src/shared/landing.ts.
-- **Square.** A branch as the Cards view of a landing draws it, numbered by the
-  order it lands in: once on each step's card while the landing runs, and once in
-  all on Pick, Review, and Approve. `LandingCards` and `LandingGrid` in
+- **Mass-merge card.** A branch as the Cards view of a mass-merge draws it: a
+  tile in its state's color, with its number in the order it is merged in, its
+  name, its state in words and a short detail. Each branch has one. Not the
+  chops panel's Tile. `LandingCards` and `LandingGrid` in
   src/mainview/components/LandingCards.tsx.
+- **Rail.** The row of a mass-merge's steps over its cards while it runs.
 - **Tile.** A favorite chop as the chops panel draws it: a button that one
   click runs (issue 1453). src/mainview/components/ChopTile.tsx.
 - **Running chop.** A chop whose command still runs in a session of the

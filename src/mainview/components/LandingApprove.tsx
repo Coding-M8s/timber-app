@@ -86,7 +86,7 @@ export function LandingApprove({ view, selection, onOpen, onOpenLink, ...form }:
 		<div className="landing-columns">
 			<LandingColumn label={LANDING_TEXT.stack}>
 				{view === "cards"
-					? <LandingGrid label={LANDING_TEXT.stack} summary={describeEnded(landing)} squares={endedStates(landing)} selection={selection} />
+					? <LandingGrid label={LANDING_TEXT.stack} summary={`${describeEnded(landing)}.`} squares={endedStates(landing)} selection={selection} />
 					: <LandedList landing={landing} title={LANDING_TEXT.stack} selection={selection} />}
 				<SetAsideGroup landing={landing} selection={selection} onOpen={onOpen} />
 			</LandingColumn>

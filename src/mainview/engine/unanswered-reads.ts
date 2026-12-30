@@ -36,7 +36,7 @@ type Unanswered<Name extends RequestName> = (message: string, ...args: Parameter
  */
 export const UNANSWERED_READS = {
 	readIssue: message => issueLookupFailed(notHeard("the answer", message)),
-	planLanding: message => ({ outcome: "failed", message: notHeard("back about the landing plan", message) }),
+	planLanding: message => ({ outcome: "failed", message: notHeard("back about the mass-merge plan", message) }),
 	readLandingMerge: message => ({ outcome: "failed", message: notHeard("back about the merge", message) }),
 	// A suggestion only: without one the field stays as the person left it.
 	suggestLandingCheck: () => null,

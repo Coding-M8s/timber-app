@@ -45,7 +45,7 @@ interface Host {
 }
 
 const unheard = (what: string) => (error: unknown): LandingAnswer =>
-	({ outcome: "refused", message: `${notHeard(`back about ${what}`, messageOf(error))}. Look at the landing before trying again.` });
+	({ outcome: "refused", message: `${notHeard(`back about ${what}`, messageOf(error))}. Look at the mass-merge before trying again.` });
 
 /** The Landing actions the store gives the window. */
 export type LandingActions = ReturnType<typeof createLandingReads>["actions"];

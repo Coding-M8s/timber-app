@@ -1,10 +1,11 @@
 /*
  * The state of every branch of a landing, and of every step (issue 1538),
- * read from the `Landing` alone. The rows of List and the squares of Cards are
+ * read from the `Landing` alone. The rows of List and the tiles of Cards are
  * made from the same states, so they cannot disagree. Pure.
  */
-import { type Landing, type LandingConflict, type LandingPlan, describeSetAside } from "../shared/landing";
-import { LANDING_TEXT, describeBranches, describeConflicts, describePullRequestOpen, shortLandingCommit } from "./landing-format";
+import { type Landing, type LandingConflict, type LandingPlan, type SetAsideReason, describeSetAside } from "../shared/landing";
+import { LANDING_TONES, type LandingTone } from "../shared/landing-colors";
+import { LANDING_TEXT, describeBranches, describeConflicts, describePairs, describePullRequestOpen, shortLandingCommit } from "./landing-format";
 
 export type BranchKind = "waiting" | "ticked" | "unticked" | "cannot" | "combining" | "landed" | "testing" | "passes" | "fails" | "left" | "aside";
 
@@ -13,9 +14,9 @@ export const KINDS: Record<BranchKind, { glyph: "idle" | "done" | "error" | "wor
 	waiting: { glyph: "idle", word: "Waiting" },
 	ticked: { glyph: "done", word: "Ticked" },
 	unticked: { glyph: "idle", word: "Not ticked" },
-	cannot: { glyph: "error", word: "Cannot land" },
+	cannot: { glyph: "error", word: "Cannot be merged" },
 	combining: { glyph: "working", word: "Combining" },
-	landed: { glyph: "done", word: "Landed" },
+	landed: { glyph: "done", word: "Merged" },
 	testing: { glyph: "working", word: "Testing" },
 	passes: { glyph: "done", word: "Passes together" },
 	fails: { glyph: "error", word: "Fails together" },
@@ -32,12 +33,52 @@ export interface BranchState {
 	ring: "solved" | "meets" | null;
 	/** Why it is in this state, in words, or "". */
 	note: string;
+	/** Why it was set aside, or null. */
+	reason: SetAsideReason["kind"] | null;
+	/** The short third line of a tile: the file or branch the state is about, or "". */
+	detail: string;
 }
 
-export const inWords = ({ kind, ring }: Pick<BranchState, "kind" | "ring">): string =>
-	KINDS[kind].word + (ring === "solved" ? ", conflict merged" : ring === "meets" ? ", meets a conflict" : "");
+/** The tone of a set-aside branch, where its reason has one of its own. */
+const ASIDE_TONES: Partial<Record<SetAsideReason["kind"], LandingTone>> = { refused: "refused", "breaks-alone": "breaks", "breaks-together": "breaks", needs: "needs" };
 
-/** A square's name for a screen reader: number, branch, state and reason. */
+/** The one color, mark and word a branch shows in Cards. */
+export function toneOf({ kind, ring, reason }: Pick<BranchState, "kind" | "ring" | "reason">): LandingTone {
+	if (kind === "aside") return (reason === null ? undefined : ASIDE_TONES[reason]) ?? "aside";
+	if (kind === "landed" && ring === "solved") return "solved";
+	return kind === "ticked" && ring === "meets" ? "meets" : kind;
+}
+
+/** A tone's words: `word` in the legend and the line, `short` on a tile, `many` for a count over one. */
+const tone = (word: string, { short = word, many = word.toLowerCase() }: { short?: string; many?: string } = {}) => ({ word, short, many });
+
+export const TONES: Record<LandingTone, { word: string; short: string; many: string }> = {
+	waiting: tone("Waiting"),
+	ticked: tone("Ticked"),
+	meets: tone("Meets a conflict", { many: "meet a conflict" }),
+	unticked: tone("Not ticked"),
+	cannot: tone("Cannot be merged"),
+	combining: tone("Combining"),
+	landed: tone("Merged"),
+	solved: tone("Conflict solved", { many: "conflicts solved" }),
+	testing: tone("Testing"),
+	passes: tone("Passes together", { many: "pass together" }),
+	fails: tone("Fails together", { many: "fail together" }),
+	left: tone("Left out of this test", { short: "Left out" }),
+	refused: tone("Set aside: refused by the merge", { short: "Set aside: refused" }),
+	breaks: tone("Set aside: breaks the check", { short: "Set aside: breaks it" }),
+	needs: tone("Set aside: built on one set aside", { short: "Set aside with its base" }),
+	aside: tone("Set aside"),
+};
+
+export function inWords(state: Pick<BranchState, "kind" | "ring" | "reason">): string {
+	const shown = toneOf(state);
+	const solved = state.ring === "solved" && shown !== "solved" ? ", conflict solved" : "";
+	const meets = state.ring === "meets" && shown !== "meets" ? ", meets a conflict" : "";
+	return `${TONES[shown].word}${solved}${meets}`;
+}
+
+/** A tile's name for a screen reader: number, branch, state and reason. */
 export const describeSquare = (branch: BranchState): string =>
 	`${branch.number === null ? "" : `${branch.number}. `}${branch.branch}: ${inWords(branch)}. ${branch.note}`.trim();
 
@@ -57,10 +98,25 @@ export function landingBranches(landing: Pick<Landing, "order" | "setAside">, pi
 /** The branches the check looks at now, or null when none does. */
 const tested = (landing: Landing) => landing.now?.kind === "testing" && isRunning(landing) ? landing.now : null;
 
-function solvedNote(landing: Landing, branch: string): string | null {
+function solvedNote(landing: Landing, branch: string): Pick<BranchState, "note" | "detail"> | null {
 	const merged = landing.landed.find(entry => entry.branch === branch)?.merged ?? [];
 	if (merged.length === 0) return null;
-	return merged.map(file => `Conflict in ${file.path} merged by structure. ${file.rules.join(" ")}`).join(" ");
+	const note = merged.map(file => `Conflict in ${file.path} solved by structure. ${file.rules.join(" ")}`).join(" ");
+	return { note, detail: fileNames(merged.map(file => file.path)) };
+}
+
+const fileName = (path: string) => path.split("/").pop() ?? path;
+const fileNames = (paths: readonly string[]) => [...new Set(paths.map(fileName))].join(", ");
+
+/** What a set-aside tile adds to its state: the file or the branch the reason names. */
+function asideDetail(reason: SetAsideReason): string {
+	switch (reason.kind) {
+		case "refused": return fileName(reason.file);
+		case "breaks-together": return `with ${reason.with.join(", ")}`;
+		case "breaks-alone": return "alone on main";
+		case "needs": return `on ${reason.branch}`;
+		default: return "";
+	}
 }
 
 interface StateOptions {
@@ -84,14 +140,17 @@ export function branchStates(landing: Landing, { picked, testing = true }: State
 	const check = testing ? tested(landing) : null;
 	return landingBranches(landing, picked).map(branch => {
 		const at = landing.order.indexOf(branch);
-		const state: BranchState = { branch, number: at < 0 ? null : at + 1, kind: "aside", ring: null, note: "" };
+		const state: BranchState = { branch, number: at < 0 ? null : at + 1, kind: "aside", ring: null, note: "", reason: null, detail: "" };
 		const reason = aside.get(branch);
-		if (reason !== undefined) return { ...state, note: describeSetAside(reason) };
+		if (reason !== undefined) return { ...state, note: describeSetAside(reason), reason: reason.kind, detail: asideDetail(reason) };
 		state.kind = kindOf(landing, branch, landed.has(branch), check);
 		const solved = solvedNote(landing, branch);
-		return solved === null ? state : { ...state, ring: "solved", note: solved };
+		return solved === null ? state : { ...state, ring: "solved", ...solved };
 	});
 }
+
+/** How many branches are stacked: the order without what was set aside. */
+const stackOf = (landing: Landing) => landing.order.filter(branch => !landing.setAside.some(entry => entry.branch === branch)).length;
 
 /** The heading over the branches. */
 export function describeHeading(landing: Landing): string {
@@ -100,8 +159,7 @@ export function describeHeading(landing: Landing): string {
 	const answer = testing.passed === null ? "" : `: the check ${testing.passed ? "passes" : "fails"}`;
 	const verb = testing.passed === null ? "Testing" : "Tested";
 	if (testing.branches.length === 0) return `${verb} main alone${answer}`;
-	const stack = landing.order.filter(branch => !landing.setAside.some(entry => entry.branch === branch)).length;
-	return `${verb} ${testing.branches.length} of ${stack} together${answer}`;
+	return `${verb} ${testing.branches.length} of ${stackOf(landing)} together${answer}`;
 }
 
 export const PHASES = ["planning", "creating", "combining", "checking", "searching", "ready"] as const;
@@ -143,9 +201,9 @@ export function phaseMarks(landing: Landing): PhaseMark[] {
 
 const conflictsMerged = (landing: Landing) => landing.landed.reduce((total, entry) => total + entry.merged.length, 0);
 
-/** "17 landed, 3 set aside, 3 conflicts merged by structure". */
+/** "17 merged, 3 set aside, 3 conflicts solved by structure". */
 export function describeLanded(landing: Landing): string {
-	return `${landing.landed.length} landed, ${landing.setAside.length} set aside, ${describeConflicts(conflictsMerged(landing))} merged by structure`;
+	return `${landing.landed.length} merged, ${landing.setAside.length} set aside, ${describeConflicts(conflictsMerged(landing))} solved by structure`;
 }
 
 /** The sentence at the top, which a screen reader hears change. */
@@ -164,20 +222,18 @@ export function describeLimit(landing: Landing, view: "review" | "approve"): str
 
 export type CardAt = "done" | "now" | "later";
 
+/** A step of the run, as the rail over the tiles shows it. */
 export interface Card {
 	id: string;
 	title: string;
+	/** A few words: the rail gives each step about 150 pixels. */
 	count: string;
 	at: CardAt;
 	/** The glyph, when it is not the one `at` draws. */
 	mark: "" | "error" | "needs-you";
-	/** A square for each branch, or null on the pull request's card. */
-	squares: BranchState[] | null;
-	pull: string | null;
 }
 
-const card = (id: string, title: string, at: CardAt, count: string, squares: BranchState[] | null, more: Partial<Card> = {}): Card =>
-	({ id, title, at, count, squares, mark: "", pull: null, ...more });
+const card = (id: string, title: string, at: CardAt, count: string, mark: Card["mark"] = ""): Card => ({ id, title, at, count, mark });
 
 const at = (now: boolean, done: boolean): CardAt => now ? "now" : done ? "done" : "later";
 
@@ -186,7 +242,7 @@ interface CardSources {
 	plan?: Pick<LandingPlan, "conflicts"> | null;
 }
 
-/** The squares of a planned order: waiting, ringed where Git cannot merge the branch with another. */
+/** The branches of a planned order: waiting, ringed where Git cannot merge the branch with another. */
 export function planSquares(order: readonly string[], conflicts: readonly LandingConflict[]): BranchState[] {
 	return order.map((branch, index) => {
 		const meets = conflicts.filter(conflict => (conflict.branch === branch && (conflict.with === null || order.includes(conflict.with)))
@@ -195,60 +251,61 @@ export function planSquares(order: readonly string[], conflicts: readonly Landin
 		return {
 			branch, number: index + 1, kind: "waiting" as const, ring: meets.length === 0 ? null : "meets" as const,
 			note: meets.length === 0 ? "No conflict with the others." : `Git cannot merge it with ${note.join(", or with ")}.`,
+			reason: null, detail: fileNames(meets.flatMap(conflict => conflict.files)),
 		};
 	});
 }
 
-/** The squares before anything was combined: waiting, or set aside. */
-const quiet = (landing: Landing, picked?: readonly string[]) =>
-	branchStates({ ...landing, landed: [], now: null }, { ...(picked === undefined ? {} : { picked }) });
-
-function orderCard(landing: Landing, { picked, plan }: CardSources): Card {
+function orderCard(landing: Landing, { plan }: CardSources): Card {
 	const planning = landing.phase === "planning" || landing.phase === "creating";
 	const known = landing.order.length > 0;
-	const count = !known ? (planning ? "Trying every pair" : "Not worked out") : plan ? (plan.conflicts.length === 1 ? "1 pair conflicts" : `${plan.conflicts.length} pairs conflict`) : "Order worked out";
-	const squares = known && plan ? planSquares(landing.order, plan.conflicts) : quiet(landing, picked);
-	return card("order", "Order", at(planning, known), count, squares);
+	let count = planning ? "Trying every pair" : "Not worked out";
+	if (known) count = !plan ? "Order worked out" : plan.conflicts.length === 0 ? "No conflicts" : describePairs(plan.conflicts.length);
+	return card("order", "Order", at(planning, known), count);
 }
 
-function mergeCard(landing: Landing, { picked }: CardSources): Card {
+function mergeCard(landing: Landing): Card {
 	const combining = landing.phase === "combining";
-	const squares = branchStates(landing, { ...(picked === undefined ? {} : { picked }), testing: false });
 	const done = landing.landed.length > 0;
-	const words = done || combining ? `${landing.landed.length} landed, ${describeConflicts(conflictsMerged(landing))} merged` : "Not started";
-	return card("merge", "Merge by structure", at(combining, done), words, squares);
+	const merged = conflictsMerged(landing);
+	const words = done || combining ? `${landing.landed.length} merged${merged === 0 ? "" : `, ${merged} solved`}` : "Not started";
+	return card("merge", "Merge by structure", at(combining, done), words);
 }
 
-/** What the check card counts, while it runs, and once it has run. */
+/** What the check looks at, in the few words of a step. */
+function briefly(landing: Landing, { branches, passed }: NonNullable<ReturnType<typeof tested>>): string {
+	if (branches.length === 0) return "Main alone";
+	const of = `${branches.length} of ${stackOf(landing)}`;
+	return passed === null ? `Testing ${of}` : `${of} ${passed ? "pass" : "fail"}`;
+}
+
+/** What the check's step counts, while it runs, and once it has run. */
 function checkWords(landing: Landing, done: boolean): string {
-	if (landing.check === "") return "No check: nothing is tested";
-	if (landing.phase === "checking") return tested(landing) === null ? "Starting the check" : describeHeading(landing);
+	if (landing.check === "") return "No check";
+	if (landing.phase === "checking") {
+		const testing = tested(landing);
+		return testing === null ? "Starting" : briefly(landing, testing);
+	}
 	const stack = landing.landed.length;
-	if (done) return `${stack} of ${stack}: the check ${hasPassed(landing) ? "passes" : "fails"}`;
+	if (done) return `${stack} of ${stack} ${hasPassed(landing) ? "pass" : "fail"}`;
 	return "Not started";
 }
 
-function checkCard(landing: Landing, sources: CardSources): Card {
+function checkCard(landing: Landing): Card {
 	const checking = landing.phase === "checking";
 	const done = !checking && happened(landing, "checking");
 	const failed = checking ? tested(landing)?.passed === false : done && !hasPassed(landing);
-	let squares = quiet(landing, sources.picked);
-	if (checking) squares = branchStates(landing, sources.picked === undefined ? {} : { picked: sources.picked });
-	else if (done) {
-		const kind = hasPassed(landing) ? "passes" : "fails";
-		squares = branchStates(landing, { testing: false }).map(state => state.kind === "landed" ? { ...state, kind } : state);
-	}
-	return card("test", "Test the combination", at(checking, done), checkWords(landing, done), squares, { mark: failed ? "error" : "" });
+	return card("test", "Test the combination", at(checking, done), checkWords(landing, done), failed ? "error" : "");
 }
 
-function searchCard(landing: Landing, { picked }: CardSources): Card {
+function searchCard(landing: Landing): Card {
 	const searching = landing.phase === "searching";
 	const done = !searching && searched(landing);
-	const squares = searching || done ? branchStates(landing, { ...(picked === undefined ? {} : { picked }), testing: searching }) : quiet(landing, picked);
 	const found = landing.setAside.filter(({ reason }) => reason.kind === "breaks-alone" || reason.kind === "breaks-together").length;
-	const words = searching ? (tested(landing) === null ? "Looking for the branch" : describeHeading(landing))
+	const testing = tested(landing);
+	const words = searching ? (testing === null ? "Looking" : briefly(landing, testing))
 		: done ? `${found} set aside` : hasPassed(landing) ? "Not needed" : "Not needed yet";
-	return card("search", "Set aside what breaks it", at(searching, done), words, squares);
+	return card("search", "Set aside what breaks it", at(searching, done), words);
 }
 
 /** Every branch in the state it ended in, once the check passed: what Review, Approve and the opened pull request show in List and in Cards. */
@@ -259,53 +316,57 @@ export function endedStates(landing: Landing): BranchState[] {
 	});
 }
 
-/** The steps of a landing that ended, summed up: "17 landed, 3 conflicts merged, 3 set aside, the check passes". */
+/** The steps of a landing that ended, summed up: "17 merged, 3 conflicts solved, 3 set aside, the check passes". */
 export function describeEnded(landing: Landing): string {
 	const conflicts = conflictsMerged(landing);
 	return [
-		`${landing.landed.length} landed`,
-		...(conflicts === 0 ? [] : [`${describeConflicts(conflicts)} merged`]),
+		`${landing.landed.length} merged`,
+		...(conflicts === 0 ? [] : [`${describeConflicts(conflicts)} solved`]),
 		...(landing.setAside.length === 0 ? [] : [`${landing.setAside.length} set aside`]),
 		landing.check === "" ? "nothing was tested" : "the check passes",
 	].join(", ");
 }
 
-export function approvalCard(landing: Landing, picked?: readonly string[]): Card {
+/** The quiet line under the tiles while a landing runs. */
+export function describeRun(landing: Landing): string {
+	if (tested(landing) !== null) return `${describeHeading(landing)}.`;
+	if (landing.phase === "combining") return `${landing.landed.length} of ${stackOf(landing)} merged so far.`;
+	return hasPassed(landing) ? `${describeEnded(landing)}.` : landing.message;
+}
+
+export function approvalCard(landing: Landing): Card {
 	const { phase, check } = landing;
 	const waiting = phase === "ready" && check !== "";
 	const approved = phase === "opening" || phase === "opened";
-	const number = describeBranches(landing.landed.length);
+	const number = landing.landed.length;
 	const words = approved ? `${number} approved` : waiting ? `${number} wait for you` : phase === "ready" ? "Nothing was tested" : "Not ready yet";
-	const squares = hasPassed(landing) ? endedStates(landing) : quiet(landing, picked);
-	return card("approve", "Approval", at(phase === "ready", approved), words, squares, { mark: waiting ? "needs-you" : "" });
+	return card("approve", "Approval", at(phase === "ready", approved), words, waiting ? "needs-you" : "");
 }
 
 export function pullCard(landing: Landing): Card {
 	const opened = landing.phase === "opened" && landing.pullRequest !== null;
 	const opening = landing.phase === "opening";
-	const words = opened ? `${describeBranches(landing.landed.length)} into main` : opening ? LANDING_TEXT.opening : "Not opened";
-	return card("pull", LANDING_TEXT.pullRequest, at(opening, opened), words, null, { pull: opened ? `#${landing.pullRequest!.number} is open` : "None yet" });
+	const words = opened ? `#${landing.pullRequest!.number} is open` : opening ? LANDING_TEXT.opening : "Not opened";
+	return card("pull", LANDING_TEXT.pullRequest, at(opening, opened), words);
 }
 
-/** The seven cards of a landing under way. The landing keeps no history: a finished step shows its branches as they are now. */
+/** The seven steps of a landing under way. The landing keeps no history. */
 export function stepCards(landing: Landing, sources: CardSources = {}): Card[] {
-	const branches = landingBranches(landing, sources.picked);
-	const all = card("all", "Finished branches", "done", `${describeBranches(branches.length)} picked`,
-		branches.map(branch => ({ branch, number: landing.order.indexOf(branch) < 0 ? null : landing.order.indexOf(branch) + 1, kind: "ticked" as const, ring: null, note: "" })));
-	return [all, orderCard(landing, sources), mergeCard(landing, sources), checkCard(landing, sources), searchCard(landing, sources), approvalCard(landing, sources.picked), pullCard(landing)];
+	const all = card("all", "Finished branches", "done", `${landingBranches(landing, sources.picked).length} picked`);
+	return [all, orderCard(landing, sources), mergeCard(landing), checkCard(landing), searchCard(landing), approvalCard(landing), pullCard(landing)];
 }
 
-export type LegendEntry = Pick<BranchState, "kind" | "ring">;
-const plain = (kind: BranchKind): LegendEntry => ({ kind, ring: null });
-/** What the squares of a landing under way can mean. */
-export const RUN_LEGEND: readonly LegendEntry[] = [plain("waiting"), plain("combining"), plain("landed"), { kind: "landed", ring: "solved" }, plain("testing"), plain("passes"), plain("fails"), plain("left"), plain("aside")];
-
-/** The legend of the squares shown, and of no other: each state once, in the order of `KINDS`, a ringed one after its plain one. */
-export function legendOf(squares: readonly LegendEntry[]): LegendEntry[] {
-	const kinds = Object.keys(KINDS);
-	const shown = new Map(squares.map(({ kind, ring }) => [`${kind} ${ring}`, { kind, ring }]));
-	return [...shown.values()].sort((one, other) => kinds.indexOf(one.kind) - kinds.indexOf(other.kind) || Number(one.ring !== null) - Number(other.ring !== null));
+export interface LegendCount {
+	tone: LandingTone;
+	count: number;
+	words: string;
 }
 
-export const legendWords = ({ kind, ring }: LegendEntry): string =>
-	ring === "meets" ? "Meets a conflict" : ring === "solved" ? "Conflict merged" : KINDS[kind].word;
+/** The legend of the tiles shown, and of no other: each tone once with its count, in the order of `LANDING_TONES`. */
+export function legendOf(states: readonly BranchState[]): LegendCount[] {
+	const shown = states.map(toneOf);
+	return LANDING_TONES.flatMap(entry => {
+		const count = shown.filter(found => found === entry).length;
+		return count === 0 ? [] : [{ tone: entry, count, words: `${count} ${count === 1 ? TONES[entry].word.toLowerCase() : TONES[entry].many}` }];
+	});
+}

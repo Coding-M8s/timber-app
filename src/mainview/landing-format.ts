@@ -3,13 +3,14 @@
  * repository can land. Pure: List, Cards, Settings and the tests read it.
  */
 import type { LandingPhase } from "../shared/landing";
+import type { LandingColorKey } from "../shared/landing-colors";
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, pullRequestOf } from "../shared/pull-requests";
 import type { TerminalSession } from "../shared/terminal";
 import { describePullRequestMarkers } from "./pull-request-format";
 import { isWorkingAgent } from "./working-agents";
 
-export const LANDING_LABEL = "Landing";
+export const LANDING_LABEL = "Mass-merge";
 
 /** The branches the app lands on, which are never landed themselves. */
 export const LANDING_BRANCH_PREFIX = "landing/";
@@ -33,10 +34,10 @@ export const LANDING_TEXT = {
 	back: "Back to review",
 	open: "Open",
 	finished: "Finished worktrees",
-	cannot: "Cannot land",
+	cannot: "Cannot be merged",
 	picked: "Picked",
 	inOrder: "In this order",
-	landed: "Landed",
+	landed: "Merged",
 	setAside: "Set aside",
 	steps: "Steps",
 	output: "What the last failed check printed",
@@ -45,14 +46,14 @@ export const LANDING_TEXT = {
 	planning: "Working out the order and the conflicts",
 	plan: "Plan",
 	checkLabel: "Check command",
-	checkHint: "Runs in the landing worktree on the combined branches. Kept in Settings.",
-	noCheck: "With no check command nothing is tested, and the landing cannot be approved.",
+	checkHint: "Runs in the mass-merge worktree on the combined branches. Kept in Settings.",
+	noCheck: "With no check command nothing is tested, and the mass-merge cannot be approved.",
 	commandLabel: "Command that will run",
 	emptyTitle: "No finished worktrees",
-	emptyText: "A linked worktree on a branch of its own can land here. Make one, finish its work, and open its pull request.",
-	nothingPicked: "Tick the branches to land.",
+	emptyText: "A linked worktree on a branch of its own can be merged here. Make one, finish its work, and open its pull request.",
+	nothingPicked: "Tick the branches to merge.",
 	unread: "The pull requests could not be read yet, so nothing is ticked for you.",
-	reading: "Reading the landing",
+	reading: "Reading the mass-merge",
 	resolved: "Resolved conflicts",
 	noneResolved: "Git merged every branch by itself: there is no conflict to read.",
 	readingMerge: "Reading both sides",
@@ -64,28 +65,41 @@ export const LANDING_TEXT = {
 	title: "Title",
 	description: "Description",
 	opening: "Opening",
-	newLanding: "New landing",
+	newLanding: "New mass-merge",
 	mainUnchanged: "Main is not changed. The pull request is merged like any other, by you.",
-	notApprovable: "Nothing was tested, so this landing cannot be approved. Forget it and land again with a check.",
-	keeps: "Forget drops this record. The landing worktree and its branch stay, and Done removes them.",
-	lineHint: "Point at a square to read its branch, or move over the squares with the arrow keys.",
-	legendLabel: "What the squares mean",
-	cardsLabel: "Steps, a square for each branch",
+	notApprovable: "Nothing was tested, so this mass-merge cannot be approved. Forget it and mass-merge again with a check.",
+	keeps: "Forget drops this record. The mass-merge worktree and its branch stay, and Done removes them.",
+	legendLabel: "What the colors and marks mean",
+	cardsLabel: "Steps",
 	notTested: "No check was given, so nothing was tested. Nothing was pushed.",
 } as const;
 
 /** Settings, Orchestration: the Landing group. */
 export const LANDING_SETTINGS_TEXT = {
-	group: "Landing",
+	group: "Mass-merge",
 	description: "Merges finished worktrees into one tested branch and opens one pull request when you approve. It never merges to main.",
-	label: "Show Landing",
-	hint: "Adds a Landing row under Issues in each repository.",
-	viewHint: "Cards shows each step with a square for each branch. The switch on the Landing screen changes the same choice. Off while Show Landing is off.",
-	checkHint: "Runs on the combined branches before you are asked to approve. Without one, nothing is tested and a landing cannot be approved.",
+	label: "Show Mass-merge",
+	hint: "Adds a Mass-merge row under Issues in each repository.",
+	viewHint: "Cards shows a card for each branch, colored by its state. The switch on the Mass-merge screen changes the same choice. Off while Show Mass-merge is off.",
+	colorsLegend: "Colors",
+	colorsReset: "Reset colors",
+	colorsHint: "For the tiles in Cards, the bars in List, the legend and the steps. The words on a tile turn dark or light to stay readable.",
+	checkHint: "Runs on the combined branches before you are asked to approve. Without one, nothing is tested and a mass-merge cannot be approved.",
 } as const;
 
+/** Each color's name in Settings, and the words of its sample. */
+export const LANDING_COLOR_TEXT: Readonly<Record<LandingColorKey, { label: string; sample: string }>> = {
+	good: { label: "Good", sample: "Merged" },
+	solved: { label: "Conflict solved", sample: "Conflict solved" },
+	working: { label: "Working", sample: "Testing" },
+	meets: { label: "Meets a conflict", sample: "Meets a conflict" },
+	fails: { label: "Fails or breaks the check", sample: "Fails together" },
+	refused: { label: "Refused by the merge", sample: "Refused by the merge" },
+	needs: { label: "Set aside with its base", sample: "Built on one set aside" },
+};
+
 export const describeSettingsSuggestion = (command: string) => `Use ${command}, from this repository`;
-export const describeLandButton = (number: number) => `Land ${describeBranches(number)}`;
+export const describeLandButton = (number: number) => `Mass-merge ${describeBranches(number)}`;
 export const describeApproveButton = (number: number) => `Approve ${describeBranches(number)}`;
 export const describePullRequestOpen = (number: number) => `Pull request #${number} is open.`;
 export const describeSeen = (phase: LandingPhase) => phase === "ready" ? "is ready for your approval" : "failed";
@@ -169,7 +183,7 @@ export const tickedBranches = (finished: readonly PickRow[], chosen: Readonly<Re
 
 export function describePickSummary(ticked: number, choices: PickChoices): string {
 	const total = choices.finished.length + choices.cannot.length;
-	const cannot = choices.cannot.length === 0 ? "" : `, ${choices.cannot.length} cannot land`;
+	const cannot = choices.cannot.length === 0 ? "" : `, ${choices.cannot.length} cannot be merged`;
 	return `${ticked} of ${total} picked${cannot}`;
 }
 
