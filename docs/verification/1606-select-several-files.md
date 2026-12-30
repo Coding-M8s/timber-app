@@ -50,3 +50,6 @@ too, and the same files were run again: 92 pass, 0 fail.
 Uses its shared `openRowMenu` now. The same files, with `branch-menu` and
 `branch-menu-browser`, `bun run typecheck`, `bun run check:build`, and the
 audit ran again and pass.
+
+CI then failed one test of `changes-selection-browser`: it switched worktrees
+on a 100 ms timer, which a slow runner missed. It waits for each switch now.
