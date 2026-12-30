@@ -5,9 +5,16 @@ import { join } from "node:path";
 import type { Change } from "./choice";
 import type { Tree } from "./project";
 
-export function run(cwd: string, command: string[]): { code: number; stdout: string; stderr: string } {
-	const result = Bun.spawnSync(command, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-	return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+/** A program's answer. One that cannot be started, or runs past `timeout` milliseconds, fails as any other does. */
+export function run(cwd: string, command: string[], timeout?: number): { code: number; stdout: string; stderr: string } {
+	try {
+		const result = Bun.spawnSync(command, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", ...(timeout === undefined ? {} : { timeout }) });
+		const stderr = result.exitedDueToTimeout ? `${command[0]} timed out after ${timeout} ms` : result.stderr.toString();
+		// A program that was stopped has no exit code.
+		return { code: result.exitCode ?? 1, stdout: result.stdout.toString(), stderr };
+	} catch (error) {
+		return { code: 127, stdout: "", stderr: String(error) };
+	}
 }
 
 /** Git's answer, which must succeed. */
@@ -17,13 +24,14 @@ export function git(cwd: string, ...args: string[]): string {
 	return result.stdout;
 }
 
+const FETCH_MS = 120_000;
 const zeroed = (text: string): string[] => text.split("\0").filter(Boolean);
 const succeeds = (cwd: string, ...args: string[]): boolean => run(cwd, ["git", "--no-optional-locks", ...args]).code === 0;
 
 /** Whether the commit is here, fetching it when it is not. */
 export function haveCommit(cwd: string, sha: string): boolean {
 	const here = () => succeeds(cwd, "cat-file", "-e", `${sha}^{commit}`);
-	return here() || (succeeds(cwd, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "origin", sha) && here());
+	return here() || (run(cwd, ["git", "--no-optional-locks", "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "origin", sha], FETCH_MS).code === 0 && here());
 }
 
 /** The file at a path, a link's target for a link, or null when there is none. */

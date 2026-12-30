@@ -1,12 +1,12 @@
 // `bun run test:change` on a small real repository (issue 1509): it lists and runs what a change can break,
 // runs more with a missing or old map, never less, and changes no file or ref. Linux only, as records are.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { choose, listing, main, testArguments } from "../scripts/test-change";
-import { changesSince, git, haveCommit } from "../scripts/test-change/git";
-import { fetchMap, keptMap, readMap } from "../scripts/test-change/map";
+import { changesSince, git, haveCommit, run as program } from "../scripts/test-change/git";
+import { fetchMap, keepUnited, keptMap, readMap, takeLook } from "../scripts/test-change/map";
 import { Tier } from "../scripts/test-change/choice";
 import { QUICK_MS, quickCut } from "../scripts/test-change/quick";
 
@@ -218,6 +218,126 @@ describe.if(process.platform === "linux")("test:change", () => {
 		writeFileSync(keptMap(repository), Bun.gzipSync(JSON.stringify(mapOf())));
 		expect(typeof readMap(keptMap(repository))).toBe("object");
 		rmSync(keptMap(repository));
+	});
+
+	test("a downloaded map is kept whole, or not at all", () => {
+		const folder = join(root, "downloaded");
+		const to = join(root, "united.json.gz");
+		mkdirSync(folder, { recursive: true });
+		expect(keepUnited(folder, to, () => true)).toBe("has no map");
+		writeFileSync(join(folder, "map.json.gz"), Bun.gzipSync(JSON.stringify(mapOf())));
+		expect(keepUnited(folder, to, () => false)).toContain("cannot be fetched");
+		expect(existsSync(to)).toBe(false);
+		expect(keepUnited(folder, to, () => true)).toBeNull();
+		expect(typeof readMap(to)).toBe("object");
+		// A place that cannot be written leaves nothing half written behind.
+		expect(keepUnited(folder, join(root, "none", "map.json.gz"), () => true)).toContain("cannot be united or kept");
+		rmSync(folder, { recursive: true, force: true });
+		rmSync(to);
+	});
+
+	test("a program that is not there, or does not end in time, fails and throws nothing", () => {
+		expect(program(repository, ["no-such-program"]).code).not.toBe(0);
+		const slow = program(repository, ["sleep", "5"], 50);
+		expect(slow.code).not.toBe(0);
+		expect(slow.stderr).toContain("timed out");
+	});
+
+	describe("the look for a newer map, once a day", () => {
+		const calls = () => (existsSync(join(root, "gh-calls")) ? readFileSync(join(root, "gh-calls"), "utf8").trim().split("\n") : []);
+		const made = (commit: string) => Bun.gzipSync(JSON.stringify({ ...mapOf(), commit }));
+		const age = (hours: number) => {
+			const then = new Date(Date.now() - hours * 3_600_000);
+			utimesSync(keptMap(repository), then, then);
+		};
+		const kept = () => (readMap(keptMap(repository)) as { commit: string }).commit;
+		/** A `gh` whose newest recording is of `commit`, or which cannot reach GitHub without one. */
+		const gh = (commit: string | null) => {
+			const bin = join(root, "bin");
+			mkdirSync(bin, { recursive: true });
+			if (commit) writeFileSync(join(root, "served.json.gz"), made(commit));
+			const answer = commit
+				? [`if [ "$2" = list ]; then echo '[{"databaseId":7,"headSha":"${commit}","createdAt":"2026-01-01T00:00:00Z"}]'; exit; fi`, 'while [ "$1" != --dir ]; do shift; done', 'mkdir -p "$2/test-map-1"', `cp "${join(root, "served.json.gz")}" "$2/test-map-1/map.json.gz"`]
+				: ["echo offline >&2", "exit 1"];
+			writeFileSync(join(bin, "gh"), ["#!/bin/sh", `echo "$2" >> "${join(root, "gh-calls")}"`, ...answer, ""].join("\n"), { mode: 0o755 });
+		};
+		const look = () => {
+			const env: Record<string, string | undefined> = { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, TIMBER_TEST_RESULTS: join(root, "results") };
+			delete env.TIMBER_TEST_MAP;
+			const result = Bun.spawnSync([process.execPath, CLI, "--paths"], { cwd: repository, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+			return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
+		};
+		/** A second commit, as main would have after a merge, with the tree left at the first. */
+		let newer = "";
+
+		beforeAll(() => {
+			restore();
+			write("README.md", "newer");
+			newer = commit("newer");
+			restore();
+		});
+		beforeEach(() => {
+			restore();
+			rmSync(join(root, "gh-calls"), { force: true });
+			writeFileSync(keptMap(repository), made(start));
+		});
+		afterAll(() => rmSync(keptMap(repository), { force: true }));
+
+		test("is not made for a map looked for less than a day ago", () => {
+			gh(newer);
+			age(23);
+			expect(look()).toEqual({ code: 0, out: "", err: "" });
+			expect(calls()).toEqual([]);
+			expect(kept()).toBe(start);
+		});
+
+		test("takes a newer map, says so apart from the list, and waits a day to look again", () => {
+			gh(newer);
+			age(25);
+			const first = look();
+			expect(first.err).toContain("Looking for a newer test map");
+			expect(first.out).not.toContain("Looking");
+			expect(calls()).toEqual(["list", "download"]);
+			expect(kept()).toBe(newer);
+			expect(look().err).toBe("");
+			expect(calls()).toEqual(["list", "download"]);
+		});
+
+		test("downloads nothing when the newest map is of the kept one's commit", () => {
+			gh(start);
+			age(25);
+			look();
+			expect(calls()).toEqual(["list"]);
+		});
+
+		test("keeps the old map when GitHub cannot be reached, and does not try again that day", () => {
+			gh(null);
+			age(25);
+			expect(look().code).toBe(0);
+			expect(look().code).toBe(0);
+			expect(calls()).toEqual(["list"]);
+			expect(kept()).toBe(start);
+		});
+
+		test("keeps the old map when the newer one's commit cannot be fetched", () => {
+			gh("3".repeat(40));
+			age(25);
+			expect(look().code).toBe(0);
+			expect(calls()).toEqual(["list", "download"]);
+			expect(kept()).toBe(start);
+		});
+
+		test("runs on with the old map when gh answers nonsense", () => {
+			gh(null);
+			writeFileSync(join(root, "bin/gh"), "#!/bin/sh\necho nonsense\n", { mode: 0o755 });
+			age(25);
+			expect(look().code).toBe(0);
+			expect(kept()).toBe(start);
+		});
+
+		test("is not made where there is no file to hold its time", () => {
+			expect(takeLook(join(root, "none"))).toBe(false);
+		});
 	});
 
 	const bothSources = () => {

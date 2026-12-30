@@ -13,7 +13,7 @@ import { parseArgs } from "node:util";
 import type { TestMap } from "./record/format";
 import { mergeTimings, readTimings, testFiles } from "./test";
 import { changesSince, git, haveCommit, treeOf } from "./test-change/git";
-import { fetchMap, keptMap, readMap } from "./test-change/map";
+import { fetchMap, keptMap, newerMap, readMap } from "./test-change/map";
 import { type Choice, pick } from "./test-change/pick";
 import { Project } from "./test-change/project";
 import { branchTests, count, type Cut, quickCut, quickHead, quickTail, seconds, usual, withBranchTests } from "./test-change/quick";
@@ -61,7 +61,7 @@ function mapFor(root: string, values: Choosing): TestMap | string {
 	if (named) return readMap(named);
 	const kept = keptMap(root);
 	const map = readMap(kept);
-	if (!values.fetch && typeof map !== "string") return map;
+	if (!values.fetch && typeof map !== "string") return newerMap(root, kept, map);
 	const failed = fetchMap(root, kept);
 	if (failed === null) return readMap(kept);
 	return typeof map === "string" ? `${map}; ${failed}` : map;
