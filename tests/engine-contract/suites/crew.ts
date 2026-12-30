@@ -85,6 +85,8 @@ export function crewSuite(engineName: string, factory: EngineFactory, { noCrewFo
 			const repository = scene().primary;
 			expect(await readOnly(() => engine().decideCrewPlan({ repository, planId: "gone", decision: "send-back", revision: 0, comment: "" })))
 				.toEqual({ outcome: "refused", message: "The plan changed. Look at it again before you decide." });
+			expect(await readOnly(() => engine().decideCrewPlan({ repository, planId: "gone", decision: "clear" })))
+				.toEqual({ outcome: "refused", message: "The plan changed. Look at it again before you decide." });
 			expect(await readOnly(() => engine().decideCrewTask({ repository, id: "gone", approve: true }))).toEqual({ outcome: "refused", message: "This request is gone." });
 			expect(await readOnly(() => engine().pauseCrew({ repository: "/not/listed", paused: true }))).toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 		});

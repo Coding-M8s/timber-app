@@ -22,6 +22,7 @@ import { useMedia } from "../use-media";
 import { type FollowedScreens, useOrchestration, useScreens } from "../use-orchestration";
 import type { WaitingMessages } from "./CardFollowUps";
 import { CARD_LOST, type CardAsking, WorkerScreen } from "./CardQuestions";
+import { useClearPlan } from "./ClearPlanSheet";
 import { OrchestratorCard, type OrchestratorCardProps } from "./OrchestratorCard";
 import { ScreenHeader, type Status } from "./parts";
 import { PlanCard, type PlanFolds } from "./PlanCard";
@@ -101,7 +102,7 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 	const screens = useScreens(scroller, live, layout);
 	const asking = useAsking(live, board, workspace.sessions);
 	useCardPlace(scroller, board.place, layout);
-	const changeQueue = useQueueChange(live, repository.path, board);
+	const { changeQueue, clearPlan } = useBoardPresses(live, repository.path, board, read);
 	const dispatch = useDispatchPlaces(live, onDispatch);
 	const back = () => {
 		board.tell(null);
@@ -113,17 +114,23 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 			<BoardLines view={view} />
 			<BoardNotice notice={read.notice} />
 			<div ref={scroller} className="scroller worker-board">
-				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} planFolds={planFolds} />
+				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} onClear={clearPlan.open} planFolds={planFolds} />
 				<Groups groups={view.groups} screens={screens} asking={asking} waiting={waitingIn(repository, read)} onOpen={onOpen} onOpenArena={onOpenArena} changeQueue={changeQueue} />
 				<NoWorkers view={view} />
 			</div>
 			{dispatch.foot}
+			{clearPlan.sheet}
 		</main>
 	);
 }
 
 /** The messages that wait for the repository's workers, as last read. */
 const waitingIn = (repository: Repository, { followUps }: OrchestrationReads): WaitingMessages => ({ repository: repository.path, followUps: followUps?.followUps ?? [] });
+
+/** What the board sends the desktop beside its cards' own: the queue's presses, and the sheet that clears the plan. */
+function useBoardPresses(live: PhoneEngine | null, repository: string, board: PhoneOrchestration, { plan, dispatches }: OrchestrationReads) {
+	return { changeQueue: useQueueChange(live, repository, board), clearPlan: useClearPlan({ engine: live, board, repository, view: plan, dispatches }) };
+}
 
 /** The engine while the desktop can be asked. */
 const liveEngine = (engine: PhoneEngine | null, status: Status): PhoneEngine | null => status === "not-connected" ? null : engine;
@@ -149,7 +156,7 @@ function BoardNotice({ notice }: { notice: string | null }) {
 }
 
 /** The orchestrator's card, and its plan's while there is one. */
-function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, questions, screens, board, engine, asking, onOpen, onPlan, onReview, planFolds }: {
+function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, questions, screens, board, engine, asking, onOpen, onPlan, onReview, onClear, planFolds }: {
 	head: ReturnType<typeof headCards>;
 	offer: OrchestrationReads["offer"];
 	questions: readonly CrewQuestion[];
@@ -160,6 +167,7 @@ function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, q
 	onOpen: OrchestratorCardProps["onOpen"];
 	onPlan: () => void;
 	onReview: () => void;
+	onClear: (planId: string) => void;
 	planFolds: PlanFolds;
 }) {
 	// A session that started or ended may change what would start.
@@ -170,7 +178,7 @@ function HeadCards({ head: { orchestrator, session, plan, dispatches }, offer, q
 				orchestrator={orchestrator} offer={offer} questions={questions} asking={asking} onOpen={onOpen} onPlan={onPlan}
 				lines={session === null ? undefined : screens.texts[session.id]} drawing={(session === null ? null : screens.drawings[session.id]) ?? null}
 			/>
-			{plan !== null && <PlanCard engine={engine} board={board} view={plan} dispatches={dispatches} onReview={onReview} planFolds={planFolds} />}
+			{plan !== null && <PlanCard engine={engine} board={board} view={plan} dispatches={dispatches} onReview={onReview} onClear={onClear} planFolds={planFolds} />}
 		</>
 	);
 }

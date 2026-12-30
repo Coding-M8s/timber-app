@@ -19,13 +19,14 @@ export type Sent =
 /** Said after a write with no answer: the page sends nothing again by itself, and neither should the person before they look. */
 export const LOOK_BEFORE_AGAIN = "The board shows what started. Look at it before you try again.";
 
-export async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; message: string }>): Promise<Sent> {
+/** `after` is what is said after a write with no answer. */
+export async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; message: string }>, after = LOOK_BEFORE_AGAIN): Promise<Sent> {
 	try {
 		const result = await answer;
 		return "message" in result ? { outcome: "refused", message: result.message } : { outcome: "done" };
 	} catch (error) {
 		const message = messageOf(error);
-		return isWriteUnknown(message) ? { outcome: "unknown", message: `${message} ${LOOK_BEFORE_AGAIN}` } : { outcome: "refused", message };
+		return isWriteUnknown(message) ? { outcome: "unknown", message: `${message} ${after}` } : { outcome: "refused", message };
 	}
 }
 

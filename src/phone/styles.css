@@ -6709,6 +6709,16 @@ select.sheet-input {
 	font-weight: 600;
 }
 
+/* "Clear plan" beside the approved plan's heading (issue 1560). */
+.plan-approved-head {
+	justify-content: space-between;
+}
+
+.plan-approved-head .plan-heading {
+	min-width: 0;
+	margin: 0;
+}
+
 .plan-title,
 .plan-note,
 .plan-brief {

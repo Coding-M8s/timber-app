@@ -764,7 +764,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Arena screen: how each attempt differs from the base | `repositoryChanged` | Counted again 1.5 seconds after a commit or file count changed. |
 | Workspace: the Orchestration row, and the note under its switch in Settings | `orchestrationChanged` | At once, with no read. |
 | Orchestration row and board: which group a worker is in, its state, and its counts | `terminalChanged`, `sleepingChanged`, `repositoryChanged`, `pullRequestsChanged` | As the same thing on the Workspace list. |
-| Orchestration board: the queue, the limit, and what is being made | `dispatchesTold` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
+| Orchestration board: the queue, the limit, what is being made, and which tasks of the plan did not start | `dispatchesTold` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the last lines of the agents in view | the terminal's output | As it comes, at most once per frame. |
 | Orchestration board: `timber crew ask` questions, and "needs you" on the Workspace row | `crewQuestionsChanged` | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the question an agent waits on | the terminal's output and state | As the lines do. |
@@ -5016,8 +5016,9 @@ list and told after (`src/phone/workspace-reads.ts`).
   a repository in the app's list. A phone gets null for any other, and for all of
   them while Orchestration is off at the desktop. What went wrong with a dispatch
   is left out (`dispatchesForPhone`), since it can hold what a command printed,
-  and so is what a worker reported and was answered. What the orchestrator
-  recommends of a race is sent (issue 1324).
+  and so is what a worker reported and was answered. Only the names of the
+  plan's workers that did not start are sent (`notStarted`, issue 1560). What the
+  orchestrator recommends of a race is sent (issue 1324).
 - Issue titles come from `readIssue`, one after another, once for each time the
   board opens.
 - The last lines come from `subscribeTerminal`, as on the Terminal screen. Only
@@ -5152,8 +5153,24 @@ phone. See docs/design.md, Phone orchestration, for how they look.
   `timber-phone-collapsed-plans` (`src/shared/collapsed-plans.ts`, through
   `PhonePlatform.collapsedPlans`), so it holds over a reload and does not move
   the desktop's. Disconnect forgets it, and the demo's is never saved.
-- "Clear plan" is not offered to a phone. A task that did not start says so
-  only at the desktop, since a phone is sent no dispatch failures.
+- **Clear plan** (issue 1560) is beside the "Approved plan" heading, open or
+  collapsed. It asks first, in a sheet: no worker stops, the approval ends,
+  reviewers close, and worker events the orchestrator has not read are
+  dropped. The sheet counts the tasks not handed out, still running, and that
+  did not start, leaving out a count of zero. A queued task is in none of
+  them: the sheet says that it stays in the queue. While the phone has not read
+  where Dispatch stands, it says that running and not started are not known.
+  The desktop keeps its single press.
+- The clear is `decideCrewPlan` with the plan's id alone, and needs no
+  permission. A plan replaced since the phone showed it is not cleared: the
+  desktop refuses, and the phone says why, or the open sheet says so and offers
+  only Close. A clear with no answer says that it is not known whether the plan
+  was cleared, and the plan is read again, at once or on reconnect.
+- **A task that did not start** says so on the phone too, and Clear plan counts
+  it. A phone is told only those workers' names (`notStarted`), never the
+  failures, which hold what commands printed. The desktop keeps failures since
+  it started only, so after a restart such a task reads "Not queued or
+  running" on both.
 
 ### Rules
 

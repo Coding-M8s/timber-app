@@ -478,5 +478,8 @@ describe("the phone's handlers", () => {
 		expect(await table(true).readDispatches("/not/listed")).toBeNull();
 		expect(await table(false).readShowOrchestration(undefined)).toBe(false);
 		expect(await table(false).readDispatches(listed.path)).toBeNull();
+		// Issue 1560: a task of the plan that did not start is told by its name alone.
+		state.failures.push({ tracker: "github", key: "52", delegated: "GH-52", kind: "agent", message: "what a command printed", worktree: "/w" });
+		expect(await table(true).readDispatches(listed.path)).toEqual({ ...state, failures: [], notStarted: ["GH-52"] });
 	});
 });

@@ -137,6 +137,8 @@ describe("what the plan card shows", () => {
 		expect(describeRowState(handed, dispatches({ failures: [{ ...task, kind: "not-created", message: "no" }] }))).toBe("Did not start");
 		expect(describeRowState(handed, dispatches({ workers: [{ ...task, worktree: "/w", place: true }] }))).toBe("Running");
 		expect(describeRowState(handed, dispatches({ workers: [{ ...task, worktree: "/w" }] }))).toBe("Finished");
+		// A phone is told which did not start by name alone (issue 1560).
+		expect(describeRowState(handed, dispatches({ notStarted: ["GH-12"] }))).toBe("Did not start");
 	});
 
 	test("is there only with something to show", () => {

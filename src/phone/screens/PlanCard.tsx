@@ -83,6 +83,8 @@ export interface PlanCardViewProps {
 	onPause: (paused: boolean) => void;
 	onAsk: (ask: CrewAsk, approve: boolean) => void;
 	onReview: () => void;
+	/** Ask to clear the approved plan of this id (issue 1560). */
+	onClear: (planId: string) => void;
 	/** The approved plan shows as its one-line heading (issue 1513). */
 	collapsed: boolean;
 	onCollapse: (collapsed: boolean) => void;
@@ -122,14 +124,17 @@ function ProposedPart({ view }: { view: CrewPlanView }) {
 	);
 }
 
-type ApprovedProps = Pick<PlanCardViewProps, "view" | "dispatches" | "collapsed" | "onCollapse">;
+type ApprovedProps = Pick<PlanCardViewProps, "view" | "dispatches" | "off" | "onClear" | "collapsed" | "onCollapse">;
 
-function ApprovedPart({ view: { repository, approved }, dispatches, collapsed, onCollapse }: ApprovedProps) {
+function ApprovedPart({ view: { repository, approved }, dispatches, off, onClear, collapsed, onCollapse }: ApprovedProps) {
 	if (approved === null) return null;
 	const body = `plan-approved-${approved.id}`;
 	return (
 		<div role="group" aria-label={PLAN_TEXT.approved}>
-			<h3 className="plan-heading"><PlanFold tasks={approved.rows.length} open={!collapsed} body={body} className="plan-fold" onCollapse={onCollapse} /></h3>
+			<div className="plan-actions plan-approved-head">
+				<h3 className="plan-heading"><PlanFold tasks={approved.rows.length} open={!collapsed} body={body} className="plan-fold" onCollapse={onCollapse} /></h3>
+				<button type="button" className="button-small" data-plan-clear="true" disabled={off} onClick={() => onClear(approved.id)}>{PLAN_TEXT.clear}</button>
+			</div>
 			{!collapsed && (
 				<div id={body}>
 					{approved.goal !== "" && <p className="plan-brief">{approved.goal}</p>}
@@ -141,7 +146,7 @@ function ApprovedPart({ view: { repository, approved }, dispatches, collapsed, o
 }
 
 /** The orchestrator's plan on the board (issue 1243), in the desktop card's words. Holds no state. */
-export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview, collapsed, onCollapse }: PlanCardViewProps) {
+export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview, onClear, collapsed, onCollapse }: PlanCardViewProps) {
 	const { repository, proposed, asks, paused } = view;
 	const adds = view.adds?.length ?? 0;
 	const waits = proposed !== null || asks.length > 0 || adds > 0;
@@ -159,7 +164,7 @@ export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview, 
 						{adds > 0 && <p className="plan-note">{PLAN_CARD_TEXT.adds(adds)}</p>}
 						<AsksPart repository={repository} asks={asks} off={off} onAsk={onAsk} />
 						<ProposedPart view={view} />
-						<ApprovedPart view={view} dispatches={dispatches} collapsed={collapsed} onCollapse={onCollapse} />
+						<ApprovedPart view={view} dispatches={dispatches} off={off} onClear={onClear} collapsed={collapsed} onCollapse={onCollapse} />
 					</div>
 				</li>
 			</ul>
@@ -173,6 +178,7 @@ export interface PlanCardProps {
 	view: CrewPlanView;
 	dispatches: DispatchState | undefined;
 	onReview: () => void;
+	onClear: (planId: string) => void;
 	planFolds: PlanFolds;
 }
 
@@ -183,7 +189,7 @@ export interface PlanFolds {
 }
 
 /** The plan's card with its presses: each sent once, what went wrong said over the cards, and the plan read again. */
-export function PlanCard({ engine, board, view, dispatches, onReview, planFolds }: PlanCardProps) {
+export function PlanCard({ engine, board, view, dispatches, onReview, onClear, planFolds }: PlanCardProps) {
 	const [busy, setBusy] = useState(false);
 	const press = async (run: (engine: PhoneEngine) => Promise<Sent>) => {
 		if (engine === null || busy) return;
@@ -197,7 +203,7 @@ export function PlanCard({ engine, board, view, dispatches, onReview, planFolds 
 	const { repository } = view;
 	return (
 		<PlanCardView
-			view={view} dispatches={dispatches} off={engine === null || busy} onReview={onReview}
+			view={view} dispatches={dispatches} off={engine === null || busy} onReview={onReview} onClear={onClear}
 			onPause={paused => void press(live => sendPlanPause(live, { repository, paused }))}
 			onAsk={(ask, approve) => void press(live => sendPlanTask(live, { repository, id: ask.id, approve }))}
 			collapsed={planCollapsed(planFolds.plans, repository, view.approved?.id ?? "")}

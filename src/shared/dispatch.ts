@@ -161,6 +161,13 @@ export type DispatchFailure = (IssueRef | DispatchFix) & Pick<DispatchIssue, "de
 	| { kind: "stopped" | "setup" | "agent" | "held-back" | "not-assigned" | "not-saved" | "merge-base"; message: string; worktree: string }
 );
 
+/** The failures that leave no agent at work. `setup`, `not-assigned` and `not-saved` are said while one starts. */
+export const CREW_FAILED_KINDS: readonly DispatchFailure["kind"][] = ["closed", "linked", "not-created", "stopped", "agent", "held-back"];
+
+/** The plan's workers that did not start, by name: from the failures, and from the names a phone is told in their place. */
+export const notStartedWorkers = ({ failures, notStarted = [] }: Pick<DispatchState, "failures" | "notStarted">): string[] =>
+	[...notStarted, ...failures.flatMap(failure => failure.delegated !== undefined && CREW_FAILED_KINDS.includes(failure.kind) ? [failure.delegated] : [])];
+
 /** Where Dispatch stands in a repository. */
 export interface DispatchState {
 	repository: string;
@@ -168,6 +175,8 @@ export interface DispatchState {
 	starting: TaskRef[];
 	/** What went wrong since the app started. Kept until the issue is dispatched again, or what did not start runs after all. */
 	failures: DispatchFailure[];
+	/** Told to a phone alone, whose `failures` are empty (issue 1560): the plan's workers that did not start. Left out with none. */
+	notStarted?: string[];
 	/** The dispatched workers whose worktree was there when last listed. Kept over a restart. */
 	workers: DispatchedWorker[];
 	/** Every task with no worktree yet, in the order they were ticked, those in `starting` too (issue 1092). Kept over a restart. */
@@ -250,12 +259,16 @@ export function dispatchAgentsOf(agents: readonly AgentSetting[], locations: rea
 
 /**
  * Where Dispatch stands as a phone is told it (issue 1093): without what went
- * wrong, which holds what commands printed, and without what workers reported
+ * wrong, which holds what commands printed (only the names of the plan's
+ * workers that did not start go along, issue 1560), and without what workers reported
  * and were answered (issue 1242), none of which the phone's board shows. What
  * the orchestrator recommends of a race goes along: its card says it (issue
  * 1324).
  */
-export const dispatchesForPhone = (state: DispatchState): DispatchState => ({ ...state, failures: [], workers: state.workers.map(({ report: _report, lastAnswer: _answer, since: _since, ...worker }) => worker) });
+export function dispatchesForPhone(state: DispatchState): DispatchState {
+	const notStarted = notStartedWorkers(state);
+	return { ...state, failures: [], ...(notStarted.length === 0 ? {} : { notStarted }), workers: state.workers.map(({ report: _report, lastAnswer: _answer, since: _since, ...worker }) => worker) };
+}
 
 /** The plan limit that keeps a queued task from starting (issue 1230): why, and when it resets, or null when the client did not say. */
 export interface PlanLimit {

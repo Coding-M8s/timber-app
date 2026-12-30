@@ -7,8 +7,11 @@ import { type PhoneRuleParts, phoneCore, phoneHandlers } from "../src/bun/phone-
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { PLAN_TEXT } from "../src/mainview/crew-plan-format";
 import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { CLEAR_UNKNOWN } from "../src/phone/plan-send";
+import { CLEAR_PLAN_TEXT } from "../src/phone/screens/ClearPlanSheet";
 import { PLAN_REVIEW_TEXT } from "../src/phone/screens/PlanReviewScreen";
 import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";
+import { type CrewPlanDecision, PLAN_CHANGED } from "../src/shared/crew-plan";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { passClock } from "./support/page-clock";
 import { otherReads } from "./support/phone";
@@ -37,6 +40,10 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 	let session = "";
 	/** Whether the phone is told of plan changes: off, it has to find one out. */
 	let told = true;
+	/** What a phone's decision waits for on the desktop, when a test holds one. */
+	let held: Promise<void> | null = null;
+	/** The bridge, on a free port at first and on the same one again. */
+	let serve: (port: number) => PhoneBridge;
 
 	beforeAll(async () => {
 		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-phone-plan-")));
@@ -49,13 +56,20 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		pairing.setPermission("issues", false);
 		const parts = {
 			repositories: { includes: async (path: string) => (await engine.listRepositories()).some(each => each.path === path) },
-			crewPlans: { decide: engine.decideCrewPlan, decideAsk: engine.decideCrewTask },
+			crewPlans: {
+				decide: async (decision: CrewPlanDecision) => {
+					await held;
+					return engine.decideCrewPlan(decision);
+				},
+				decideAsk: engine.decideCrewTask,
+			},
 		} as unknown as PhoneRuleParts;
-		bridge = startPhoneBridge({
-			host: "127.0.0.1", port: 0, pageFolder, log: () => {}, pairing,
+		serve = port => startPhoneBridge({
+			host: "127.0.0.1", port, pageFolder, log: () => {}, pairing,
 			handlers: { ...otherReads, ...phoneHandlers(phoneCore(engine, parts)) },
 			terminals: { unsupported: null, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "the orchestrator\r\nis planning", seq: 1 }) },
 		});
+		bridge = serve(0);
 		engine.onTerminalChanged(change => bridge.send("terminalChanged", change));
 		engine.onCrewPlanChanged(view => void (told && bridge.send("crewPlanChanged", view)));
 		phone = await openPhonePage(bridge.newOffer().link);
@@ -338,6 +352,132 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		await engine.decideCrewPlan({ repository: TIMBER, planId, revision, decision: "send-back", comment: "Not yet." });
 		await screen("orchestration");
 		await says("[data-worker-notice]", PLAN_REVIEW_TEXT.gone);
+	});
+
+	const SHEET = "[data-sheet=clear-plan]";
+	const CLEAR = "[data-action=clear-plan]";
+	/** Propose a plan of these tasks and approve it at the desktop, and wait until the phone shows it. */
+	async function approved(...titles: string[]) {
+		await propose(titles[0]!, titles.map((title, at) => ({ title, brief: "Do it.", branch: `part-${"abc"[at]}-${title.toLowerCase().replaceAll(" ", "-")}` })));
+		const { proposed } = (await engine.readCrewPlan(TIMBER))!;
+		await engine.decideCrewPlan({ repository: TIMBER, planId: proposed!.id, revision: proposed!.revision, decision: "approve", rows: proposed!.rows });
+		await says(PLAN_CARD, titles[0]!);
+		return (await engine.readCrewPlan(TIMBER))!;
+	}
+	/** Open the sheet and wait until a press on it counts. */
+	async function askClear(): Promise<void> {
+		await press("[data-plan-clear]");
+		await shown(SHEET);
+		await passClock(phone, ANSWER_NEW_MILLISECONDS);
+	}
+	const planLeft = async () => (await engine.readCrewPlan(TIMBER))!.approved;
+	const counts = () => phone.evaluate<string[]>(`[...document.querySelectorAll("[data-clear-count]")].map(each => each.textContent)`);
+
+	test("Clear plan asks first, fits at 320 wide both ways, and the plan leaves the desktop's board too (issue 1560)", async () => {
+		await approved("Keep me", "And me");
+		const heard: unknown[] = [];
+		const stop = engine.onCrewPlanChanged(view => void heard.push(view.approved));
+		await askClear();
+		for (const words of [CLEAR_PLAN_TEXT.title, CLEAR_PLAN_TEXT.note]) await says(SHEET, words);
+		expect(await counts()).toEqual(["2 tasks not handed out."]);
+		for (const way of ["sideways", "upright"] as const) {
+			await phone.turn(way, true);
+			// The sheet lies over the whole screen, not inside the board that scrolls.
+			expect(await phone.evaluate<boolean>(`(box => box.left === 0 && box.top === 0 && box.width === innerWidth && box.height === innerHeight)(document.querySelector(".sheet-backdrop").getBoundingClientRect())`)).toBe(true);
+			expect([way, await fits(), await small("orchestration")]).toEqual([way, true, []]);
+		}
+		await phone.turn("upright");
+		await press(`${SHEET} [data-action=cancel]`);
+		await gone(SHEET);
+		expect(await planLeft()).not.toBeNull();
+		await askClear();
+		await phone.evaluate(`history.back()`);
+		await gone(SHEET);
+		await screen("orchestration");
+		await askClear();
+		await press(CLEAR);
+		await gone(SHEET);
+		await gone("[data-plan-clear]");
+		expect(await planLeft()).toBeNull();
+		expect(heard.at(-1)).toBeNull();
+		expect(await phone.evaluate<boolean>(`document.querySelector("[data-worker-notice]") !== null`)).toBe(false);
+		stop();
+	});
+
+	test("a collapsed plan is cleared too, and a task that did not start says so and is counted (issue 1560)", async () => {
+		const view = await approved("Never ran", "Runs fine");
+		const [one, two] = view.approved!.rows;
+		const branch = (row: typeof one) => row!.issue.kind === "none" ? row!.issue.branch : "";
+		bridge.send("crewPlanChanged", { ...view, approved: { ...view.approved!, rows: [one!, two!].map(row => ({ ...row, delegatedBy: "d" })) } });
+		bridge.send("dispatchesTold", {
+			repository: TIMBER, starting: [], queue: [], failures: [], notStarted: [`worker:${branch(one)}`], limit: 3, taken: 1, notOffered: [],
+			workers: [{ branch: branch(two), delegated: `worker:${branch(two)}`, brief: "", agent: null, workflow: null, worktree: "/work/two", place: true }],
+		});
+		await says(PLAN_CARD, "Did not start");
+		await phone.tap(FOLD);
+		await folded(false);
+		// At 320 wide the collapsed heading and the button share a line, and neither is cut off by the card.
+		await phone.turn("upright", true);
+		expect(await phone.evaluate<boolean>(`(card => [...card.querySelectorAll(".plan-approved-head button")].every(each => { const box = each.getBoundingClientRect(); return box.right <= card.getBoundingClientRect().right && box.width >= 43.5 && box.height >= 43.5 && each.scrollWidth <= each.clientWidth; }))(document.querySelector(${json(PLAN_CARD)}))`)).toBe(true);
+		await phone.turn("upright");
+		await askClear();
+		expect(await counts()).toEqual(["1 task still running.", "1 task did not start."]);
+		await press(CLEAR);
+		await gone(SHEET);
+		await gone("[data-plan-clear]");
+		expect(await planLeft()).toBeNull();
+	});
+
+	test("a plan replaced since the phone showed it is not cleared, and the phone says why (issue 1560)", async () => {
+		await approved("First plan");
+		await askClear();
+		// Unheard: the desktop refuses the press.
+		told = false;
+		await propose("Second plan", [{ title: "Second plan", brief: "Do it.", branch: "second-plan" }]);
+		const { proposed } = (await engine.readCrewPlan(TIMBER))!;
+		await engine.decideCrewPlan({ repository: TIMBER, planId: proposed!.id, revision: proposed!.revision, decision: "approve", rows: proposed!.rows });
+		await press(CLEAR);
+		await says("[data-worker-notice]", PLAN_CHANGED);
+		await gone(SHEET);
+		await says(PLAN_CARD, "Second plan");
+		expect((await planLeft())!.id).toBe(proposed!.id);
+		told = true;
+
+		// Heard while the sheet is open: nothing is left to press but Close.
+		await askClear();
+		await approved("Third plan");
+		await says(SHEET, PLAN_CHANGED);
+		expect(await phone.evaluate<boolean>(`document.querySelector(${json(CLEAR)}) !== null`)).toBe(false);
+		await press(`${SHEET} [data-action=cancel]`);
+		await gone(SHEET);
+
+		// Cleared at the desktop: the sheet goes.
+		await askClear();
+		await engine.decideCrewPlan({ repository: TIMBER, planId: (await planLeft())!.id, decision: "clear" });
+		await gone(SHEET);
+	});
+
+	test("a connection lost during a clear says it is not known whether the plan was cleared, and the plan is read again (issue 1560)", async () => {
+		await approved("Lost one");
+		await askClear();
+		let release = () => {};
+		held = new Promise<void>(done => void (release = done));
+		await press(CLEAR);
+		await says(CLEAR, CLEAR_PLAN_TEXT.clearing);
+		const { port } = bridge;
+		bridge.stop();
+		await says("[data-worker-notice]", CLEAR_UNKNOWN);
+		await gone(SHEET);
+		// The desktop clears it with no phone to hear, so only a read can tell the phone.
+		release();
+		held = null;
+		await phone.until(`document.querySelector("[data-connection]").textContent === "Not connected"`, "the page said it lost the desktop");
+		expect(await phone.evaluate<boolean>(`document.querySelector("[data-plan-clear]")?.disabled === true`)).toBe(true);
+		for (let round = 0; round < 100 && await planLeft() !== null; round += 1) await Bun.sleep(20);
+		expect(await planLeft()).toBeNull();
+		bridge = serve(port);
+		await phone.evaluate(`document.dispatchEvent(new Event("visibilitychange"))`);
+		await gone("[data-plan-clear]");
 	});
 
 	test("a race wider than Workers at once says so on its task, and is not approved (issue 1325)", async () => {

@@ -1,7 +1,7 @@
 import type { AgentSetting } from "../shared/agent";
 import { choiceOf } from "../shared/agent-model";
-import { CREW_FAILED_KINDS, type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
-import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix } from "../shared/dispatch";
+import { type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
+import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix, notStartedWorkers } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
 import type { IssueTracker } from "../shared/model";
 import { describeTaskCount } from "../shared/session-status";
@@ -143,20 +143,35 @@ export function changedIssue(issue: RowIssue, kind: RowIssue["kind"], title: str
 
 const workerOf = (task: DispatchTask) => task.delegated ?? (isFix(task) ? `worker:${task.branch}` : issueWorker(task.tracker, task.key));
 
-/** Where an approved row stands. */
-export function describeRowState(row: CrewRow, dispatches: DispatchState | undefined): string {
-	if (row.delegatedBy === undefined) return "Not handed out yet";
-	const worker = rowWorker(row);
+/** Where an approved row stands. `queued` has the queue's words for it, and `unmade` neither waits nor has a worker. */
+export type RowStanding =
+	| { kind: "not-handed-out" | "racing" | "pick" | "failed" | "unmade" | "finished" | "running" }
+	| { kind: "queued"; held: string | undefined };
+
+/** An approved row's standing, read by its words and by what a phone's clear counts (issue 1560). */
+export function rowStanding(row: CrewRow, dispatches: DispatchState | undefined): RowStanding {
+	if (row.delegatedBy === undefined) return { kind: "not-handed-out" };
+	const worker = rowWorker(row)!;
 	const is = (task: DispatchTask) => workerOf(task) === worker;
 	const queued = dispatches?.queue.find(is);
-	if (queued !== undefined) return queued.held ?? "Queued";
+	if (queued !== undefined) return { kind: "queued", held: queued.held };
 	// A race (issue 1244) has a worker for each agent until the person picks, and one that did not start is not the row's failure.
 	const made = dispatches?.workers.find(is);
 	const racing = dispatches?.workers.filter(worker => is(worker) && isRacing(worker)) ?? [];
-	if (racing.length > 0) return racing.every(worker => worker.attempt!.stopped === true) ? RACE_CARD_TEXT.pick : "Racing";
-	if (dispatches?.failures.some(failure => failure.delegated === worker && CREW_FAILED_KINDS.includes(failure.kind))) return "Did not start";
-	if (made === undefined) return "Not queued or running";
-	return made.place === undefined ? "Finished" : "Running";
+	if (racing.length > 0) return { kind: racing.every(worker => worker.attempt!.stopped === true) ? "pick" : "racing" };
+	if (dispatches !== undefined && notStartedWorkers(dispatches).includes(worker)) return { kind: "failed" };
+	if (made === undefined) return { kind: "unmade" };
+	return { kind: made.place === undefined ? "finished" : "running" };
+}
+
+const ROW_STATE_TEXT: Record<Exclude<RowStanding["kind"], "queued">, string> = {
+	"not-handed-out": "Not handed out yet", racing: "Racing", pick: RACE_CARD_TEXT.pick, failed: "Did not start", unmade: "Not queued or running", finished: "Finished", running: "Running",
+};
+
+/** Where an approved row stands, in words. */
+export function describeRowState(row: CrewRow, dispatches: DispatchState | undefined): string {
+	const standing = rowStanding(row, dispatches);
+	return standing.kind === "queued" ? standing.held ?? "Queued" : ROW_STATE_TEXT[standing.kind];
 }
 
 /** Whether a repository's plan has anything to show on the board. */

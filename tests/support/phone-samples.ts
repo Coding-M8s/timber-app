@@ -211,9 +211,9 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	sleepingSessionsChanged: { reads: [[{}, {}]], heard: [], bad: ["x", null, []] },
 	orchestrationChanged: { reads: [[{ shown: true }, { shown: true }], [{ shown: false }, { shown: false }]], heard: [true], bad: [{ shown: "yes" }, {}, null] },
 	dispatchesTold: {
-		reads: [[dispatched, dispatched]],
+		reads: [[dispatched, dispatched], [{ ...dispatched, notStarted: ["GH-12"] }, { ...dispatched, notStarted: ["GH-12"] }]],
 		heard: [dispatched],
-		bad: [{ ...dispatched, repository: "" }, { ...dispatched, queue: null }, { ...dispatched, limit: "3" }, { ...dispatched, taken: -1 }, { ...dispatched, notOffered: undefined }, null],
+		bad: [{ ...dispatched, notStarted: "GH-12" }, { ...dispatched, repository: "" }, { ...dispatched, queue: null }, { ...dispatched, limit: "3" }, { ...dispatched, taken: -1 }, { ...dispatched, notOffered: undefined }, null],
 	},
 	crewPlanChanged: {
 		reads: [[planView, planView], [{ ...planView, paused: true }, { ...planView, paused: true }]],

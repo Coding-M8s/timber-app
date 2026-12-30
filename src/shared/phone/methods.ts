@@ -174,7 +174,7 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * plan, only as the phone showed its agent and command. readCrewPlan,
  * decideCrewPlan, decideCrewTask, and pauseCrew are the window's own plan
  * card, taken only in the shapes of ./crew-params.ts. An approval that creates
- * an issue needs the `issues` permission. A phone does not clear a plan. All
+ * an issue needs the `issues` permission, and clearing one none (issue 1560). All
  * of them answer nothing, or refuse, while Orchestration is off, and a plan's
  * ticked issues must be in a list the phone read (src/bun/phone-crew.ts).
  *
