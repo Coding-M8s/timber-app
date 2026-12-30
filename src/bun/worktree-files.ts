@@ -28,6 +28,10 @@ export interface WorktreeFiles {
 	 * between it and the write, and its answer, if any, is the save's.
 	 */
 	writeIf(request: Omit<WorktreeFileWriteRequest, "expected">, refusal: (now: FileContent, where: { real: string; root: string }) => WorktreeFileWriteResult | null): Promise<WorktreeFileWriteResult>;
+	/** As `writeIf`, with the text to save made from what the file holds, by `change`, which refuses by answering the save's result. */
+	edit(request: WorktreeFileRequest, change: Change): Promise<WorktreeFileWriteResult>;
+	/** `edit` for the many files of one request, all of one repository, whose listing is read once. */
+	batch(): WorktreeFiles["edit"];
 	/** A new, empty file, with the folders missing on the way (see `createWorktreeFile` in src/shared/engine.ts). */
 	create(request: WorktreeFileCreateRequest): Promise<WorktreeFileCreateResult>;
 	/** The picture a read found the file to be, read whole (see `readImageFile` in src/shared/engine.ts). */
@@ -35,6 +39,9 @@ export interface WorktreeFiles {
 	/** What the file is on disk now, as a short text that changes with it (see `readFileStamp` in src/shared/engine.ts). */
 	stamp(request: WorktreeFileRequest | OutsideFileRequest): Promise<string>;
 }
+
+/** The text to save over what the file holds now, or why it is not saved (see `WorktreeFiles.edit`). */
+export type Change = (now: FileContent, where: { real: string; root: string }) => { text: string } | WorktreeFileWriteResult;
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code;
 
@@ -267,8 +274,8 @@ async function stampFile(request: WorktreeFileRequest | OutsideFileRequest): Pro
 	return stampOf(`${worktree}${worktree.endsWith(sep) ? "" : sep}${path.split("/").join(sep)}`, root);
 }
 
-/** A save of a file `locate` found, run in its turn: opened, checked with `refusal`, and written in place. */
-async function writeLocated(path: string, text: string, located: { real: string; root: string }, refusal: Parameters<WorktreeFiles["writeIf"]>[1]): Promise<WorktreeFileWriteResult> {
+/** A save of a file `locate` found, run in its turn: opened, its new text made or refused by `change`, and written in place. */
+async function writeLocated(path: string, located: { real: string; root: string }, change: Change): Promise<WorktreeFileWriteResult> {
 	try {
 		// Never O_CREAT: only a file that is there is written. O_NOFOLLOW, as a read has: a link put in place of the
 		// checked real path after the check is not followed.
@@ -278,9 +285,11 @@ async function writeLocated(path: string, text: string, located: { real: string;
 			if (!opened.isFile()) return { outcome: "not-a-file", path, message: `${path} is not a plain file, so it is not saved.` };
 			const before = await readStart(handle);
 			const now: FileContent = fileContentOf(before, Math.max(opened.size, before.length));
-			const refused = refusal(now, located);
-			if (refused !== null) return refused;
-			const encoded = new TextEncoder().encode(text);
+			const next = change(now, located);
+			if ("outcome" in next) return next;
+			const tooLarge = textToSaveProblem(next.text);
+			if (tooLarge !== null) return { outcome: "too-large", path, message: `${tooLarge} ${NOT_SAVED}` };
+			const encoded = new TextEncoder().encode(next.text);
 			const bytes = startsWithBom(before) ? new Uint8Array([...BOM, ...encoded]) : encoded;
 			await handle.truncate(0);
 			let written = 0;
@@ -348,17 +357,28 @@ export function createWorktreeFiles(dependencies: WorktreeFilesDependencies): Wo
 	const { findRepository } = dependencies;
 	const saves = createTurns();
 
+	const editWith = async (find: FindRepository, request: WorktreeFileRequest, change: Change): Promise<WorktreeFileWriteResult> => {
+		const located = await locate(find, request, NOT_SAVED);
+		if (!located.ok) return located.refusal;
+		return saves.run(located.real, () => writeLocated(request.path, located, change));
+	};
+
 	const writeIf: WorktreeFiles["writeIf"] = async (request, refusal) => {
 		const { path, text } = request;
 		const tooLarge = textToSaveProblem(text);
 		if (tooLarge !== null) return { outcome: "too-large", path, message: `${tooLarge} ${NOT_SAVED}` };
-		const located = await locate(findRepository, request, NOT_SAVED);
-		if (!located.ok) return located.refusal;
-		return saves.run(located.real, () => writeLocated(path, text, located, refusal));
+		return editWith(findRepository, request, (now, where) => refusal(now, where) ?? { text });
 	};
 
 	return {
 		writeIf,
+
+		edit: (request, change) => editWith(findRepository, request, change),
+
+		batch() {
+			let listing: ReturnType<FindRepository> | undefined;
+			return (request, change) => editWith(path => (listing ??= findRepository(path)), request, change);
+		},
 
 		write: request => writeIf(request, now => changedOnDisk(request.path, request.expected, now)),
 

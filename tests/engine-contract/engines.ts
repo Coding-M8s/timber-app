@@ -53,6 +53,8 @@ import { createSpeechService, followSpeechSwitch } from "../../src/shared/speech
 import type { TerminalChange } from "../../src/shared/terminal";
 import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
+import { createWorktreeFiles } from "../../src/bun/worktree-files";
+import { createWorktreeTextReplace } from "../../src/bun/worktree-text-replace";
 import { createPhoneReports, phoneReportsFolder } from "../../src/bun/phone-reports";
 import { LEFTOVER, bunStandIn, git, isolatedEnvironment } from "../support/timber";
 import { DOCKER_SCRIPT, containerId } from "../support/docker";
@@ -75,6 +77,7 @@ export type ContractEngine = Pick<Engine,
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
 	| "removeRepository" | "listSidebarTags" | "setWorktreeTag" | "fetchNow"
+	| "searchWorktreeText" | "replaceWorktreeText"
 >;
 
 /** The round `publishReview` publishes for the linked worktree's branch, as `timber review publish` takes it. */
@@ -638,11 +641,14 @@ function bunEngineBy(by: By): EngineFactory {
 			tellWindow: () => {},
 			tellPhones: () => {},
 		});
+		const worktreeFiles = createWorktreeFiles({ findRepository: path => repositories.findRecent(path) });
 		const parts = fakeEngineParts({
 			removals,
 			chops,
 			reads: { listChops: request => chops.list(request), fetchNow: repository => fetcher.fetchNow(repository) },
 			...sessionParts,
+			files: worktreeFiles,
+			textReplace: createWorktreeTextReplace({ files: worktreeFiles }),
 			phoneReports,
 			planLimits,
 			usage,
@@ -810,7 +816,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "stashFiles", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "stashFiles", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

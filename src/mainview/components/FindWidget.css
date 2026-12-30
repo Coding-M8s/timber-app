@@ -1,0 +1,148 @@
+/* The editor's find and replace (FindWidget.tsx): a box over the top right of the text, as VS Code's. */
+.find-anchor {
+	position: relative;
+	z-index: 5;
+	height: 0;
+}
+
+.text-editor-find-bar.find-widget {
+	position: absolute;
+	top: 0;
+	right: 18px;
+	display: grid;
+	grid-template-columns: auto minmax(0, 220px) auto;
+	align-items: center;
+	gap: 3px 4px;
+	max-width: calc(100% - 24px);
+	padding: 4px 6px 4px 3px;
+	border: 1px solid var(--line-raised);
+	border-top: 0;
+	border-radius: 0 0 6px 6px;
+	background: var(--bg-raised);
+	box-shadow: 0 6px 18px var(--shadow);
+}
+
+/* Room above the first line, so the box does not cover it; a file's editor does the same (TextEditor.tsx). */
+.find-anchor:has(.find-widget) ~ .diff-body {
+	padding-top: 36px;
+}
+
+.find-anchor:has(.text-editor-replace-row) ~ .diff-body {
+	padding-top: 66px;
+}
+
+/* The box takes no room of its own, so CodeMirror's panel around it draws nothing. */
+.text-editor-host .cm-panels-top:has(.find-widget) {
+	border-bottom: 0;
+	background: none;
+}
+
+.cm-findScope {
+	background: var(--fill-hover);
+}
+
+.diff-body .diff-match.current {
+	scroll-margin-top: 72px;
+}
+
+/* No browser padding, or it squeezes the icons. */
+.text-editor-find-bar.find-widget .icon-button.replace-arrow {
+	grid-column: 1;
+	align-self: stretch;
+	width: 20px;
+	height: auto;
+	min-height: 26px;
+	padding: 0;
+}
+
+/* As tall as both rows while there are two, as VS Code's. */
+.text-editor-find-bar.find-widget .icon-button.replace-arrow[aria-expanded="true"] {
+	grid-row: 1 / span 2;
+}
+
+.find-widget .find-box {
+	grid-column: 2;
+}
+
+.find-box {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	height: 26px;
+	padding-right: 2px;
+	border: 1px solid var(--line-raised);
+	border-radius: 5px;
+	background: var(--fill-field);
+}
+
+.find-box:has(> input:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: -1px;
+}
+
+/* The box is the field's edge. */
+.find-box > .text-editor-find-field {
+	flex: 1 1 0;
+	width: auto;
+	min-width: 0;
+	border: 0;
+	background: none;
+	outline: none;
+}
+
+/* Its own X would sit beside the bar's close button. */
+.find-box > .text-editor-find-field::-webkit-search-cancel-button {
+	display: none;
+}
+
+.field-toggle {
+	flex: none;
+	min-width: 22px;
+	height: 20px;
+	padding: 0 3px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: none;
+	color: var(--text-3);
+	font: inherit;
+	font-size: 12px;
+}
+
+.field-toggle:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.field-toggle-word {
+	text-decoration: underline;
+}
+
+.field-toggle[aria-pressed="true"],
+.icon-button.find-action[aria-pressed="true"] {
+	border-color: var(--focus);
+	background: var(--fill-strong);
+	color: var(--text);
+}
+
+.find-actions {
+	grid-column: 3;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.find-actions .text-editor-find-count {
+	margin: 0 6px 0 2px;
+	white-space: nowrap;
+}
+
+.icon-button.find-action {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+}
+
+.icon-button.find-action:disabled {
+	opacity: 0.4;
+	cursor: default;
+}

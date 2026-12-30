@@ -188,7 +188,7 @@ export const RESERVED_CHORDS: Readonly<Record<Chord, ReservedChord>> = {
 	// macOS takes these before the window.
 	"Ctrl+Q": { does: "quits the app on macOS", mac: "quits the app" },
 	"Ctrl+W": { does: "closes the window on macOS", mac: "closes the window" },
-	"Ctrl+H": { does: "hides the app on macOS", mac: "hides the app" },
+	"Ctrl+H": { does: "replaces in the text editor, and hides the app on macOS", mac: "hides the app" },
 	"Ctrl+M": { does: "minimizes the window on macOS", mac: "minimizes the window" },
 	"Ctrl+Shift+3": { does: "takes a screenshot on macOS", mac: "takes a screenshot" },
 	"Ctrl+Shift+4": { does: "takes a screenshot on macOS", mac: "takes a screenshot" },

@@ -3540,7 +3540,7 @@ cancels the event it used and is left alone.
 
 - **Title bar.** The logo, a breadcrumb of the selected repository and
   worktree, and the command palette button. The side panel's views open
-  from its rail (see "One side panel, six views").
+  from its rail (see "One side panel, seven views").
 - **Sidebar.** The filter, Refresh, and New group, one collapsible section per
   repository with a "+" for a new worktree and a More menu, the repository
   groups, "Add repository" after the list, and the Settings cog fixed at the
@@ -3721,7 +3721,7 @@ cancels the event it used and is left alone.
   side panel's views; the others are [the file explorer](#the-file-explorer),
   [the Changes view](#the-changes-view), and the Bots view, and what they share (the frame,
   the keyboard as the panel shows, switches, and hides, and its edge) is in
-  `src/mainview/components/SidePanel.tsx`; see "One side panel, six views" below.
+  `src/mainview/components/SidePanel.tsx`; see "One side panel, seven views" below.
   Its rail button (`aria-pressed`) calls `toggleSidePanel`, and Ctrl+Shift+K
   (Cmd+Shift+K, or the key set in Settings, Shortcuts) `toggleChopsPanel`, which asks
   the store and moves the keyboard: shown by the key, the panel takes focus
@@ -9018,7 +9018,7 @@ Comparing against a backup is a later step.
   (`selectChangedFile`). Its words and Ctrl+Shift+G are in
   `src/mainview/changes-panel-format.ts`, and the rest of the side panel is
   shared with the chops and the files (see
-  [the file explorer](#the-file-explorer), "One side panel, six views").
+  [the file explorer](#the-file-explorer), "One side panel, seven views").
 - **Diff tabs.** `diffs` in the store holds the open diff tabs, by tab id:
   the worktree, the file, and whether it is a preview (`DiffTab` in the
   store's state). A kept one is saved with the pane layout by its file,
@@ -10842,9 +10842,9 @@ wrote and never mentioned can be found.
   `store.listWorktreeFiles`, quick open's list, once per worktree while it
   has text, and `filteredFileRows` turns it into the matching files under
   their folders, at most `MAX_FILTERED_FILES`.
-- **One side panel, six views** (issue 757). `chopsOpen` and `chopsWidth` in the
+- **One side panel, seven views** (issue 757). `chopsOpen` and `chopsWidth` in the
   layout are the side panel's, whichever view it shows, and `sidePanel`
-  ("chops", "files", "changes", "bots", "workflows", or "containers", written only when it is not "chops") is
+  ("chops", "files", "search", "changes", "bots", "workflows", or "containers", written only when it is not "chops") is
   the view. A layout saved before the Changes view reads as it was.
   `src/mainview/components/SidePanelRail.tsx` draws the rail, a vertical
   toolbar with a roving tab stop at the window's edge on the panel's side,
@@ -10853,7 +10853,7 @@ wrote and never mentioned can be found.
   move to the other side, Side panel settings, Hide). The order is the
   preference `sidePanelOrder` (issue 832), a list of views, empty by default
   for the app's own order, `SIDE_PANEL_RAIL_ORDER` in `src/shared/layout.ts`
-  (Files, Changes, Chops, Bots, Workflows, Containers). Its rules are pure in
+  (Files, Search, Changes, Chops, Bots, Workflows, Containers). Its rules are pure in
   `src/shared/own-order.ts`, which the sections of the Changes view share
   (issue 1216): `full` puts a view the saved order does not name at the end,
   `salvage` drops one the app does not know, and `reorderShown` keeps the
@@ -11146,6 +11146,48 @@ matching line in a file tab (issue 734).
 - **The palette.** "Search in files" is a worktree entry with the key
   shown, blocked by `quickOpenBlockedReason`, and an idle entry with
   `NO_WORKTREE_SELECTED`.
+
+## Find and replace
+
+One preference, `findAndReplace`, off by default, turns it all on (issue
+1661). `offersSidePanelView` leaves the Search view out while it is off,
+`toggleSearchFiles` opens the search in files box instead of the view, and
+neither find bar draws an arrow.
+
+- **The bar.** In a file tab, `findKeys` in `TextEditor.tsx` takes Ctrl+F and
+  Ctrl+H before CodeMirror's `searchKeymap`, and `openFind` puts the typed
+  replacement back after `openSearchPanel`, which makes a new query without
+  it when text is selected. CodeMirror's `replaceNext` and `replaceAll` do
+  the work. In the Uncommitted diff, `useDiffFind` holds the row's state,
+  and `DiffEditorHandle.replace` and `replaceAll` change the editor's text,
+  after giving the store what was typed. Replace all there carries the
+  `wholeFile` annotation, so the guard that keeps lines not shown as they
+  are lets it through, and `planDiff` opens the gaps it edited. With the
+  setting on, both draw `FindWidget`, a box floating over the text as VS
+  Code's; with it off, each keeps its plain bar. Whole word and regular
+  expressions are CodeMirror's `SearchQuery` in both editors (the diff runs
+  it line by line). Its own replace knows nothing of Preserve case, so
+  `replacements` in `text-editor-search.ts` makes those changes and every
+  Replace all. Find in selection is the `findScope` field, which the query's
+  `test` reads.
+- **The view.** `SearchPanel.tsx` draws it from `state.searches`, one
+  `SearchViewState` for each worktree, so it outlives the panel being hidden.
+  Its rules are pure in `src/mainview/search-view-format.ts` and its actions
+  in `src/mainview/store/search-view.ts`. It runs searches with the hook
+  the search in files box uses (`useTextSearchRun`), and they share the
+  window's one running search.
+- **The search.** The view sends `each: true`: one match per occurrence, at
+  most `MAX_EACH_MATCHES` (2000) rows on top of the 500 line limit, and for
+  each file either a `version`, a hash of what it held when its lines were
+  checked against what Git printed, or the reason it cannot be replaced.
+- **The capability.** `replaceWorktreeText` takes the query, the replacement,
+  and for each file its version and the line and column of each listed
+  match. `replaceRequestProblem` refuses a request that is not one that can
+  be carried out safely. `src/bun/worktree-text-replace.ts` leaves a file
+  alone unless it is reached through no link, is text, still hashes to the
+  version, and has the query at every listed place (`replacedText`), and
+  writes through `WorktreeFiles.batch`, which keeps the line endings and the
+  byte order mark as a save does. The phone cannot ask for it.
 
 ## Review notes
 

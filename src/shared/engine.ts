@@ -51,6 +51,7 @@ import type { RemoteBranchesResult } from "./remote-branches";
 import type { StashRequest, StashResult } from "./stash-files";
 import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
+import type { WorktreeTextReplaceRequest, WorktreeTextReplaceResult } from "./worktree-text-replace";
 import type { Layout } from "./layout";
 import type { AlignRead, AlignReadRequest } from "./align";
 import type { ForcePushRead, ForcePushReadRequest } from "./force-push";
@@ -1885,6 +1886,15 @@ export interface Engine extends EngineEventSubscriptions {
 	 * runs only as `git grep`, without optional locks. Safe to call again.
 	 */
 	searchWorktreeText(request: WorktreeTextSearchRequest): Promise<WorktreeTextSearchResult>;
+	/**
+	 * Replace listed matches of a search made with `each` in files of a
+	 * worktree, for the side panel's Search view. A file that holds anything
+	 * other than what that search read, is a link, or cannot be saved here is
+	 * left alone and named in `skipped`. Line endings and a byte order mark
+	 * are kept. Only files are written: Git is not run. Not safe to call
+	 * again after no answer: some files may have been written.
+	 */
+	replaceWorktreeText(request: WorktreeTextReplaceRequest): Promise<WorktreeTextReplaceResult>;
 	/**
 	 * Who last changed one line of a file, and in which commit, for the text
 	 * editor's status line. `text` is what the editor shows now, so unsaved

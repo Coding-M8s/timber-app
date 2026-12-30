@@ -1,3 +1,4 @@
+import { FIND_AND_REPLACE_TEXT } from "./find-and-replace-format";
 import { RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_LABEL } from "./kept-sessions-format";
 import { COPY_PASTE_GROUP_TITLE, CTRL_COPY_PASTE_LABEL, EMOJI_GROUP_TITLE, EMOJI_WIDTH_LABEL, PROGRAM_COPY_LABEL } from "./terminal-format";
 import { TERMINAL_FIND_GROUP_TITLE, TERMINAL_FIND_LABEL } from "./terminal-find-format";
@@ -118,7 +119,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	rendering: [...inGroup("Renderer", ["DMA-BUF renderer"]), { label: COMPOSITING_TEXT.group }, { label: COMPOSITING_TEXT.label, group: COMPOSITING_TEXT.group, keywords: ["GPU", "hardware acceleration"] }],
 	multiplexers: inGroup("Your multiplexers", []),
-	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }, { label: FILE_OPENS_TEXT.group }, { label: FILE_OPENS_TEXT.legend, group: FILE_OPENS_TEXT.group, keywords: ["preview tab", "new tab", "double click"] }, { label: FILE_OPENS_LABELS.preview, group: FILE_OPENS_TEXT.group }, { label: FILE_OPENS_LABELS.tab, group: FILE_OPENS_TEXT.group }, { label: LINE_BLAME_TEXT.group }, { label: LINE_BLAME_TEXT.label, group: LINE_BLAME_TEXT.group, keywords: ["git blame", "author", "commit"] }],
+	editor: [{ label: "Editor" }, { label: "Timber's editor" }, { label: "Command" }, { label: "Preview" }, { label: FILE_OPENS_TEXT.group }, { label: FILE_OPENS_TEXT.legend, group: FILE_OPENS_TEXT.group, keywords: ["preview tab", "new tab", "double click"] }, { label: FILE_OPENS_LABELS.preview, group: FILE_OPENS_TEXT.group }, { label: FILE_OPENS_LABELS.tab, group: FILE_OPENS_TEXT.group }, { label: LINE_BLAME_TEXT.group }, { label: LINE_BLAME_TEXT.label, group: LINE_BLAME_TEXT.group, keywords: ["git blame", "author", "commit"] }, { label: FIND_AND_REPLACE_TEXT.group }, { label: FIND_AND_REPLACE_TEXT.label, group: FIND_AND_REPLACE_TEXT.group, keywords: ["search view", "replace all", "ctrl+h", "search"] }],
 	agents: [
 		...inGroup("Your agents", ["Show plan limits"]),
 		...inGroup("Sessions", ["Put idle agents to sleep"]),

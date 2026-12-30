@@ -14,6 +14,7 @@ import { ArenaCompareDialog } from "./ArenaCompareDialog";
 import { CommandPalette } from "./CommandPalette";
 import { RunChopDialog } from "./RunChopDialog";
 import { QuickOpenDialog } from "./QuickOpenDialog";
+import { ReplaceAllDialog } from "./ReplaceAllDialog";
 import { SearchFilesDialog } from "./SearchFilesDialog";
 import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from "./BackupDialogs";
 import { ContainerActionDialog } from "./ContainerActionDialog";
@@ -204,6 +205,8 @@ export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogReque
 		case "quick-open":
 			// A key per worktree and choice, so quick open for another one, or another link, lists its files anew.
 			return <QuickOpenDialog key={JSON.stringify([dialog.worktree, dialog.choice])} worktree={dialog.worktree} choice={dialog.choice} />;
+		case "replace-all":
+			return <ReplaceAllDialog key={dialog.worktree} worktree={dialog.worktree} />;
 		case "search-files":
 			// A key per worktree, so the box for another one starts from nothing.
 			return <SearchFilesDialog key={dialog.worktree} worktree={dialog.worktree} start={dialog} />;

@@ -1,3 +1,4 @@
+import { findScope, setFindScope, withinScope } from "../text-editor-search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
@@ -10,13 +11,13 @@ import type { DiffLine } from "../../shared/file-changes";
 import type { DiffLayout } from "../../shared/layout";
 import { type ReviewNote, sameNotedLine } from "../../shared/review";
 import { type FoundPlace, type LiveDiff, type PlanPlace, foundPlace, lineBeside, lineKey, liveDiff, noHosts, planDiff } from "../diff-plan";
-import type { DiffMatch } from "../diff-search";
+import { type DiffMatch, type DiffReplace, everyChange, matchChange } from "../diff-search";
 import type { ShownSection } from "../diff-unchanged";
 import { type EditorLanguage, codeHighlighting, pickLanguage } from "../editor-language";
 import type { AppStore } from "../store/store";
 import type { FileView } from "../store/state";
 import { type FileEditMemory, indentUnitOf } from "../text-editor-format";
-import { type DiffDrawing, type DiffEditorModel, diffDrawing, gapsAfter, showModel } from "./diff-editor-state";
+import { type DiffDrawing, type DiffEditorModel, diffDrawing, gapsAfter, showModel, wholeFile } from "./diff-editor-state";
 import { hostHandlers, hostsByLine, notedPlace, underLines } from "./diff-editor-events";
 import type { HostPlaces } from "./diff-editor-rows";
 import { DraftForm, type Noting, hunkMarks } from "./DiffNoting";
@@ -36,6 +37,14 @@ export interface EditedText {
 	laidOver: readonly string[];
 }
 
+/** What Find in selection reads of the diff's editor. */
+export interface DiffSelection {
+	scope: { from: number; to: number } | null;
+	selected: boolean;
+}
+
+const selectionOf = (state: EditorState): DiffSelection => ({ scope: state.field(findScope), selected: !state.selection.main.empty });
+
 /** What the rest of the diff asks of its editor. */
 export interface DiffEditorHandle {
 	/** Give the store the text now, as before a save. */
@@ -43,7 +52,16 @@ export interface DiffEditorHandle {
 	/** Bring a note's last line into the drawn part, at the middle, then do `then` once it is drawn. */
 	revealNote(note: ReviewNote, then: () => void): void;
 	revealMatch(match: DiffMatch, then: () => void): void;
+	/** Replace a match of the diff's search in the file's text. Gives what was put in, or null when it is not there, as on a removed line. */
+	replace(match: DiffMatch, search: DiffReplace): string | null;
+	/** Replace every match in the file's whole text, or in the part Find in selection keeps to, as one undo step. */
+	replaceAll(search: DiffReplace): void;
+	/** Turn Find in selection on for the text selected, or off. */
+	setScope(on: boolean): void;
+	/** Of the diff's matches in these lines, the ones inside the part Find in selection keeps to. */
+	scoped(matches: DiffMatch[], sections: readonly ShownSection[]): DiffMatch[];
 }
+
 
 /** The lines the diff's search reads, with the edits in them, and where each match is drawn. */
 export interface LiveText {
@@ -76,8 +94,10 @@ interface DiffEditorProps {
 	/** Split shown anyway in a tab too narrow for it. */
 	cramped: boolean;
 	noting: Noting;
-	find: { query: string; caseSensitive: boolean } | null;
+	find: DiffEditorModel["find"];
 	current: FoundPlace | null;
+	/** Told what Find in selection keeps to, and whether text is selected, as they change. */
+	onSelection: (selection: DiffSelection) => void;
 	/** Show unchanged lines that cannot stay folded away, by their gaps' first lines. */
 	openGaps: (gaps: readonly number[]) => void;
 	/** The diff's scrolling body, which takes the keyboard on Escape. */
@@ -165,13 +185,14 @@ function useSlots(path: string, draft: string) {
 	return { ...slots, language };
 }
 
-function extensionsOf({ view, text, layout, body }: DiffEditorProps, slots: ReturnType<typeof useSlots>, drawing: DiffDrawing, link: DraftLink, committer: Mounted["committer"]): Extension[] {
+function extensionsOf({ view, text, layout, body, onSelection }: DiffEditorProps, slots: ReturnType<typeof useSlots>, drawing: DiffDrawing, link: DraftLink, committer: Mounted["committer"]): Extension[] {
 	const leave = () => {
 		body.current?.focus({ preventScroll: true });
 		return true;
 	};
 	return [
 		drawing.extension,
+		findScope,
 		highlightSpecialChars(),
 		drawSelection(),
 		slots.historySlot.of(history()),
@@ -190,6 +211,9 @@ function extensionsOf({ view, text, layout, body }: DiffEditorProps, slots: Retu
 		EditorView.domEventHandlers({ blur: (_, editor) => committer.commit(editor) }),
 		EditorView.updateListener.of(update => {
 			if (update.docChanged) giveChange(update, link, committer);
+			const before = selectionOf(update.startState);
+			const now = selectionOf(update.state);
+			if (before.scope !== now.scope || before.selected !== now.selected) onSelection(now);
 		}),
 	];
 }
@@ -206,6 +230,37 @@ function handleOf({ editor, drawing, committer }: Mounted, latest: RefObject<Dif
 	const lineOf = (place: PlanPlace) => lineBeside(editor.state.field(drawing.drawn).plan, place);
 	return {
 		commit: () => committer.commit(editor),
+		replace(match, search) {
+			// Typing not given to the store yet may have moved the match.
+			committer.commit(editor);
+			const place = foundPlace(liveNow(latest.current, editor), match);
+			const change = editor.state.readOnly ? null : matchChange(editor.state.doc, place, search);
+			if (change === null || !withinScope(editor.state.field(findScope), change.from, change.to)) return null;
+			editor.dispatch({ changes: change, userEvent: "input.replace" });
+			committer.commit(editor);
+			return change.insert;
+		},
+		replaceAll(search) {
+			const changes = editor.state.readOnly ? [] : everyChange(editor.state.doc, search, editor.state.field(findScope));
+			if (changes.length === 0) return;
+			editor.dispatch({ changes, userEvent: "input.replace.all", annotations: wholeFile.of(true) });
+			committer.commit(editor);
+		},
+		setScope(on) {
+			const { from, to } = editor.state.selection.main;
+			editor.dispatch({ effects: setFindScope.of(on && from < to ? { from, to } : null) });
+		},
+		scoped(matches, sections) {
+			const scope = editor.state.field(findScope);
+			if (scope === null) return matches;
+			const live = liveNow({ ...latest.current, sections }, editor);
+			return matches.filter(match => {
+				const place = foundPlace(live, match);
+				if (place?.kind !== "text") return false;
+				const start = editor.state.doc.line(place.line + 1).from;
+				return withinScope(scope, start + place.from, start + place.from + match.to - match.from);
+			});
+		},
 		revealNote(note, then) {
 			const place = notedPlace(latest.current.sections, note);
 			if (place === null) then();
@@ -245,6 +300,9 @@ function useMounted(props: DiffEditorProps, places: HostPlaces, measured: RefObj
 		const committer = createCommitter(draftLink, memory);
 		const state = keptState(memory, extensionsOf(props, slots, drawing, draftLink, committer), text.draft, slots.historySlot);
 		const editor = new EditorView({ state, parent: host.current! });
+		// The file's tab, or an editor before this one, may have left a part searched: a new editor starts with none.
+		editor.dispatch({ effects: setFindScope.of(null) });
+		props.onSelection(selectionOf(editor.state));
 		committer.settle(state.doc);
 		mounted.current = { editor, drawing, link: draftLink, committer };
 		handle.current = handleOf(mounted.current, latest);
@@ -253,7 +311,9 @@ function useMounted(props: DiffEditorProps, places: HostPlaces, measured: RefObj
 		return () => {
 			stopLoading();
 			committer.commit(editor);
+			editor.dispatch({ effects: setFindScope.of(null) });
 			memory.state = editor.state;
+			props.onSelection({ scope: null, selected: false });
 			handle.current = null;
 			mounted.current = null;
 			measured.current = () => {};
@@ -326,7 +386,7 @@ export function DiffEditor(props: DiffEditorProps) {
 	const { shown, shownRange, draft, drag } = noting;
 	const model = useMemo<DiffEditorModel>(() => ({
 		input, marks, notStaged: runStarts(notStaged), toneOf: toneOf(noting, sections), tabStop: firstTabStop(sections, layout), find, current,
-	}), [input, marks, notStaged, shown, shownRange, draft?.anchor, draft?.end, draft?.hunk, draft?.side, drag, find?.query, find?.caseSensitive, current === null ? "" : JSON.stringify(current)]);
+	}), [input, marks, notStaged, shown, shownRange, draft?.anchor, draft?.end, draft?.hunk, draft?.side, drag, find?.query, find?.caseSensitive, find?.wholeWord, find?.regex, find?.scope, current === null ? "" : JSON.stringify(current)]);
 	const mounted = useMounted(props, places, measured);
 	useFollows(props, model, mounted);
 	return (

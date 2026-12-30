@@ -1,3 +1,4 @@
+import type { SearchFilesAnswer } from "../search-files-format";
 import type { ListedFrom } from "../file-order";
 import type { Landing } from "../../shared/landing";
 import type { LandingPlace } from "./landing-reads";
@@ -189,6 +190,26 @@ export interface SearchFilesStart {
 	wholeWord?: boolean;
 	from?: JumpPlace;
 	preset?: { matches: TextMatch[]; about: string };
+}
+
+/** What the Search view of one worktree shows, kept while the window is open, so it survives opening a match. */
+export interface SearchViewState {
+	query: string;
+	replacement: string;
+	replaceShown: boolean;
+	/** How often the same words were asked to be searched again. */
+	again: number;
+	matchCase: boolean;
+	wholeWord: boolean;
+	/** The latest answer, for the query and switches it names, which may be older than those above. */
+	answer: SearchFilesAnswer | null;
+	/** The files whose matches are folded away, by path. */
+	folded: readonly string[];
+	/** What the last replace did, or null. */
+	report: string | null;
+	replacing: boolean;
+	/** The editor's place a match opened from here is a jump from, as after Shift+F12. */
+	from?: JumpPlace | undefined;
 }
 
 /** A file open in a file tab of a worktree's panes (issue 746). */
@@ -688,6 +709,8 @@ export type DialogRequest =
 	 * `query`, the text the box starts with, selected, such as the text selected when Ctrl+Shift+F was pressed (issue 760); absent for an empty box. The rest as `SearchFilesStart` says.
 	 */
 	| ({ kind: "search-files"; worktree: string } & SearchFilesStart)
+	/** Asks before replacing every match the Search view of a worktree lists. */
+	| { kind: "replace-all"; worktree: string }
 	/**
 	 * Check out one of an issue's open pull requests from the issues board.
 	 * `repository` is the path of the primary checkout; `issue` is the card as
@@ -1115,6 +1138,10 @@ export interface AppState {
 	 * takes its notes with it, unless its repository could not be read.
 	 */
 	reviews: Readonly<Record<string, readonly ReviewNote[]>>;
+	/** The Search view of each worktree it was used on, by its id (issue 1661). Never saved. */
+	searches: Readonly<Record<string, SearchViewState>>;
+	/** Set when the Search view should take the keyboard in its find field, until it did. */
+	searchFocus: boolean;
 	/**
 	 * The pull request's review comments of each worktree, by its id, as the
 	 * Base comparison shows them (issue 753): read when Base opens for it and
@@ -1407,6 +1434,8 @@ export const initialState: AppState = {
 	generations: {},
 	files: {},
 	reviews: {},
+	searches: {},
+	searchFocus: false,
 	reviewComments: {},
 	noteInView: null,
 	chosenNote: null,
@@ -1493,10 +1522,15 @@ export function shownSectionOrder(state: Pick<AppState, "shownFirst" | "preferen
 	return OWN_SECTION_ORDER.full(shownFirstValue(state, "changesSectionOrder"));
 }
 
-/** The views the side panel offers, in the order of its rail (`shownSidePanelOrder`): the chops only while they are in use. */
+/** Whether a view is offered: the chops only while they are in use, and Search only while Find and replace is on. */
+export function offersSidePanelView(state: AppState, view: SidePanelView): boolean {
+	if (view === "chops") return chopsEnabled(state);
+	return view !== "search" || state.preferences.findAndReplace;
+}
+
+/** The views the side panel offers, in the order of its rail (`shownSidePanelOrder`). */
 export function offeredSidePanelViews(state: AppState): readonly SidePanelView[] {
-	const order = shownSidePanelOrder(state);
-	return chopsEnabled(state) ? order : order.filter(view => view !== "chops");
+	return shownSidePanelOrder(state).filter(view => offersSidePanelView(state, view));
 }
 
 /**
@@ -1506,7 +1540,7 @@ export function offeredSidePanelViews(state: AppState): readonly SidePanelView[]
  */
 export function sidePanelView(state: AppState): SidePanelView {
 	const view = state.layout.sidePanel;
-	return view === "chops" && !chopsEnabled(state) ? "files" : view;
+	return offersSidePanelView(state, view) ? view : "files";
 }
 
 /**
@@ -1515,7 +1549,7 @@ export function sidePanelView(state: AppState): SidePanelView {
  * stays hidden while chops are off, rather than showing the files unasked.
  */
 export function sidePanelShown(state: AppState): boolean {
-	return timberReady(state) && state.layout.chopsOpen && (chopsEnabled(state) || state.layout.sidePanel !== "chops");
+	return timberReady(state) && state.layout.chopsOpen && offersSidePanelView(state, state.layout.sidePanel);
 }
 
 /** Whether the chops panel is drawn beside the workspace: chops are in use and the person showed it. */
@@ -1606,7 +1640,7 @@ export function shownDoc(state: Pick<AppState, "files" | "diffs" | "commitDiffs"
  * the command palette.
  */
 export function canToggleSidePanel(state: AppState, view: SidePanelView): boolean {
-	return timberReady(state) && (view !== "chops" || chopsEnabled(state)) && state.dialog === null && state.quitRequest === null;
+	return timberReady(state) && offersSidePanelView(state, view) && state.dialog === null && state.quitRequest === null;
 }
 
 /** Whether the Chops button or its shortcut may show or hide the chops panel now (`canToggleSidePanel`). */

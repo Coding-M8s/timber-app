@@ -1,4 +1,4 @@
-import { MAX_TEXT_MATCHES, TEXT_SEARCH_MILLISECONDS, type TextMatch, ignoresCase, standsAlone } from "../shared/worktree-text-search";
+import { MAX_EACH_MATCHES, MAX_TEXT_MATCHES, TEXT_SEARCH_MILLISECONDS, type TextMatch, type TextSearchCut, matchesIn } from "../shared/worktree-text-search";
 
 /**
  * The parts of a search in files' rows that need no window, so the desktop's
@@ -24,24 +24,15 @@ export interface SearchFilesRow {
 }
 
 /**
- * The characters of every match of the query in a text, case ignored by
- * `ignoresCase`, only whole words with `wholeWord` (`standsAlone`), as
+ * The characters of every match of the query in a text (`matchesIn`), as
  * indexes into `[...text]`.
  */
-export function matchPositions(text: string, query: string, wholeWord = false): number[] {
-	const fold = ignoresCase(query) ? (char: string) => char.toLowerCase() : (char: string) => char;
-	const chars = [...text].map(fold);
-	const wanted = [...query].map(fold);
-	const positions: number[] = [];
-	if (wanted.length === 0) return positions;
-	const alone = (start: number) => !wholeWord || standsAlone(chars, start, wanted.length);
-	for (let start = 0; start + wanted.length <= chars.length;) {
-		if (wanted.every((char, offset) => chars[start + offset] === char) && alone(start)) {
-			for (let offset = 0; offset < wanted.length; offset++) positions.push(start + offset);
-			start += wanted.length;
-		} else start++;
-	}
-	return positions;
+export function matchPositions(text: string, query: string, wholeWord = false, matchCase?: boolean): number[] {
+	const length = [...query].length;
+	return matchesIn(text, query, wholeWord, matchCase).flatMap(at => {
+		const start = [...text.slice(0, at)].length;
+		return Array.from({ length }, (_, offset) => start + offset);
+	});
 }
 
 /** A piece of a line, marked as a match or not. */
@@ -72,7 +63,8 @@ export function searchFilesRow(match: TextMatch, query: string, index: number, w
 }
 
 /** The line under the list when a limit cut the answer short. */
-export function searchFilesCutNote(cut: "matches" | "time" | null): string | null {
+export function searchFilesCutNote(cut: TextSearchCut | null): string | null {
+	if (cut === "rows") return `Only the first ${MAX_EACH_MATCHES.toLocaleString("en-US")} matches are shown.`;
 	if (cut === "matches") return `Only the first ${MAX_TEXT_MATCHES} matches are shown.`;
 	if (cut === "time") return `The search stopped after ${TEXT_SEARCH_MILLISECONDS / 1000} seconds. Only the matches found by then are shown.`;
 	return null;

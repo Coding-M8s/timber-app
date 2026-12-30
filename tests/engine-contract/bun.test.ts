@@ -16,6 +16,7 @@ import { listedWorktreeSuite } from "./suites/listed-worktrees";
 import { reportsSuite } from "./suites/reports";
 import { reviewsSuite } from "./suites/reviews";
 import { repositorySuite } from "./suites/repositories";
+import { searchSuite } from "./suites/search";
 import { terminalSuite } from "./suites/terminals";
 import { upkeepSuite } from "./suites/upkeep";
 
@@ -47,6 +48,7 @@ if (realTimber !== null) {
 	remoteBranchesSuite("main process's engine", bunEngine);
 	listedWorktreeSuite("main process's engine", bunEngine);
 	reviewsSuite("main process's engine", bunEngine);
+	searchSuite("main process's engine", bunEngine);
 	// A check runs in /bin/sh: not on Windows, as the terminal suite.
 	if (!windows) landingsSuite("main process's engine", bunEngine);
 	// A shell of its own, /bin/sh, as tests/editor-session.test.ts runs: not on Windows.

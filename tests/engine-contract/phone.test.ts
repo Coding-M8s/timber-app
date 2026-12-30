@@ -11,6 +11,7 @@ import { repositorySuite } from "./suites/repositories";
 import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
 import { upkeepSuite } from "./suites/upkeep";
+import { searchSuite } from "./suites/search";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -30,6 +31,7 @@ if (realTimber !== null) {
 	conflictsSuite("phone's engine", phoneEngine);
 	historySuite("phone's engine", phoneEngine);
 	reviewsSuite("phone's engine", phoneEngine);
+	searchSuite("phone's engine", phoneEngine);
 	phoneDispatchesSuite("phone's engine", phoneEngine);
 	followUpsSuite("phone's engine", phoneEngine);
 	terminalSuite("phone's engine", phoneEngine, { skip: windows, listens: true });

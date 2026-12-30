@@ -168,13 +168,13 @@ export const ISSUE_VIEWS: readonly IssueView[] = ["board", "list"];
 export type DiffLayout = "unified" | "split";
 export const DIFF_LAYOUTS: readonly DiffLayout[] = ["unified", "split"];
 
-export type SidePanelView = "chops" | "files" | "changes" | "bots" | "workflows" | "containers";
-export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "changes", "bots", "workflows", "containers"];
+export type SidePanelView = "chops" | "files" | "search" | "changes" | "bots" | "workflows" | "containers";
+export const SIDE_PANEL_VIEWS: readonly SidePanelView[] = ["chops", "files", "search", "changes", "bots", "workflows", "containers"];
 /**
  * The views in the rail's default order, top to bottom, most used first. The
  * person's own order is the `sidePanelOrder` preference (./side-panel-order.ts).
  */
-export const SIDE_PANEL_RAIL_ORDER: readonly SidePanelView[] = ["files", "changes", "chops", "bots", "workflows", "containers"];
+export const SIDE_PANEL_RAIL_ORDER: readonly SidePanelView[] = ["files", "search", "changes", "chops", "bots", "workflows", "containers"];
 
 export const DEFAULT_SIDEBAR_WIDTH = 272;
 export const MIN_SIDEBAR_WIDTH = 200;

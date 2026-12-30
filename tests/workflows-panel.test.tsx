@@ -112,10 +112,11 @@ describe("Edit goes to the scope that sets the workflow", () => {
 });
 
 describe("the rail, the key, the palette, and the saved layout", () => {
-	test("Workflows is last on the rail, in the one ordered list of views, with or without chops", async () => {
+	test("Workflows comes before Containers on the rail, in the one ordered list of views, with or without chops", async () => {
 		const { store } = await shown();
-		expect(SIDE_PANEL_RAIL_ORDER).toEqual(["files", "changes", "chops", "bots", "workflows", "containers"]);
-		expect(offeredSidePanelViews(store.getState())).toEqual(SIDE_PANEL_RAIL_ORDER);
+		expect(SIDE_PANEL_RAIL_ORDER).toEqual(["files", "search", "changes", "chops", "bots", "workflows", "containers"]);
+		// Search shows only with Find and replace on.
+		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "chops", "bots", "workflows", "containers"]);
 		await store.savePreferences({ useChops: false });
 		expect(offeredSidePanelViews(store.getState())).toEqual(["files", "changes", "bots", "workflows", "containers"]);
 		expect(render(store)).toContain(`aria-description="${sidePanelButtonHint("workflows", true, false, "Ctrl+Shift+O")}"`);

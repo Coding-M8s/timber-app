@@ -223,8 +223,9 @@ change them here first when they change.
   chops, or its repository's bots, workflows, or containers, one at a time, and
   remembers which one showed. There is one way to open each view: a strip
   of buttons, the rail, 44 pixels wide at the window's edge on the panel's
-  side, always in sight, with Files, Changes, Chops, Bots, Workflows, and
-  Containers from the top (Chops only while "Use chops" is on), or in the person's own
+  side, always in sight, with Files, Search, Changes, Chops, Bots, Workflows, and
+  Containers from the top (Search only while "Find and replace" is on, and
+  Chops only while "Use chops" is on), or in the person's own
   order (issue 832). Drag a button up or down to move it: a press becomes a
   drag after a few pixels, so a click still shows or hides a view, a line
   shows where it will land, and Escape puts the drag away. A view the saved
@@ -875,10 +876,68 @@ change them here first when they change.
   with unsaved edits keeps its own tab, so nothing is asked. At most 500
   lines show; past that the line under the list says "Only the first 500
   matches are shown.", and a search still running after 10 seconds stops
-  and says only the matches found by then are shown. No replace, no
-  search across several worktrees, and no filters by folder or file type:
-  people open the worktree in their own editor for that. The list scrolls
-  inside the box. The desktop window has not been checked yet.
+  and says only the matches found by then are shown. No replace in the
+  box, no search across several worktrees, and no filters by folder or
+  file type: people open the worktree in their own editor for that. The
+  list scrolls inside the box. The desktop window has not been checked
+  yet. With "Find and replace" on, the key, the palette, and Shift+F12 open
+  the Search view instead (below).
+- Find and replace (issue 1661) is one switch in Settings, Editor, off
+  until it is turned on. It behaves as VS Code's where nothing here says
+  otherwise. While it is off, Ctrl+F and Ctrl+Shift+F do what the rest of
+  this document says, and there is no replace row and no Search view.
+  - In the open file, Ctrl+F opens the find widget, a box over the top
+    right of the text, with the find row alone, and Ctrl+H (Cmd+Option+F
+    on macOS, where Cmd+H hides the app) opens it with a replace row. The
+    text moves down so the box does not cover the first line. An arrow
+    button at the box's left shows and hides that row, and the keys switch
+    it while the box is open, keeping what was typed.
+  - The Find field holds Match case (Aa), Whole word (ab), and Use regular
+    expression (.*), and the Replace field Preserve case (AB). Beside them
+    are the count ("3 of 12", "No results", or "Bad pattern"), Previous,
+    Next, Find in selection, and Close, then Replace and Replace all. Alt
+    (Option) with C, W, R, P, or L turns the switches from either field.
+    A regular expression matches within a line, or across lines when it
+    names a line break, and `$1` and `$&` in the replacement are what it
+    found. Preserve case gives the replacement the capitals of what it
+    replaces: all capitals, none, or the first letter's. Find in selection
+    keeps to the text selected when it is turned on, which is shaded, until
+    it is turned off or the widget closes.
+  - Enter in the Replace field replaces the selected match and moves to the
+    next; with no match selected yet it selects the next one. Replace all
+    is one undo step. Replace changes only the unsaved text, and Save
+    writes it. A read-only file has no arrow and no replace row, and Ctrl+H
+    opens its find row.
+  - The editable Uncommitted diff has the same widget. Its Replace all
+    covers the whole file, lines not shown included, which then show, and
+    Replace does nothing to a removed line but moves on. A pattern there
+    matches within one line. Find in selection keeps to text selected in
+    the diff's editor; a diff that is only read has no such button.
+  - The Search view is the side panel's, under a magnifying glass on the
+    rail, ordered there as the other buttons are. It has the find field
+    with the same arrow and replace row, and Match case (Aa) and Whole
+    word (ab, Alt+W) switches inside it. Both start off: case is ignored
+    until Match case is on. Matches are grouped by file, one row for each, with a count
+    for each file and a total. Files fold. Up and Down move through the
+    rows, Left and Right fold a file. A click or Enter opens the file at
+    the line, and the list stays. Ctrl+Shift+F starts it with the selected
+    text, and Shift+F12 lists a name's references there, with Match case
+    and Whole word on.
+  - With the replace row shown and a replacement typed, each row shows the
+    old text struck through beside the new. A row's replace button shows while
+    the row is pointed at or has the keyboard. A row replaces its one match,
+    a file's row all of that file's, and both act at once. Replace all
+    asks first, saying how many matches in how many files.
+  - A replace changes only matches that are listed, and writes them to
+    disk. A file changed on disk since the search is skipped and named, as
+    is one with unsaved edits or being saved, one reached through a link,
+    one that is not UTF-8 text, and one over 1024 KB. Line endings and a
+    byte order mark stay. When the search stopped at 500 matching lines
+    or after 10 seconds, or the list at 2,000 matches, the view and the
+    question say that only the listed matches are replaced. Afterwards the view says how many matches in how many
+    files were replaced and what was skipped, and searches again. The
+    changes show in Changes like any other. There is no undo of a replace
+    across files beyond Git's.
 - Settings, Shortcuts, under Workflow after Chops, lists the app's
   shortcuts with their keys as set, in groups (issue 596): General (open
   the command palette (Ctrl+Shift+P), quick open a file in the selected
@@ -4948,8 +5007,8 @@ approval. How it works is in
   other file opening does. These keys are not shortcuts and cannot be
   set in Settings, Shortcuts, which takes only Ctrl and a letter or
   digit. The desktop window has not been checked yet, nor macOS. It has
-  no completion, language servers, linting, plugins,
-  replace, multiple cursors, go to line (no Ctrl+G or dialog for it; only
+  no completion, language servers, linting, plugins, replace while Find
+  and replace is off, multiple cursors, go to line (no Ctrl+G or dialog for it; only
   a terminal link's line is followed, see File viewer), block comments,
   moving or copying lines, or search across files; "Open in editor" is
   there for those. A
@@ -6184,7 +6243,7 @@ approval. How it works is in
   an Editor button back. The executable's field is called Command in all
   three places; in Timber's groups its hint says it holds the executable
   only, with the arguments below.
-  Settings, Editor (issue 594) has five groups, in this order: "Editor"
+  Settings, Editor (issue 594) has six groups, in this order: "Editor"
   (the choice, with "With no editor, Open in editor brings you here to
   choose one." under it while None is chosen, then Timber's editor note
   and its buttons), "Command" (Command, then Runs in a terminal), and
@@ -6193,10 +6252,11 @@ approval. How it works is in
   zeditor for zed, under it; on Windows the example folder is a Windows
   path, and for code or cursor the note says that the editor's own
   Code.exe or Cursor.exe runs in place of its .cmd, issue 1368), "Opening a file" (a choice of "Replace the
-  preview tab" or "Always open a new tab", issue 910, saved at once), and
+  preview tab" or "Always open a new tab", issue 910, saved at once),
   "File tabs" ("Show who last changed the
   cursor's line", issue 856, saved at once, so a command that cannot be
-  saved does not hold it). With None chosen Command and Preview are
+  saved does not hold it), and "Find and replace" (one box, off at first,
+  issue 1661, saved at once). With None chosen Command and Preview are
   left out, and Preview is too while the command cannot be read or is
   empty. Under Command is one line: its hint (two sentences), or in its
   place why the command cannot be read, as an alert, what to type when it

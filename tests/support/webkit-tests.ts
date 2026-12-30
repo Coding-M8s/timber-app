@@ -30,6 +30,7 @@ export const WEBKIT_TESTS = [
 	"tests/remotes-section-browser.test.ts",
 	"tests/diff-images-browser.test.ts",
 	"tests/diff-search-browser.test.ts",
+	"tests/find-replace-browser.test.ts",
 	"tests/generate-box-browser.test.ts",
 	"tests/generate-text-browser.test.ts",
 	"tests/issue-details-browser.test.ts",

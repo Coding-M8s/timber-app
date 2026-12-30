@@ -140,6 +140,7 @@ import { createSidebarArrangement } from "./sidebar-arrangement";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
 import { movesOpenFiles } from "./open-file";
+import { type SearchViewActions, createSearchView } from "./search-view";
 import { type BackStep, type DefinitionAnswer, type DefinitionRequest, createEditorJumps } from "./editor-jumps";
 import type { FileJump, JumpPlace } from "../jump-history";
 import { unlistedDropped } from "./changes-read";
@@ -273,7 +274,7 @@ export interface OpenFileHow {
 	stepped?: boolean;
 }
 
-export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore, LandingActions {
+export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore, LandingActions, SearchViewActions {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -1389,7 +1390,7 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * A new search stops the one before, which answers `stopped`. Read-only.
 	 * Never throws: an engine that could not answer is a failure with the reason.
 	 */
-	searchWorktreeText(worktreeId: string, query: string, wholeWord?: boolean): Promise<WorktreeTextSearchResult>;
+	searchWorktreeText(worktreeId: string, query: string, wholeWord?: boolean, how?: { matchCase?: boolean | undefined; each?: boolean | undefined }): Promise<WorktreeTextSearchResult>;
 	/**
 	 * Who last changed a line of an open file, from 1, in the text its editor
 	 * shows now. Read-only. Never throws: what is not known, as for a file
@@ -3311,11 +3312,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	/** The lines of a worktree's files that hold a text. Never throws. */
-	async function searchWorktreeText(worktreeId: string, query: string, wholeWord = false): Promise<WorktreeTextSearchResult> {
+	async function searchWorktreeText(worktreeId: string, query: string, wholeWord = false, how: { matchCase?: boolean | undefined; each?: boolean | undefined } = {}): Promise<WorktreeTextSearchResult> {
 		const selection = selectionFor(state.repositories, worktreeId);
 		const worktree = state.repositories.find(repository => repository.path === selection?.repository)?.worktrees.find(candidate => candidate.id === worktreeId);
 		if (!selection || !worktree) return { outcome: "not-listed", message: "That worktree is no longer listed. The files were not searched." };
-		return engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query, ...(wholeWord ? { wholeWord } : {}) });
+		return engine.searchWorktreeText({ repository: selection.repository, worktree: worktree.path, query, ...(wholeWord ? { wholeWord } : {}),
+			...(how.matchCase === undefined ? {} : { matchCase: how.matchCase }), ...(how.each ? { each: true } : {}),
+		});
 	}
 
 	/** Who last changed a line of an open file. Never throws. */
@@ -3355,11 +3358,28 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ dialog: { kind: "quick-open", worktree: worktreeId, choice: { path, files: target.files, at: at ?? null } } });
 	}
 
-	/** Search in files over the selected worktree, opened, or closed when it is open (issue 760, 754). */
+	const searchView = createSearchView({
+		getState: () => state,
+		update,
+		engine,
+		show: () => {
+			if (sidePanelView(state) === "search" && sidePanelShown(state)) return;
+			changeLayout({ ...state.layout, chopsOpen: true, sidePanel: "search" });
+			void saveLayout("layout");
+		},
+		reloadRepository: path => void reloadOne(path),
+	});
+
+	/**
+	 * Search in files over the selected worktree (issue 760, 754): the box,
+	 * opened, or closed when it is open. With Find and replace on, the side
+	 * panel's Search view, shown and given the keyboard (issue 1661).
+	 */
 	function toggleSearchFiles(start: SearchFilesStart = {}): void {
 		if (state.dialog?.kind === "search-files") update({ dialog: null });
 		else if (state.dialog === null && state.quitRequest === null && state.selection !== null && quickOpenBlockedReason(state) === null) {
-			update({ dialog: { kind: "search-files", worktree: state.selection.worktree, ...start } });
+			if (state.preferences.findAndReplace) searchView.open(state.selection.worktree, start);
+			else update({ dialog: { kind: "search-files", worktree: state.selection.worktree, ...start } });
 		}
 	}
 
@@ -3432,6 +3452,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const known = knownWorktrees();
 		const reviews = keepEntries(state.reviews, id => known.has(id));
 		if (reviews !== state.reviews) update({ reviews });
+		const searches = keepEntries(state.searches, id => known.has(id));
+		if (searches !== state.searches) update({ searches });
 	}
 
 	/** A worktree in the list by its identity, with its repository's path. */
@@ -6101,6 +6123,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		listWorktreeFiles: worktreeId => listFilesOf(worktreeId, quickOpenShowsIgnored(state)),
 		toggleSearchFiles,
 		searchWorktreeText,
+		changeSearch: searchView.changeSearch,
+		searchAgain: searchView.searchAgain,
+		searchFocused: searchView.searchFocused,
+		replaceMatches: searchView.replaceMatches,
 		blameLine,
 		...commitGraph,
 		stopWorktreeTextSearch() {

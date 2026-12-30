@@ -49,6 +49,7 @@ import { createUsageReader } from "./agent-usage";
 import { createShownLimits, readAnew } from "./shown-limits";
 import { foundNames, readSetupWaitWith } from "../shared/setup-wait";
 import { createWorktreeFiles } from "./worktree-files";
+import { createWorktreeTextReplace } from "./worktree-text-replace";
 import { createWorktreeFolders } from "./worktree-folders";
 import { createShownFiles } from "./shown-files";
 import { createWorktreeEdits } from "./worktree-edits";
@@ -1275,6 +1276,7 @@ const engineParts: EngineCoreParts = {
 	readContainers: request => containers.read(request),
 	actOnContainers: request => containers.act(request),
 	files: worktreeFiles,
+	textReplace: createWorktreeTextReplace({ files: worktreeFiles }),
 	find: listedFinders,
 	folders: worktreeFolders,
 	fileList: worktreeFileList,

@@ -29,11 +29,12 @@ export const HIDE_SIDE_PANEL_LABEL = "Hide side panel";
 export const SIDE_PANEL_SIDE_LABEL = "Side panel side";
 
 /** The words of each view: its rail button's name and its panel's title. */
-export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", changes: "Changes", bots: "Bots", workflows: "Workflows", containers: "Containers" };
+export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", search: "Search", changes: "Changes", bots: "Bots", workflows: "Workflows", containers: "Containers" };
 
 /** The shortcut that shows or hides each view. */
 export const SIDE_PANEL_SHORTCUTS: Readonly<Record<SidePanelView, KeyedShortcutId>> = {
 	files: "files-panel",
+	search: "search-files",
 	changes: "changes-panel",
 	chops: "chops-panel",
 	bots: "bots-panel",
@@ -102,7 +103,9 @@ export function sidePanelShortcut(state: AppState, view: SidePanelView, mac: boo
 
 /** A rail button's description: what a press does, and the key as set, such as "Show files (Ctrl+Shift+E)". */
 export function sidePanelButtonHint(view: SidePanelView, shown: boolean, mac: boolean, chord: Chord): string {
-	return `${shown ? "Hide" : "Show"} ${SIDE_PANEL_VIEW_LABELS[view].toLowerCase()} (${describeChord(chord, mac)})`;
+	const words = `${shown ? "Hide" : "Show"} ${SIDE_PANEL_VIEW_LABELS[view].toLowerCase()}`;
+	// Search's key opens and focuses it, and never hides it.
+	return view === "search" && shown ? words : `${words} (${describeChord(chord, mac)})`;
 }
 
 /** The key as `aria-keyshortcuts` names it, such as "Control+Shift+E" or "Meta+Shift+E". */
@@ -235,3 +238,6 @@ export function panelEscape({ key, defaultPrevented }: { key: string; defaultPre
 	if (inside) return "back";
 	return overlay ? "hide" : null;
 }
+
+/** The key a rail button's tooltip shows: none for Search while it shows, as its key then only focuses it. */
+export const sidePanelTooltipKey = (view: SidePanelView, shown: boolean, key: string): string | null => (view === "search" && shown ? null : key);

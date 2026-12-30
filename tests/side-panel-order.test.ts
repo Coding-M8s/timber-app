@@ -15,11 +15,14 @@ import { SIDE_PANEL_ORDER } from "../src/shared/side-panel-order";
 
 const settle = () => Bun.sleep(5);
 
+/** The app's own order without Search, which shows only with Find and replace on (issue 1661). */
+const OFFERED = SIDE_PANEL_RAIL_ORDER.filter(view => view !== "search");
+
 describe("the saved order of the side panel's views", () => {
 	test("none saved is the app's own order, and a view it does not name goes at the end", () => {
 		expect(SIDE_PANEL_ORDER.full([])).toEqual([...SIDE_PANEL_RAIL_ORDER]);
-		expect(SIDE_PANEL_ORDER.full(["bots", "chops"])).toEqual(["bots", "chops", "files", "changes", "workflows", "containers"]);
-		expect(SIDE_PANEL_ORDER.full(["workflows", "bots", "chops", "changes", "files"])).toEqual(["workflows", "bots", "chops", "changes", "files", "containers"]);
+		expect(SIDE_PANEL_ORDER.full(["bots", "chops"])).toEqual(["bots", "chops", "files", "search", "changes", "workflows", "containers"]);
+		expect(SIDE_PANEL_ORDER.full(["workflows", "bots", "chops", "changes", "files"])).toEqual(["workflows", "bots", "chops", "changes", "files", "search", "containers"]);
 	});
 
 	test("a change must be views the app knows, each once", () => {
@@ -205,7 +208,16 @@ describe("the order in the store", () => {
 		expect(offeredSidePanelViews((await started(engine)).getState())).toEqual(["bots", "files", "changes", "chops", "workflows", "containers"]);
 		await store.resetSidePanelOrder();
 		expect(store.getState().preferences.sidePanelOrder).toEqual([]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(OFFERED);
+	});
+
+	test("Search shows only with Find and replace on, and is moved as the rest", async () => {
+		const store = await started();
+		expect(offeredSidePanelViews(store.getState())).not.toContain("search");
+		await store.savePreferences({ findAndReplace: true });
 		expect(offeredSidePanelViews(store.getState())).toEqual([...SIDE_PANEL_RAIL_ORDER]);
+		await store.arrangeSidePanel(["search", "files", "changes", "chops", "bots", "workflows", "containers"]);
+		expect(offeredSidePanelViews(store.getState())[0]).toBe("search");
 	});
 
 	test("Chops keeps its place while it is off, also when the others move", async () => {
@@ -221,7 +233,7 @@ describe("the order in the store", () => {
 		const engine = createMockEngine();
 		const store = await started({ ...engine, savePreferences: async () => ({ outcome: "failed", message: "The disk is full." }) });
 		await store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows"]);
-		expect(offeredSidePanelViews(store.getState())).toEqual([...SIDE_PANEL_RAIL_ORDER]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(OFFERED);
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual(["Could not save the order of the side panel's buttons. The disk is full."]);
 	});
 });

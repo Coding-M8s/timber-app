@@ -101,7 +101,8 @@ function linePiece(model: DiffEditorModel, place: { section: number; hunk: numbe
 	const { section, hunk, index } = place;
 	const line = model.input.sections[section]!.hunks[hunk]!.lines[index]!;
 	const numbers = numbersOf(model, place, line, side, side === null ? [line.oldLine, line.newLine] : [side === "old" ? line.oldLine : line.newLine]);
-	const matches = model.find === null ? [] : lineMatches(line.text, model.find.query, model.find.caseSensitive);
+	// A line only the diff has is in no part of the text selected.
+	const matches = model.find === null || model.find.scope ? [] : lineMatches(line.text, model.find.query, model.find.caseSensitive, model.find);
 	const current = model.current?.kind === "diff" && model.current.key === lineKey(section, hunk, index) ? model.current.from : null;
 	const quiet = line.kind === "note";
 	const segments = lineSegments(line.text, quiet ? [] : model.marks.colors?.[section]?.[hunk]?.[index] ?? [], quiet ? null : model.marks.words[section]?.[hunk]?.[index] ?? null, matches);

@@ -17,13 +17,6 @@ import { RAIL_ICONS } from "./SidePanelRail";
 /** How long a read runs before its grey rows show, so a quick read does not flash. */
 export const LOADING_DELAY = 200;
 
-const SEARCH_ICON = (
-	<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-		<circle cx="7" cy="7" r="4.5" />
-		<path d="M10.5 10.5 14 14" />
-	</svg>
-);
-
 /** Grey rows while the view reads, after `LOADING_DELAY`; a screen reader hears that it reads at once. */
 export function PanelLoading({ rows = 8, label }: { rows?: number; label: string }) {
 	const [late, setLate] = useState(false);
@@ -44,10 +37,10 @@ export function PanelLoading({ rows = 8, label }: { rows?: number; label: string
 }
 
 /** An empty view: its icon, a short heading, one sentence of what goes here, and the one action that fills it. A search that found nothing may be only the heading and the action. */
-export function PanelEmpty({ icon, title, text, action }: { icon?: SidePanelView | "search"; title: string; text?: ReactNode; action?: ReactNode }) {
+export function PanelEmpty({ icon, title, text, action }: { icon?: SidePanelView; title: string; text?: ReactNode; action?: ReactNode }) {
 	return (
 		<div className="side-panel-empty">
-			{icon && <span className="side-panel-empty-icon" aria-hidden="true">{icon === "search" ? SEARCH_ICON : RAIL_ICONS[icon]}</span>}
+			{icon && <span className="side-panel-empty-icon" aria-hidden="true">{RAIL_ICONS[icon]}</span>}
 			<h3>{title}</h3>
 			{text && <p>{text}</p>}
 			{action && <div className="side-panel-empty-actions">{action}</div>}
@@ -101,7 +94,7 @@ export function clearsFilter(event: { key: string; defaultPrevented: boolean }, 
 export function PanelFilter({ label, placeholder = label, value, onChange, disabled = false, focusTarget = false, className = "", clearButton = true, input, children }: PanelFilterProps) {
 	return (
 		<div className="side-panel-search">
-			{SEARCH_ICON}
+			{RAIL_ICONS.search}
 			<input
 				{...input}
 				type="search"

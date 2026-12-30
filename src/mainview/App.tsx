@@ -9,6 +9,7 @@ import { PaletteShortcut } from "./components/PaletteShortcut";
 import { WorkspaceShortcuts } from "./components/WorkspaceShortcuts";
 import { RunChopShortcut } from "./components/RunChopDialog";
 import { QuickOpenShortcut } from "./components/QuickOpenDialog";
+import { SearchPanel } from "./components/SearchPanel";
 import { SearchFilesShortcut } from "./components/SearchFilesDialog";
 import { WaitingShortcut } from "./components/WaitingShortcut";
 import { QuitDialog } from "./components/QuitDialog";
@@ -98,7 +99,7 @@ function ReadyBody() {
 	// The sidebar is never drawn wider than half of what is beside the rail (see components/Sidebar.css).
 	const sidebarWidth = Math.min(state.layout.sidebarWidth, Math.floor((windowWidth - RAIL_WIDTH) / 2));
 	const place = panelGeometry(windowWidth, sidebarWidth, state.layout.chopsWidth, stacked);
-	const panel = shown ? sidePanel(sidePanelView(state)) : null;
+	const panel = shown ? SIDE_PANELS[sidePanelView(state)]() : null;
 	// The parts are put in the order they are seen, so the keyboard reaches them in that order too.
 	// Keys keep each part mounted when a side changes, with whatever it holds, such as the filter.
 	const parts: Record<BodyPart, ReactNode> = {
@@ -135,14 +136,15 @@ function readyBody() {
 	);
 }
 
-function sidePanel(view: SidePanelView) {
-	return view === "files" ? <FilesPanel key="files" />
-		: view === "changes" ? <ChangesList key="changes" />
-		: view === "bots" ? <BotsPanel key="bots" />
-		: view === "workflows" ? <WorkflowsPanel key="workflows" />
-		: view === "containers" ? <ContainersPanel key="containers" />
-		: <ChopsPanel key="chops" />;
-}
+const SIDE_PANELS: Record<SidePanelView, () => ReactNode> = {
+	files: () => <FilesPanel key="files" />,
+	search: () => <SearchPanel key="search" />,
+	changes: () => <ChangesList key="changes" />,
+	chops: () => <ChopsPanel key="chops" />,
+	bots: () => <BotsPanel key="bots" />,
+	workflows: () => <WorkflowsPanel key="workflows" />,
+	containers: () => <ContainersPanel key="containers" />,
+};
 
 /**
  * Keeps the page and its terminals in the saved theme as it changes: once the

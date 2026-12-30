@@ -59,6 +59,9 @@ export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: Sess
 		case "chop":
 			runChopIn(store, action.repository, action.worktree, action.chop, size);
 			return;
+		case "search-view":
+			store.toggleSearchFiles();
+			return;
 		case "side-panel":
 			toggleSidePanel(store, action.view);
 			return;
