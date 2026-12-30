@@ -33,7 +33,8 @@ export function shownStart(issue: DispatchIssue, agents: readonly AgentSetting[]
 	return digestOf([words, issue.agent === null ? "" : dispatchPrompt(workflow)]);
 }
 
-function digestOf(value: unknown): string {
+/** A short digest of a value, which a phone sends back to say what it was shown. */
+export function digestOf(value: unknown): string {
 	const hash = nacl.hash(new TextEncoder().encode(JSON.stringify(value)));
 	return Array.from(hash.slice(0, SHOWN_BYTES), byte => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -27,6 +27,9 @@ import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-run
 import type { ScorecardRunner } from "../shared/scorecard-runner";
 import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { ReviewArtifacts } from "./review-artifacts";
+import { type ReviewSend, createReviewSend } from "../shared/review-send";
+import { createRepositoryTurns } from "./repository-turns";
+import { findListedWorktree } from "./listed-worktree";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { KeyPlaces } from "../shared/key-places";
 import type { LandingRunner } from "./landing";
@@ -109,7 +112,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** Uses one of an account's free resets (see ./agent-usage.ts). */
 	usage: Pick<UsageReader, "useReset">;
 	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
-	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan" | "chopsSaved">;
+	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "paste" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan" | "chopsSaved">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
 	textSearch: Pick<WorktreeTextSearch, "search">;
@@ -189,8 +192,25 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	afterPreferencesSaved(before: Preferences, after: Preferences): void;
 }
 
+/** Sending a review's decisions to an agent, from the core's own parts (../shared/review-send.ts). */
+function reviewSendOf(parts: EngineCoreParts): ReviewSend {
+	return createReviewSend({
+		find: request => findListedWorktree(parts.find, request.repository, request.worktree, "Nothing was sent."),
+		review: request => parts.reviews.read(request),
+		// The default agent is looked for as a prompt chop looks for it when it runs (see ./chops.ts).
+		agents: async repository => {
+			const [{ agents }, locations, pick] = await Promise.all([parts.preferences.load(), parts.terminals.locateAgents(), parts.repositories.agentOf(repository)]);
+			return { saved: agents, locations, pick };
+		},
+		sessions: () => parts.terminals.list(),
+		paste: (id, text) => parts.terminals.paste(id, text),
+		open: request => parts.wakes.open(request),
+		inTurn: createRepositoryTurns().inTurn,
+	});
+}
+
 /** The core's requests, as the window and a phone both ask them. */
-function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "attention" | "terminalChanged" | "savePreferences"> {
+function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<WindowCore, "attend" | "attention" | "terminalChanged" | "savePreferences"> {
 	const { repositories, fileChanges, terminals, reads } = parts;
 	// Each asked of `reads` when called, so a part may be given late.
 	const plain = Object.fromEntries(PLAIN_REQUESTS.map(name => [name, (...args: unknown[]) => (reads[name] as (...given: unknown[]) => unknown)(...args)])) as Pick<Engine, PlainRequest>;
@@ -253,6 +273,9 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		decideReview: request => parts.reviews.decide(request),
 		syncReview: request => parts.reviews.sync(request),
 		readReviewRound: request => parts.reviews.readRound(request),
+		// Issue 1521. A phone's send is its own rule, which asks whether it may still go (./phone-handlers.ts).
+		readReviewSend: request => reviewSend.read(request),
+		sendReviewDecisions: request => reviewSend.send(request),
 		readReviewShot: request => parts.reviews.readShot(request),
 		reviewSeen: seen => parts.reviewSeen(seen),
 		answerTerminal: async request => terminals.answer(request),
@@ -376,8 +399,9 @@ async function savePreferences(parts: Pick<EngineCoreParts, "preferences" | "eve
 export function createEngineCore(parts: EngineCoreParts, options: { by: "window" }): WindowCore;
 export function createEngineCore(parts: EngineCoreParts, options: { by: "phone" }): PhoneCore;
 export function createEngineCore(parts: EngineCoreParts, { by }: { by: By }): WindowCore | PhoneCore {
-	const shared = sharedRequests(parts);
-	if (by === "phone") return phoneCore(shared, parts);
+	const reviewSend = reviewSendOf(parts);
+	const shared = sharedRequests(parts, reviewSend);
+	if (by === "phone") return phoneCore(shared, parts, reviewSend);
 	let attention: Attention = assumedAttention;
 	return {
 		...shared,

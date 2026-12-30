@@ -25,6 +25,8 @@ const reviewRound = { ...reviewed, commit: "a".repeat(40), round: 1 };
 export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readReview: reviewed,
 	syncReview: reviewed,
+	readReviewSend: reviewed,
+	sendReviewDecisions: { ...reviewed, session: null, digest: "0123456789abcdef", agent: { name: "Claude Code", command: "claude" } },
 	decideReview: { ...reviewed, decision: { kind: "finding", slug: "backoff", pick: "other", note: "Cap it." } },
 	readReviewRound: reviewRound,
 	readReviewShot: { ...reviewRound, name: "before.png" },

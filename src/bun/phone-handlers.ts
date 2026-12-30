@@ -24,6 +24,7 @@ import { type PhoneRemovalSources, removalHandlers } from "./phone-removal";
 import type { Removals } from "./removals";
 import type { ReviewSeen } from "../shared/review-rounds";
 import type { ReviewArtifacts } from "./review-artifacts";
+import type { ReviewSend } from "../shared/review-send";
 import type { WhyNot } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
 import type { WindowPick } from "./window-pick";
@@ -157,7 +158,7 @@ async function listedStamp(parts: Pick<PhoneRuleParts, "files" | "find">, reques
 export const NOT_LISTED_ISSUE = "This issue is not in a list read on a phone, or is of another repository. Refresh the issues and try again.";
 
 /** The rules that are a phone's alone, over the window's requests. Each method left out is the window's own. */
-function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRuleParts): Partial<PhoneCore> {
+function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRuleParts, reviewSend: Pick<ReviewSend, "send">): Partial<PhoneCore> {
 	const listedIssues = createListedIssues(repository => shared.readIssueTrackers(repository));
 	const listedWorktrees = async (repository: string) => (await shared.loadRepository(repository))?.worktrees ?? [];
 	const linkedIssue = async (request: IssueDetailsRequest) => (await listedWorktrees(request.repository)).some(({ issue }) => issue?.kind === "linked" && issue.tracker === request.tracker && issue.key === request.key);
@@ -222,6 +223,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		// Issue 1520. A decision and a sync wait their turn behind the window's, and ask again right before they write.
 		decideReview: (request, whyGone) => parts.reviews.decide(request, whyGone),
 		syncReview: (request, whyGone) => parts.reviews.sync(request, whyGone),
+		// Issue 1521. Asks again after the review is read, right before anything is pasted or started.
+		sendReviewDecisions: (request, whyGone) => reviewSend.send(request, whyGone),
 		// Only for a repository in the list, so a phone saves nothing under a name of its own.
 		reviewSeen: async seen => {
 			if (await parts.repositories.includes(seen.repository)) parts.reviewSeen(seen);
@@ -234,6 +237,7 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			return state === null ? null : dispatchesForPhone(state);
 		},
 		// Issue 1237. The saved agents' commands are for the Dispatch screen alone, so only while Orchestration is on.
+		// The one other command sent is the default agent's, which a send of a review's decisions shows before it starts it (issue 1521).
 		readDispatchAgents: async () => await shared.readShowOrchestration() ? shared.readDispatchAgents() : [],
 		// Issue 1236. The window's own questions and answer, while Orchestration is on at the desktop, as its board shows them.
 		readCrewQuestions: async () => await shared.readShowOrchestration() ? shared.readCrewQuestions() : [],
@@ -275,8 +279,8 @@ export function phoneRemovalSources(parts: PhoneRuleParts): PhoneRemovalSources 
 const PHONE_ENGINE_METHODS = Object.entries(PHONE_METHODS).flatMap(([method, entry]) => entry.kind === "engine" ? [method as PhoneEngineMethod] : []);
 
 /** The window's requests narrowed to a phone's methods, with a phone's rules in place of the window's where they differ. */
-export function phoneCore(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRuleParts): PhoneCore {
-	const rules = phoneRules(shared, parts);
+export function phoneCore(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRuleParts, reviewSend: Pick<ReviewSend, "send">): PhoneCore {
+	const rules = phoneRules(shared, parts, reviewSend);
 	return Object.fromEntries(PHONE_ENGINE_METHODS.map(method => [method, rules[method] ?? shared[method]])) as PhoneCore;
 }
 

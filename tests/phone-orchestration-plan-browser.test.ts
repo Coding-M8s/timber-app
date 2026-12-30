@@ -66,7 +66,7 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		} as unknown as PhoneRuleParts;
 		serve = port => startPhoneBridge({
 			host: "127.0.0.1", port, pageFolder, log: () => {}, pairing,
-			handlers: { ...otherReads, ...phoneHandlers(phoneCore(engine, parts)) },
+			handlers: { ...otherReads, ...phoneHandlers(phoneCore(engine, parts, { send: async () => ({ outcome: "refused", message: "Not asked here." }) })) },
 			terminals: { unsupported: null, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "the orchestrator\r\nis planning", seq: 1 }) },
 		});
 		bridge = serve(0);

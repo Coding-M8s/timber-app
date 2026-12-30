@@ -3415,6 +3415,12 @@ button.status {
 	background: var(--bg-pane);
 }
 
+/* A long command scrolls the sheet, and never squeezes its buttons below a touch target. */
+.sheet > .button-main,
+.sheet > .button-second {
+	flex: none;
+}
+
 .sheet .button-second {
 	background: transparent;
 }
@@ -7357,6 +7363,29 @@ textarea.plan-field {
 .review-screen .button-second:disabled,
 .report-choice:disabled {
 	opacity: 0.45;
+}
+
+/* Copy and Send to agent, at the end of the Review tab (issue 1521). */
+.report-send {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px 16px 16px;
+}
+
+.report-send > p {
+	margin: 0;
+}
+
+.report-send > button {
+	flex: none;
+	width: 100%;
+}
+
+/* Where the phone would not copy, the message is selected by hand. */
+.report-copy {
+	-webkit-user-select: text;
+	user-select: text;
 }
 
 .report-lead,

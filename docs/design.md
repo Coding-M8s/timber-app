@@ -3825,8 +3825,9 @@ branch and opens one pull request after one approval. How it works is in
   questions fold, decisions are buttons in place of radios, a note or an
   answer has its own Save and is kept on the phone until then, and the
   command of a decision and of a sync is written under its control, without
-  the `-- <worktree>` the screen already names. It has no Copy, Copy link,
-  or Send to agent.
+  the `-- <worktree>` the screen already names. It has no Copy link. Copy and
+  "Send to agent…" end the tab (issue 1521; see
+  [phone](phone.md#issue-1521-sending-a-reviews-decisions-to-an-agent)).
 - The Review tab (issue 662) shows a branch's review report, written by
   review agents through Timber and kept on the branch's review ref,
   `refs/timber/reviews/<branch>`, beside Pull request. It shows only for a

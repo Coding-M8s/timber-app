@@ -1,12 +1,12 @@
 import { CHOPS_DEFINITION, CHOPS_FAVORITES_HEADING, CHOPS_REST_HEADING } from "../mainview/chops-panel-format";
 import { PROMPT_WAITS_WARNING, describeChopsFile, describeNewAgentChoice } from "../mainview/chop-format";
-import { type PromptTarget, promptTarget, runningAgents, waitsOnPerson } from "../mainview/agent-sessions";
 import { messageOf } from "../shared/error-message";
 import { arrangeChops } from "../shared/chop-order";
 import { CHOP_KINDS, type ChopKind, type ChopList, type ChopOptions, type ChopSource, type ListedChop, shownChop } from "../shared/chops";
 import { PHONE_COLS, PHONE_ROWS } from "../shared/phone/action-params";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { TerminalSession } from "../shared/terminal";
+import { type PromptPlaces, agentPlaces } from "./agent-places";
 
 /**
  * What the phone's Chops view shows and runs (issue 916), without React: the
@@ -81,49 +81,15 @@ export function chopsView({ list, options }: ChopsRead, kind: ChopKind): ChopsVi
 
 const rowOf = (chop: ListedChop): ChopRow => ({ chop, source: SOURCE_WORDS[chop.source], detail: chop.description !== "" ? chop.description : chop.text.trimStart().split("\n", 1)[0]! });
 
-/** The choice of a new agent. No session id has this form. */
-export const NEW_AGENT = "\0new";
-
-/** Where a prompt would go if nobody is asked: a session's id, `NEW_AGENT`, or null when the person must choose. */
-function placeOf(target: PromptTarget): string | null {
-	return target.kind === "new" ? NEW_AGENT : target.kind === "session" ? target.session : null;
-}
-
-/** Where a prompt goes when its sheet opens, by the desktop's own rule (`promptTarget`). */
-export const firstPlace = (sessions: readonly TerminalSession[], worktree: string): string | null => placeOf(promptTarget(sessions, worktree));
-
-export interface PromptPlaces {
-	choices: { id: string; label: string; blocked: string | null }[];
-	/** The choice marked now, or null. */
-	chosen: string | null;
-	/** Why the prompt cannot be sent yet, or null. */
-	blocker: string | null;
-	/** What to know before sending to the chosen agent, or null. */
-	warning: string | null;
-}
-
-/**
- * Where a prompt chop can go, and where it goes now. `tapped` is the person's
- * own choice; without one, `first` holds only while the desktop's rule still
- * gives it, so an agent that starts to wait on the person, or ends, is never
- * sent to, or replaced by another, without a tap.
- */
+/** Where a prompt chop can go, and where it goes now (`agentPlaces`). An agent that waits on the person is warned of. */
 export function promptPlaces(chop: ListedChop, sessions: readonly TerminalSession[], worktree: string, options: ChopOptions | null, first: string | null, tapped: string | null): PromptPlaces {
-	const running = runningAgents(sessions, worktree);
 	// An agent the chop names may be missing on the desktop, which then says so; the default agent's reason is known here.
 	const missing = chop.agent !== null ? null : options?.newAgent.reason ?? null;
-	const choices = [
-		...running.map(session => ({ id: session.id, label: session.name, blocked: null })),
-		{ id: NEW_AGENT, label: describeNewAgentChoice(chop.agent ?? options?.newAgent.name ?? null), blocked: missing },
-	];
-	const wanted = tapped ?? (first === firstPlace(sessions, worktree) ? first : null);
-	const chosen = choices.find(choice => choice.id === wanted && choice.blocked === null)?.id ?? null;
-	const waiting = running.find(session => session.id === chosen && waitsOnPerson(session));
-	return {
-		choices, chosen,
-		blocker: chosen !== null ? null : running.length === 0 && missing !== null ? missing : "Choose where the prompt goes.",
-		warning: waiting === undefined ? null : PROMPT_WAITS_WARNING,
-	};
+	const { waiting, ...places } = agentPlaces({
+		sessions, worktree, first, tapped, alone: missing, unchosen: "Choose where the prompt goes.",
+		newAgent: { label: describeNewAgentChoice(chop.agent ?? options?.newAgent.name ?? null), blocked: missing },
+	});
+	return { ...places, warning: waiting === null ? null : PROMPT_WAITS_WARNING };
 }
 
 /** What the run sheet says above the text: what the chop is for, and for one from the repository, whose text it is. */

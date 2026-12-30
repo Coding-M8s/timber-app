@@ -67,7 +67,7 @@ export type ContractEngine = Pick<Engine,
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
-	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot"
+	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
 	| "removeRepository" | "listSidebarTags" | "setWorktreeTag"
 >;
 
@@ -696,6 +696,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 		planWithOrchestrator: request => phone.planWithOrchestrator(request, () => null),
 		decideReview: request => phone.decideReview(request, () => null),
 		syncReview: request => phone.syncReview(request, () => null),
+		sendReviewDecisions: request => phone.sendReviewDecisions(request, () => null),
 		decideCrewPlan: decision => phone.decideCrewPlan(decision, () => null),
 		decideCrewTask: decision => phone.decideCrewTask(decision, () => null),
 	});

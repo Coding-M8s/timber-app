@@ -94,6 +94,8 @@ export const REQUEST_TIME_LIMITS = {
 	deleteReview: 180_000,
 	// The main process stops a read after 30 seconds, and a decision or a sync after five minutes.
 	readReview: 60_000,
+	readReviewSend: 60_000,
+	sendReviewDecisions: 60_000,
 	decideReview: REVIEW_WRITE_LIMIT,
 	syncReview: REVIEW_WRITE_LIMIT,
 	readReviewRound: 60_000,

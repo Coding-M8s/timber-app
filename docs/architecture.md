@@ -5255,6 +5255,13 @@ its Bitbucket pull requests.
   runs the same `createReviewTabs` over its own small state
   (`src/phone/review-state.ts`), which adds the folded parts and the typed
   drafts; see [phone](phone.md#issue-1520-the-review-tab).
+  A phone sends the decisions to an agent without sending any text (issue
+  1521): `createReviewSend` in `src/shared/review-send.ts`, which the main
+  process and the mock engine both run, reads the review, builds the message
+  with the window's `buildDecisionsMessage`, and pastes or starts only while
+  it is still what the phone showed. The window's own dialog does not use
+  it, since it also holds decisions still being saved and settles its own
+  new agent.
   A note for Other or an answer is typed into `useTypedText`
   (`src/mainview/components/review-typed-text.ts`, issue 951): the text
   stays in the card, and `decisionOnLeave` decides what leaving the

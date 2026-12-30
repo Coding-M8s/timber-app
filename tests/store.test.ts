@@ -189,6 +189,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		syncReview: async () => ({ ok: false, reason: null, message: "Not read in these tests.", unsupported: false }),
 		readReviewRound: async () => ({ ok: false, message: "Not read in these tests." }),
 		readReviewShot: async () => ({ ok: false, message: "Not read in these tests." }),
+		readReviewSend: async () => ({ ok: false, message: "Not read in these tests." }),
+		sendReviewDecisions: async () => ({ outcome: "refused", message: "Not read in these tests." }),
 		// Pull requests as the mock acts them out. Their own tests are in pull-requests.test.ts.
 		...createMockPullRequests(() => undefined, () => timber),
 		...createMockPullRequestComments(() => undefined, () => timber, () => null, listsOnly()),

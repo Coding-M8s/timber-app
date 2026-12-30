@@ -518,6 +518,8 @@ export interface ActionOutcome {
 	link: { href: string; label: string } | null;
 	/** Offer to open a shell in the worktree to finish what the action left. There is nothing to run again, so the sheet then shows only how it ended. */
 	shell: boolean;
+	/** No answer came, so it may have run: there is no Run to press again. */
+	unsure?: true;
 }
 
 const outcome = (tone: ActionOutcome["tone"], text: string, rest: Partial<ActionOutcome> = {}): ActionOutcome => ({ tone, title: null, text, files: [], link: null, shell: false, ...rest });
@@ -525,8 +527,8 @@ const outcome = (tone: ActionOutcome["tone"], text: string, rest: Partial<Action
 /** Whether an action left something to finish in a shell, such as a rebase stopped on conflicts. Only how it ended shows then. */
 export const leftToShell = (ended: ActionOutcome | null): boolean => ended?.shell === true;
 
-/** Whether there is nothing to run again: the action worked, or left the rest to a shell. */
-export const isOver = (ended: ActionOutcome | null): boolean => leftToShell(ended) || ended?.tone === "done";
+/** Whether there is nothing to run again: the action worked, left the rest to a shell, or may have run, so it is not pressed again. */
+export const isOver = (ended: ActionOutcome | null): boolean => leftToShell(ended) || ended?.tone === "done" || ended?.unsure === true;
 
 /** A rebase's sheet for what Onto holds: its words, command, why Run is off, and the request. */
 export interface RebaseSheet {

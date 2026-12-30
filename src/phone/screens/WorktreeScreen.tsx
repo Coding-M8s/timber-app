@@ -136,7 +136,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const branch = useBranchSheet();
 	const views = useViewsSheet(setTab);
 
-	const { reviewPanel, lineDiff } = useReviewViews(props, place, tab, shownSession);
+	const { reviewPanel, lineDiff } = useReviewViews(props, place, tab, shownSession, opened);
 	const over = screenOver({ lineDiff, engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
 	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true, reviewPanel });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
@@ -166,9 +166,10 @@ function useTab({ review, worktree }: WorktreeScreenProps, start: WorktreeTab) {
 }
 
 /** The Review tab (issue 1520), and the diff a finding's `path:line` opened, drawn over it while the tab shows with no session over it. */
-function useReviewViews({ engine, repository, worktree, status, reloadTick, review }: WorktreeScreenProps, place: PlaceKeeper, tab: WorktreeTab, session: unknown) {
+function useReviewViews({ engine, repository, worktree, sessions, status, reloadTick, review, device }: WorktreeScreenProps, place: PlaceKeeper, tab: WorktreeTab, session: unknown, onSent: (session: TerminalSession) => void) {
 	const diff = useReviewDiff(engine, repository.path, worktree.path, status !== "not-connected", tab === "review" && session === null);
 	const reviewPanel = <ReviewPanel review={review} repository={repository} worktree={worktree} status={status} reloadTick={reloadTick} onOpenLine={diff.open} spot={spotKeeper(place, "review")}
+		send={{ engine, sessions, clipboard: device?.clipboard, onSent }}
 		onSeen={round => {
 			if (worktree.branch !== null) engine.reviewSeen({ repository: repository.path, branch: worktree.branch, round });
 		}} />;

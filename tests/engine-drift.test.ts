@@ -129,6 +129,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	refreshPlanLimits: [request({ name: "Claude" })],
 	readReview: [request()], syncReview: [request()], decideReview: [request({ decision: { kind: "question", slug: "cache", answer: "Yes." } })],
 	readReviewRound: [request({ commit: "a".repeat(40), round: 1 })], readReviewShot: [request({ commit: "a".repeat(40), round: 1, name: "a.png" })],
+	readReviewSend: [request()], sendReviewDecisions: [request({ session: null, digest: "0".repeat(16) })],
 	reviewSeen: [{ repository: REPOSITORY, branch: "feat", round: 1 }],
 };
 

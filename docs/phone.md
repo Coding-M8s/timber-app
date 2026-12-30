@@ -466,11 +466,47 @@ the desktop's signed-in account, with no permission to turn on.
   dismissed checks, and other people's decisions
   (`components/ReviewLists.tsx`). The cards and the lead are the phone's own:
   the desktop's read the window's store, save a note on leaving it, and show
-  a command on hover. Copy, Copy link, and Send to agent are not on the phone.
+  a command on hover. Copy link is not on the phone; Copy and Send to agent
+  are (see [below](#issue-1521-sending-a-reviews-decisions-to-an-agent)).
 - **The demo** has a review on `feat/github-issue-lookup`.
 
 Checked in headless Chrome at a phone's size, down to 320 pixels wide, on the
 demo. Not checked on a real phone.
+
+## Issue 1521: sending a review's decisions to an agent
+
+The end of the Review tab says how many findings there are to act on, with
+Copy and "Send to agent…", as the desktop's tab does.
+
+- **Copy** builds the desktop's message (`buildDecisionsMessage`) from what
+  the tab shows, so it works with no connection. Where the phone cannot put it
+  on the clipboard, it is shown to select by hand.
+- **Send to agent** opens "Send decisions": the worktree's running agents and
+  a new one, picked by the desktop's rule, and the message exactly as it will
+  be pasted. A new agent is the repository's default agent, and the sheet
+  shows the command that starts it. With no default agent, the sheet says
+  why. Nothing is sent until Send, and nothing is submitted: the person
+  presses Enter in the agent.
+- **The phone sends no text.** `readReviewSend` answers the message the
+  desktop builds from the review as it has it, a digest of it, and the new
+  agent. `sendReviewDecisions` names the worktree, the running agent or none,
+  and the digest; the desktop builds the message again, and sends nothing when
+  it, or the new agent and its command, is another now. The sheet then shows
+  the new one. `openTerminal` still refuses `review` from a phone. The default
+  agent's command is the one saved command a phone is sent with Orchestration
+  off.
+- **Never into a question.** An agent that waits on the person cannot be sent
+  to: the sheet says so, and the desktop checks again right before it pastes,
+  as it does that the phone is still paired and the session still runs its
+  agent. A new agent is pasted into only once it is ready.
+- **Lost answer.** The sheet says the review may have been sent, and has no
+  Send button any more. The page never sends it again by itself. A second new
+  agent is refused while one still waits to paste.
+- **While a decision is saving**, "Send to agent…" waits, since the desktop
+  builds the message from what Timber has saved.
+
+Checked in headless Chrome at a phone's size on the demo. Not checked on a
+real phone.
 
 ## What a phone may call
 
@@ -646,6 +682,10 @@ Issue 1520 adds the reads `readReview`, `readReviewRound`, and
 `readReviewShot`, and the writes `decideReview`, `syncReview`, and
 `reviewSeen` (see [Issue 1520](#issue-1520-the-review-tab)). None needs a
 permission.
+Issue 1521 adds the read `readReviewSend` and the write `sendReviewDecisions`
+(see [Issue 1521](#issue-1521-sending-a-reviews-decisions-to-an-agent)). A
+phone never sends the text: it says which review, and a digest of what it
+showed. Neither needs a permission.
 Issue 916 adds the reads `listChops` and `readChopOptions` and the write
 `runChop`, each in one exact shape (see "Issue 916" below). A phone never sends
 the text to run as its own: it says which chop, and what it showed of it.
@@ -714,7 +754,8 @@ about one method:
 - `waitMs`: a wait of its own, in place of its class's, keeping the class's
   words: 15 seconds for `setWorktreeTag`, `setHeaderColor`, and
   `closeTerminal`; 30 seconds for the four moves of the Workspace list,
-  `sendUploads`, and `sendProblemReport`; 60 seconds for `previewDone` and `finishFileSave`; 100 seconds for
+  `sendUploads`, and `sendProblemReport`; 60 seconds for `previewDone`,
+  `finishFileSave`, and `sendReviewDecisions`; 100 seconds for
   `finishClip`. These do not
   follow the page's `timeoutMs`, `readTimeoutMs`, or `writeTimeoutMs` options,
   which the page itself never sets.

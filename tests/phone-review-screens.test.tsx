@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type PhoneReview, createPhoneReview } from "../src/phone/review-state";
 import { memoryDrafts } from "../src/phone/file-drafts";
 import { ReviewPanel } from "../src/phone/screens/ReviewPanel";
+import { ActionSheet } from "../src/phone/screens/ActionSheet";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { LOST_DECISION } from "../src/mainview/review-artifact-format";
 import { type ReviewRecord, UNSUPPORTED_REVIEW_MESSAGE, readReviewRecord } from "../src/shared/review-artifact";
@@ -37,7 +38,7 @@ async function read(record: ReviewRecord | "unsupported" = fixture(), refusal: E
 }
 
 const draw = (review: PhoneReview, status: Status = "connected") => renderToStaticMarkup(
-	<ReviewPanel review={review} repository={repository} worktree={worktree} status={status} reloadTick={0} onSeen={() => {}} onOpenLine={async () => null} spot={{ get: () => null, set: () => {} }} />,
+	<ReviewPanel review={review} repository={repository} worktree={worktree} status={status} reloadTick={0} onSeen={() => {}} onOpenLine={async () => null} spot={{ get: () => null, set: () => {} }} send={{ engine: {} as never, sessions: [], clipboard: undefined, onSent: () => {} }} />,
 );
 const settle = () => Bun.sleep(0);
 
@@ -89,6 +90,29 @@ describe("the phone's Review tab", () => {
 		lost.decide(worktree.id, { kind: "question", slug: "offline-mode", answer: "Keep it." });
 		await settle();
 		expect(draw(lost)).toContain(LOST_DECISION);
+	});
+
+	test("ends with Copy and Send to agent, off with nothing decided, with no connection, and while a decision saves", async () => {
+		const button = (drawn: string, action: string) => drawn.match(new RegExp(`<button[^>]*data-action="${action}"[^>]*>`))![0];
+		const off = (drawn: string) => ["copy-decisions", "send-decisions"].map(action => button(drawn, action).includes("disabled"));
+		const decided = await read();
+		expect(draw(decided)).toContain("to act on, from your decisions.");
+		expect(off(draw(decided))).toEqual([false, false]);
+		// Copy needs no connection.
+		expect(off(draw(decided, "not-connected"))).toEqual([false, true]);
+		expect(off(draw(await read({ ...fixture(), decisions: [] })))).toEqual([true, true]);
+		decided.decide(worktree.id, { kind: "finding", slug: "long-name", pick: "fix", note: null });
+		expect(off(draw(decided))).toEqual([false, true]);
+		expect(draw(decided)).toContain("A decision is still saving.");
+		await settle();
+	});
+
+	test("a sheet whose answer was lost has no button to send again, and says why as an alert", () => {
+		const drawn = renderToStaticMarkup(<ActionSheet name="send-decisions" title="Send decisions" notes={[]} command={[]} blocker={null} running={false} runLabel="Send" onRun={() => {}} onCancel={() => {}}
+			outcome={{ tone: "failed", title: null, text: "It may have been sent.", files: [], link: null, shell: false, unsure: true }} />);
+		expect(drawn).not.toContain('data-action="run"');
+		expect(drawn).toContain('role="alert"');
+		expect(drawn).toContain(">Close</button>");
 	});
 
 	test("a saved note with spaces around it is not kept as one still to save", async () => {

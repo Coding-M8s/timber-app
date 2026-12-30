@@ -1,5 +1,8 @@
 import { NOTE_LIMIT, type ReportDecision, type ReviewDecideRequest, type ReviewRoundRequest, type ReviewShotRequest, SHOT_NAME } from "../review-artifact";
 import type { ReviewSeen } from "../review-rounds";
+import type { SendReviewDecisionsRequest } from "../review-send";
+import { MAX_NAME_LENGTH, limited } from "./action-params";
+import { SHOWN_LENGTH } from "./dispatch-shown";
 import { isRecord, readWorktreeRequestParams, text } from "./changes-params";
 
 /**
@@ -44,6 +47,19 @@ export function readReviewShotParams(params: unknown): ReviewShotRequest {
 	const { name } = params as Record<string, unknown>;
 	if (typeof name !== "string" || !SHOT_NAME.test(name)) throw new Error("The request needs name as a shot's name.");
 	return { ...request, name };
+}
+
+/** A send of a review's decisions (issue 1521): names and digests only, never the text to paste. */
+export function readSendDecisionsParams(params: unknown): SendReviewDecisionsRequest {
+	const request = readWorktreeRequestParams(params);
+	const { session, agent } = params as Record<string, unknown>;
+	const record = params as Record<string, unknown>;
+	const digest = limited(record, "digest", SHOWN_LENGTH);
+	if (session !== null && typeof session !== "string") throw new Error("The request needs session as a session's id, or null.");
+	const named = { ...request, digest, session: session === null ? null : limited(record, "session", MAX_NAME_LENGTH) };
+	if (agent === undefined) return named;
+	if (!isRecord(agent)) throw new Error("The request needs agent as the new agent that was shown.");
+	return { ...named, agent: { name: limited(agent, "name", MAX_NAME_LENGTH), command: text(agent, "command") } };
 }
 
 /** The round a phone's Review tab showed. */

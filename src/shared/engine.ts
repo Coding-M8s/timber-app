@@ -74,6 +74,7 @@ import type { KeyPlaces } from "./key-places";
 import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
+import type { ReviewSendOffer, SendReviewDecisionsRequest, SendReviewDecisionsResult } from "./review-send";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { SyncConfirmSetting } from "./sync-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
@@ -1083,6 +1084,22 @@ export interface Engine extends EngineEventSubscriptions {
 	decideReview(request: ReviewDecideRequest): Promise<ReviewLookup>;
 	/** Fetch, merge, and push a worktree's review with `timber __app-review sync`, which also pushes decisions not shared yet. Safe to call again. */
 	syncReview(request: ReviewRequest): Promise<ReviewLookup>;
+	/**
+	 * What sending a review's decided findings to an agent would send now, and
+	 * the new agent it could start (issue 1521, ./review-send.ts): the message
+	 * the window's Send decisions builds, from the review as it is here, with
+	 * no network. A phone asks it, since it sends no text of its own. Writes
+	 * nothing. Safe to call again.
+	 */
+	readReviewSend(request: ReviewRequest): Promise<ReviewSendOffer>;
+	/**
+	 * Build that message again and paste it into the named running agent of
+	 * the worktree, with no Enter, or start the default agent with it. Sends
+	 * nothing when the message or the new agent is not the one shown, and
+	 * never types into a question an agent waits on. Not safe to call again
+	 * blindly: each call pastes once more.
+	 */
+	sendReviewDecisions(request: SendReviewDecisionsRequest): Promise<SendReviewDecisionsResult>;
 	/** An older round of a review, read with `git cat-file` from the commit a record named. Read-only. */
 	readReviewRound(request: ReviewRoundRequest): Promise<ReviewRoundLookup>;
 	/** One shot of a round, as a data URL of an image, read with `git cat-file`. Read-only; at most 5 MB. */
