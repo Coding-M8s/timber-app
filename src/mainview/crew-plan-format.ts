@@ -1,6 +1,6 @@
 import type { AgentSetting } from "../shared/agent";
 import { choiceOf } from "../shared/agent-model";
-import { type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
+import { OUTSIDE_PLAN, type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
 import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix, notStartedWorkers } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
 import type { IssueTracker } from "../shared/model";
@@ -41,7 +41,7 @@ export interface KeptPlanDraft {
 export const PLAN_TEXT = {
 	proposed: "Proposed plan",
 	approved: "Approved plan",
-	asks: "Outside the plan",
+	asks: OUTSIDE_PLAN.heading,
 	nothingYet: "Nothing is made or started until you approve.",
 	unheard: "The orchestrator's session ended, so it will not hear your decision. An orchestrator started later reads an approved plan with timber crew status.",
 	approve: "Approve",
@@ -61,7 +61,7 @@ export const PLAN_TEXT = {
 	pause: "Pause",
 	resume: "Resume",
 	clear: "Clear plan",
-	start: "Start it",
+	start: OUTSIDE_PLAN.start,
 	refuse: "Refuse",
 	added: "Added while it ran: nothing is run for it.",
 	briefLine: "The agent is sent this line first, then the brief:",

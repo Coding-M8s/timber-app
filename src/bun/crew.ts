@@ -9,6 +9,9 @@
  *   it every 2 seconds. It reads requests, refuses what it will not take, and
  *   writes at most one reply for each, so the first answer wins. It never
  *   changes or removes a request.
+ * - While a `send` or `delegate` waits for the person, a note beside it says
+ *   why (issue 1555). It is rewritten only when that changes, and removed with
+ *   the reply or once the request is gone.
  * - A session that ends loses its folder. A kept one keeps it over a quit, and
  *   only kept ones are recorded, in `mapFile`, for the next run to take up.
  * - A request is only a request from some program of this user. Its text is
@@ -24,12 +27,12 @@
  *   is told that it is off, not that no app runs.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync, type Stats } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
-	CREW_FOLDER_PREFIX, CREW_OFF, CREW_QUESTION_LIMIT, CREW_RECORD_LIMIT, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewQuestion, type CrewQuestionJudgment,
-	type CrewCommandRequest, type CrewRequestReading, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, REPORT_FILE, REPORT_LIMIT, answeredAlready, crewAnswerFile, crewAppFile, crewRefusalFile, crewRequestId,
+	CREW_FOLDER_PREFIX, CREW_NOTE_LIMIT, CREW_OFF, CREW_QUESTION_LIMIT, CREW_RECORD_LIMIT, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewQuestion, type CrewQuestionJudgment,
+	type CrewCommandRequest, type CrewRequestReading, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, REPORT_FILE, REPORT_LIMIT, answeredAlready, crewAnswerFile, crewAppFile, crewNoteFile, crewRefusalFile, crewRequestId,
 	parseCrewRequest, reportText, whyNotAnswer,
 } from "../shared/crew";
 import { messageOf } from "../shared/error-message";
@@ -70,6 +73,8 @@ export interface CrewAsksDependencies {
 	 * only questions are answered.
 	 */
 	command?(caller: CrewCaller, request: CrewCommandRequest): Promise<string | null>;
+	/** Why a `send` or `delegate` with no reply waits for the person, or null (issue 1555). */
+	note?(caller: CrewCaller, request: CrewCommandRequest): Promise<string | null>;
 	/** The requests a session's folder holds now, answered or not. One gone was received. */
 	present?(caller: CrewCaller, ids: ReadonlySet<string>): void | Promise<void>;
 	/** Whether Orchestration is on. While it is off, a new question is refused, and `command` says so to the rest. */
@@ -180,6 +185,8 @@ const tracked = (folder: string, kept: boolean, cleared: readonly string[] = [],
 
 const appOf = (folder: string) => join(folder, "app");
 const replyOf = (folder: string, id: string) => join(folder, `${id}.reply.json`);
+const noteOf = (folder: string, id: string) => join(folder, `${id}.note.json`);
+const NOTE_FILE = /^([0-9a-f]{32})\.note\.json$/;
 
 function removeFile(path: string): void {
 	try {
@@ -223,20 +230,49 @@ function writeReply(folder: string, id: string, text: string): boolean {
 	}
 }
 
-/** A folder's report as it is kept, and what tells its file apart; null without one. Never follows a link, and never waits on a pipe. */
-function readReport(folder: string): { mark: string; at: number; text: string } | null {
+/** The first bytes of a regular file, and what is known of it; null without one. Never follows a link, and never waits on a pipe. */
+function readHead(path: string, limit: number): { head: Buffer; info: Stats } | null {
 	let file: number | null = null;
 	try {
-		file = openSync(join(folder, REPORT_FILE), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+		file = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 		const info = fstatSync(file);
 		if (!info.isFile()) return null;
-		const head = Buffer.alloc(Math.min(info.size, REPORT_LIMIT));
-		const text = reportText(head.subarray(0, readSync(file, head, 0, head.length, 0)), info.size);
-		return text === null ? null : { mark: `${info.mtimeMs} ${info.size}`, at: info.mtimeMs, text };
+		const head = Buffer.alloc(Math.min(info.size, limit));
+		return { head: head.subarray(0, readSync(file, head, 0, head.length, 0)), info };
 	} catch {
 		return null;
 	} finally {
 		if (file !== null) closeSync(file);
+	}
+}
+
+/** A folder's report as it is kept, and what tells its file apart; null without one. */
+function readReport(folder: string): { mark: string; at: number; text: string } | null {
+	const read = readHead(join(folder, REPORT_FILE), REPORT_LIMIT);
+	if (read === null) return null;
+	const { head, info } = read;
+	const text = reportText(head, info.size);
+	return text === null ? null : { mark: `${info.mtimeMs} ${info.size}`, at: info.mtimeMs, text };
+}
+
+/** Write, replace or remove the note beside an open request, as its reason is now; null for none. */
+function keepNote(folder: string, id: string, reason: string | null): void {
+	const path = noteOf(folder, id);
+	if (reason === null) return removeFile(path);
+	const text = crewNoteFile(id, reason);
+	if (readHead(path, CREW_NOTE_LIMIT)?.head.toString("utf8") === text) return;
+	try {
+		writeWhole(path, text);
+	} catch {
+		// The request is held all the same; the next beat tries again.
+	}
+}
+
+/** Remove the notes whose request is gone or has its reply. */
+function sweepNotes(folder: string, names: readonly string[], present: ReadonlySet<string>): void {
+	for (const name of names) {
+		const id = NOTE_FILE.exec(name)?.[1];
+		if (id !== undefined && (!present.has(id) || names.includes(`${id}.reply.json`))) removeFile(join(folder, name));
 	}
 }
 
@@ -476,7 +512,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		const files = names.filter(each => !each.startsWith(".") && each.endsWith(".request.json")).map(name => join(known.folder, name));
 		const read = await Promise.all(files.map(async file => ({ file, request: await readRequest(file, id) })));
 		const held = read.flatMap(({ file, request }) => request === null || request.reading.kind === "ignored" ? [] : [{ file, reading: request.reading, askedAt: request.askedAt }]);
-		return { held, present: new Set(held.map(each => each.reading.id)), unreadable: read.some(each => each.request === null) };
+		return { names, held, present: new Set(held.map(each => each.reading.id)), unreadable: read.some(each => each.request === null) };
 	}
 
 	/**
@@ -501,7 +537,10 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 			else found.push({ id: reading.id, text: reading.text, askedAt, file });
 		}
 		// A request that could not be read may be any of them, so none is told gone.
-		if (!listed.unreadable) tellPresent(id, listed.present);
+		if (!listed.unreadable) {
+			sweepNotes(known.folder, listed.names, listed.present);
+			tellPresent(id, listed.present);
+		}
 		found.sort((one, other) => one.askedAt - other.askedAt);
 		known.open = new Map(withinLimit(known, found).map(({ id: request, ...asked }) => [request, asked]));
 		return commands;
@@ -512,20 +551,30 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		if (record !== null && (record.orchestrator === true || sessions.get(id)?.added === true)) dependencies.present?.({ session: id, repository: record.repository }, ids);
 	}
 
-	/** Act on a command unless that is under way, and write its reply once there is one. */
+	/** Act on a command unless that is under way, and write its reply once there is one, or else why it waits. */
 	function act(id: string, known: Tracked, request: CrewCommandRequest): void {
 		const record = sessionOf(id);
 		if (record === null || known.acting.has(request.id)) return;
 		if (record.orchestrator !== true && request.command !== "add") return refuse(known.folder, request.id, NOT_ORCHESTRATOR);
 		if (dependencies.command === undefined) return refuse(known.folder, request.id, "This app does not answer this command yet.");
 		known.acting.add(request.id);
-		void dependencies.command({ session: id, repository: record.repository }, request)
-			.then(reply => {
-				if (reply !== null && sessions.get(id) === known) writeReply(known.folder, request.id, reply);
+		const caller = { session: id, repository: record.repository };
+		void dependencies.command(caller, request)
+			.then(async reply => {
+				if (sessions.get(id) !== known) return;
+				if (reply === null) return noteWaiting(id, known, caller, request);
+				writeReply(known.folder, request.id, reply);
+				removeFile(noteOf(known.folder, request.id));
 			})
 			// The command keeps waiting; the next beat tries again.
 			.catch(warnOnce)
 			.finally(() => known.acting.delete(request.id));
+	}
+
+	async function noteWaiting(id: string, known: Tracked, caller: CrewCaller, request: CrewCommandRequest): Promise<void> {
+		if (dependencies.note === undefined || (request.command !== "send" && request.command !== "delegate")) return;
+		const reason = await dependencies.note(caller, request);
+		if (sessions.get(id) === known) keepNote(known.folder, request.id, reason);
 	}
 
 	/**

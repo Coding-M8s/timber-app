@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useState } from "react";
-import type { FollowUpAnswer, FollowUpChange, FollowUpSend, FollowUpView } from "../../../shared/follow-up";
+import { type FollowUpAnswer, type FollowUpChange, type FollowUpSend, type FollowUpView, SEND_WORDS } from "../../../shared/follow-up";
 import { resetText } from "../../agent-usage-format";
 
 /** One waiting message, as the desktop's card and the phone's (issue 1529) both show it. No store here: the phone has none. */
@@ -19,9 +19,6 @@ export const FOLLOW_UP_TEXT = {
 	hold: "Hold",
 	remove: "Remove",
 } as const;
-
-/** What Send is called on a message that waits. */
-export const SEND_WORDS: Record<Exclude<FollowUpSend, null>, string> = { send: "Send now", paste: "Type without Enter", again: "Send again" };
 
 /** A change to a message that waits. */
 export type WaitingChange = Exclude<FollowUpChange, { kind: "add" }>;

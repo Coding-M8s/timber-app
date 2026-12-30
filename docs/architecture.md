@@ -13543,6 +13543,16 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   ready, as a quick fix's.
 - **`wait`** delivers one event, and drops it once its request left the crew
   folder, which is how the app knows the command read it.
+- **Why a command waits** (issue 1555; Timber's docs/ide-contract.md, "Waiting
+  notes"). While a `send` or `delegate` has no reply, `src/bun/crew.ts` asks the
+  runner's `note` at each beat and writes `<id>.note.json` beside the request,
+  atomically, only when its words changed, and removes it with the reply or once
+  the request is gone. A `send`'s words come from the follow-up as its card
+  shows it now (`followUps.read`), so a button is named only when the card
+  offers it, and `reasonForOrchestrator` puts the card's "you" in the third
+  person. A `delegate`'s are the task's reason under "Outside the plan". A note
+  that cannot be written is tried again, and holds nothing up. An older Timber
+  never reads it.
 - **A worker's pull request** (issue 1376). `src/shared/crew-pull.ts` (pure)
   says whether an open one is `opened`, `ready`, or `stuck`, and what of that
   is new. It reads no host: the runner hands it each read of a repository's

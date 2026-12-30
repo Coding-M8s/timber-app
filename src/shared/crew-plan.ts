@@ -552,6 +552,9 @@ export interface Delegation {
 	model?: string;
 }
 
+/** Where a task outside the plan waits, and the button that starts it: the plan card's words, and a waiting note's (issue 1555). */
+export const OUTSIDE_PLAN = { heading: "Outside the plan", start: "Start it" } as const;
+
 /** The approved, unused row a `delegate` is for, and why it is not inside the plan when it is not. */
 export function matchDelegation(plan: ApprovedPlan | undefined, asked: Delegation): { row: CrewRow | null; outside: string | null } {
 	const out = (outside: string, row: CrewRow | null = null) => ({ row, outside });

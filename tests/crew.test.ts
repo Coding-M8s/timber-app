@@ -8,7 +8,7 @@ import { type TerminalDependencies, type TerminalSessions, createTerminalSession
 import type { Repository } from "../src/shared/model";
 import { crewSessionOf } from "../src/bun/engine-parts";
 import type { TerminalSession } from "../src/shared/terminal";
-import { type CrewQuestion, CREW_OFF, CREW_QUESTION_LIMIT, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
+import { type CrewQuestion, CREW_NOTE_LIMIT, CREW_OFF, CREW_QUESTION_LIMIT, crewNoteFile, waitingReason, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
 import { TIMBER_PIN, vendorFolder } from "../src/shared/timber-pin";
 import { until } from "./support/runtime";
 
@@ -96,6 +96,31 @@ describe("the orchestrator's commands", () => {
 		expect(read({ command: "propose", text: "" })).toMatchObject({ kind: "refused", reason: "The plan is empty." });
 		expect(read({ command: "delegate", text: "Do it." })).toMatchObject({ kind: "refused" });
 		expect(read({ command: "delegate", worker: "GH-12", agent: "a\u0007", text: "Do it." })).toMatchObject({ kind: "refused" });
+	});
+});
+
+describe("a waiting note (issue 1555)", () => {
+	const read = (file: string) => JSON.parse(file) as { schemaVersion: number; id: string; reason: string };
+
+	test("says what to press and then why, or only why where there is no button", () => {
+		expect(waitingReason("Send now on the worker's card", "This worker is not in the approved plan."))
+			.toBe("it waits for the person to press Send now on the worker's card. This worker is not in the approved plan.");
+		expect(waitingReason(null, "Orchestration is off.")).toBe("it waits. Orchestration is off.");
+	});
+
+	test("is one line in the contract's shape", () => {
+		expect(crewNoteFile(id("a"), " it waits.\n\tThe plan\u0007 races GH-12. "))
+			.toBe(`{"schemaVersion":1,"id":"${id("a")}","reason":"it waits. The plan races GH-12."}\n`);
+	});
+
+	test("is cut to 4 KiB as written, never inside a character", () => {
+		for (const long of ['"\\'.repeat(4000), "é".repeat(4000), `x${"😀".repeat(3000)}`]) {
+			const file = crewNoteFile(id("a"), long);
+			expect(Buffer.byteLength(file)).toBeLessThanOrEqual(CREW_NOTE_LIMIT);
+			expect(long.startsWith(read(file).reason)).toBe(true);
+			expect(read(file).reason.isWellFormed()).toBe(true);
+			expect(read(file).reason.length).toBeGreaterThan(400);
+		}
 	});
 });
 
@@ -621,6 +646,129 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 	test("Windows gets no folder", () => {
 		expect(start({ platform: "win32" }).add(SESSION)).toBeNull();
 		expect(readdirSync(root)).toEqual([]);
+	});
+
+	describe("the note beside a request that waits (issue 1555)", () => {
+		const note = (folder: string, request = id("a")) => join(folder, `${request}.note.json`);
+		const reasonIn = (folder: string) => (json(note(folder)) as { reason: string }).reason;
+
+		/** An orchestrator's `send` that the person holds, unless a test answers it. */
+		async function holding(more: Partial<CrewAsksDependencies> = {}) {
+			const held = { reply: null as string | null, reason: "it waits. One." as string | null, asked: 0 };
+			const { crew, folder } = await session(start({
+				session: () => ({ ...running, orchestrator: true }),
+				command: async () => held.reply,
+				note: async () => {
+					held.asked += 1;
+					return held.reason;
+				},
+				...more,
+			}));
+			const request = leave(folder, { command: "send", worker: "GH-12" });
+			const beat = async () => {
+				await crew.beat();
+				await Bun.sleep(5);
+			};
+			return { crew, folder, held, request, beat };
+		}
+
+		test("is written, left alone while the reason holds, replaced when it changes, and removed when none is left", async () => {
+			const { folder, held, beat } = await holding();
+			await beat();
+			expect(json(note(folder))).toEqual({ schemaVersion: 1, id: id("a"), reason: "it waits. One." });
+			expect(statSync(note(folder)).mode & 0o777).toBe(0o600);
+			const old = new Date(0);
+			utimesSync(note(folder), old, old);
+			await beat();
+			expect(statSync(note(folder)).mtimeMs).toBe(0);
+			held.reason = "it waits. Two.";
+			await beat();
+			expect(reasonIn(folder)).toBe("it waits. Two.");
+			held.reason = null;
+			await beat();
+			expect(existsSync(note(folder))).toBe(false);
+		});
+
+		test("goes with the reply, and none is written after it", async () => {
+			const { folder, held, beat } = await holding();
+			await beat();
+			held.reply = crewReplyFile(id("a"), {});
+			await beat();
+			expect(existsSync(reply(folder))).toBe(true);
+			expect(existsSync(note(folder))).toBe(false);
+			const asked = held.asked;
+			await beat();
+			expect(existsSync(note(folder))).toBe(false);
+			expect(held.asked).toBe(asked);
+		});
+
+		test("is not written for a request accepted at once, nor for another command", async () => {
+			const { folder, held, beat } = await holding();
+			held.reply = crewReplyFile(id("a"), {});
+			leave(folder, { id: id("b"), command: "wait" });
+			leave(folder, { id: id("c"), command: "propose", text: "{}" });
+			await beat();
+			await beat();
+			expect(readdirSync(folder).filter(name => name.endsWith(".note.json"))).toEqual([]);
+			expect(held.asked).toBe(0);
+			held.reply = null;
+			leave(folder, { id: id("d"), command: "wait" });
+			await beat();
+			expect(held.asked).toBe(0);
+		});
+
+		test("a `delegate` has one too", async () => {
+			const { folder, beat } = await holding();
+			leave(folder, { id: id("b"), command: "delegate", worker: "GH-13" });
+			await beat();
+			expect(existsSync(note(folder, id("b")))).toBe(true);
+		});
+
+		test("is removed once its request is gone, also one left from before", async () => {
+			const { folder, request, beat } = await holding();
+			writeFileSync(note(folder, id("e")), crewNoteFile(id("e"), "it waits. Old."));
+			await beat();
+			expect(existsSync(note(folder, id("e")))).toBe(false);
+			expect(existsSync(note(folder))).toBe(true);
+			rmSync(request);
+			await beat();
+			expect(existsSync(note(folder))).toBe(false);
+		});
+
+		test("stays while a request cannot be read, which may be its own", async () => {
+			const { folder, beat } = await holding();
+			writeFileSync(note(folder, id("e")), crewNoteFile(id("e"), "it waits. Old."));
+			symlinkSync(join(root, "elsewhere"), join(folder, "ask-link.request.json"));
+			await beat();
+			expect(existsSync(note(folder, id("e")))).toBe(true);
+		});
+
+		test("one that cannot be written, or a reason that cannot be read, holds up neither the request nor its reply", async () => {
+			for (const fails of ["write", "read"] as const) {
+				const { folder, held, beat } = await holding(fails === "read" ? { note: async () => Promise.reject(new Error("broken")) } : {});
+				const warned = spyOn(console, "warn").mockImplementation(() => {});
+				if (fails === "write") mkdirSync(note(folder));
+				await beat();
+				expect(existsSync(reply(folder))).toBe(false);
+				held.reply = crewReplyFile(id("a"), {});
+				await beat();
+				expect(json(reply(folder))).toEqual({ schemaVersion: 1, id: id("a"), outcome: "answered" });
+				warned.mockRestore();
+			}
+		});
+
+		test("is not written for a session that went while its reason was read", async () => {
+			let answerWith: (reason: string) => void = () => {};
+			const { crew, folder, beat } = await holding({ note: () => new Promise(resolve => (answerWith = resolve)) });
+			await beat();
+			// A kept session's folder stays, so only the runner's own check keeps the note out of it.
+			crew.keep(SESSION);
+			crew.release(SESSION);
+			answerWith("it waits. Late.");
+			await Bun.sleep(5);
+			expect(existsSync(folder)).toBe(true);
+			expect(existsSync(note(folder))).toBe(false);
+		});
 	});
 });
 

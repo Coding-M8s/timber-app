@@ -6,12 +6,12 @@ import { reviewPlanNote, reviewerCommand, snapshotOf, whyNoReviewer } from "./re
 import { choiceOf } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { AgentId } from "./agent-registry";
-import { CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile } from "./crew";
+import { CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile, waitingReason } from "./crew";
 import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer } from "./crew-answers";
 import {
 	CREW_ASK_LIMIT, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, PLAN_CHANGED, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
-	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerHandedOut,
+	OUTSIDE_PLAN, rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerHandedOut,
 } from "./crew-plan";
 import { meantNames, whyMessageOutsidePlan, workerOfTask } from "./crew-outside-plan";
 import { withPullNews } from "./crew-pull";
@@ -23,7 +23,7 @@ import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
-import { type FollowUpSession, followUpTextProblem } from "./follow-up";
+import { type FollowUpSession, SEND_WORDS, followUpTextProblem, reasonForOrchestrator } from "./follow-up";
 import type { FollowUpRunner } from "./follow-up-runner";
 import type { IssueCreateFailureReason, IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { IssueTrackers } from "./issue-trackers";
@@ -96,7 +96,7 @@ export interface CrewPlanParts {
 	/** Answer a question, unless it was answered. */
 	answer(request: CrewAnswerRequest, from: CrewAnswerer): Promise<CrewAnswerResult>;
 	/** Where a `send` goes (issue 1239, ./follow-up-runner.ts). */
-	followUps: Pick<FollowUpRunner, "fromOrchestrator" | "dropFromOrchestrator">;
+	followUps: Pick<FollowUpRunner, "read" | "fromOrchestrator" | "dropFromOrchestrator">;
 	/** The agents running in a worktree, the newest first. */
 	sessions(worktree: string): FollowUpSession[];
 	/** Whether an agent sleeps in the worktree. */
@@ -119,6 +119,8 @@ interface Caller {
 export interface CrewPlanRunner {
 	/** Act on a session's command: the reply file's text, or null while there is none yet. */
 	command(caller: Caller, request: CrewCommandRequest): Promise<string | null>;
+	/** Why a `send` or `delegate` with no reply waits for the person, for the note beside it (issue 1555), or null. */
+	note(caller: Caller, request: CrewCommandRequest): Promise<string | null>;
 	/** The requests a session's folder holds now: a `wait` that is gone has delivered its event. */
 	present(caller: Caller, ids: ReadonlySet<string>): Promise<void>;
 	/** Run with no command and no decision of this repository's in between, as a switch of its orchestrator does (issue 1249). */
@@ -404,6 +406,32 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (outside === null) return handOut(caller, id, row!, from);
 		if (plan.asks.length >= CREW_ASK_LIMIT) return crewRefusalFile(id, "Too many tasks outside the plan wait for the person already.");
 		return askPerson(caller, id, asked, row, outside, from);
+	}
+
+	/** Why a task outside the plan waits, or null once it is decided. */
+	async function askNote(repository: string, id: string): Promise<string | null> {
+		const ask = (await readPlan(repository)).asks.find(each => each.id === id);
+		if (ask === undefined) return null;
+		// A press is refused in these, so no button is named.
+		const stopped = parts.elsewhere() ?? (await parts.enabled() ? null : "Orchestration is off.");
+		if (stopped !== null) return waitingReason(null, stopped);
+		return waitingReason(`${OUTSIDE_PLAN.start} on ${ask.worker} under ${OUTSIDE_PLAN.heading}`, ask.reason);
+	}
+
+	/** Why a held message waits, from where it stands now as its card does, or null once nothing is asked. */
+	async function messageNote(repository: string, id: string): Promise<string | null> {
+		const shown = (await parts.followUps.read(repository))?.followUps.find(each => each.id === id);
+		if (shown === undefined) return null;
+		// Read after the card: a press of Send meanwhile leaves it queued with nothing asked.
+		const saved = await parts.saved.read(repository);
+		if (saved.followUps?.find(each => each.id === id)?.ask === undefined) return null;
+		const press = shown.send === null ? null : `${SEND_WORDS[shown.send]} on the worker's card`;
+		return waitingReason(press, reasonForOrchestrator(shown.reason));
+	}
+
+	async function note({ repository }: Caller, { command, id }: CrewCommandRequest): Promise<string | null> {
+		if (command === "send") return messageNote(repository, id);
+		return command === "delegate" ? askNote(repository, id) : null;
 	}
 
 	/** The worktree of a worker: Dispatch's, else a listed one with its issue or branch. Never the primary checkout, where the orchestrator itself runs. */
@@ -1218,6 +1246,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		judge,
 		personsQuestion,
 		command: (caller, request) => request.command === "status" ? act(caller, request) : turn(caller.repository, () => act(caller, request)),
+		note,
 		present: (caller, ids) => forgetReceived(caller, ids).catch(() => {
 			// The next beat looks again.
 		}),
