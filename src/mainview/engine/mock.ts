@@ -1717,6 +1717,7 @@ export function createMockEngine(
 		listed: listedForChanges,
 		repository: path => current.find(candidate => candidate.path === path),
 		branches: repository => listedBranches(repository) ?? [],
+		remotes: path => remotes.listRemotes(path),
 	});
 	const { commandMilliseconds = 0 } = options;
 	// As the main process does: only with a usable Timber, and only in a repository from the list.

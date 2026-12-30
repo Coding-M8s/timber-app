@@ -470,7 +470,7 @@ function containerEntries({ repository, worktree }: Selection): PaletteEntry[] {
 }
 
 /** Whether the repository is being fetched, by the timer or by a fetch someone asked for. */
-function isFetching(state: AppState, repository: string): boolean {
+export function isFetching(state: Pick<AppState, "fetches" | "operations">, repository: string): boolean {
 	return state.fetches[repository]?.fetching === true
 		|| state.operations.some(operation => operation.kind === "fetch-repository" && operation.repository === repository);
 }

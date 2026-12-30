@@ -337,7 +337,7 @@ function GraphHead({ store, worktree, open, bodyId, head }: { store: AppStore; w
 					{GRAPH_TITLE}
 				</button>
 			</h3>
-			{open && choice.scope === "ref" && choice.ref !== null && (
+			{open && (choice.scope === "ref" || choice.scope === "remote") && choice.ref !== null && (
 				<span className="graph-ref" title={`The graph shows branch ${choice.ref}`}>
 					<span className="graph-ref-name">{choice.ref}</span>
 					<button type="button" className="icon-button graph-ref-clear" aria-label={`Stop showing branch ${choice.ref}`} title="Back to this branch" onClick={() => store.setGraphChoice(worktree.id, BRANCH_GRAPH)}>

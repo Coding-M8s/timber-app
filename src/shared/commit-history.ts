@@ -9,12 +9,13 @@ import { type ChangeKind, type FileDiffResult, MAX_LISTED_FILES, isCommitHash, p
 
 /**
  * Which commits the graph shows: those HEAD holds ("branch"), those of every
- * branch, remote branch, tag, and worktree as well ("all"), or those of one
- * local branch ("ref", from the Branches section).
+ * branch, remote branch, tag, and worktree as well ("all"), those of one
+ * local branch ("ref", from the Branches section), or those of one remote
+ * branch ("remote", from the Remotes section).
  */
-export type HistoryScope = "branch" | "all" | "ref";
+export type HistoryScope = "branch" | "all" | "ref" | "remote";
 
-const SCOPES: readonly HistoryScope[] = ["branch", "all", "ref"];
+const SCOPES: readonly HistoryScope[] = ["branch", "all", "ref", "remote"];
 
 /** How many commits one page holds. */
 export const HISTORY_PAGE = 50;
@@ -29,7 +30,7 @@ export interface CommitHistoryRequest {
 	/** The worktree's registered path, exactly as Timber lists it. */
 	worktree: string;
 	scope: HistoryScope;
-	/** The local branch's name, for "ref". Null otherwise. */
+	/** The local branch's name, for "ref", or the remote branch's with its remote, such as `origin/foo`, for "remote". Null otherwise. */
 	ref: string | null;
 	/**
 	 * The commits the first page started from, as its answer gave them, so a
@@ -181,12 +182,12 @@ export function parseWorktreeHeads(output: string): string[] {
 
 /**
  * The arguments that give the commit a revision names, or nothing when it
- * names none: HEAD for "branch", the branch itself for "ref". The branch is a
- * full ref under `refs/heads/` after `--end-of-options`, so it is never read
- * as an option or a range.
+ * names none: HEAD for "branch", the branch itself for "ref" and "remote".
+ * The branch is a full ref under `refs/heads/` or `refs/remotes/` after
+ * `--end-of-options`, so it is never read as an option or a range.
  */
 export function tipArguments(scope: HistoryScope, ref: string | null): string[] {
-	const revision = scope === "ref" ? `refs/heads/${ref}^{commit}` : "HEAD^{commit}";
+	const revision = scope === "ref" ? `refs/heads/${ref}^{commit}` : scope === "remote" ? `refs/remotes/${ref}^{commit}` : "HEAD^{commit}";
 	return [...QUIET, "rev-parse", "--verify", "--quiet", "--end-of-options", revision];
 }
 
@@ -194,7 +195,7 @@ export function tipArguments(scope: HistoryScope, ref: string | null): string[] 
 export function historyRequestProblem(request: Pick<CommitHistoryRequest, "scope" | "ref" | "tips" | "skip">): string | null {
 	const { scope, ref, tips, skip } = request;
 	if (!SCOPES.includes(scope)) return "That is not a history to show.";
-	if (scope === "ref" && (typeof ref !== "string" || ref === "" || ref.startsWith("-") || /[\s~^:?*[\\]|\.\.|@\{/.test(ref))) return "That is not a branch name.";
+	if ((scope === "ref" || scope === "remote") && (typeof ref !== "string" || ref === "" || ref.startsWith("-") || /[\s~^:?*[\\]|\.\.|@\{/.test(ref))) return "That is not a branch name.";
 	if (typeof skip !== "number" || !Number.isSafeInteger(skip) || skip < 0 || skip >= HISTORY_LIMIT) return "That is not a page of history.";
 	if (tips !== null && (!Array.isArray(tips) || tips.length === 0 || !tips.every(tip => typeof tip === "string" && isCommitHash(tip)))) return "Those are not the commits a page started from.";
 	if (tips === null && skip !== 0) return "A later page needs the commits the first one started from.";

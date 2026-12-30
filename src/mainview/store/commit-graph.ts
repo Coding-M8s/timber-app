@@ -1,7 +1,8 @@
 import type { CommitFile, CommitFilesResult, CommitHistoryResult, CommitSummary } from "../../shared/commit-history";
-import type { Engine, RepositoryRemote } from "../../shared/engine";
+import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type FoldingSection, type Layout, chooseSectionFolded } from "../../shared/layout";
+import type { RemoteBranchesResult } from "../../shared/remote-branches";
 import type { FactsProblem, LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "../../shared/repository-facts";
 import { changesSectionShown } from "../changes-sections-format";
 import type { DocTabs } from "./doc-tabs";
@@ -15,7 +16,7 @@ import type { AppState, CommitDiffTab, GraphChoice } from "./state";
  * it is kept here.
  */
 export interface CommitGraphDeps {
-	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listRemotes">;
+	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches">;
 	state: () => AppState;
 	update: (patch: Partial<AppState>) => void;
 	/** Show this layout and save it, unless it is the one shown. */
@@ -31,8 +32,8 @@ export interface CommitGraphDeps {
 export interface CommitGraphStore {
 	/** Read the graph of a worktree from somewhere else: This branch, All, or one branch. */
 	setGraphChoice(worktreeId: string, choice: GraphChoice): void;
-	/** Read one branch into a worktree's graph, as a click in Branches does. The graph unfolds, and a hidden one shows again, so the branch is seen. */
-	showBranchInGraph(worktreeId: string, ref: string): void;
+	/** Read one branch into a worktree's graph, as Branches and Remotes do: a local one ("ref"), or a remote one ("remote", named with its remote). The graph unfolds, and a hidden one shows again, so the branch is seen. */
+	showBranchInGraph(worktreeId: string, ref: string, scope?: "ref" | "remote"): void;
 	/** Fold or unfold a part of the Changes view, for every worktree. */
 	setSectionFolded(section: FoldingSection, folded: boolean): void;
 	/** One page of a worktree's history (see `Engine.readCommitHistory`). Never throws. */
@@ -42,7 +43,7 @@ export interface CommitGraphStore {
 	/** What Branches, Stashes, Remotes, and Repository show, each read by itself. They never throw. */
 	readLocalBranches(worktreeId: string): Promise<LocalBranchesResult>;
 	readStashes(worktreeId: string): Promise<StashesResult>;
-	readRemotes(worktreeId: string): Promise<{ outcome: "read"; remotes: RepositoryRemote[] } | FactsProblem>;
+	readRemoteBranches(worktreeId: string): Promise<RemoteBranchesResult>;
 	readRepositoryCounts(worktreeId: string): Promise<RepositoryCountsResult>;
 	/**
 	 * Open one file of a commit in a commit's diff tab and show it: the tab
@@ -116,8 +117,8 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 
 	return {
 		setGraphChoice,
-		showBranchInGraph(worktreeId, ref) {
-			setGraphChoice(worktreeId, { scope: "ref", ref });
+		showBranchInGraph(worktreeId, ref, scope = "ref") {
+			setGraphChoice(worktreeId, { scope, ref });
 			setSectionFolded("graph", false);
 			if (!changesSectionShown(state(), "graph")) showGraph();
 		},
@@ -138,7 +139,7 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 		readLocalBranches: id => readFacts(id, place => engine.readLocalBranches(place)),
 		readStashes: id => readFacts(id, place => engine.readStashes(place)),
 		readRepositoryCounts: id => readFacts(id, place => engine.readRepositoryCounts(place)),
-		readRemotes: id => readFacts(id, async ({ repository }) => ({ outcome: "read" as const, remotes: await engine.listRemotes(repository) })),
+		readRemoteBranches: id => readFacts(id, place => engine.readRemoteBranches(place)),
 		openCommitFile,
 		async stepCommitFile(id, by) {
 			const tab = state().commitDiffs[id];

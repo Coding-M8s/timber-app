@@ -333,6 +333,35 @@ button.facts-row:focus-visible {
 	text-overflow: ellipsis;
 }
 
+/* A remote's row folds its branches, so it starts where the section's rows do, its mark before it. */
+.facts-row.remote-head {
+	gap: 6px;
+	padding-left: 12px;
+}
+
+.facts-row.remote-branch {
+	padding-left: 40px;
+}
+
+.remotes-fetch {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 10px 4px 12px;
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.remotes-fetch button {
+	flex: none;
+}
+
+.remotes-filter {
+	display: flex;
+	padding: 2px 10px 4px 12px;
+}
+
 .facts-counts {
 	margin: 0;
 	padding: 2px 10px 6px 28px;

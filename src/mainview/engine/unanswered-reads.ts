@@ -61,6 +61,7 @@ export const UNANSWERED_READS = {
 	readLocalBranches: message => ({ outcome: "failed", message: notHeard("back about the branches", message) }),
 	readStashes: message => ({ outcome: "failed", message: notHeard("back about the stashes", message) }),
 	readRepositoryCounts: message => ({ outcome: "failed", message: notHeard("back about the repository", message) }),
+	readRemoteBranches: message => ({ outcome: "failed", message: notHeard("back about the remote branches", message) }),
 	blameLine: message => ({ outcome: "unknown", message: notHeard("back about the line", message, ".") }),
 	listChops: message => ({ outcome: "failed", message: notHeard("back about the chops", message) }),
 	listWorkflows: message => workflowListFailed(notHeard("back about the workflows", message)),

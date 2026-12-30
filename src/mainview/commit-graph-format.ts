@@ -15,10 +15,10 @@ import { worktreeLabel } from "./format";
 
 export const GRAPH_TITLE = "Graph";
 
-export const SCOPE_LABELS: Record<Exclude<HistoryScope, "ref">, string> = { branch: "This branch", all: "All" };
+export const SCOPE_LABELS: Record<Exclude<HistoryScope, "ref" | "remote">, string> = { branch: "This branch", all: "All" };
 
 /** The tooltip of each choice of the switch: what it shows. */
-export const SCOPE_NOTES: Record<Exclude<HistoryScope, "ref">, string> = {
+export const SCOPE_NOTES: Record<Exclude<HistoryScope, "ref" | "remote">, string> = {
 	branch: "Every commit the current branch contains.",
 	all: "Also the commits of every other local branch, remote branch, tag, and worktree.",
 };

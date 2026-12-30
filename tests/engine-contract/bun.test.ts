@@ -10,7 +10,7 @@ import { crewSuite } from "./suites/crew";
 import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite } from "./suites/dispatches";
 import { speechSuite } from "./suites/speech";
-import { historySuite } from "./suites/history";
+import { historySuite, remoteBranchesSuite } from "./suites/history";
 import { landingsSuite } from "./suites/landings";
 import { listedWorktreeSuite } from "./suites/listed-worktrees";
 import { reportsSuite } from "./suites/reports";
@@ -44,6 +44,7 @@ if (realTimber !== null) {
 	dispatchesSuite("main process's engine", bunEngine);
 	speechSuite("main process's engine", bunEngine);
 	historySuite("main process's engine", bunEngine);
+	remoteBranchesSuite("main process's engine", bunEngine);
 	listedWorktreeSuite("main process's engine", bunEngine);
 	reviewsSuite("main process's engine", bunEngine);
 	// A check runs in /bin/sh: not on Windows, as the terminal suite.

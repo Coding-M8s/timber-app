@@ -27,6 +27,7 @@ export const WEBKIT_TESTS = [
 	"tests/bots-browser.test.ts",
 	"tests/containers-browser.test.ts",
 	"tests/branch-menu-browser.test.ts",
+	"tests/remotes-section-browser.test.ts",
 	"tests/diff-images-browser.test.ts",
 	"tests/diff-search-browser.test.ts",
 	"tests/generate-box-browser.test.ts",

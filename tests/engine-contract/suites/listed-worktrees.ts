@@ -29,6 +29,7 @@ const requests: [name: string, consequence: string, ask: (engine: ContractEngine
 	["readLocalBranches", "The branches were not read.", (engine, target) => engine.readLocalBranches(target)],
 	["readStashes", "The stashes were not read.", (engine, target) => engine.readStashes(target)],
 	["readRepositoryCounts", "The repository's counts were not read.", (engine, target) => engine.readRepositoryCounts(target)],
+	["readRemoteBranches", "The remote branches were not read.", (engine, target) => engine.readRemoteBranches(target)],
 	["openTerminal", "No terminal was started.", (engine, target) => engine.openTerminal({ ...target, cols: 80, rows: 24 })],
 ];
 

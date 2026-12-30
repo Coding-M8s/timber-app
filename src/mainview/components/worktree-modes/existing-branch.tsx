@@ -11,6 +11,17 @@ import { type ExistingBranchForm, type ExistingBranchFormState, canOpen, createE
 import type { WorktreeDialogMode } from "./mode";
 import { WorkflowField, type WorkflowOptions, chosenWorkflow } from "./workflow-choice";
 
+/** What whoever opened the dialog says about the text it filled in. */
+export interface StartNote {
+	selector: string;
+	text: string;
+}
+
+/** The note, while the field still holds the text it is about. */
+function NoteAboutStart({ note, selector }: { note: StartNote | null; selector: string }) {
+	return note === null || note.selector !== selector ? null : <p className="dialog-note" role="status">{note.text}</p>;
+}
+
 /**
  * The "Existing branch" mode as the dialog shows it, for one state of its
  * form. `repository` is the path of the primary checkout, and `running` is
@@ -23,6 +34,8 @@ export function existingBranchMode(
 	running: boolean,
 	workflows: WorkflowOptions = undefined,
 	tag: TagChoice | null = null,
+	/** Said under the field, or null. */
+	note: StartNote | null = null,
 ): WorktreeDialogMode {
 	const { selector, branches, kept } = state;
 	// The command and the run take the same workflow, so the footer shows what runs.
@@ -32,6 +45,7 @@ export function existingBranchMode(
 	const fields = (
 		<>
 			<BranchField label="Branch, ticket, or worktree path" value={selector} branches={branches} disabled={running} autoFocus={false} onChange={form.setSelector} />
+			<NoteAboutStart note={note} selector={selector} />
 			{/* A kept worktree is there already, and Timber refuses a base for it, so the field goes while the fields name it. */}
 			{!kept && (
 				<label className="field">
@@ -91,7 +105,7 @@ export function existingBranchMode(
  * Timber without the spaces around it and otherwise as given, and Timber
  * alone decides what it means.
  */
-export function useExistingBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, tag: TagChoice | null = null, selector = "", workflow: string | null = null): WorktreeDialogMode {
+export function useExistingBranchMode(repository: Repository, submission: Submission, workflows: WorkflowOptions, tag: TagChoice | null = null, selector = "", workflow: string | null = null, note: string | null = null): WorktreeDialogMode {
 	const store = useStore();
 	const [form] = useState(() => createExistingBranchForm(store, repository.path, submission, selector, workflow));
 	const state = useSyncExternalStore(form.subscribe, form.getState, form.getState);
@@ -99,5 +113,5 @@ export function useExistingBranchMode(repository: Repository, submission: Submis
 	useEffect(() => {
 		void form.readBranches();
 	}, [form, repository]);
-	return existingBranchMode(form, state, repository.path, submission.getState().running, workflows, tag);
+	return existingBranchMode(form, state, repository.path, submission.getState().running, workflows, tag, note === null ? null : { selector, text: note });
 }
