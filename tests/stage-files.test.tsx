@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { AREA_TITLES, describeFileArea, fileIndexAction, groupIndexAction, groupIndexWrite, listStageAll, firstEntry } from "../src/mainview/changes-format";
+import { diffTabLabel, diffTabTitle } from "../src/mainview/changes-panel-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, answerMockIndexWrite, sampleNewFilePatch, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { createAppStore } from "../src/mainview/store/store";
@@ -112,7 +113,7 @@ describe("a nested repository in the list (issue 1586)", () => {
 		const markup = render(store);
 		expect(markup).toContain(`aria-label="vendor/old-clone, Nested repository, Untracked"`);
 		expect(markup).toContain(`title="vendor/old-clone is a Git checkout of its own inside this worktree, such as a clone or another worktree. Staging it would add it as a gitlink, not its files, so it is not staged from here."`);
-		expect(markup).toContain(`<span class="change-file-name">old-clone</span><span class="change-file-folder">vendor</span>`);
+		expect(markup).toContain(`<span class="change-file-name">old-clone</span><span class="change-file-folder">vendor</span><span class="change-counts change-nested" aria-hidden="true">Nested repository</span>`);
 		expect(markup).not.toContain("vendor/old-clone/\"");
 		expect(markup).not.toContain(`aria-label="Stage vendor/old-clone/"`);
 		expect(markup).not.toContain(`aria-label="Discard vendor/old-clone/"`);
@@ -140,6 +141,17 @@ describe("a nested repository in the list (issue 1586)", () => {
 		expect(markup).toContain(`<p class="empty-title">Nested repository</p>`);
 		expect(markup).not.toContain("Could not show the changes");
 		expect(markup).not.toContain("is not a path inside the worktree");
+		// Its tab names the folder without the slash, and has no View file or Open in editor, which take a file.
+		const title = markup.slice(markup.indexOf(`class="diff-title"`), markup.indexOf("diff-close"));
+		expect(title).toContain(`<span class="diff-path" title="vendor/old-clone">vendor/old-clone</span>`);
+		expect(title).toContain("diff-actions");
+		expect(title).not.toContain("View file");
+		expect(title).not.toContain("diff-editor");
+		expect(title).not.toContain("change-counts");
+		// Its tab's chip is the folder's name, and its tooltip the folder, without the slash.
+		expect(diffTabLabel(NESTED)).toBe("old-clone");
+		expect(diffTabTitle(NESTED)).toBe("Diff of vendor/old-clone");
+		expect(markup).toContain(`title="Close the diff of vendor/old-clone"`);
 	});
 });
 

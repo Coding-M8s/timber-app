@@ -3,6 +3,7 @@ import { describeNoteCount } from "./review-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { type OnScreen, workspaceShown } from "./on-screen";
 import { type AppState, canToggleSidePanel, changesPanelShown } from "./store/state";
+import { nestedRepositoryFolder } from "../shared/nested-repository";
 
 /**
  * Words and keys of the side panel's Changes view and of a diff tab it
@@ -62,14 +63,16 @@ export function changesWanted(state: AppState, on: OnScreen, visible: readonly s
 	});
 }
 
-/** A diff tab's name: the file's name, without its folders. */
+/** A diff tab's name: the file's name, without its folders. A nested repository's is its folder's, without Git's trailing slash. */
 export function diffTabLabel(file: Pick<FileChangeTarget, "path">): string {
-	return file.path.slice(file.path.lastIndexOf("/") + 1) || file.path;
+	const path = nestedRepositoryFolder(file.path);
+	return path.slice(path.lastIndexOf("/") + 1) || path;
 }
 
 /** A diff tab's tooltip: the whole path, and where it was renamed from. */
 export function diffTabTitle(file: Pick<FileChangeTarget, "path" | "previousPath">): string {
-	return file.previousPath === null ? `Diff of ${file.path}` : `Diff of ${file.path}, renamed from ${file.previousPath}`;
+	const path = nestedRepositoryFolder(file.path);
+	return file.previousPath === null ? `Diff of ${path}` : `Diff of ${path}, renamed from ${file.previousPath}`;
 }
 
 /** The Review button of a diff tab, which shows the Changes view with its Review section. With the view on screen already, only the section was hidden. */

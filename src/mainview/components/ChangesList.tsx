@@ -9,6 +9,7 @@ import {
 } from "../changes-format";
 import type { IndexAction } from "../../shared/index-writes";
 import { fileDiscardable } from "../../shared/discard-files";
+import { NESTED_REPOSITORY_LABEL } from "../../shared/nested-repository";
 import { shownDiscardPlan, shownIndexCommand } from "../store/changes-view";
 import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
 import { CHANGES_CLOSE_LABEL, changesWanted, takesChangesPanelKey } from "../changes-panel-format";
@@ -179,12 +180,12 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comm
 			onDoubleClick={() => void store.selectChangedFile(file, true)}
 			onKeyDown={event => onRowKey(parts, row, file, event)}
 		>
-			<FileIcon className="change-file-icon" icon={iconFor(row.name, row.folderIcon ? "folder" : "file", false, appearance)} />
+			<FileIcon className="change-file-icon" icon={iconFor(row.name, row.nested ? "folder" : "file", false, appearance)} />
 			<span className="change-file-name">{row.name}</span>
 			{row.folder !== "" && <span className="change-file-folder">{row.folder}</span>}
 			{row.viewed && <ViewedMark />}
 			{comments > 0 && <CommentCount count={comments} />}
-			<LineCounts file={file} />
+			{row.nested ? <span className="change-counts change-nested" aria-hidden="true">{NESTED_REPOSITORY_LABEL}</span> : <LineCounts file={file} />}
 			<KindLetter file={file} />
 		</button>
 	);

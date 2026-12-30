@@ -54,8 +54,8 @@ export function describeChangeRow(file: FileChange, { writable, hasCommit, tabSt
 		viewed,
 		// A nested repository is a folder: its name is the last part of the path without Git's trailing slash.
 		...splitPath(nested ? nestedRepositoryFolder(file.path) : file.path),
-		/** Drawn with the folder icon the Files view gives it, as it is no file. */
-		folderIcon: nested,
+		/** A nested repository: drawn with the folder icon the Files view gives it, and its label in place of counts. */
+		nested,
 		rowClass: `change-row${own === null && !discards ? "" : " writable"}`,
 		fileClass: `change-file${isSelected ? " selected" : ""}${viewed ? " viewed" : ""}`,
 		current: isSelected ? ("true" as const) : undefined,

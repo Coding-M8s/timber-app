@@ -1,4 +1,5 @@
 import { relativePathProblem } from "../../shared/file-changes";
+import { isNestedRepository } from "../../shared/nested-repository";
 import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProblem, listedEntries } from "../../shared/worktree-folders";
 import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
 import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, changedOnDisk, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
@@ -173,7 +174,8 @@ function setFile(set: SetFiles, worktree: string, path: string, file: MockWorktr
 /** Every path that is in a worktree: the sample files and the changed ones, with those set added and those removed taken out. */
 function presentPaths(set: SetFiles, worktree: string, changes: readonly MockFileChange[]): string[] {
 	const paths = new Set<string>(Object.keys(SAMPLE_FILES));
-	for (const change of changes) if (change.change.kind !== "deleted") paths.add(change.change.path);
+	// A nested repository is a folder Git does not look inside: no file of the list, as `pathsOfListing` leaves it out of the real list.
+	for (const change of changes) if (change.change.kind !== "deleted" && !isNestedRepository(change.change)) paths.add(change.change.path);
 	for (const [path, file] of set.get(worktree) ?? []) {
 		if (file === null) paths.delete(path);
 		else paths.add(path);
