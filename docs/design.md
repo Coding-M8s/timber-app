@@ -290,10 +290,10 @@ change them here first when they change.
   ports it publishes, each a button that opens it at the address the Ports
   item uses. Its tooltip has the rest: the container's name, image, state,
   since when, and where each port leads. A state other than running or
-  stopped, such as Restarting, is said in a word. ⋯, which shows on the row
-  with the pointer or the keyboard, and a right-click or Shift+F10 open its
-  menu: open or copy each port's address, copy the container's name, and
-  what can be done to it (see below). A worktree's name folds its containers, and one
+  stopped, such as Restarting, is said in a word. ⋯, which slides in on the line
+  with the pointer or the keyboard, a click on the line, a right-click, and
+  Shift+F10 open its menu: what can be done to it (see below), open or copy
+  each port's address, and copy the container's name. A worktree's name folds its containers, and one
   with none running starts folded and says "stopped".
 - Under them, "Not linked to a worktree" lists the machine's containers in no
   worktree of any repository in the app's list, whichever repository is

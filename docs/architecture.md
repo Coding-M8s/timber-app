@@ -11288,17 +11288,19 @@ the machine's stray ones, and starts, stops, restarts, and removes them
   action ends, the spaced reads of the containers and the ports are forgotten
   (`forget` in `src/bun/spaced-reads.ts`), so the next read is new and a
   removed container's port clash is gone. It runs in a hidden window too.
-- **Which containers.** `chooseContainers` in
-  `src/mainview/container-action-format.ts` picks a group's, by their state
-  (`containerActionsFor`), and `whyNotUnlinked` says when all those in no
+- **Which containers.** What a state allows is `containerActionsFor`. A
+  worktree's Stop all and Start all take the containers the view shows
+  (`worktreeMenu` in `src/mainview/container-action-format.ts`), and the button
+  on a line does the first entry of its menu that acts at once (`quickEntry`).
+  For the dialog, `chooseContainers` picks them from a new read, and `whyNotUnlinked` says when all those in no
   worktree cannot be acted on at once. `ContainerActionDialog` reads first,
   as the palette may open it with nothing read yet, and then keeps its list,
   so a later read never changes what the person agrees to. In the store,
   `containerActions` holds the action running on each container until the read
   after it, and `containerProblems` what failed in each group.
 - **In the interface.** `containers` in the store holds each repository's
-  last answer, and `strayContainers` the latest strays. The interface never
-  says "stray" but "Not linked to a worktree". `src/mainview/containers-format.ts`
+  last answer, and `strayContainers` the latest strays. The interface
+  says "Not linked to a worktree", and "stray" only in the palette. `src/mainview/containers-format.ts`
   makes the words, the groups, the rail's count (`unexpectedCount`), and what
   a container's menu offers (`containerMenu`). `ContainersList` takes them and its callbacks as props, so the
   phone (issue 1621) can use it; `ContainersPanel` reads, passes them, and
