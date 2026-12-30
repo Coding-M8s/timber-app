@@ -5,6 +5,7 @@ import {
 import { baseName } from "../../shared/base-name";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
+import { type StashRequest, type StashResult, decideStash, stashLine } from "../../shared/stash-files";
 import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
 import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, diffTargetProblem } from "../../shared/change-writes";
 import { type FinishOperationRequest, type FinishOperationResult, type ResolveConflictRequest, type ResolveConflictResult, finishArguments, planFinish, planResolve } from "../../shared/conflicts";
@@ -528,6 +529,22 @@ export function answerMockDiscard(all: readonly MockFileChange[], request: Disca
 	const staged = new Set(found.filter(file => file.change.area === "staged").map(file => file.change.path));
 	const gone = (file: MockFileChange) => found.some(target => sameFileChange(target.change, file.change)) || (file.change.area === "unstaged" && staged.has(file.change.path));
 	return { result: { outcome: "written", command: line }, files: all.filter(file => !gone(file)) };
+}
+
+/**
+ * Answer a stash from the pretend files with the main process's decision
+ * (`decideStash`): every entry that goes leaves the list. Gives the files
+ * after it and the stash's line, or null for both when nothing changed.
+ */
+export function answerMockStash(all: readonly MockFileChange[], request: StashRequest, branch: string, hasCommit = true): { result: StashResult; files: MockFileChange[] | null; line: string | null } {
+	const { listed, listing } = mockListing(all, hasCommit);
+	const decided = decideStash(request, listing, branch);
+	if (!decided.ok) return { result: { outcome: "refused", message: decided.message }, files: null, line: null };
+	const line = stashLine(request.message, branch, "1111111 A commit");
+	const gone = plannedFiles(listed, decided.plan.files);
+	const [store, ...then] = decided.plan.commands;
+	const command = [{ args: [...store!.args.slice(0, 3), line, "2222222"], input: null }, ...then].map(describeGitCommand).join("\n");
+	return { result: { outcome: "written", command }, files: all.filter(file => !gone.some(target => sameFileChange(target.change, file.change))), line };
 }
 
 /**

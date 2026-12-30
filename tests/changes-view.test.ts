@@ -97,6 +97,7 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 			readWorktreeFile: () => Promise.reject(new Error("not read")),
 			stageFiles: write("stage"),
 			unstageFiles: write("unstage"),
+			stashFiles: () => Promise.resolve({ outcome: "refused", message: "Nothing was stashed." }),
 			discardFiles: write("discard"),
 			commitStaged: write("commit"),
 			resolveConflict: write("resolve"),

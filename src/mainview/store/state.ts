@@ -630,6 +630,8 @@ export type DialogRequest =
 	 * showed them when Discard was pressed.
 	 */
 	| { kind: "discard-files"; repository: string; worktree: string; files: readonly FileChangeTarget[] }
+	/** Stash files of a worktree's Uncommitted list, as the list showed them when Stash was chosen. `worktree` is `Worktree.id`. */
+	| { kind: "stash-files"; repository: string; worktree: string; files: readonly FileChangeTarget[] }
 	/** Preview a worktree's review notes as one message, and paste it into one of its agents or copy it. `worktree` is `Worktree.id`. */
 	| { kind: "send-review"; worktree: string }
 	/** Preview the findings the person decided to fix on a branch's review (issue 662) as one message, and paste it into one of the worktree's agents or copy it. `worktree` is `Worktree.id`. */
@@ -1086,6 +1088,8 @@ export interface AppState {
 	viewed: Readonly<Record<string, Readonly<Record<string, string>>>>;
 	/** What is typed in the Changes view's "Filter files" box, by worktree. Kept in the window only. */
 	changeFilters: Readonly<Record<string, string>>;
+	/** Counts the stashes saved from this window, so the Stashes section reads again. */
+	stashWrites: number;
 	/** What is typed in the Changes view's commit message box, by worktree, until a commit is made or the worktree is gone. Kept in the window only, while it is open. */
 	commitMessages: Readonly<Record<string, string>>;
 	/**
@@ -1395,6 +1399,7 @@ export const initialState: AppState = {
 	viewed: {},
 	changeFilters: {},
 	commitMessages: {},
+	stashWrites: 0,
 	commitRuns: {},
 	generations: {},
 	files: {},

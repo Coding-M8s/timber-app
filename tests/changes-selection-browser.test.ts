@@ -137,13 +137,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("selecting
 		await click("Unstaged", "src/total.ts", "ctrl");
 		await rightClick("Unstaged", "src/total.ts");
 		await page.until(`${MENU} !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(ITEMS)).toEqual(["Stage 1 file", "Unstage 1 file", "Discard 2 files…", "Clear selection"]);
+		expect(await page.evaluate<string[]>(ITEMS)).toEqual(["Stage 1 file", "Unstage 1 file", "Stash 2 files…", "Discard 2 files…", "Clear selection"]);
 		await page.press("Escape");
 		await page.until(`${MENU} === null`, "Escape closed only the menu");
 		await marked(["Staged src/rules.ts", "Unstaged src/total.ts"]);
 		await rightClick("Merge conflicts", "src/rates.ts");
 		await page.until(`${MENU} !== null`, "the other menu opened");
-		expect(await page.evaluate<string[]>(ITEMS)).toEqual(["Open diff", "Mark resolved"]);
+		// The list has a conflict, so Stash is there, off, and says why.
+		expect(await page.evaluate<string[]>(ITEMS)).toEqual(["Open diff", "Mark resolved", "Stash…"]);
 		await page.press("Escape");
 		await page.until(`${MENU} === null`, "it closed");
 		await page.evaluate(`document.querySelector(${JSON.stringify(ROW("Unstaged", "src/total.ts"))}).focus()`);

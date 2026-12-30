@@ -76,9 +76,10 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, imageMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, savedMockFile, textMockChangedFile } from "./mock-file-changes";
+import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockStash, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, imageMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, savedMockFile, textMockChangedFile } from "./mock-file-changes";
 import { changedPaths, fileOverlaps } from "../../shared/file-overlaps";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
+import { NOT_STASHED, type StashRequest, type StashResult, stashBranch, stashRequestReadable } from "../../shared/stash-files";
 import { type MockHistoryControls, createMockHistory, mockHash } from "./mock-history";
 import { type MockWorktreeFile, createMockWorktreeFiles, mockIgnored } from "./mock-worktree-files";
 import { MOCK_PATH, type TerminalControls, createMockTerminals } from "./mock-terminals";
@@ -1528,6 +1529,20 @@ export function createMockEngine(
 		writeChanges(request, NOT_WRITTEN[action], (files, asked, hasCommit) => answerMockIndexWrite(files, action, asked, hasCommit));
 	/** Discard on the pretend files, as the main process would. */
 	const discardFiles = (request: DiscardRequest): Promise<DiscardResult> => writeChanges(request, NOT_DISCARDED, answerMockDiscard);
+	/** Stash pretend files, as the main process would: they leave the list, and Stashes gets a line. */
+	const stashFiles = async (request: StashRequest): Promise<StashResult> => {
+		if (!stashRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_STASHED}` };
+		const listed = listedForChanges(request.repository, request.worktree, NOT_STASHED);
+		if (!listed.ok) return { outcome: "refused", message: listed.message };
+		const { path } = listed.worktree;
+		const { result, files, line } = answerMockStash(filesOf(listed.worktree), structuredClone(request), stashBranch(listed.worktree), !noCommit.has(path));
+		if (result.outcome !== "written" || files === null || line === null) return result;
+		indexWriteLog.push({ worktree: path, command: result.command });
+		if (indexWriteFailure !== null) return { outcome: "failed", command: result.command, message: indexWriteFailure };
+		fileChangeLists.set(path, files);
+		mockHistory.addStash(request.repository, line);
+		return result;
+	};
 	const resolveConflict = async (request: ResolveConflictRequest): Promise<ResolveConflictResult> => {
 		const listed = listedForChanges(request?.repository, request?.worktree, NOT_RESOLVED);
 		if (!listed.ok) return { outcome: "refused", message: listed.message };
@@ -2668,6 +2683,7 @@ export function createMockEngine(
 		stageFiles: request => writeIndex("stage", request),
 		unstageFiles: request => writeIndex("unstage", request),
 		discardFiles,
+		stashFiles,
 		resolveConflict,
 		finishOperation,
 		failIndexWrites(message) {

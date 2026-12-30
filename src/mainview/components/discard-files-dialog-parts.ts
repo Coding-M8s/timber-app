@@ -40,10 +40,14 @@ function stillListed(files: readonly FileChangeTarget[], listed: readonly FileCh
 	return listed !== null && files.every(file => listed.some(candidate => sameFileChange(candidate, file)));
 }
 
+/** The paths, of `paths`, of the worktree's open files that hold unsaved edits. */
+export function unsavedAmong(open: readonly FileView[], paths: readonly string[]): string[] {
+	return open.filter(view => !view.outside && hasUnsavedEdits(view) && paths.includes(view.path)).map(view => view.path);
+}
+
 /** The path of the first of the worktree's open files that holds unsaved edits the discard would lose, or null. */
 export function unsavedDiscardPath(open: readonly FileView[], files: readonly FileChangeTarget[]): string | null {
-	const paths = discardPaths(files);
-	return open.find(view => !view.outside && hasUnsavedEdits(view) && paths.includes(view.path))?.path ?? null;
+	return unsavedAmong(open, discardPaths(files))[0] ?? null;
 }
 
 export function describeDiscardDialog(

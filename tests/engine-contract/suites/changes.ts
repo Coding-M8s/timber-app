@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { FileChangeTarget } from "../../../src/shared/file-changes";
 import { indexCommand } from "../../../src/shared/index-writes";
+import { LAST_COMMIT, planStash, stashLine } from "../../../src/shared/stash-files";
 import { type EngineFactory, onScene } from "../engines";
 import { fileChangesPart } from "../projections";
 import { sceneFingerprint } from "../scene";
@@ -77,6 +78,21 @@ export function changesSuite(engineName: string, factory: EngineFactory): void {
 			expect(result.outcome).toBe("refused");
 			expect(sceneFingerprint(scene())).toBe(before);
 			expect(await read(scene().linked)).toEqual(readAnswer(["unstaged modified tracked.txt", "untracked untracked new.txt"]));
+		});
+
+		// Last: it takes the scene's two changes away.
+		test("stashFiles refuses other commands than the ones shown, then stashes a modified and a new file, which leave the list", async () => {
+			const { primary, linked } = scene();
+			const before = await readOnly(() => engine().readFileChanges({ repository: primary, worktree: linked, compare: "uncommitted" }));
+			if (before.outcome !== "read") throw new Error(before.message);
+			const decided = planStash(before.files, stashLine("contract", "feat/x", LAST_COMMIT));
+			if (!decided.ok) throw new Error(decided.message);
+			const request = { repository: primary, worktree: linked, files: before.files.map(({ area, path, previousPath }) => ({ area, path, previousPath })), message: "contract" };
+			expect((await engine().stashFiles({ ...request, shown: [["stash", "store"]] })).outcome).toBe("refused");
+			expect((await engine().stashFiles({ ...request, shown: decided.plan.commands.map(command => command.args) })).outcome).toBe("written");
+			expect(await read(linked)).toEqual(readAnswer([]));
+			const stashes = await engine().readStashes({ repository: primary, worktree: linked });
+			expect(stashes.outcome === "read" && stashes.stashes[0]?.message).toBe("On feat/x: contract");
 		});
 	});
 }

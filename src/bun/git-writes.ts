@@ -30,7 +30,8 @@ export interface GitWritesDependencies {
 /** The command to run in a listed worktree, or why nothing may run. */
 /** `line` is how the window shows the command, when `describeGitCommand` would not say it well, as for a message on standard input. */
 /** `then` runs after it in the same turn, only when it worked: the plan checked those against what was shown itself. */
-export type GitWritePlan = { ok: true; command: GitCommand; line?: string; then?: readonly GitCommand[] } | { ok: false; message: string };
+/** `checked`: the plan compared `command` with what was shown too, as it must for one that holds a hash made just now. */
+export type GitWritePlan = { ok: true; command: GitCommand; line?: string; then?: readonly GitCommand[]; checked?: boolean } | { ok: false; message: string };
 
 export interface GitWrite {
 	/** The path of the repository's primary checkout, as in the app's list. */
@@ -117,7 +118,7 @@ export function createGitWrites(dependencies: GitWritesDependencies): GitWrites 
 			if (!planned.ok) return { outcome: "refused", message: planned.message };
 			const { command } = planned;
 			const line = planned.line ?? describeGitCommand(command);
-			if (!sameArguments(command.args, shown)) {
+			if (planned.checked !== true && !sameArguments(command.args, shown)) {
 				return { outcome: "refused", message: shownChangedMessage(line, consequence) };
 			}
 			const reason = whyNot?.() ?? null;

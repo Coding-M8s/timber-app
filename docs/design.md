@@ -4529,6 +4529,17 @@ approval. How it works is in
     for each group, and every command, one a line, in the order they run: Unstaged, Untracked, Staged.
     When one fails the later ones do not run; the dialog says what was and
     was not discarded, and then asks about the rest.
+- **Stash (issue 1607):** the files' menu also has "Stash…", or "Stash 3
+  files…", before Discard, with no button anywhere yet. During a conflict or
+  before the first commit it is off, with the reason under it. Its dialog is
+  titled "Stash 2 files": first a line naming files open with unsaved edits,
+  which are not stashed and stay in the editor, and a line saying when a
+  file's staged and unstaged changes both go; then "Message (optional)",
+  which has the keyboard, the files, one line a path, a sentence saying the
+  files are saved as a stash before they are put back, and the commands.
+  Enter stashes. When the stash was saved but not every file put back, the
+  dialog says so under "The stash did not finish", Stash is off, and Cancel
+  reads Close.
 - Generate, with a spark, sits inside the commit message box at its lower
   right and writes a message from the staged diff, with Stop in its place
   while it runs. Above the box is one more button, "Create pull request",

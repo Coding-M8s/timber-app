@@ -6,7 +6,7 @@ import {
 	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, addedLineNumbers, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
 	parseStatus, readDiffOutput, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, unstagedOver, withChangedContent, withLineCounts, withUnstagedArguments, withoutUnchangedBinaries,
 } from "../shared/file-changes";
-import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
+import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand } from "../shared/index-writes";
 import { type DiffImageResult, type FileImageRequest, diffImageSides } from "../shared/diff-images";
 import { readBlobImage, readDiskImage } from "./diff-images";
 import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, NO_CHANGES_READ, diffTargetProblem, writeRequestReadable } from "../shared/change-writes";
@@ -15,6 +15,8 @@ import { type FinishOperationRequest, type FinishOperationResult, NO_EDITOR, NOT
 import { type DiscardRequest, type DiscardResult, discardPaths, filesPutBack } from "../shared/discard-files";
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
 import { putBackProblem } from "./put-back";
+import { buildStash } from "./stash-files";
+import { NOT_STASHED, type StashRequest, type StashResult, decideStash, stashBranch, stashRequestReadable, typedStashMessage } from "../shared/stash-files";
 import type { WhyNot } from "./repository-list";
 import type { ArenaBase } from "../shared/arenas";
 import type { Worktree } from "../shared/model";
@@ -30,6 +32,9 @@ const GIT_MILLISECONDS = 20_000;
 
 /** Standard error is kept up to this many bytes, for the message when Git fails. */
 const STDERR_BYTES = 4096;
+
+/** Putting back many files of a large repository may take longer than a stage does. */
+const STASH_MILLISECONDS = 60_000;
 
 /** A commit runs the person's hooks, which may run a whole test suite: Git is stopped only after this long. */
 export const COMMIT_MILLISECONDS = 10 * 60_000;
@@ -75,6 +80,8 @@ export interface FileChanges {
 	stage(request: IndexWriteRequest): Promise<IndexWriteResult>;
 	unstage(request: IndexWriteRequest): Promise<IndexWriteResult>;
 	discard(request: DiscardRequest, whyNot?: WhyNot): Promise<DiscardResult>;
+	/** Stash some files of the Uncommitted list, staged, unstaged, and untracked (issue 1607). */
+	stash(request: StashRequest): Promise<StashResult>;
 	commit(request: CommitRequest): Promise<CommitResult>;
 	resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult>;
 	finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult>;
@@ -522,6 +529,52 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		return writes.write({ repository, worktree, shown, consequence: NOT_DISCARDED, whyNot, plan: listed => discardPlan(request, listed.path) });
 	}
 
+	/** Whether a stash was saved: looked for in the whole list, as another worktree or a terminal may have stashed since. */
+	async function savedStash(worktree: string, commit: string): Promise<boolean | null> {
+		const answer = await run(worktree, ["stash", "list", "--no-color", "--no-show-signature", "--format=%H"], MAX_STATUS_BYTES, [0]);
+		if (!answer.ok || answer.truncated) return null;
+		return answer.text.split("\n").includes(commit);
+	}
+
+	/**
+	 * Stash files: decided from what Git reports now (`decideStash`), the stash
+	 * commit built (./stash-files.ts), saved with `git stash store`, and only
+	 * then the files put back.
+	 */
+	async function stash(request: StashRequest): Promise<StashResult> {
+		if (!stashRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_STASHED}` };
+		if (!writes) return { outcome: "refused", message: `This app cannot stash. ${NOT_STASHED}` };
+		const { repository, worktree } = request;
+		let made = "";
+		const ran: string[] = [];
+		const plan = async (listed: Worktree): Promise<GitWritePlan> => {
+			const read = await changeListing(listed.path);
+			if (!read.ok) return { ok: false, message: `${read.message} ${NOT_STASHED}` };
+			const branch = stashBranch(listed);
+			const decided = decideStash(request, read.listing, branch);
+			if (!decided.ok) return decided;
+			const { files, tracked, untracked, commands } = decided.plan;
+			const problem = await putBackProblem(listed.path, filesPutBack(files, read.listing.files), new Set([...tracked, ...untracked]), { consequence: NOT_STASHED, kept: true });
+			if (problem !== null) return { ok: false, message: problem };
+			const built = await buildStash({ git, cwd: listed.path, timeoutMs: timeoutMilliseconds, plan: decided.plan, message: typedStashMessage(request.message), branch });
+			made = built.commit;
+			const store = { args: ["stash", "store", "-m", built.line, built.commit], input: null };
+			const then = commands.slice(1);
+			ran.push(...[store, ...then].map(describeGitCommand));
+			return { ok: true, command: store, then, checked: true };
+		};
+		return writes.writeAndSettle<StashResult>(
+			{ repository, worktree, shown: request.shown[0] ?? [], consequence: NOT_STASHED, plan, timeoutMilliseconds: STASH_MILLISECONDS },
+			async (last, listed) => {
+				if (last.outcome === "written") return { outcome: "written", command: ran.join("\n") };
+				const saved = await savedStash(listed.path, made);
+				if (saved === false) return last;
+				const where = saved ? "The changes are saved in a stash, but not every file was put back." : "The changes may be saved in a stash: look at Stashes before you try again.";
+				return { outcome: "saved-not-cleared", command: last.command, message: `${where}\n${last.message}` };
+			},
+		);
+	}
+
 	async function writeIndex(action: IndexAction, request: IndexWriteRequest): Promise<IndexWriteResult> {
 		if (!writeRequestReadable(request)) return { outcome: "refused", message: `${INCOMPLETE_REQUEST} ${NOT_WRITTEN[action]}` };
 		const { repository, worktree, shown } = request;
@@ -679,6 +732,7 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		stage: request => writeIndex("stage", request),
 		unstage: request => writeIndex("unstage", request),
 		discard,
+		stash,
 		commit,
 		resolveConflict,
 		finishOperation,

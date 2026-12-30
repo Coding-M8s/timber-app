@@ -51,6 +51,8 @@ export interface MockHistoryControls {
 	historyRequests(): CommitHistoryRequest[];
 	/** The reads of Branches, Stashes, Remotes, and Repository so far, oldest first. */
 	factsRequests(): FactsRequest[];
+	/** A new stash, at the top of the repository's list. */
+	addStash(repository: string, message: string): void;
 }
 
 type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches";
@@ -253,6 +255,11 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 		},
 		historyRequests: () => structuredClone(asked),
 		factsRequests: () => [...factsAsked],
+		addStash(path, message) {
+			const history = historyOf(path);
+			const stashes = [{ index: 0, message, at: now() }, ...(history.stashes ?? [])].map((stash, index) => ({ ...stash, index }));
+			histories.set(path, { ...history, stashes });
+		},
 		async readCommitHistory(request) {
 			asked.push(structuredClone(request));
 			const problem = historyRequestProblem(request);

@@ -129,7 +129,9 @@ function OpenFacts({ section, repository, worktree, refreshed }: { section: Fact
 	const state = useAppState();
 	const [answer, setAnswer] = useState<FactsAnswer | null>(null);
 	// The branches, their sync, and the counts change with the same things the graph's first page does.
-	const key = graphReadKey({ scope: "all", ref: null }, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed);
+	const read = graphReadKey({ scope: "all", ref: null }, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed);
+	// A stash moves no branch, so only Stashes hears of it.
+	const key = section === "stashes" ? `${read}\n${state.stashWrites}` : read;
 
 	useEffect(() => {
 		let current = true;

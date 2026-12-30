@@ -44,6 +44,8 @@ shared:
   `writeRequestReadable`, `planIndexWrite`, and `planDiscard` in
   `src/shared/change-writes.ts`, and the refusal when the command is not
   the one shown (`shownChangedMessage` in `src/shared/index-writes.ts`).
+- Stashing files: `decideStash` in `src/shared/stash-files.ts` (see
+  [stashing](#stashing)).
 - Opening a terminal session, in `src/shared/session-start-rules.ts`: which
   requests are refused before anything is looked up, which one thing to look
   up (`readSessionStart`), and what may start from what was found, with the
@@ -870,6 +872,9 @@ has no command for them:
   staged file) and deleting listed untracked files (`git clean -f`, never
   `-d` or `-x`). They write only the files named, on disk and in the index,
   never a ref or a commit, and never a folder or an ignored file.
+- **Stashes** (see [stashing](#stashing)), from the Changes view: a stash
+  commit of the picked files, saved with `git stash store`, and then those
+  files put back as a discard puts them.
 - **A landing's commits** (see
   [landing finished branches](#landing-finished-branches)): one commit per
   landed branch, made with `git commit-tree`, and `git reset --keep` to it in
@@ -9452,6 +9457,58 @@ an untracked nested repository (`nested/`). Base is review only.
   `tests/discard-files-view.test.tsx` covers the buttons, the dialog, the
   store, the open file, and the mock, and `tests/discard-files-browser.test.ts`
   the dialog's focus, Escape, Delete, and where the keyboard goes after.
+
+### Stashing
+
+In Uncommitted, a file's menu and the selected files' menu have Stash (issue
+1607). There is no button for it yet. It opens a dialog with an optional
+message, the files, and the commands.
+
+- **The capability.** `stashFiles({ repository, worktree, files, message,
+  shown })` on the `Engine` contract (`StashRequest` in
+  `src/shared/stash-files.ts`), answering `written`, `refused`, `failed`, or
+  `saved-not-cleared`. A phone may not ask it.
+- **Which files** (`filesToStash`). A stash takes a path whole: every listed
+  change that shares a path, or a rename's old path, with a picked one, staged
+  and unstaged, and the dialog lists them all. A tracked file that took a
+  folder's place takes the changes listed beneath it too, since `git restore`
+  would undo them with it. A copy's source is not taken. A nested repository
+  never is.
+- **Why not `git stash push -- <paths>`.** It records everything staged in the
+  stash, files not named too, and it fails on a staged deletion or rename,
+  with `--include-untracked` only after the stash is saved. So
+  `src/bun/stash-files.ts` builds the stash commit as Git does: HEAD, a commit
+  of what was staged of the files, a commit of the untracked ones, and on top
+  the files on disk. Each tree comes from an index of its own that starts at
+  HEAD (`read-tree`, `update-index`), never a copy of the real index, whose
+  stat data could hide an edit made in the same moment. This writes only
+  objects.
+- **The commands** (`planStash`), which change the repository: `git stash store
+  -m <line> <new stash>`, then `git restore --staged --worktree --source=HEAD`
+  for the tracked files and `git clean -f` for the untracked ones, both
+  `discardCommand`'s. The files are cleared only once the stash is saved. The
+  window shows the stash's hash as `<new stash>`, and without a message the
+  last commit as `<last commit>`; the main process builds the same words from
+  what Git lists now, and runs nothing unless they are what the window sent.
+  The line is Git's own: `On <branch>: <message>`, or `WIP on <branch>: <short
+  hash> <subject>`. With no name for the person, the commits are `git stash
+  <git@stash>`'s, as Git's are.
+- **Refused**, with nothing written: during a conflict, before the first
+  commit, for a submodule (restoring does not move it back), where something
+  not saved stands where a file goes back, and for untracked files too many
+  for one `git clean`.
+- **Saved but not put back.** When a restore or clean fails after the store,
+  the answer is `saved-not-cleared`: the stash is looked for in the whole
+  list, as another worktree may have stashed since. The dialog then turns
+  Stash off and Cancel reads Close, so the same changes are not stashed twice. A request that gets
+  no answer counts the same way.
+- **Limit.** As with `git stash`, a file edited in the moment between being
+  recorded and being put back loses that edit.
+- **The window.** `StashFilesDialog`, whose look is worked out in
+  `stash-files-dialog-parts.ts`. Focus starts in the message, and Enter
+  stashes. A file open with unsaved edits is named first: those edits are not
+  on disk, so they are not stashed, and the tab keeps them. Afterwards the
+  list is read again, and Stashes too.
 
 ### Committing
 

@@ -19,7 +19,8 @@ export interface DiscardFilesRequest {
 	files: readonly FileChangeTarget[];
 }
 
-function fileNames(files: readonly FileChangeTarget[], label: string) {
+/** The files a dialog acts on, a scrolling list of their names. */
+export function fileNames(files: readonly FileChangeTarget[], label: string) {
 	return (
 		<ul className="discard-files" aria-label={label} tabIndex={0}>
 			{files.map(file => (

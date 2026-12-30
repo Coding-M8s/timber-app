@@ -8,6 +8,7 @@
 import type { FileChange, FileChangeTarget } from "../shared/file-changes";
 import { fileIndexAction, fileKey } from "./changes-format";
 import { type DiscardStep, discardSteps, fileDiscardable } from "../shared/discard-files";
+import { isNestedRepository } from "../shared/nested-repository";
 
 export interface FileSelection {
 	/** The selected files' keys, also those the filter hides. Empty while none is selected: then the open file is the marked one, as ever. */
@@ -96,6 +97,8 @@ export interface FilesActions {
 	stage: FileChange[];
 	unstage: FileChange[];
 	resolve: FileChange[];
+	/** A stash takes every file but a nested repository; `whyNoStash` says when it takes none. */
+	stash: FileChange[];
 	discard: FileChange[];
 	/** The discard's commands, one for each group, in the order they run. */
 	discardSteps: DiscardStep[];
@@ -104,7 +107,8 @@ export interface FilesActions {
 export function filesActions(files: readonly FileChange[], hasCommit: boolean): FilesActions {
 	const taking = (label: string) => files.filter(file => fileIndexAction(file)?.label === label);
 	const discard = files.filter(file => fileDiscardable(file, hasCommit));
-	return { stage: taking("Stage"), unstage: taking("Unstage"), resolve: taking("Mark resolved"), discard, discardSteps: discardSteps(discard, hasCommit) };
+	const stash = files.filter(file => !isNestedRepository(file));
+	return { stage: taking("Stage"), unstage: taking("Unstage"), resolve: taking("Mark resolved"), stash, discard, discardSteps: discardSteps(discard, hasCommit) };
 }
 
 /** The files of `files` that take the same action as `file`: all that Stage stages, say. */
