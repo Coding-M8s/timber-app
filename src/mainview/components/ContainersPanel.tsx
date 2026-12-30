@@ -58,7 +58,12 @@ export function ContainersPanel() {
 		<SidePanelShell view="containers" className="containers-panel" bodyClassName="containers-panel-body" titleId={titleId} context={repository?.name ?? null} closeLabel={CONTAINERS_CLOSE_LABEL}>
 			{repository === null
 				? <PanelEmpty icon="containers" title="No worktree selected" text={CONTAINERS_NO_WORKTREE} />
-				: <ContainersBody store={store} state={state} repository={repository} />}
+				: (
+					// Takes the keyboard when a key shows the view, so the arrow keys scroll the list.
+					<div className="containers-view" tabIndex={-1} data-side-panel-focus="">
+						<ContainersBody store={store} state={state} repository={repository} />
+					</div>
+				)}
 		</SidePanelShell>
 	);
 }

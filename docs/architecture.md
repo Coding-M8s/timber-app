@@ -11219,7 +11219,8 @@ same port. It only reads.
   sooner requests get the last answer, and requests while a read runs share
   it. One read is `git worktree list`, two Docker calls, and one walk of
   `/proc`. On a Linux machine with 13 Compose containers and five
-  worktrees, 25 reads took 33 ms each at the median and 38 ms at most.
+  worktrees, 25 reads took 33 ms each at the median and 38 ms at most, when
+  only Compose's containers were asked for (before issue 1619).
 - **In the store.** `ports` holds the last answer of each worktree read,
   by its path; `portClashes` the clashes of the latest read, which mark
   rows. A hidden answer changes nothing.

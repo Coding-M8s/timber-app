@@ -58,6 +58,23 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 		}
 	}, 30_000);
 
+	test("shown by its key, the arrow keys scroll the list, and hidden it gives the keyboard back", async () => {
+		await page.resize(900, 260);
+		try {
+			await page.click(BUTTON);
+			await page.until(PANEL_HIDDEN, "the panel hid");
+			await page.press("H", "ctrlShift");
+			await page.until(LISTED, "the containers showed");
+			await page.until(`document.activeElement.classList.contains("containers-view")`, "the list has the keyboard");
+			await page.press("ArrowDown");
+			await page.until(`document.querySelector(".containers-panel-body").scrollTop > 0`, "the list scrolled");
+			await page.press("H", "ctrlShift");
+			await page.until(`document.activeElement.id === "side-panel-rail-containers"`, "the rail button has the keyboard again");
+		} finally {
+			await page.resize(1100, 640);
+		}
+	}, 30_000);
+
 	test("Copy says what it copied, and a stopped container's port has no buttons", async () => {
 		const buttons = (name: string) => page.evaluate<number>(`document.querySelectorAll('[data-container="${name}"] .containers-ports button').length`);
 		expect(await buttons("fix-old-login-database-1")).toBe(2);

@@ -1376,6 +1376,7 @@ const sessionSleep = createSessionSleep({
 const startableAgents = async () => foundNames(await terminals.locateAgents());
 /** What Timber's settings say about waiting for setup in a listed repository, as the window reads it. */
 const readSetupWait = (repository: string) => readSetupWaitWith(request => timberSettings.read(request), repository);
+// The Containers view's read: Docker and Git only, in the repositories of the app's list (see ./containers.ts).
 const containers = createContainers({ repositories: () => upkeep.targets().map(target => target.path), listWorktrees: path => listWorktreePaths(path), attention: () => core.attention() });
 const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: upkeep.targets }), leaders: () => terminals.leaders(), attention: () => core.attention() });
 
