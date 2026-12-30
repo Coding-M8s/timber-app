@@ -1,12 +1,11 @@
 import { type AgentSetting, findAgent } from "./agent";
-import { type ModelChoice, choiceOf, commandModels } from "./agent-model";
+import { type ModelChoice, choiceOf } from "./agent-model";
 import type { UsedAccount } from "./agent-rules";
-import { modelsApart } from "./agent-usage";
 import type { CrewQuestion } from "./crew";
 import type { CrewPlanRunner } from "./crew-plan-runner";
 import { type CrewRole, roleFor } from "./crews";
-import { type ProgramOf, savedCommand } from "./dispatch-offer";
-import { type DispatchClock, type DispatchParts, SYSTEM_CLOCK } from "./dispatch-runner";
+import type { ProgramOf } from "./dispatch-offer";
+import type { DispatchClock, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
 import type { FollowUpSession } from "./follow-up";
@@ -14,12 +13,13 @@ import {
 	type LeadRecord, type LedBy, type OrchestratorChangeAnswer, type OrchestratorChangeRequest, type OrchestratorSwitch, type OrchestratorSwitchView,
 	chosenModel, orchestratorHandover, readOrchestratorChange, switchPrompt, whyNotLeading,
 } from "./orchestrator-switch";
-import { type LowPlan, type PlanReading, judgePlan } from "./plan-hold";
+import type { LowPlan, PlanReading } from "./plan-hold";
+import { lowLimit, planRoom } from "./plan-room";
 import type { Preferences } from "./preferences";
 import { createRunnerCycle } from "./runner-cycle";
 import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
-import { type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, usedUp, workedOn } from "./worker-limit";
+import { type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, workedOn } from "./worker-limit";
 
 /**
  * Switches a repository's orchestrator to another agent, and notices one that
@@ -98,12 +98,6 @@ function hasRun({ crewPlan, workers }: SavedDispatches): boolean {
 
 const withLead = ({ lead: _lead, ...saved }: SavedDispatches, lead: LeadRecord | null): SavedDispatches => lead === null ? saved : { ...saved, lead };
 
-/** The model the command sets, or the one chosen, or null for the agent's own. */
-function modelOf(setting: AgentSetting, chosen: string | undefined): string | null {
-	const command = savedCommand(setting);
-	return chosen ?? (command === null ? null : commandModels(command.executable, command.arguments, command.chosen)?.fixedModel ?? null);
-}
-
 const roleOf = ({ repository, settings }: Judged): CrewRole | null => roleFor(settings.crews, repository, "orchestrator");
 
 /** The model and effort an agent takes over with: the crew's, where the crew names it. */
@@ -136,7 +130,6 @@ function shownOf(record: LeadRecord | undefined, session: FollowUpSession | null
 }
 
 export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): OrchestratorSwitchRunner {
-	const clock = parts.clock ?? SYSTEM_CLOCK;
 	/** The switches this run makes, by repository. */
 	const takeovers = createTakeovers();
 	const cycle = createRunnerCycle({ parts, view: repository => viewOf(repository, false), empty: repository => ({ repository, lead: null }) });
@@ -149,15 +142,15 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		return { repository, saved, settings, sources: offerSources(settings, parts), session };
 	}
 
-	const planOf = (setting: AgentSetting) => parts.planFor(setting).catch(() => null);
+	/** Whether anything is left on a saved agent's account, for the model chosen. */
+	const roomOf = (setting: AgentSetting, model: string | undefined) => planRoom(parts, { purpose: "used up", row: setting, model });
 
 	/** The limit that stopped the running orchestrator, or null. The plan is read only once it stopped. */
 	async function atLimit({ session, settings }: Judged): Promise<LowPlan | null> {
 		if (session === null || session.name === null || stoppedBy({ session, pull: null, reported: false }) === null) return null;
 		const setting = findAgent(settings.agents, session.name);
 		if (setting === null) return null;
-		const plan = await planOf(setting);
-		return usedUp(plan, modelOf(setting, session.model), plan !== null && modelsApart(plan.agent), clock.now());
+		return lowLimit(await roomOf(setting, session.model));
 	}
 
 	/** Whether the account that led is used up, or its limit cannot be read. */
@@ -166,9 +159,7 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		if (entry.provider === null) return false;
 		const setting = findAgent(settings.agents, entry.agent);
 		if (setting === null) return true;
-		const plan = await planOf(setting);
-		const apart = plan !== null && modelsApart(plan.agent);
-		return judgePlan(plan, { model: modelOf(setting, entry.model), apart, floor: 1, reserve: 0 }, clock.now()).state !== "ok";
+		return (await roomOf(setting, entry.model)).state !== "ok";
 	}
 
 	/** Those that led, with the one that runs now, also before a look has kept it. */
@@ -182,9 +173,7 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 
 	async function candidate(of: Judged, setting: AgentSetting): Promise<Candidate> {
 		const choice = choiceFor(of, setting.name);
-		const plan = await planOf(setting);
-		const low = usedUp(plan, modelOf(setting, choice.model), plan !== null && modelsApart(plan.agent), clock.now());
-		return { setting, choice, plan: low };
+		return { setting, choice, plan: lowLimit(await roomOf(setting, choice.model)) };
 	}
 
 	/** Every saved agent but the one that runs that may take over, the crew's fallback first. */

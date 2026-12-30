@@ -4,9 +4,9 @@ import { fallbackNote, readRows } from "../src/shared/crew-plan";
 import { readCrewSettings } from "../src/shared/crews";
 import { programByName } from "../src/shared/dispatch-offer";
 import { HANDOVER_LIMIT, handoverText, workerHandover } from "../src/shared/handover";
-import { fallbackProblem, readSwitches, readWorkerLimitRequest, stoppedBy, takenOverBy, usedUp, whyNoWait } from "../src/shared/worker-limit";
+import { fallbackProblem, readSwitches, readWorkerLimitRequest, stoppedBy, takenOverBy, whyNoWait } from "../src/shared/worker-limit";
 import { editedRow } from "../src/mainview/crew-plan-format";
-import { PLAN_NOW, planRead } from "./support/dispatch-scene";
+import { PLAN_NOW } from "./support/dispatch-scene";
 
 const session = (state: Parameters<typeof stoppedBy>[0]["session"]["state"], change: Partial<Parameters<typeof stoppedBy>[0]["session"]> = {}) =>
 	({ id: "s", agent: "codex" as const, name: "Codex", conversation: null, block: null, state, worked: true, asks: false, ...change });
@@ -35,12 +35,6 @@ describe("what counts as stopped", () => {
 	test("an agent that never worked, or is starting, did not stop", () => {
 		expect(stoppedBy({ session: session("error", { worked: false }), pull: null, reported: false })).toBeNull();
 		expect(stoppedBy({ session: session("error", { block: "starting" }), pull: null, reported: false })).toBeNull();
-	});
-
-	test("only a window at its end uses an account up", () => {
-		expect(usedUp(planRead("codex", 99), null, false, PLAN_NOW)).toBeNull();
-		expect(usedUp(planRead("codex", 100), null, false, PLAN_NOW)).not.toBeNull();
-		expect(usedUp(null, null, false, PLAN_NOW)).toBeNull();
 	});
 
 	test("waiting needs a reset time", () => {

@@ -485,13 +485,19 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   agent. So does one on a workflow's own agent while the workflows cannot be
   read. src/shared/dispatch-offer.ts. Not held back by setup, which is an
   agent that waits for a setup that did not succeed, nor held by its plan.
+- **Plan room.** Whether an agent's plan has room (issue 1574): ok, low with the
+  limit and its reset, or unknown. Asked for a purpose: **start** (Dispatch),
+  **take over** (an agent joining work under way: a takeover, or the review
+  loop's reviewer, which is not a Takeover), or **used up** (nothing left at
+  all). src/shared/plan-room.ts.
 - **Held by its plan.** A queued issue or quick fix whose agent's plan has too
   little left (issue 1230): it stays in the queue with the limit and its reset,
   takes no place, and starts by itself once there is room, or with Start
-  anyway. src/shared/plan-hold.ts.
-- **Reserve.** What Dispatch keeps back of a plan an orchestrator is on, over
-  what it keeps of every plan (issue 1230), so workers cannot use up what the
-  orchestrator needs to finish. src/shared/plan-hold.ts.
+  anyway. src/shared/plan-room.ts.
+- **Reserve.** What is kept back of a plan an orchestrator is on, over what is
+  kept of every plan (issue 1230), from Dispatch, takeovers and reviewers, so
+  workers cannot use up what the orchestrator needs to finish.
+  src/shared/plan-room.ts.
 - **Queue.** The dispatched issues and quick fixes of a repository that have
   no worktree yet (issue 1092), kept over a restart: the issues in the order
   they were ticked, then each dispatch's quick fixes. Each starts when a

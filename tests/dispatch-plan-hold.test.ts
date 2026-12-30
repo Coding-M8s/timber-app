@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { describeCommandLine } from "../src/shared/command-line";
 import { PLAN_RECHECK_MILLISECONDS } from "../src/shared/dispatch-runner";
 import type { PlanReading } from "../src/shared/plan-hold";
 import { PLAN_NOW, issue, listedIssue, pathOf, planRead, setUp, settle } from "./support/dispatch-scene";
@@ -191,6 +192,19 @@ describe("a plan nearly used up", () => {
 	});
 });
 
+describe("a workflow's command with quotes", () => {
+	test("is judged for its model as Timber lists it, not as its row reads back", async () => {
+		const args = ["-p", "don't", "--model", "opus", "--append-system-prompt", "can't"];
+		const scene = setUp();
+		scene.workflows.list = { ok: true, workflows: [{ name: "quoted", description: null, agent: { kind: "command", command: "claude", args } }] };
+		const read = planRead("claude", 5);
+		scene.plans.set(describeCommandLine(["claude", ...args]), { ...read, reading: { state: "read", windows: [{ label: "Weekly", percentUsed: 100, resetsAt: RESET, model: "Opus" }] } });
+		await scene.dispatch(issue("51", { workflow: "quoted", agent: null }));
+		await settle();
+		expect((await scene.state()).queue[0]!.limit?.why).toBe("Claude Code's Weekly limit for Opus has 0% left.");
+	});
+});
+
 describe("limits that cannot be read", () => {
 	test("an agent with no reading starts, and its line says the limit is unknown", async () => {
 		const made = Promise.withResolvers<never>();
@@ -219,6 +233,16 @@ describe("limits that cannot be read", () => {
 		scene.pass(PLAN_RECHECK_MILLISECONDS);
 		await settle();
 		expect(names(scene)).toEqual(["github:51"]);
+	});
+
+	test("one racer's read that fails holds no race, though another racer's plan is low", async () => {
+		const scene = low();
+		scene.plans.set("claude", "fails");
+		scene.tracker.found = [listedIssue("51")];
+		await scene.dispatch(issue("51", { agent: null, racers: [{ agent: "Codex" }, { agent: "Claude Code" }] }));
+		await settle();
+		expect(scene.arenas.asked).toHaveLength(1);
+		expect((await scene.state()).queue.filter(line => line.limit !== undefined)).toEqual([]);
 	});
 
 	test("with nothing kept back, no plan is asked", async () => {
