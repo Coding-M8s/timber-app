@@ -1,5 +1,6 @@
 import { type CrewAnswerRequest, whyNotAnswer } from "../crew";
 import { type CrewAskDecision, type CrewPauseRequest, type CrewPlanDecision, readPlanDecision, readRows } from "../crew-plan";
+import { type FollowUpChange, readFollowUpRequest } from "../follow-up";
 import { type PlanSessionRequest, readPlan } from "../orchestrator";
 import { MAX_NAME_LENGTH, asRecord, limited, only, path } from "./action-params";
 import type { PhonePermission } from "./settings";
@@ -64,6 +65,26 @@ export function readCrewPauseParams(params: unknown): CrewPauseRequest {
 	const { paused } = record;
 	if (typeof paused !== "boolean") throw new Error("The request needs paused as true or false.");
 	return { repository: path(record, "repository"), paused };
+}
+
+/** What a phone may ask of a waiting message (issue 1529): Send and Remove. Writing, editing, and holding stay on the desktop. */
+export interface PhoneFollowUpRequest {
+	repository: string;
+	change: Extract<FollowUpChange, { kind: "send" | "remove" }>;
+}
+
+/** The fields each of the two changes has. */
+const FOLLOW_UP_FIELDS = { send: ["kind", "id", "paste", "again"], remove: ["kind", "id"] };
+
+export function readFollowUpParams(params: unknown): PhoneFollowUpRequest {
+	const record = asRecord(params, "a change to a message");
+	only(record, ["repository", "change"], "a change to a message");
+	const change = asRecord(record.change, "a change to a message");
+	if (change.kind !== "send" && change.kind !== "remove") throw new Error("A phone can only send or remove a waiting message.");
+	only(change, FOLLOW_UP_FIELDS[change.kind], "a change to a message");
+	const read = readFollowUpRequest(record);
+	if (read === null) throw new Error("The request names no message, or no way to send it.");
+	return { repository: path(record, "repository"), change: read.change as PhoneFollowUpRequest["change"] };
 }
 
 /** A plan sent from the phone to the running orchestrator: the session it showed, the ticked issues, and the goal. */

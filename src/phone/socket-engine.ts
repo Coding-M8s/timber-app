@@ -484,6 +484,7 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onDispatchesTold: listener => listen("dispatchesTold", listener),
 		onCrewQuestionsChanged: listener => listen("crewQuestionsChanged", listener),
 		onCrewPlanChanged: listener => listen("crewPlanChanged", listener),
+		onFollowUpsChanged: listener => listen("followUpsChanged", listener),
 		onPushChanged: listener => listen("pushChanged", ({ enabled }) => listener(enabled)),
 		onWorktreeEdited: listener => listen("worktreeEdited", listener),
 		watchWorktree: place => request("watchWorktree", place).then(() => undefined),
@@ -586,6 +587,12 @@ function readCrewPlanView(data: unknown): PhoneEvents["crewPlanChanged"] | null 
 	return whole ? data as PhoneEvents["crewPlanChanged"] : null;
 }
 
+/** A repository's waiting messages (issue 1529): the whole list. Anything else is null. */
+function readFollowUpList(data: unknown): PhoneEvents["followUpsChanged"] | null {
+	const list = data as Partial<Record<keyof PhoneEvents["followUpsChanged"], unknown>> | null;
+	return typeof list?.repository === "string" && Array.isArray(list.followUps) && Array.isArray(list.checks) ? data as PhoneEvents["followUpsChanged"] : null;
+}
+
 /** A part of output as the desktop sends it: an id, a seq, the text, and perhaps reset. Anything else is null. */
 function readTerminalOutput(data: unknown): PhoneEvents["terminalOutput"] | null {
 	const part = data as { id?: unknown; seq?: unknown; data?: unknown; reset?: unknown } | null;
@@ -651,6 +658,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 	planLimitsChanged: data => readPlanLimitsShown(data),
 	crewQuestionsChanged: data => readCrewQuestionList(data),
 	crewPlanChanged: data => readCrewPlanView(data),
+	followUpsChanged: data => readFollowUpList(data),
 	pushChanged: data => {
 		const enabled = (data as { enabled?: unknown } | null)?.enabled;
 		return typeof enabled === "boolean" ? { enabled } : null;

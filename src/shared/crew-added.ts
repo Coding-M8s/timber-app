@@ -163,7 +163,11 @@ function addedRow(rows: readonly CrewRow[], { worker, issue, record, agent, brie
 /** The record of an added worker. `place` is what notices its end; one of Dispatch's keeps what it had. */
 function addedRecord({ worktree, worker, record, issue, agent, report }: Adding): DispatchedWorker {
 	const place = record?.place ?? true;
-	if (record !== null) return { ...record, delegated: worker, added: record.added ?? "dispatch", place };
+	if (record !== null) {
+		// From now on the plan's row says what covers it, so Remove leaves no approval behind (issue 1529).
+		const { approvedAlone: _alone, ...kept } = record;
+		return { ...kept, delegated: worker, added: record.added ?? "dispatch", place };
+	}
 	const task = issue as Extract<RowIssue, { kind: "use" }>;
 	return { tracker: task.tracker, key: task.key, agent: agent === "" ? null : agent, workflow: null, delegated: worker, worktree, added: "outside", place, ...(report === undefined ? {} : { report }) };
 }

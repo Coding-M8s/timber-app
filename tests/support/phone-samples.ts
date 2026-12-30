@@ -112,6 +112,8 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	decideCrewPlan: { repository: "/work/sample", planId: "0".repeat(32), decision: "approve", revision: 0, rows: [{ id: 1, title: "Fix", brief: "Fix it.", issue: { kind: "none", branch: "fix-it" }, agent: "Claude" }] },
 	decideCrewTask: { repository: "/work/sample", id: "0".repeat(32), approve: true },
 	pauseCrew: { repository: "/work/sample", paused: true },
+	readFollowUps: "/work/sample",
+	changeFollowUp: { repository: "/work/sample", change: { kind: "send", id: "f1", paste: false } },
 	dispatchIssues: { repository: "/work/sample", issues: [{ tracker: "github", key: "51", workflow: "implement", agent: null, shown: "0123456789abcdef" }], limit: 2 },
 	changeDispatchQueue: { repository: "/work/sample", change: { kind: "start", issue: { tracker: "github", key: "51" } } },
 	searchWorktreeText: { ...place, query: "needle", wholeWord: true },
@@ -171,6 +173,8 @@ export interface PhoneEventSample {
 
 const crewQuestion = { session: "s1", id: "0".repeat(32), repository: "/r", worktree: "/w", path: "/w", name: "Claude Code", text: "Go on?", askedAt: 1, waiting: null };
 
+const followUpList = { repository: "/work/sample", followUps: [{ id: "f1", worktree: "/w", from: "orchestrator", text: "Fix it.", reason: "You are holding it.", send: "send", held: true, sending: false }], checks: [] };
+
 const planLimits = { accounts: [{ name: "Claude", agent: "claude", readAt: 1, reading: { state: "read", windows: [{ label: "5-hour", percentUsed: 79, resetsAt: null, model: null }] } }], colors: { low: "#112233" } };
 
 /**
@@ -215,6 +219,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 		reads: [[planView, planView], [{ ...planView, paused: true }, { ...planView, paused: true }]],
 		heard: [planView],
 		bad: [{ ...planView, repository: 7 }, { ...planView, asks: null }, { ...planView, proposed: {} }, null],
+	},
+	followUpsChanged: {
+		reads: [[followUpList, followUpList], [{ ...followUpList, followUps: [] }, { ...followUpList, followUps: [] }]],
+		heard: [followUpList],
+		bad: [{ ...followUpList, repository: 7 }, { ...followUpList, followUps: null }, { ...followUpList, checks: undefined }, null],
 	},
 	crewQuestionsChanged: {
 		reads: [[[crewQuestion], [crewQuestion]], [[], []]],

@@ -11,6 +11,7 @@ import "./styles.css";
 import "../mainview/status-colors.css";
 import "../mainview/review-chip.css";
 import "../mainview/components/worktree-modes/model-field.css";
+import "../mainview/components/card-addons/FollowUp.css";
 
 // Timber Light or Timber Dark, through the desktop's own theme variables, as the saved choice says, before the first draw.
 const platform = browserPlatform();

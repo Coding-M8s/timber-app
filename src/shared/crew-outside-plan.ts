@@ -25,6 +25,35 @@ export function whyOutsidePlan(saved: SavedDispatches, worktree: string, agent: 
 }
 
 /**
+ * The agent a worker the person approved outside the plan (issue 1529) was
+ * approved on, or the one that took it over at a limit, or undefined for a
+ * worker never approved so. Null where none is named.
+ */
+export function approvedAgent({ workers, switches }: SavedDispatches, worktree: string): string | null | undefined {
+	const task = workers.find(worker => worker.worktree === worktree);
+	return task?.approvedAlone === true ? takenOverBy(switches, worktree) ?? task.agent : undefined;
+}
+
+/** The names a message to a worktree's worker is meant for: the agent the person approved alone, else the plan's. */
+export function meantNames(saved: SavedDispatches, worktree: string): (string | null)[] {
+	const alone = approvedAgent(saved, worktree);
+	if (alone !== undefined) return [alone];
+	const row = handedOutRow(saved, worktree);
+	return row === undefined ? [takenOverBy(saved.switches, worktree)] : plannedNames(saved, worktree, row);
+}
+
+/**
+ * Why a `timber crew send` to a worktree waits for the person, or null. The
+ * approval of a task outside the plan covers its worker while that agent runs
+ * there (issue 1529), whatever the plan says. Any other is judged by the plan.
+ */
+export function whyMessageOutsidePlan(saved: SavedDispatches, worktree: string, agent: string | null): string | null {
+	const alone = approvedAgent(saved, worktree);
+	if (alone === undefined) return whyOutsidePlan(saved, worktree, agent);
+	return agent === null || agent === alone ? null : `You approved this worker for ${alone ?? "another agent"}.`;
+}
+
+/**
  * The names the plan's agent may run under in a worktree: the row's agent. A
  * raced row (issue 1244) has one only once the person picked: the kept
  * attempt's label or its saved agent. An arena's own session has no name,

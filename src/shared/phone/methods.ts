@@ -18,7 +18,7 @@ import { type PhoneReporting, readProblemReportParams } from "./reports";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
 import { readUsageRefreshParams, readUsageResetParams } from "./usage-params";
-import { crewPlanPermission, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
+import { crewPlanPermission, readFollowUpParams, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
 import type { PhoneRemovalCalls, PhoneRemovals } from "../removals";
@@ -177,6 +177,12 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * an issue needs the `issues` permission. A phone does not clear a plan. All
  * of them answer nothing, or refuse, while Orchestration is off, and a plan's
  * ticked issues must be in a list the phone read (src/bun/phone-crew.ts).
+ *
+ * Issue 1529 (waiting messages): readFollowUps is the window's own list of the
+ * messages that wait for a listed repository's workers, and changeFollowUp its
+ * Send and Remove alone (./crew-params.ts), so a phone writes and edits none.
+ * While Orchestration is off the read answers nothing and the change is refused
+ * (src/bun/phone-handlers.ts).
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -530,6 +536,9 @@ export const PHONE_METHODS = {
 	decideCrewPlan: { kind: "engine", writes: true, wait: "write", waitMs: 600_000, asksAgain: "paired", permissionOf: crewPlanPermission, params: (params: unknown) => checked(readCrewPlanDecisionParams, params) },
 	decideCrewTask: { kind: "engine", writes: true, wait: "write", waitMs: 150_000, asksAgain: "paired", params: (params: unknown) => checked(readCrewTaskParams, params) },
 	pauseCrew: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readCrewPauseParams, params) },
+	// Issue 1529: the messages that wait for a listed repository's workers, and Send or Remove of one.
+	readFollowUps: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	changeFollowUp: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readFollowUpParams, params) },
 	// Issue 1094: dispatching issues, and Start now and Remove on a queued one (./dispatch-params.ts).
 	// Both answer once the queue is saved, and the desktop works on: a dispatch reads the trackers and workflows first, so it waits 60 seconds, and a change 30.
 	dispatchIssues: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readDispatchParams, params) },
