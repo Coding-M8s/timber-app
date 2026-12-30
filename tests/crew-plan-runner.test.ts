@@ -12,7 +12,7 @@ import type { TerminalSession } from "../src/shared/terminal";
 import { ADDED_BRIEF, NOT_ADDED, addedNote } from "../src/shared/crew-added";
 import { REPOSITORY, issue, linked, listedIssue, made, madeFix, pathOf, setUp, settle, unlinked } from "./support/dispatch-scene";
 import type { AgentId } from "../src/shared/agent-registry";
-import type { FollowUpSession } from "../src/shared/follow-up";
+import type { FollowUpSession, FollowUpView } from "../src/shared/follow-up";
 import type { OrchestratorFollowUp } from "../src/shared/follow-up-runner";
 import { type CrewAnswerers, PASS_WORDS } from "../src/shared/crew-answers";
 
@@ -43,7 +43,7 @@ function scene(options: SceneOptions = {}) {
 	const state = { implementer: options.implementer ?? null, defaultAgent: "Codex" as string | null, defaultTracker: "github" as const, reviewRounds: 0 };
 	// Where each `send` went, and the agents it is judged by, changed by a test.
 	const sent: OrchestratorFollowUp[] = [];
-	const running = { sessions: new Map<string, FollowUpSession[]>(), asleep: false, followUpsOff: [] as AgentId[], fails: null as string | null };
+	const running = { sessions: new Map<string, FollowUpSession[]>(), asleep: false, followUpsOff: [] as AgentId[], fails: null as string | null, cards: [] as FollowUpView[] };
 	const dropped: string[] = [];
 	const pullRequests: PullRequestEntry[] = [];
 	const reports = new Map<string, string>();
@@ -83,11 +83,12 @@ function scene(options: SceneOptions = {}) {
 			return { outcome: "sent" };
 		},
 		followUps: {
+			read: async repository => ({ repository, followUps: running.cards, checks: [] }),
 			// Kept as the real one keeps it, so a request read again at the next beat is known.
 			async fromOrchestrator(repository, send) {
 				if (running.fails !== null) return running.fails;
 				sent.push(send);
-				await dispatch.parts.saved.change(repository, saved => ({ ...saved, followUps: [...saved.followUps ?? [], { id: send.id, worktree: send.worktree, from: "orchestrator", text: send.text }] }));
+				await dispatch.parts.saved.change(repository, saved => ({ ...saved, followUps: [...saved.followUps ?? [], { id: send.id, worktree: send.worktree, from: "orchestrator", text: send.text, ...(send.why === null ? {} : { ask: { session: send.session, why: send.why } }) }] }));
 				return null;
 			},
 			dropFromOrchestrator: async (_repository, worktree) => void dropped.push(worktree),
@@ -827,6 +828,62 @@ describe("a follow-up to a worker approved outside the plan (issue 1529)", () =>
 		expect(readDispatchTask(task)).not.toHaveProperty("approvedAlone");
 		expect(readSavedTask(task)).toHaveProperty("approvedAlone", true);
 		expect(readSavedTask({ ...task, delegated: undefined })).not.toHaveProperty("approvedAlone");
+	});
+});
+
+describe("why a request waits, for the note beside it (issue 1555)", () => {
+	const SEND = { command: "send", worker: "GH-12", text: "Fix the check." } as const;
+	const note = (one: ReturnType<typeof scene>, id: string, command: "send" | "delegate" | "wait") => one.crew.note(ORCHESTRATOR, { id, command } as CrewCommandRequest);
+	const card = (id: string, change: Partial<FollowUpView> = {}): FollowUpView =>
+		({ id, worktree: pathOf("12"), from: "orchestrator", text: SEND.text, reason: "This worker is not in the approved plan.", send: "send", held: false, sending: false, ...change });
+
+	/** A `send` to a worker no plan has, which the person holds. */
+	async function held() {
+		const one = scene();
+		one.dispatch.worktrees.push(linked("12"));
+		one.running.asleep = true;
+		const request = one.ask(SEND);
+		expect(await request.run()).toBeNull();
+		one.running.cards = [card(request.id)];
+		return { one, id: request.id };
+	}
+
+	test("a `send` names the button on the worker's card, and follows what the card says", async () => {
+		const { one, id } = await held();
+		expect(await note(one, id, "send")).toBe("it waits for the person to press Send now on the worker's card. This worker is not in the approved plan.");
+		one.running.cards = [card(id, { reason: "You approved this worker for Codex." })];
+		expect(await note(one, id, "send")).toBe("it waits for the person to press Send now on the worker's card. The person approved this worker for Codex.");
+		one.running.cards = [card(id, { reason: "Orchestration is off.", send: null })];
+		expect(await note(one, id, "send")).toBe("it waits. Orchestration is off.");
+		expect(await note(one, id, "wait")).toBeNull();
+	});
+
+	test("a `send` the person pressed, still queued for its agent, has none", async () => {
+		const { one, id } = await held();
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, followUps: saved.followUps!.map(({ ask: _ask, ...entry }) => ({ ...entry, approved: true as const })) }));
+		one.running.cards = [card(id, { reason: "It is working. The message goes when it is done.", send: null })];
+		expect(await note(one, id, "send")).toBeNull();
+		one.running.cards = [];
+		expect(await note(one, id, "send")).toBeNull();
+	});
+
+	test("a `delegate` names Start it on its task, and has none once decided", async () => {
+		const one = scene();
+		const request = one.delegate("GH-13", "New work.");
+		expect(await request.run()).toBeNull();
+		expect(await note(one, request.id, "delegate")).toBe("it waits for the person to press Start it on GH-13 under Outside the plan. No plan is approved.");
+		one.asking.on = false;
+		expect(await note(one, request.id, "delegate")).toBe("it waits. Orchestration is off.");
+		one.asking.on = true;
+		await one.crew.decideAsk({ repository: REPOSITORY, id: request.id, approve: false });
+		expect(await note(one, request.id, "delegate")).toBeNull();
+	});
+
+	test("a request accepted at once has none", async () => {
+		const one = await approved([TASK]);
+		const request = one.delegate("GH-12", TASK.brief);
+		expect(await request.run()).toMatchObject({ outcome: "answered" });
+		expect(await note(one, request.id, "delegate")).toBeNull();
 	});
 });
 

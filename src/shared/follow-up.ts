@@ -174,6 +174,16 @@ export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnk
 	unreadOff: "Background fetching is off. It goes after Fetch now reads the pull request again.",
 };
 
+/** The card's words that speak to the person, as a waiting note says them to the orchestrator (issue 1555). */
+const TOLD_OF_THE_PERSON = new Map<string, string>([
+	[FOLLOW_UP_WAITS.held, "The person is holding it."],
+	[FOLLOW_UP_WAITS.asleep, "Its agent is asleep. The message waits until the person starts it."],
+	[FOLLOW_UP_WAITS.asleepUnknown, "Its agent is asleep, and the person has to start it first."],
+	[FOLLOW_UP_WAITS.fresh, "No agent ran here when it was written."],
+	[FOLLOW_UP_WAITS.queued, "It goes after an earlier message to this worker."],
+]);
+export const reasonForOrchestrator = (reason: string): string => TOLD_OF_THE_PERSON.get(reason) ?? reason.replace(/^You approved /, "The person approved ");
+
 /** A running agent session as a follow-up sees it. */
 export interface FollowUpSession {
 	id: string;
@@ -225,6 +235,9 @@ export const TYPING_WHILE_ASKING = "It is waiting for an answer. Answer it in it
 
 /** What Send does for a follow-up now, or null when a press does nothing yet. */
 export type FollowUpSend = "send" | "paste" | "again" | null;
+
+/** What Send is called on a message that waits. */
+export const SEND_WORDS: Record<Exclude<FollowUpSend, null>, string> = { send: "Send now", paste: "Type without Enter", again: "Send again" };
 
 /** A follow-up as the window shows it. */
 export interface FollowUpView {

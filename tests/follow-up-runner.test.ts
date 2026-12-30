@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { crewRefusalFile, crewReplyFile } from "../src/shared/crew";
 import { PAUSED, noCrewPlan } from "../src/shared/crew-plan";
 import {
-	FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, type FollowUp, type FollowUpChange, type FollowUpList, type FollowUpSession, type FollowUpSettled, ORCHESTRATOR_FOLLOW_UP, readFollowUps,
+	FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, type FollowUp, type FollowUpChange, type FollowUpList, type FollowUpSession, type FollowUpSettled, ORCHESTRATOR_FOLLOW_UP, readFollowUps, reasonForOrchestrator,
 } from "../src/shared/follow-up";
 import { readDispatchedWorkers } from "../src/shared/dispatch";
 import { createFollowUpRunner, type FollowUpParts } from "../src/shared/follow-up-runner";
@@ -468,6 +468,37 @@ describe("a follow-up of the orchestrator's", () => {
 		expect(await send(at, null, "r12")).toBe("10 messages wait for this worker already.");
 		expect(at.saved()).toHaveLength(10);
 		expect(at.dispatch.saved().crewPlan).toBeUndefined();
+	});
+});
+
+describe("what a held message's card says, for its waiting note (issue 1555)", () => {
+	async function held() {
+		const at = await scene();
+		await at.runner.fromOrchestrator(REPOSITORY, { id: "r1", session: "orchestrator", worktree: WORKTREE, agent: "Codex", text: "Fix it.", why: "This worker is not in the approved plan." });
+		return at;
+	}
+
+	test("why it was held, with Send", async () => {
+		expect(await (await held()).views()).toMatchObject([{ id: "r1", reason: "This worker is not in the approved plan.", send: "send" }]);
+	});
+
+	test("where it stands now: held by the person, the agent ended, or Orchestration off", async () => {
+		const at = await held();
+		await at.change({ kind: "hold", id: "r1", held: true });
+		expect(await at.views()).toMatchObject([{ reason: FOLLOW_UP_WAITS.held, send: "send" }]);
+		await at.change({ kind: "hold", id: "r1", held: false });
+		at.running.set(WORKTREE, []);
+		expect(await at.views()).toMatchObject([{ reason: FOLLOW_UP_WAITS.ended, send: null }]);
+		at.state.enabled = false;
+		expect(await at.views()).toMatchObject([{ reason: "Orchestration is off.", send: null }]);
+	});
+
+	test("no card sentence speaks to the orchestrator as the person", () => {
+		for (const reason of [...Object.values(FOLLOW_UP_WAITS), "You approved this worker for Codex."]) {
+			expect(reasonForOrchestrator(reason)).not.toMatch(/\b(you|your)\b|Press /i);
+		}
+		expect(reasonForOrchestrator(FOLLOW_UP_WAITS.held)).toBe("The person is holding it.");
+		expect(reasonForOrchestrator(FOLLOW_UP_WAITS.ended)).toBe(FOLLOW_UP_WAITS.ended);
 	});
 });
 

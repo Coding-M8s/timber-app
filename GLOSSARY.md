@@ -352,6 +352,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   **outside the plan** and waits for you. Starting it also covers the
   orchestrator's messages to that worker. **Pause** holds what was delegated
   and has not started. src/shared/crew-plan.ts.
+- **Waiting note.** The file the app leaves beside a `send` or `delegate` it
+  holds for you (issue 1555), so `timber crew` can say what you must press and
+  why. It is not a reply: the request stays open. src/shared/crew.ts.
 - **Request to add.** What a session asks with `timber crew add` (issue
   1343): an issue or a branch for the crew plan. It waits on the plan card
   until you add it, which adds the running worker or queues the task, or

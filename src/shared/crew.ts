@@ -6,7 +6,8 @@ import { isFields } from "./timber-record";
  * `wait` and `status` (issue 1238), and any session's `add` (issue 1343;
  * Timber's docs/ide-contract.md, "Crew commands").
  * Each session has a private folder, named to it by `CREW_VARIABLE`: Timber
- * leaves a request there and the app writes the reply beside it. Pure: the
+ * leaves a request there and the app writes the reply beside it, or, while the
+ * person holds a `send` or `delegate`, a note of why (issue 1555). Pure: the
  * main process (src/bun/crew.ts) reads and writes the files.
  */
 
@@ -47,6 +48,9 @@ export const CREW_RECORD_LIMIT = 128 * 1024;
 
 /** The most a question or an answer may hold, in bytes of UTF-8. Timber takes no larger file. */
 export const CREW_TEXT_LIMIT = 16 * 1024;
+
+/** The most a waiting note may hold, in bytes, as the contract says (issue 1555). */
+export const CREW_NOTE_LIMIT = 4 * 1024;
 
 /** The most questions of one session that wait at once. The rest are refused. */
 export const CREW_QUESTION_LIMIT = 32;
@@ -205,6 +209,23 @@ export function crewAnswerFile(id: string, from: CrewAnswerer, text: string): st
 
 export function crewRefusalFile(id: string, reason: string): string {
 	return `${JSON.stringify({ schemaVersion: 1, id, outcome: "refused", reason })}\n`;
+}
+
+/**
+ * Why a `send` or `delegate` waits, as Timber prints it after "Not accepted
+ * yet: " (issue 1555): what the person must press, where there is a button,
+ * then why, as a sentence of its own.
+ */
+export const waitingReason = (press: string | null, why: string): string =>
+	press === null ? `it waits. ${why}` : `it waits for the person to press ${press}. ${why}`;
+
+/** The note beside an open request: one line, cut where the file would be over the limit. */
+export function crewNoteFile(id: string, reason: string): string {
+	const file = (text: string) => `${JSON.stringify({ schemaVersion: 1, id, reason: text })}\n`;
+	// By code point, so a cut splits no character in two.
+	let line = [...reason.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim()];
+	while (bytes(file(line.join(""))) > CREW_NOTE_LIMIT) line = line.slice(0, Math.floor(line.length * 0.9));
+	return file(line.join(""));
 }
 
 /** Why an answer is not sent, or null when its words may be. */

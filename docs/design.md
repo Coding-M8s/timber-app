@@ -2644,6 +2644,9 @@ started before you approve.
   breaks and spaces aside), agent, or model waits under "Outside the plan" for
   "Start it" or "Refuse". Only the implementer role can be handed work, and a
   crew's label rules are not applied: the plan names each task's agent.
+- **Why a command waits** (issue 1555). While a `send` or `delegate` waits for
+  you, `timber crew` says so: the button to press where the card offers one,
+  then why.
 - **"Start it" also covers the messages** (issue 1529). The orchestrator's
   follow-ups to that worker go by themselves while the agent you approved, or
   the one that took it over at a plan limit, runs there, with or without an

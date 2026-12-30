@@ -144,6 +144,7 @@ export interface Orchestration {
 	/** What the crew folders hear and ask. */
 	crew: {
 		command: CrewPlanRunner["command"];
+		note: CrewPlanRunner["note"];
 		present: CrewPlanRunner["present"];
 		judge: CrewPlanRunner["judge"];
 		answered(question: CrewQuestion, from: CrewAnswerer, text: string): Promise<void>;
@@ -468,6 +469,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		},
 		crew: {
 			command: (caller, request) => crewPlans.command(caller, request),
+			note: (caller, request) => crewPlans.note(caller, request),
 			present: (caller, ids) => crewPlans.present(caller, ids),
 			judge: question => crewPlans.judge(question),
 			answered: ({ repository, path, id, text: question }, by, text) => dispatches.said(repository, path, { lastAnswer: workerAnswer({ id, by, question, text }) }),

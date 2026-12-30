@@ -1135,6 +1135,7 @@ const { fileChanges, terminals, crew, commitHistory, repositoryFacts, textSearch
 		mapFile: join(dirname(settingsFile), "crew-folders.json"),
 		enabled: async () => (await preferences.load()).showOrchestration,
 		command: async (caller, request) => madeOrchestration === null ? null : madeOrchestration.crew.command(caller, request),
+		note: async (caller, request) => madeOrchestration === null ? null : madeOrchestration.crew.note(caller, request),
 		present: (caller, ids) => madeOrchestration?.crew.present(caller, ids),
 		// Who may answer each question, the answers given, and the workers' reports (issue 1242).
 		judge: async question => madeOrchestration === null ? {} : madeOrchestration.crew.judge(question),
