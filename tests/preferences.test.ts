@@ -507,19 +507,19 @@ describe("the saved preferences in the main process", () => {
 		expect(git(primary, "status", "--porcelain")).toBe("");
 	});
 
-	test("a save that cannot be written is an answer, and the next start reads what was saved before", async () => {
+	// Skipped on Windows, where chmod only sets the read-only flag, so the folder stays writable. Also skipped for root, who can write anywhere.
+	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a save that cannot be written is an answer, and the next start reads what was saved before", async () => {
 		const first = appOn();
 		await first.preferences.save({ sidebarSide: "left" });
 		const folder = join(settingsFile, "..");
 		chmodSync(folder, 0o500);
 		try {
 			const result = await first.preferences.save({ sidebarSide: "right" });
-			// A user who can write anywhere, such as root, gets a save that works.
-			if (result.outcome === "failed") {
-				expect(result.message).toContain(settingsFile);
-				expect(await first.preferences.load()).toEqual(defaultPreferences());
-				expect(await appOn().preferences.load()).toEqual(defaultPreferences());
-			}
+			expect(result.outcome).toBe("failed");
+			if (result.outcome !== "failed") return;
+			expect(result.message).toContain(settingsFile);
+			expect(await first.preferences.load()).toEqual(defaultPreferences());
+			expect(await appOn().preferences.load()).toEqual(defaultPreferences());
 		} finally {
 			chmodSync(folder, 0o700);
 		}

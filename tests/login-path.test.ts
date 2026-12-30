@@ -122,8 +122,7 @@ describe("on macOS the app takes the login shell's PATH", () => {
 		expect(ran).toBe(false);
 	});
 
-	test("the real login shell on this Mac adds folders the Dock PATH does not have", async () => {
-		if (!darwin) return;
+	test.skipIf(!darwin)("the real login shell on this Mac adds folders the Dock PATH does not have", async () => {
 		expect(LOGIN_PATH_TIMEOUT_MS).toBe(5_000);
 		const environment = { ...process.env, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
 		await applyLoginPath(environment, { platform: "darwin" });

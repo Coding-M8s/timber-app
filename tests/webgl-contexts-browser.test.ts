@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+import { type BrowserPage, browserPath, openSidebarPage, testBrowser } from "./support/browser";
 
 /**
  * The window hands out its WebGL contexts to the terminals on screen, the
  * most recently focused first (issue 841), in a real browser over the mock
  * engine. Three terminals are shown in places of the test's own with a
- * budget of two, so one always draws with elements. Skipped where the
- * browser has no WebGL 2.
+ * budget of two, so one always draws with elements. On WebKit, WebGL 2 is
+ * required so CI never passes with nothing checked; on Chrome, skipped where
+ * the browser has no WebGL 2.
  */
 
 const STORE = "window.timberTestStore";
@@ -28,6 +29,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("WebGL con
 		page = await openSidebarPage("webgl-contexts-page.tsx");
 		await page.until(`${STORE}.getState().selection !== null`, "a worktree was selected");
 		hasWebgl = await page.evaluate<boolean>(`document.createElement("canvas").getContext("webgl2") !== null`);
+		if (!hasWebgl) {
+			if (testBrowser === "webkit") throw new Error("WebKit has no WebGL 2, so these tests would check nothing.");
+			return;
+		}
 		// Sessions of a worktree that is not shown, so the app's own pane does not take any of their terminals.
 		ids = await page.evaluate<string[]>(`(async () => {
 			const store = ${STORE};
