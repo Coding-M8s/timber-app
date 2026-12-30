@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "verdict": {
+    "state": "changes",
+    "text": "The plan, the rules and the removal path are sound and well tested. Two gaps in closing a pull request should be fixed before merging: gh is given only a number, and a pull request whose head commit Timber did not report is closed unchecked. The button's name differs between the code and the docs."
+  },
+  "score": {
+    "value": 80,
+    "deductions": [
+      {
+        "points": 9,
+        "reason": "gh may close the pull request with that number in another repository.",
+        "finding": "close-by-number"
+      },
+      {
+        "points": 7,
+        "reason": "A pull request with no reported head commit is closed without the head check.",
+        "finding": "head-unknown-closed"
+      },
+      {
+        "points": 2,
+        "reason": "Docs and PR text name a button the app does not show.",
+        "finding": "button-name-differs"
+      },
+      {
+        "points": 1,
+        "reason": "Two doc comments are stacked on the wrong constant.",
+        "finding": "stacked-comments"
+      },
+      {
+        "points": 1,
+        "reason": "No reason given for an unlimited read.",
+        "finding": "plan-no-time-limit"
+      }
+    ]
+  },
+  "target": {
+    "branch": "GH-1552-landing-finish-the-landed-branches-once-their-pull-request-is-merged",
+    "commit": "aac3fc5436bfbd612a64860d6c2b27a847814f0c",
+    "base": "origin/main",
+    "mergeBase": "c6d95d36d0d82575e18dba32729d3be49f02e387",
+    "diff": {
+      "files": 46,
+      "additions": 1820,
+      "deletions": 35
+    },
+    "pullRequest": {
+      "number": 1625,
+      "url": "https://github.com/Coding-M8s/timber-app/pull/1625"
+    }
+  },
+  "reviewers": [
+    {
+      "agent": "claude",
+      "model": "claude-fable-5-2"
+    }
+  ],
+  "ranBy": "William0Friend",
+  "findings": [
+    {
+      "slug": "close-by-number",
+      "label": "gh closes by number alone, in whichever repository gh resolves",
+      "severity": "issue",
+      "path": "src/shared/landing-finish.ts",
+      "line": 99,
+      "problem": "landedCloseArguments gives gh only the number: `gh pr close 12 --comment ...`, run in the repository's folder. Which GitHub repository that number belongs to is then gh's choice, from the folder's remotes. In a clone with more than one GitHub remote (a fork with origin and upstream) gh may pick another repository than the one Timber read the pull request from, and close an unrelated pull request with the same number, or fail. The plan already holds the pull request's URL, which names the repository exactly.",
+      "fix": "Pass the pull request's URL instead of its number (`gh pr close <url> --comment ...`), in landedCloseArguments and the command shown, and carry the URL in LandedClose so closeLandedOf compares it with the fresh plan. Add a case to tests/landing-finish-rules.test.ts.",
+      "confidence": 0.55
+    },
+    {
+      "slug": "head-unknown-closed",
+      "label": "A pull request with no reported head commit is closed unchecked",
+      "severity": "issue",
+      "path": "src/shared/landing-finish.ts",
+      "line": 162,
+      "problem": "landedBranch compares the pull request's head with the commit the mass-merge took only when `own.headCommit` is there. `PullRequest.headCommit` is optional (src/shared/pull-requests.ts:130), and without it the pull request is planned for closing, and the worktree for removal, with no check that the pull request has no commits pushed by someone else. That breaks 'a branch with commits the landing did not have is never removed or closed'. The check-return runner refuses in the same case ('Timber did not say which commit').",
+      "fix": "When the branch has an open pull request and headCommit is undefined, leave the branch alone with its own reason, such as 'Timber did not say which commit its pull request is at.', and cover it in tests/landing-finish-rules.test.ts.",
+      "alternatives": [
+        {
+          "key": "note-only",
+          "label": "Remove the worktree but leave the pull request open, with a note on the row"
+        }
+      ],
+      "confidence": 0.7
+    },
+    {
+      "slug": "button-name-differs",
+      "label": "Docs say 'Finish landed branches', the app says 'Finish merged branches'",
+      "severity": "nit",
+      "path": "docs/design.md",
+      "problem": "FINISH_LABEL in src/mainview/landing-finish.ts is 'Finish merged branches', and docs/architecture.md agrees. docs/design.md, the PR description and issue 1552 call the button 'Finish landed branches'.",
+      "fix": "Use one name. If 'Finish merged branches' is the choice after the mass-merge rename, change docs/design.md and the PR description to it."
+    },
+    {
+      "slug": "stacked-comments",
+      "label": "Two doc comments stacked, each on the wrong constant",
+      "severity": "nit",
+      "path": "src/shared/landing-finish.ts",
+      "line": 86,
+      "endLine": 90,
+      "problem": "The comment for FINISH_NOT_GITHUB ('another host than GitHub') sits directly above the comment for FINISH_UNREAD, so FINISH_UNREAD has two and FINISH_NOT_GITHUB none.",
+      "fix": "Move the first comment down to FINISH_NOT_GITHUB."
+    },
+    {
+      "slug": "plan-no-time-limit",
+      "label": "planLandingFinish has no time limit and no reason given",
+      "severity": "nit",
+      "path": "src/mainview/engine/desktop-requests.ts",
+      "line": 26,
+      "problem": "Both new requests are given Infinity without the comment every neighbour has. closeLandedPullRequests can take a minute for each pull request, which explains it. planLandingFinish is a read, and the dialog shows 'Asking' with no way out but Close for as long as it hangs.",
+      "fix": "Say why in a comment on each, and give planLandingFinish a finite limit that covers the pull request read, if that read is bounded."
+    }
+  ],
+  "questions": [
+    {
+      "slug": "after-own-worktree-removed",
+      "path": "src/mainview/landing-finish.ts",
+      "line": 40,
+      "text": "Once Finish has removed the mass-merge's own worktree, landingMerged is false, so the screen says 'Pull request #N is open' again and planLandingFinish refuses with 'worktree is not in the list'. Should a fully finished mass-merge say it is finished, or be forgotten?"
+    },
+    {
+      "slug": "pull-request-without-worktree",
+      "path": "src/shared/landing-finish.ts",
+      "line": 139,
+      "text": "A landed branch's own pull request is found only through its worktree, so a landed branch with no worktree and an open pull request is 'nothing to finish' and its pull request stays open. Is that meant? The docs do not say it."
+    }
+  ],
+  "requirements": [
+    {
+      "text": "The offer shows only after the landing's pull request is merged",
+      "state": "met"
+    },
+    {
+      "text": "Each branch can be unticked, and every command is shown before it runs",
+      "state": "met"
+    },
+    {
+      "text": "A branch with commits or uncommitted changes the landing did not have is never removed or closed",
+      "state": "partial"
+    },
+    {
+      "text": "One failure does not stop the others, and is shown with its reason",
+      "state": "met"
+    },
+    {
+      "text": "The landing's own worktree is offered too",
+      "state": "met"
+    },
+    {
+      "text": "Contract tests on real temporary repositories; docs updated",
+      "state": "met"
+    }
+  ],
+  "verification": [
+    {
+      "step": "Typecheck",
+      "command": "bun run typecheck",
+      "result": "No errors",
+      "state": "passed"
+    },
+    {
+      "step": "Test files that cover the change",
+      "command": "bun run test tests/landing-finish.test.ts tests/landing-close.test.ts tests/landing-finish-dialog.test.tsx tests/landing-finish-format.test.ts tests/landing-finish-rules.test.ts tests/landing-finish-store.test.ts tests/mock-landing.test.ts tests/landing-screen.test.tsx tests/clean-up-merged.test.tsx tests/landing-runner.test.ts tests/engine-drift.test.ts",
+      "result": "226 pass, 0 fail, 11 files",
+      "state": "passed"
+    },
+    {
+      "step": "Dead code",
+      "command": "bun run check:fallow:quick",
+      "result": "No issues found",
+      "state": "passed"
+    },
+    {
+      "step": "Em dash check on changed files",
+      "result": "None found",
+      "state": "passed"
+    },
+    {
+      "step": "Engine contract suites and fallow audit",
+      "result": "Not run here; left to CI and the pre-push hook",
+      "state": "skipped"
+    },
+    {
+      "step": "gh pr close against GitHub, and the dialog in a window",
+      "result": "Not run: the PR says so too",
+      "state": "skipped"
+    }
+  ],
+  "dismissed": [
+    {
+      "check": "Windows follow-up issue",
+      "reason": "Issue 1627 is open with the windows label and the PR lists it."
+    },
+    {
+      "check": "macOS gap",
+      "reason": "docs/macos-gaps.md has a line for closing with gh."
+    },
+    {
+      "check": "New setting",
+      "reason": "The change adds none."
+    },
+    {
+      "check": "Tick state after Preview again",
+      "reason": "The dialog's unticked set and the session's are changed together and both survive a refresh."
+    }
+  ]
+}
