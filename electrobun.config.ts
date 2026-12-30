@@ -44,6 +44,9 @@ const timber = bundledTimberCopy(
 	release,
 );
 
+/** On Linux, what the menu entry starts, which the postBuild hook moves into place (scripts/post-build.ts). */
+const linuxLauncher: Record<string, string> = process.platform !== "linux" ? {} : { "scripts/linux-launcher.sh": "linux-launcher.sh" };
+
 export default {
 	app: {
 		name: APP_NAME,
@@ -82,6 +85,7 @@ export default {
 			// bundledSoundsFolder (src/bun/sounds.ts) looks.
 			sounds: "sounds",
 			...nodePty,
+			...linuxLauncher,
 			...timber,
 		},
 		// Vite output changes on every interface build. Hot reload handles the view.
@@ -91,8 +95,9 @@ export default {
 		linux: { bundleCEF: false, icon: "icons/icon.png" },
 		win: { bundleCEF: false, icon: "icons/icon.ico" },
 	},
-	// macOS: without it, the system refuses every notification of the app.
-	scripts: { postBuild: "./scripts/sign-main-process.ts" },
+	// macOS signs the main process, without which the system refuses every notification of the app.
+	// Linux puts the launcher that checks the libraries in place.
+	scripts: { postBuild: "./scripts/post-build.ts" },
 	release: {
 		// Where an installed app looks for updates: the files of the newest published, non-prerelease GitHub release,
 		// which the release workflow attaches. Drafts are not seen. See docs/releasing.md.

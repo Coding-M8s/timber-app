@@ -62,7 +62,7 @@ test("the tag check exits with 1 and names the mismatch, and 0 on a match", () =
 test("a version tag starts the release, and changes to the workflow, version, or dependencies build without releasing", () => {
 	expect(release.on.push).toEqual({ tags: ["v*"] });
 	expect(release.on.pull_request).toEqual({
-		paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/install.sh", "scripts/bundled-timber-copy.ts", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"],
+		paths: [".github/workflows/release.yml", "scripts/check-release-tag.ts", "scripts/fetch-timber.ts", "scripts/pin-timber.ts", "scripts/install.sh", "scripts/bundled-timber-copy.ts", "scripts/post-build.ts", "scripts/linux-launcher.sh", "electrobun.config.ts", "timber-pin.json", "package.json", "bun.lock"],
 	});
 	expect(release.jobs.release!.if).toBe("startsWith(github.ref, 'refs/tags/v')");
 });
