@@ -9,7 +9,7 @@ import type { Attention } from "./attention";
 import { type AlertAction, type AlertRunner, type AlertRunnerDependencies, type AlertSettings, CREW_NOTICE_PREFIX, type StatusNotice, boardShown, createAlertRunner, folderName, wantsNotice, wantsSound } from "./status-notices";
 import { displayText } from "./timber-record";
 
-export type CrewNoticeKind = "plan" | "delegate" | "add" | "follow-up" | "question" | "race" | "stopped";
+export type CrewNoticeKind = "plan" | "delegate" | "add" | "follow-up" | "question" | "race" | "stopped" | "merge";
 
 /** One thing that waits on the person. */
 export interface CrewNoticeItem {
@@ -35,6 +35,7 @@ const TITLES: Record<CrewNoticeKind, (who: string) => string> = {
 	"question": who => `${who} asks you a question`,
 	"race": who => `Pick a winner for ${who}`,
 	"stopped": who => `${who} stopped with no pull request`,
+	"merge": who => `${who}'s pull request waits for you to merge`,
 };
 
 export const crewNoticeId = ({ repository, kind, key }: CrewNoticeItem): string => `${CREW_NOTICE_PREFIX}${JSON.stringify([repository, kind, key])}`;

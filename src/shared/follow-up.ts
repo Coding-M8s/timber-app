@@ -26,8 +26,11 @@ export interface FollowUp {
 	id: string;
 	/** The worker's worktree, by its path. */
 	worktree: string;
-	/** `checks` is the app's own, about a failing check (issue 1246). `review` carries the open points of a review back to its worker (issue 1245). */
-	from: "person" | "orchestrator" | "checks" | "review";
+	/**
+	 * `checks` is the app's own, about a failing check (issue 1246). `review` carries the open points of a review back to its worker (issue 1245).
+	 * `merge` is the app's own too, about conflicts in a pull request it is to merge (issue 1554).
+	 */
+	from: "person" | "orchestrator" | "checks" | "review" | "merge";
 	text: string;
 	/** What a message about failing checks was written for. Kept when the person edits it, so it still counts as a try. */
 	check?: { pull: number; commit: string; names: string[] };
@@ -149,7 +152,7 @@ export const hasResetWait = (followUps: readonly FollowUp[], worktree: string): 
 	followUps.some(each => each.worktree === worktree && each.notBefore !== undefined && each.problem === undefined);
 
 /** Why a follow-up waits, as its card says it. */
-export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "review" | "held" | "reset" | "queued" | "other" | "sending" | "unread" | "unreadOff", string> = {
+export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnknown" | "fresh" | "ended" | "place" | "paused" | "review" | "merging" | "held" | "reset" | "queued" | "other" | "sending" | "unread" | "unreadOff", string> = {
 	starting: "Its agent is still starting.",
 	asking: "It shows a question. The message waits until that is answered.",
 	busy: "It is working. The message goes when it is done.",
@@ -165,6 +168,7 @@ export const FOLLOW_UP_WAITS: Record<InputBlock | "gone" | "asleep" | "asleepUnk
 	place: "Waiting for a free place (Workers at once).",
 	paused: "The orchestrator is paused.",
 	review: "Waits for the review to finish.",
+	merging: "Waits while the app brings its pull request up to date.",
 	reset: "Waits for its plan limit to reset.",
 	held: "You are holding it.",
 	queued: "Goes after the message above.",
@@ -352,7 +356,7 @@ function readMarks(value: Record<string, unknown>): Partial<FollowUp> {
 function readFollowUp(value: unknown): FollowUp | null {
 	if (!isFields(value)) return null;
 	const { id, worktree, from, text } = value;
-	if (!isText(id) || !isText(worktree) || (from !== "person" && from !== "orchestrator" && from !== "checks" && from !== "review") || !isText(text) || followUpTextProblem(text) !== null) return null;
+	if (!isText(id) || !isText(worktree) || (from !== "person" && from !== "orchestrator" && from !== "checks" && from !== "review" && from !== "merge") || !isText(text) || followUpTextProblem(text) !== null) return null;
 	return { id, worktree, from, text, ...readMarks(value) };
 }
 

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { PLAN_TEXT, briefLine, describeRowState, describeRowWho, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { PlanFold } from "../../mainview/components/PlanFold";
+import { MergeTick } from "../../mainview/components/MergeControls";
 import { useStillPress } from "../../mainview/components/card-addons/still";
 import { type CollapsedPlans, planCollapsed } from "../../shared/collapsed-plans";
 import { addedNote } from "../../shared/crew-added";
@@ -11,7 +12,7 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import type { Sent } from "../dispatch-send";
 import { PLAN_CARD_KEY } from "../orchestration";
 import type { PhoneOrchestration } from "../orchestration-reads";
-import { sendPlanPause, sendPlanTask } from "../plan-send";
+import { pressPlan, sendPlanMerge, sendPlanPause, sendPlanTask } from "../plan-send";
 
 export const PLAN_CARD_TEXT = { heading: "Plan", review: "Review", deciding: "Approving\u2026", raced: "Runs as a Timber arena.",
 	adds: (count: number) => count === 1 ? "1 request to add waits at the desktop." : `${count} requests to add wait at the desktop.`,
@@ -82,6 +83,8 @@ export interface PlanCardViewProps {
 	off: boolean;
 	onPause: (paused: boolean) => void;
 	onAsk: (ask: CrewAsk, approve: boolean) => void;
+	/** Turn "Merge when ready" (issue 1554) on or off for the approved plan. */
+	onMerge: (planId: string, on: boolean) => void;
 	onReview: () => void;
 	/** Ask to clear the approved plan of this id (issue 1560). */
 	onClear: (planId: string) => void;
@@ -124,9 +127,9 @@ function ProposedPart({ view }: { view: CrewPlanView }) {
 	);
 }
 
-type ApprovedProps = Pick<PlanCardViewProps, "view" | "dispatches" | "off" | "onClear" | "collapsed" | "onCollapse">;
+type ApprovedProps = Pick<PlanCardViewProps, "view" | "dispatches" | "off" | "onClear" | "onMerge" | "collapsed" | "onCollapse">;
 
-function ApprovedPart({ view: { repository, approved }, dispatches, off, onClear, collapsed, onCollapse }: ApprovedProps) {
+function ApprovedPart({ view: { repository, approved, merge }, dispatches, off, onClear, onMerge, collapsed, onCollapse }: ApprovedProps) {
 	if (approved === null) return null;
 	const body = `plan-approved-${approved.id}`;
 	return (
@@ -138,6 +141,7 @@ function ApprovedPart({ view: { repository, approved }, dispatches, off, onClear
 			{!collapsed && (
 				<div id={body}>
 					{approved.goal !== "" && <p className="plan-brief">{approved.goal}</p>}
+					<MergeTick checked={merge?.on === true} disabled={off} unavailable={merge?.unavailable} noteClass="plan-note" onChange={on => onMerge(approved.id, on)} />
 					<ol className="plan-rows">{approved.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} state={describeRowState(row, dispatches)} />)}</ol>
 				</div>
 			)}
@@ -146,7 +150,7 @@ function ApprovedPart({ view: { repository, approved }, dispatches, off, onClear
 }
 
 /** The orchestrator's plan on the board (issue 1243), in the desktop card's words. Holds no state. */
-export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview, onClear, collapsed, onCollapse }: PlanCardViewProps) {
+export function PlanCardView({ view, dispatches, off, onPause, onAsk, onMerge, onReview, onClear, collapsed, onCollapse }: PlanCardViewProps) {
 	const { repository, proposed, asks, paused } = view;
 	const adds = view.adds?.length ?? 0;
 	const waits = proposed !== null || asks.length > 0 || adds > 0;
@@ -164,7 +168,7 @@ export function PlanCardView({ view, dispatches, off, onPause, onAsk, onReview, 
 						{adds > 0 && <p className="plan-note">{PLAN_CARD_TEXT.adds(adds)}</p>}
 						<AsksPart repository={repository} asks={asks} off={off} onAsk={onAsk} />
 						<ProposedPart view={view} />
-						<ApprovedPart view={view} dispatches={dispatches} off={off} onClear={onClear} collapsed={collapsed} onCollapse={onCollapse} />
+						<ApprovedPart view={view} dispatches={dispatches} off={off} onClear={onClear} onMerge={onMerge} collapsed={collapsed} onCollapse={onCollapse} />
 					</div>
 				</li>
 			</ul>
@@ -194,10 +198,7 @@ export function PlanCard({ engine, board, view, dispatches, onReview, onClear, p
 	const press = async (run: (engine: PhoneEngine) => Promise<Sent>) => {
 		if (engine === null || busy) return;
 		setBusy(true);
-		board.tell(null);
-		const sent = await run(engine);
-		if (sent.outcome !== "done") board.tell(sent.message);
-		await board.rereadPlan();
+		await pressPlan(board, () => run(engine));
 		setBusy(false);
 	};
 	const { repository } = view;
@@ -206,6 +207,7 @@ export function PlanCard({ engine, board, view, dispatches, onReview, onClear, p
 			view={view} dispatches={dispatches} off={engine === null || busy} onReview={onReview} onClear={onClear}
 			onPause={paused => void press(live => sendPlanPause(live, { repository, paused }))}
 			onAsk={(ask, approve) => void press(live => sendPlanTask(live, { repository, id: ask.id, approve }))}
+			onMerge={(planId, on) => void press(live => sendPlanMerge(live, { repository, planId, change: { kind: "plan", on } }))}
 			collapsed={planCollapsed(planFolds.plans, repository, view.approved?.id ?? "")}
 			onCollapse={collapsed => planFolds.keep(repository, view.approved!.id, collapsed)}
 		/>

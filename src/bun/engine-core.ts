@@ -137,7 +137,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The questions agents ask with `timber crew ask` (issue 1235, ./crew.ts). */
 	crew: Pick<CrewAsks, "questions" | "answer">;
 	/** The orchestrator's plan (issue 1238, ../shared/crew-plan-runner.ts). */
-	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "changeWorkers" | "pause">;
+	crewPlans: Pick<CrewPlanRunner, "read" | "decide" | "decideAsk" | "changeWorkers" | "pause" | "changeMerge">;
 	/** The follow-ups that wait for workers (issue 1239, ../shared/follow-up-runner.ts). */
 	followUps: Pick<FollowUpRunner, "read" | "change">;
 	workerLimits: Pick<WorkerLimitRunner, "read" | "change">;
@@ -346,6 +346,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		decideCrewTask: decision => parts.crewPlans.decideAsk(decision),
 		changeCrewWorkers: request => parts.crewPlans.changeWorkers(request),
 		pauseCrew: request => parts.crewPlans.pause(request),
+		changeCrewMerge: request => parts.crewPlans.changeMerge(request),
 		readFollowUps: repository => parts.followUps.read(repository),
 		changeFollowUp: request => parts.followUps.change(request),
 		readWorkerLimits: repository => parts.workerLimits.read(repository),

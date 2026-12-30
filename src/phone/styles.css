@@ -6872,6 +6872,28 @@ textarea.plan-field {
 	color: var(--text-2);
 }
 
+/* Where a worker of the plan stands with merging when ready (issue 1554). */
+.worker-merge {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+.worker-merge .sheet-note {
+	margin: 0;
+}
+
+.worker-merge-command {
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
 .worker-screen {
 	display: flex;
 	flex-direction: column;

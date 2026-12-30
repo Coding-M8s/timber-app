@@ -158,6 +158,27 @@ describe("what waits on the person (issue 1514)", () => {
 		expect(await look()).toEqual(["follow-up"]);
 	});
 
+	test("a pull request that waits for the person to merge it, while the plan merges and is not paused (issue 1554)", async () => {
+		const { look, state, items } = scene();
+		const record = (change: object) => ({ worktree: WORKTREE, worker: "GH-12", pull: 7, url: "u", since: 0, conflicts: 0, ...change });
+		const merging = (waits: object, approved: object = { merge: true }, more: object = {}) => ({
+			...state.saved, crewPlan: { ...plan, proposed: undefined, asks: [], adds: [], approved: { id: "p", goal: "", rows: [{ id: 1, title: "T", brief: "", issue: { kind: "use", tracker: "github", key: "12" }, agent: "Codex", delegatedBy: "r" }], ...approved }, ...more },
+			merges: { pulls: [record(waits)] },
+		}) as unknown as typeof state.saved;
+		state.saved = merging({ waits: { why: "2 review threads are unresolved.", person: true } });
+		expect(await look()).toEqual(["merge"]);
+		expect(items()[0]).toMatchObject({ kind: "merge", who: "GH-12", text: "2 review threads are unresolved." });
+		for (const quiet of [
+			merging({ waits: { why: "Its agent is at work.", person: false } }),
+			merging({ waits: { why: "No.", person: true }, merged: true }),
+			merging({ waits: { why: "No.", person: true } }, {}),
+			merging({ waits: { why: "No.", person: true } }, { merge: true }, { paused: true }),
+		]) {
+			state.saved = quiet;
+			expect(await look()).toEqual([]);
+		}
+	});
+
 	test("a race once every racer stopped, until one is kept", async () => {
 		const { look, state, items } = scene();
 		const racer = (label: string, more: object = {}) => worker({ worktree: `${WORKTREE}-${label}`, attempt: { arena: "gh-12", label, stopped: true, ...more } });

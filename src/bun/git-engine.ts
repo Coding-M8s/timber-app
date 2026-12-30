@@ -130,6 +130,7 @@ export async function readConflicts(worktree: string): Promise<WorktreeConflicts
 
 /** Where each of Git's two rebase backends keeps the branch it is rebasing. */
 const REBASE_HEAD_NAMES = ["rebase-merge/head-name", "rebase-apply/head-name"];
+const REBASE_ORIGINS = ["rebase-merge/orig-head", "rebase-apply/orig-head"];
 
 /**
  * The branch being rebased in a worktree (issue 1544), whose HEAD is detached
@@ -139,11 +140,21 @@ const REBASE_HEAD_NAMES = ["rebase-merge/head-name", "rebase-apply/head-name"];
  * for a rebase of a detached HEAD, or when Git could not say.
  */
 export async function readRebasingBranch(worktree: string): Promise<string | null> {
-	const named = await git(["-C", worktree, "rev-parse", ...REBASE_HEAD_NAMES.flatMap(file => ["--git-path", file])]);
+	return readRebaseFile(worktree, REBASE_HEAD_NAMES, parseRebaseHeadName);
+}
+
+/** The commit the branch being rebased in a worktree was at before the rebase (issue 1554), or null when no rebase is in progress there. */
+export async function readRebaseOrigin(worktree: string): Promise<string | null> {
+	return readRebaseFile(worktree, REBASE_ORIGINS, text => text.trim() || null);
+}
+
+/** The first of a paused rebase's files that says something, as `read` understands it. */
+async function readRebaseFile(worktree: string, files: readonly string[], read: (text: string) => string | null): Promise<string | null> {
+	const named = await git(["-C", worktree, "rev-parse", ...files.flatMap(file => ["--git-path", file])]);
 	for (const path of named?.split("\n").filter(line => line !== "") ?? []) {
 		const text = await readFile(isAbsolute(path) ? path : join(worktree, path), "utf8").catch(() => null);
-		const branch = text === null ? null : parseRebaseHeadName(text);
-		if (branch !== null) return branch;
+		const said = text === null ? null : read(text);
+		if (said !== null) return said;
 	}
 	return null;
 }
@@ -156,6 +167,12 @@ export async function readRebasingBranch(worktree: string): Promise<string | nul
 export async function readBranches(folder: string): Promise<BranchSuggestion[] | null> {
 	const output = await git(["-C", folder, "for-each-ref", `--format=${BRANCH_LIST_FORMAT}`, "refs/heads", "refs/remotes"]);
 	return output === null ? null : parseBranchList(output);
+}
+
+/** The commit a worktree's HEAD is at (issue 1554), or null when it has none or Git could not answer. */
+export async function readHeadCommit(worktree: string): Promise<string | null> {
+	const output = await git(["-C", worktree, "rev-parse", "--verify", "--quiet", "HEAD"]);
+	return output?.trim() || null;
 }
 
 /**

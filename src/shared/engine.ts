@@ -1,3 +1,4 @@
+import type { CrewMergeRequest } from "./crew-merge";
 import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingMergeAnswer, LandingMergeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { RemovalRow } from "./removals";
@@ -469,6 +470,13 @@ export interface Engine extends EngineEventSubscriptions {
 	 * dispatched is not held.
 	 */
 	pauseCrew(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
+	/**
+	 * Turn "Merge when ready" on or off for the approved plan, or keep one
+	 * worker's pull request from it (issue 1554). On, the app merges each pull
+	 * request of the plan once it is ready, so only a person asks: no `timber
+	 * crew` command does. `readCrewPlan` says where each stands.
+	 */
+	changeCrewMerge(request: CrewMergeRequest): Promise<CrewDecisionAnswer>;
 	/**
 	 * The follow-ups that wait for a repository's workers (issue 1239,
 	 * ./follow-up.ts), with why each waits. Null for a repository not in the

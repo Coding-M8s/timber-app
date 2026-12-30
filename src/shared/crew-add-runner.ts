@@ -38,7 +38,7 @@ export interface CrewAddParts {
 	/** Whether a listed worktree's worker can be added to the plan. */
 	judge(repository: string, worktree: string): Promise<AddJudgment>;
 	/** Add a running worker, saving `also`'s change in the same write. Its reason saves nothing. */
-	addRunning(repository: string, worktree: string, brief: string, also: (saved: SavedDispatches) => SavedDispatches | string): Promise<CrewDecisionAnswer>;
+	addRunning(repository: string, worktree: string, brief: string, also: (saved: SavedDispatches) => SavedDispatches | string, hold?: true): Promise<CrewDecisionAnswer>;
 	readPlan(repository: string): Promise<CrewPlanSaved>;
 	change(repository: string, next: (plan: CrewPlanSaved) => CrewPlanSaved): Promise<unknown>;
 	tell(repository: string): Promise<void>;
@@ -177,14 +177,14 @@ export function createCrewAdds(parts: CrewAddParts) {
 	}
 
 	/** Add the running worker, and answer the asking session in the same write. */
-	async function addWorker(repository: string, request: CrewAddRequest, worktrees: readonly string[]): Promise<CrewDecisionAnswer> {
+	async function addWorker(repository: string, request: CrewAddRequest, worktrees: readonly string[], hold?: true): Promise<CrewDecisionAnswer> {
 		const found = await addableAt(repository, worktrees);
 		if (!found.ok) return refused(`${request.worker}: ${found.reason}`);
 		return parts.addRunning(repository, found.path, request.brief, saved => {
 			const plan = saved.crewPlan ?? noCrewPlan();
 			if (tooLong(plan.approved?.goal ?? "", plan.approved?.rows ?? [])) return ADD_REQUEST_TEXT.long;
 			return { ...saved, crewPlan: answered(plan, request, "approved", `${request.worker} is in the plan.`) };
-		});
+		}, hold);
 	}
 
 	/** Why the task cannot start as the person has it, or the task. */
@@ -237,7 +237,7 @@ export function createCrewAdds(parts: CrewAddParts) {
 			const found = await addableAt(repository, worktrees);
 			return found.ok ? changedSince(repository, request, true) : refused(`${request.worker}: ${found.reason}`);
 		}
-		return decision.running ? addWorker(repository, request, worktrees) : start(repository, saved, request, decision);
+		return decision.running ? addWorker(repository, request, worktrees, decision.hold) : start(repository, saved, request, decision);
 	}
 
 	return { ask, answer };

@@ -63,7 +63,7 @@ export interface PhoneRuleParts {
 	planLimits: Pick<ShownLimits, "accounts">;
 	/** Read the limits anew, every account or one, for the phones and the window (`readAnew`). */
 	readLimitsAgain(name?: string): Promise<void>;
-	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk">;
+	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk" | "changeMerge">;
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	botSwitch: { byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]> };
 	windowPick: Pick<WindowPick, "pick">;

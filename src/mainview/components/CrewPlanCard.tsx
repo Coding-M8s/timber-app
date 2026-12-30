@@ -11,6 +11,7 @@ import { planCollapsed } from "../../shared/collapsed-plans";
 import { type PlanAgents, addRows, modelTools, problemOf, raceChange, raceHereOf, rowControls, rowRacers, sentRow } from "../crew-plan-rows";
 import { type RaceSources, RACE_TEXT, firstRacers } from "../race-format";
 import { type AddDrafts, CrewAddRequests } from "./CrewAddRequests";
+import { MergeTick } from "./MergeControls";
 import { RaceFields } from "./RaceFields";
 import { useArenaTools } from "./use-arena-tools";
 import { PLAN_TEXT, type PlanDraft, type RowChange, type RowRacing, briefLine, changedIssue, describeRowState, describeRowWho, hasPlanToShow, rowCommands, workerCommands } from "../crew-plan-format";
@@ -41,6 +42,8 @@ export interface CrewPlanViewProps extends PlanAgents {
 	onAnswerAdd: (id: string, answer: AddAnswer) => void;
 	addDrafts: AddDrafts;
 	onPause: (paused: boolean) => void;
+	/** Turn "Merge when ready" (issue 1554) on or off for the approved plan. */
+	onMerge: (on: boolean) => void;
 	/** The approved plan shows as its one-line heading (issue 1513). */
 	collapsed: boolean;
 	onCollapse: (collapsed: boolean) => void;
@@ -164,7 +167,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 	const waiting = busy || view.deciding;
 	const change = (next: CrewRow[]) => onDraft({ ...draft, rows: next });
 	const blocked = rows.some(row => problemOf(row, props) !== null);
-	const added = addedNote({ proposed: { ...proposed, rows }, approved: view.approved });
+	const added = addedNote({ proposed: { ...proposed, rows }, approved: view.approved }, draft.merge === true);
 	return (
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.proposed}>
 			<h4 className="crew-plan-heading">{PLAN_TEXT.proposed}</h4>
@@ -181,6 +184,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 				))}
 			</ol>
 			<BriefEnd />
+			<MergeTick checked={draft.merge === true} disabled={waiting} unavailable={view.merge?.unavailable} noteClass="crew-plan-note" onChange={merge => onDraft({ ...draft, merge })} />
 			<div className="crew-plan-actions">
 				<button type="button" className="button primary" disabled={waiting || blocked} onClick={() => onApprove(rows.map(row => sentRow(row, props)))}>{waiting ? PLAN_TEXT.approving : PLAN_TEXT.approve}</button>
 				<textarea className="field-input crew-plan-comment" rows={1} maxLength={CREW_COMMENT_LIMIT} aria-label={PLAN_TEXT.comment} placeholder={PLAN_TEXT.comment} value={draft.comment} onChange={event => onDraft({ ...draft, comment: event.target.value })} />
@@ -203,7 +207,7 @@ function approvedRuns({ view, busy, onRemoveAdded, agents }: CrewPlanViewProps, 
 }
 
 function approvedPlan(props: CrewPlanViewProps) {
-	const { view, dispatches, busy, onClear, collapsed, onCollapse } = props;
+	const { view, dispatches, busy, onClear, onMerge, collapsed, onCollapse } = props;
 	const { id, rows, goal } = view.approved!;
 	const body = `crew-plan-approved-${id}`;
 	return (
@@ -215,6 +219,7 @@ function approvedPlan(props: CrewPlanViewProps) {
 			{!collapsed && (
 				<div id={body} className="crew-plan-part">
 					{goal !== "" && <p className="crew-plan-goal">{goal}</p>}
+					<MergeTick checked={view.merge?.on === true} disabled={busy} unavailable={view.merge?.unavailable} noteClass="crew-plan-note" onChange={onMerge} />
 					<ol className="crew-plan-rows">
 						{rows.map((row, at) => (
 							<li key={row.id} className="crew-plan-row">
@@ -282,9 +287,10 @@ export function CrewPlanBoard(props: CrewPlanViewProps) {
 }
 
 /** The draft of the proposed plan: the person's edits while the plan they were made to is the one shown. */
-function useDraft(repository: string, rows: readonly CrewRow[]) {
+function useDraft(repository: string, planId: string | undefined, rows: readonly CrewRow[]) {
 	const store = useStore();
-	const base = JSON.stringify(rows);
+	// Another plan with the same tasks starts afresh, so its tick is off.
+	const base = JSON.stringify([planId, rows]);
 	const [, redraw] = useState(0);
 	const kept = store.crewPlanDraft(repository);
 	const draft: PlanDraft = kept?.base === base ? kept.draft : { rows: structuredClone([...rows]), comment: "" };
@@ -302,7 +308,7 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 	const [failure, setFailure] = useState<string | null>(null);
 	const { repository } = view;
 	const { lists, read } = useModelLists(repository);
-	const { draft, write } = useDraft(repository, view.proposed?.rows ?? []);
+	const { draft, write } = useDraft(repository, view.proposed?.id, view.proposed?.rows ?? []);
 	// A draft of a request to add changed: the card is drawn again, with the models of the agent it names.
 	const [, redraw] = useState(0);
 	const { agents } = state.preferences;
@@ -329,7 +335,7 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 			here={raceHereOf(state.dispatches[repository], arenaTools, unsupported)}
 			agents={agents} locations={state.agentLocations} signIns={state.agentSignIns} kinds={state.preferences.agentSignInKinds} lists={lists}
 			onDraft={write}
-			onApprove={rows => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "approve", rows }))}
+			onApprove={rows => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "approve", rows, ...(draft.merge === true ? { merge: true } : {}) }))}
 			onSendBack={comment => void press(() => store.decideCrewPlan({ repository, ...seen, decision: "send-back", comment }))}
 			onClear={() => void press(() => store.decideCrewPlan({ repository, planId: view.approved!.id, decision: "clear" }))}
 			onRemoveAdded={worker => void press(() => store.changeCrewWorkers({ repository, change: { kind: "remove", worker } }))}
@@ -343,6 +349,7 @@ function ShownPlan({ view }: { view: CrewPlanView }) {
 				},
 			}}
 			onPause={paused => void press(() => store.pauseCrew({ repository, paused }))}
+			onMerge={on => void press(() => store.changeCrewMerge({ repository, planId: view.approved!.id, change: { kind: "plan", on } }))}
 			collapsed={planCollapsed(state.layout.collapsedPlans, repository, view.approved?.id ?? "")}
 			onCollapse={collapsed => store.setPlanCollapsed(repository, view.approved!.id, collapsed)}
 		/>

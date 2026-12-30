@@ -131,18 +131,19 @@ function readText(stream: ReadableStream<Uint8Array>, stops: (() => void)[]): Pr
  * The runner of the running app. Git is an executable plus arguments, never a
  * shell. It starts in a session of its own (`detached`), so neither Git nor
  * SSH has a terminal to ask on, even when the app was started from one, and
- * with nothing on standard input.
+ * with nothing on standard input. `gh` runs the same way (./auto-merge.ts),
+ * and `name` is what a failure calls the program.
  */
-export function createGitRunner(git = "git", environment: Record<string, string | undefined> = process.env): RunGit {
+export function createGitRunner(git = "git", environment: Record<string, string | undefined> = process.env, name = "Git"): RunGit {
 	const env = fetchEnvironment(environment);
 	return async (args, { network, signal, env: extra, cwd, limitMilliseconds }) => {
 		const limit = limitMilliseconds ?? (network ? FETCH_MILLISECONDS : READ_MILLISECONDS);
-		if (signal?.aborted) return { exitCode: null, stdout: "", stderr: "The app stopped Git before it started.", timedOut: false };
+		if (signal?.aborted) return { exitCode: null, stdout: "", stderr: `The app stopped ${name} before it started.`, timedOut: false };
 		let child: Bun.Subprocess<"ignore", "pipe", "pipe">;
 		try {
 			child = Bun.spawn([git, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...env, ...extra }, detached: true, ...(cwd === undefined ? {} : { cwd }) });
 		} catch (error) {
-			return { exitCode: null, stdout: "", stderr: `Could not start Git: ${messageOf(error)}`, timedOut: false };
+			return { exitCode: null, stdout: "", stderr: `Could not start ${name}: ${messageOf(error)}`, timedOut: false };
 		}
 		// The whole group: Git leads its own session, and an SSH it started would otherwise hold the pipes open.
 		const signalGroup = (name: "SIGTERM" | "SIGKILL") => {
@@ -174,9 +175,9 @@ export function createGitRunner(git = "git", environment: Record<string, string 
 			const [stdout, stderr] = await reading;
 			clearTimeout(grace);
 			if (timedOut) {
-				return { exitCode: null, stdout: "", stderr: `Git stopped after ${limit / 1000} seconds without finishing.`, timedOut: true };
+				return { exitCode: null, stdout: "", stderr: `${name} stopped after ${limit / 1000} seconds without finishing.`, timedOut: true };
 			}
-			if (signal?.aborted) return { exitCode: null, stdout: "", stderr: "The app stopped Git.", timedOut: false };
+			if (signal?.aborted) return { exitCode: null, stdout: "", stderr: `The app stopped ${name}.`, timedOut: false };
 			return { exitCode: child.exitCode, stdout, stderr: stderr.slice(-STDERR_CHARACTERS), timedOut: false };
 		} catch (error) {
 			return { exitCode: null, stdout: "", stderr: messageOf(error), timedOut };

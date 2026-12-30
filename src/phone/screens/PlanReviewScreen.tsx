@@ -3,6 +3,7 @@ import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, des
 import { type PlanAgents, askedModel, problemOf, raceHereOf, rowControls, sentRow } from "../../mainview/crew-plan-rows";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { addedNote } from "../../shared/crew-added";
+import { MergeTick } from "../../mainview/components/MergeControls";
 import { PlanAgentFields } from "../../mainview/components/PlanAgentFields";
 import { useModelReads } from "../../mainview/use-model-reads";
 import { ANSWER_NEW_MILLISECONDS } from "../../shared/answer-question";
@@ -164,10 +165,10 @@ export function whyNotApprove({ read, creates, allowsIssues, approval }: { read:
 }
 
 /** What a decision on the plan on screen names, the approval as it would be sent, and why it is not. Null with no plan. */
-function decisionsOn(repository: string, proposed: ProposedPlan | null, rows: CrewRow[], from: PlanAgents, read: boolean, allowsIssues: boolean | undefined) {
+function decisionsOn(repository: string, proposed: ProposedPlan | null, { rows, merge }: PlanDraft, from: PlanAgents, read: boolean, allowsIssues: boolean | undefined) {
 	if (proposed === null) return null;
 	const seen = { repository, planId: proposed.id, revision: proposed.revision };
-	const approval = { ...seen, decision: "approve" as const, rows: read ? rows.map(row => sentRow(row, from)) : rows };
+	const approval = { ...seen, decision: "approve" as const, rows: read ? rows.map(row => sentRow(row, from)) : rows, ...(merge === true ? { merge: true as const } : {}) };
 	const why = whyNotApprove({ read, approval, creates: rows.some(row => row.issue.kind === "new"), allowsIssues });
 	return { seen, approval, why, blocked: why !== null || rows.some(row => problemOf(row, from) !== null) };
 }
@@ -233,6 +234,8 @@ interface PlanFormProps {
 	proposed: NonNullable<CrewPlanView["proposed"]>;
 	/** The approved plan, whose added workers (issue 1341) approving keeps. */
 	approved: CrewPlanView["approved"];
+	/** Why the app cannot merge here (issue 1554), or nothing. */
+	unavailable: string | undefined;
 	draft: PlanDraft;
 	write: (next: PlanDraft) => void;
 	from: PlanAgents;
@@ -241,10 +244,10 @@ interface PlanFormProps {
 }
 
 /** The goal, each task, and the comment that goes with Send back. */
-function PlanForm({ repository, proposed, approved, draft, write, from, read, off }: PlanFormProps) {
+function PlanForm({ repository, proposed, approved, unavailable, draft, write, from, read, off }: PlanFormProps) {
 	const { rows, comment } = draft;
 	const change = (next: CrewRow[]) => write({ ...draft, rows: next });
-	const added = addedNote({ proposed: { ...proposed, rows }, approved });
+	const added = addedNote({ proposed: { ...proposed, rows }, approved }, draft.merge === true);
 	return (
 		<>
 			{proposed.goal !== "" && <p className="sheet-note">{proposed.goal}</p>}
@@ -255,6 +258,7 @@ function PlanForm({ repository, proposed, approved, draft, write, from, read, of
 				{rows.map((row, at) => <ProposedRow key={row.id} repository={repository} row={row} at={at} count={rows.length} off={off} from={from} read={read} {...rowControls(rows, at, change)} />)}
 			</ol>
 			<BriefEnd />
+			<MergeTick checked={draft.merge === true} disabled={off} unavailable={unavailable} noteClass="sheet-note" onChange={merge => write({ ...draft, merge })} />
 			<textarea className="field-input plan-field" rows={2} maxLength={CREW_COMMENT_LIMIT} name="plan-comment" aria-label={PLAN_TEXT.comment} placeholder={PLAN_TEXT.comment} value={comment} disabled={off} onChange={event => write({ ...draft, comment: event.target.value })} />
 		</>
 	);
@@ -286,7 +290,7 @@ function usePlanReview({ engine, repository, board, pullRequests, status, onBack
 	const off = !connected || working;
 	useLeaveWhenDecided(board, proposed !== null, working, onBack);
 
-	const on = decisionsOn(repository.path, proposed, draft.rows, from, read, permissions?.issues);
+	const on = decisionsOn(repository.path, proposed, draft, from, read, permissions?.issues);
 	return { plan, proposed, draft, write, changed, busy, failure, decide, working, from, read, off, on };
 }
 
@@ -306,7 +310,7 @@ export function PlanReviewScreen(props: PlanReviewScreenProps) {
 				{changed && <p className="field-error" role="alert" data-plan-changed="true">{PLAN_REVIEW_TEXT.changed}</p>}
 				{proposed === null
 					? <NoPlan read={plan !== undefined} busy={busy} />
-					: <PlanForm repository={repository.path} proposed={proposed} approved={plan!.approved} draft={draft} write={write} from={from} read={read} off={off} />}
+					: <PlanForm repository={repository.path} proposed={proposed} approved={plan!.approved} unavailable={plan!.merge?.unavailable} draft={draft} write={write} from={from} read={read} off={off} />}
 				<Problems why={on?.why ?? null} failure={failure} />
 			</FormScroller>
 			{on !== null && <Decide on={on} comment={draft.comment} off={off} working={working} decide={decide} />}

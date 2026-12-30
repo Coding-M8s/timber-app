@@ -58,6 +58,8 @@ A \`question\` event has a "questionId". Answer it with \`timber crew send <work
 
 The person may turn a task of the plan into a race: several agents try it, each in its own worktree, and the person keeps one. Delegate it with no "agent" or "model". wait reports a race when every racer stopped, and again with the "branch" the person kept, which the rest of the plan goes on from. To say which you would keep, send \`recommend <label> <reason>\` to its worker. Nothing else is sent to a race, and the person answers its questions.
 
+The person may tick "Merge when ready" for the plan, which you cannot change: the approved plan says so, and \`status\` has "mergeWhenReady". The app then merges each ready pull request, one at a time, and \`status\` shows it as merged. wait reports no merge, so check status before you hand out a task that needs that work.
+
 You may not, before or after approval: merge, force-push, remove a worktree, or answer another agent's permission prompt.`;
 
 /** What the brief ends with when no plan goes with it. */

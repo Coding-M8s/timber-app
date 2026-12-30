@@ -428,6 +428,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   that limit, so it is always queued, but it counts toward the limit for the
   others. The only writer of `followUps`.
   src/shared/follow-up-queue.ts.
+- **Merge when ready.** A tick on the crew plan (issue 1554) that has the app
+  merge the plan's ready pull requests, one at a time, rebasing those that
+  fall behind. "Do not merge this one" on a worker's card keeps one back.
+  Not a **landing**, which combines local branches into one pull request.
+  src/shared/auto-merge-runner.ts.
 - **Review loop.** The app reviewing a worker's pull request and sending the
   worker back until it passes or the rounds run out (issue 1245). It never
   merges. src/shared/review-loop.ts.

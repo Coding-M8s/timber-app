@@ -22,6 +22,8 @@ export interface OrchestrationDraft extends AgentRuleChoices, PlanAmounts {
 	place: OrchestrationPlace;
 	answerers: CrewAnswerers;
 	rounds: number;
+	/** Whether passing checks alone may merge what the review loop never saw (issue 1554). */
+	mergeUnreviewed: boolean;
 	crews: CrewsDraft;
 }
 
@@ -46,7 +48,7 @@ export interface OrchestrationSectionViewProps {
 export function OrchestrationSectionView({ draft, queued = null, unasked = false, saved, crews, save, onEdit, onSave, onOpenLink, landingGroup }: OrchestrationSectionViewProps) {
 	const hintId = useId();
 	const placeHintId = useId();
-	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve || draft.rounds !== saved.rounds
+	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve || draft.rounds !== saved.rounds || draft.mergeUnreviewed !== saved.mergeUnreviewed
 		|| !sameFollowUpsOff(draft.agentFollowUpsOff, saved.agentFollowUpsOff) || !sameSignInKinds(draft.agentSignInKinds, saved.agentSignInKinds)
 		|| crews?.changed === true || !sameLandingDraft(draft.landing, saved.landing);
 	return (
@@ -82,7 +84,7 @@ export function OrchestrationSectionView({ draft, queued = null, unasked = false
 					<PlanAmount label={PLAN_HOLD_TEXT.reserve} hint={PLAN_HOLD_TEXT.reserveHint} value={draft.reserve} onPick={reserve => onEdit({ reserve })} />
 				</SettingsRows>
 			</SettingsGroup>
-			<ReviewRounds value={draft.rounds} unasked={unasked} onPick={rounds => onEdit({ rounds })} />
+			<ReviewRounds value={draft.rounds} unasked={unasked} mergeUnreviewed={draft.mergeUnreviewed} onEdit={onEdit} />
 			{crews !== undefined && <CrewsGroup {...crews.group} onChange={next => onEdit({ crews: next })} />}
 			<ProviderRulesGroup choices={draft} onChange={onEdit} onOpenLink={onOpenLink} />
 		</SettingsSection>
@@ -113,19 +115,33 @@ function QuestionAnswerers({ value, onPick }: { value: CrewAnswerers; onPick: (a
 	);
 }
 
-/** How many reviews a worker gets (issue 1245), and whether each waits for the person to publish it. */
-function ReviewRounds({ value, unasked, onPick }: { value: number; unasked: boolean; onPick: (rounds: number) => void }) {
+interface ReviewRoundsProps {
+	value: number;
+	unasked: boolean;
+	mergeUnreviewed: boolean;
+	onEdit: (change: Partial<Pick<OrchestrationDraft, "rounds" | "mergeUnreviewed">>) => void;
+}
+
+/** How many reviews a worker gets (issue 1245), whether each waits for the person to publish it, and what merging makes of later commits (issue 1554). */
+function ReviewRounds({ value, unasked, mergeUnreviewed, onEdit }: ReviewRoundsProps) {
 	const id = useId();
-	const { group, description, rounds, roundsHint, publishes, asks } = REVIEW_LOOP_SETTINGS_TEXT;
+	const { group, description, rounds, roundsHint, publishes, asks, mergeUnreviewed: unreviewed, mergeUnreviewedHint } = REVIEW_LOOP_SETTINGS_TEXT;
 	return (
 		<SettingsGroup title={group} description={description}>
 			<SettingsRows>
 				<div className="field">
 					<label className="field-label" htmlFor={id}>{rounds}</label>
-					<select id={id} className="field-input" aria-describedby={`${id}-hint`} value={value} onChange={event => onPick(Number(event.target.value))}>
+					<select id={id} className="field-input" aria-describedby={`${id}-hint`} value={value} onChange={event => onEdit({ rounds: Number(event.target.value) })}>
 						{REVIEW_ROUND_CHOICES.map(choice => <option key={choice} value={choice}>{reviewRoundsLabel(choice)}</option>)}
 					</select>
 					<span id={`${id}-hint`} className="field-hint">{roundsHint}{value > 0 && ` ${unasked ? publishes : asks}`}</span>
+				</div>
+				<div className="field">
+					<label className="check">
+						<input type="checkbox" role="switch" checked={mergeUnreviewed} disabled={value === 0} aria-describedby={`${id}-unreviewed`} onChange={event => onEdit({ mergeUnreviewed: event.target.checked })} />
+						<span className="check-text">{unreviewed}</span>
+					</label>
+					<span id={`${id}-unreviewed`} className="field-hint">{mergeUnreviewedHint}</span>
 				</div>
 			</SettingsRows>
 		</SettingsGroup>
@@ -182,7 +198,7 @@ export function OrchestrationSection() {
 	const savedCrews = useMemo(() => crewsDraftOf(preferences.crews), [preferences.crews]);
 	const saved: OrchestrationDraft = {
 		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, answerers: preferences.crewAnswerers, agentFollowUpsOff, agentSignInKinds,
-		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, rounds: preferences.reviewRounds, crews: savedCrews,
+		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, rounds: preferences.reviewRounds, mergeUnreviewed: preferences.mergeUnreviewed, crews: savedCrews,
 		landing: { shown: preferences.showLanding, view: preferences.landingView, checks: preferences.landingChecks },
 	};
 	const { draft, save, change, commit } = useDraftSection(saved);
@@ -199,7 +215,7 @@ export function OrchestrationSection() {
 			onSave={() => void commit({
 				showOrchestration: draft.shown, orchestrationPlace: draft.place, crewAnswerers: draft.answerers, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
 				showLanding: draft.landing.shown, landingView: draft.landing.view, landingChecks: keptChecks(draft.landing.checks),
-				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, reviewRounds: draft.rounds, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
+				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, reviewRounds: draft.rounds, mergeUnreviewed: draft.mergeUnreviewed, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
 			})}
 			onOpenLink={url => void store.openLink(url)}
 			landingGroup={<LandingSettings draft={draft.landing} repositories={repositories.map(({ path, name }) => ({ path, name }))} onEdit={landing => change(current => ({ ...current, landing }))} />}

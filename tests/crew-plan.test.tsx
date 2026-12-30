@@ -29,7 +29,7 @@ function card(change: Partial<CrewPlanViewProps> & { view: CrewPlanView }): stri
 		<CrewPlanBoard
 			dispatches={undefined} draft={{ rows: change.view.proposed?.rows ?? [], comment: "" }} busy={false} failure={null}
 			agents={[{ name: "Codex", command: "codex" }]} locations={null} signIns={null} kinds={{}} lists={{}}
-			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onRemoveAdded={nothing} onAsk={nothing} onPause={nothing}
+			onDraft={nothing} onApprove={nothing} onSendBack={nothing} onClear={nothing} onRemoveAdded={nothing} onAsk={nothing} onPause={nothing} onMerge={nothing}
 			onAnswerAdd={nothing} addDrafts={{ read: () => undefined, keep: nothing }} collapsed={false} onCollapse={nothing}
 			{...change}
 		/>,
@@ -386,5 +386,30 @@ describe("a request to add (issue 1343)", () => {
 		const { heard: _heard, ...saved } = request;
 		expect(readCrewPlanSaved({ adds: [saved, { id: "half" }] })!.adds).toEqual([saved]);
 		expect(readCrewPlanSaved({ adds: [] })).toBeNull();
+	});
+});
+
+describe("the plan card's Merge when ready (issue 1554)", () => {
+	const rows = [typo];
+	const approved = { id: "a", goal: "Ship it.", rows };
+	const ticked = (html: string) => /type="checkbox" checked=""\/>Merge when ready/.test(html);
+
+	test("is there before approval, off, and on once the person ticks it", () => {
+		const shown = view({ proposed: proposed(rows) });
+		expect(card({ view: shown })).toContain("Merge when ready");
+		expect(ticked(card({ view: shown }))).toBe(false);
+		expect(ticked(card({ view: shown, draft: { rows, comment: "", merge: true } }))).toBe(true);
+	});
+
+	test("stays on the approved plan's card, where it can be turned off", () => {
+		expect(ticked(card({ view: view({ approved }) }))).toBe(false);
+		expect(ticked(card({ view: view({ approved: { ...approved, merge: true }, merge: { on: true, cards: [] } }) }))).toBe(true);
+	});
+
+	test("on Bitbucket is not offered, and the card says why", () => {
+		const html = card({ view: view({ approved, merge: { on: false, cards: [], unavailable: "Not here." } }) });
+		expect(html).toContain("Not here.");
+		expect(html).not.toContain(">Merge when ready<");
+		expect(html).not.toContain("Merge when ready</label>");
 	});
 });

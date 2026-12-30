@@ -19,10 +19,12 @@ import { newWorktreeCommand } from "./base-read-format";
 export interface PlanDraft {
 	rows: CrewRow[];
 	comment: string;
+	/** "Merge when ready" (issue 1554), off until the person ticks it. */
+	merge?: boolean;
 }
 
 /** What the person has written on a request to add (issue 1343), before a decision. */
-export type AddDraft = Pick<CrewAddRequest, "brief" | "agent" | "model" | "effort" | "fallback"> & { reason: string };
+export type AddDraft = Pick<CrewAddRequest, "brief" | "agent" | "model" | "effort" | "fallback"> & { reason: string; /** "Do not merge this one" (issue 1554), for one that runs already. */ hold?: boolean };
 
 /** What its draft is kept by: a request that turned into the other kind is looked at afresh. */
 export const addDraftKey = ({ id, running }: Pick<CrewAddRequest, "id" | "running">) => `${id} ${running === true}`;

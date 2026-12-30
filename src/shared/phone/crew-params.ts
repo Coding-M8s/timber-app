@@ -1,3 +1,4 @@
+import { type CrewMergeRequest, readCrewMergeRequest } from "../crew-merge";
 import { type CrewAnswerRequest, whyNotAnswer } from "../crew";
 import { type CrewAskDecision, type CrewPauseRequest, type CrewPlanDecision, readPlanDecision, readRows } from "../crew-plan";
 import { type FollowUpChange, readFollowUpRequest } from "../follow-up";
@@ -67,6 +68,15 @@ export function readCrewPauseParams(params: unknown): CrewPauseRequest {
 	const { paused } = record;
 	if (typeof paused !== "boolean") throw new Error("The request needs paused as true or false.");
 	return { repository: path(record, "repository"), paused };
+}
+
+/** The tick "Merge when ready" and "Do not merge this one" (issue 1554), as the window asks for them. */
+export function readCrewMergeParams(params: unknown): CrewMergeRequest {
+	const record = asRecord(params, "a change to merging");
+	only(record, ["repository", "planId", "change"], "a change to merging");
+	const request = readCrewMergeRequest(record);
+	if (request === null) throw new Error("The request needs a change to merging, on the plan the phone showed.");
+	return { ...request, repository: path(record, "repository") };
 }
 
 /** What a phone may ask of a waiting message (issue 1529): Send and Remove. Writing, editing, and holding stay on the desktop. */

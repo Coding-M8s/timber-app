@@ -19,7 +19,7 @@ import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from
 import { readBotSwitchParams } from "./bot-params";
 import { readUsageRefreshParams, readUsageResetParams } from "./usage-params";
 import { readDecideReviewParams, readReviewRoundParams, readReviewSeenParams, readReviewShotParams, readSendDecisionsParams } from "./review-params";
-import { crewPlanPermission, readFollowUpParams, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
+import { crewPlanPermission, readFollowUpParams, readCrewAnswerParams, readCrewMergeParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
 import type { PhoneRemovalCalls, PhoneRemovals } from "../removals";
@@ -188,6 +188,10 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * an issue needs the `issues` permission, and clearing one none (issue 1560). All
  * of them answer nothing, or refuse, while Orchestration is off, and a plan's
  * ticked issues must be in a list the phone read (src/bun/phone-crew.ts).
+ *
+ * Issue 1554 (merging when ready): changeCrewMerge is the plan card's tick and a
+ * worker card's "Do not merge this one" (./crew-params.ts), refused while
+ * Orchestration is off. No `timber crew` command reaches it.
  *
  * Issue 1529 (waiting messages): readFollowUps is the window's own list of the
  * messages that wait for a listed repository's workers, and changeFollowUp its
@@ -575,6 +579,7 @@ export const PHONE_METHODS = {
 	decideCrewPlan: { kind: "engine", writes: true, wait: "write", waitMs: 600_000, asksAgain: "paired", permissionOf: crewPlanPermission, params: (params: unknown) => checked(readCrewPlanDecisionParams, params) },
 	decideCrewTask: { kind: "engine", writes: true, wait: "write", waitMs: 150_000, asksAgain: "paired", params: (params: unknown) => checked(readCrewTaskParams, params) },
 	pauseCrew: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readCrewPauseParams, params) },
+	changeCrewMerge: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, asksAgain: "paired", params: (params: unknown) => checked(readCrewMergeParams, params) },
 	// Issue 1529: the messages that wait for a listed repository's workers, and Send or Remove of one.
 	readFollowUps: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	changeFollowUp: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readFollowUpParams, params) },

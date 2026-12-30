@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ADD_EXPLANATION } from "../../shared/crew-added";
+import { MergeAdded } from "./MergeControls";
 import type { IssueRef } from "../../shared/dispatch";
 import { sameIssue } from "../../shared/dispatch";
 import type { IssueTracker, Repository } from "../../shared/model";
@@ -128,8 +129,9 @@ export interface RunningWorker {
 const whyNoTick = (membership: Membership) => membership.kind === "added" ? MEMBERSHIP_TEXT.added : membership.kind === "not" ? membership.why : null;
 
 /** The board's workers with a tick each (issue 1341), what adding one means, and its own button: nothing of it goes to the orchestrator. */
-export function RunningWorkers({ workers, busy, failure, onAdd }: { workers: readonly RunningWorker[]; busy: boolean; failure: string | null; onAdd: (worktrees: string[]) => void }) {
+export function RunningWorkers({ workers, busy, failure, merges, onAdd }: { workers: readonly RunningWorker[]; busy: boolean; failure: string | null; merges: boolean; onAdd: (worktrees: string[], hold: boolean) => void }) {
 	const [ticked, setTicked] = useState<string[]>([]);
+	const [held, setHeld] = useState(false);
 	// One that can be added no more is no longer ticked.
 	const chosen = ticked.filter(path => workers.some(worker => worker.path === path && worker.membership.kind === "addable"));
 	if (workers.length === 0) return null;
@@ -150,7 +152,8 @@ export function RunningWorkers({ workers, busy, failure, onAdd }: { workers: rea
 				})}
 			</ul>
 			<p className="dialog-note">{ADD_EXPLANATION}</p>
-			<button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => onAdd(chosen)}>{MEMBERSHIP_TEXT.add}</button>
+			{merges && <MergeAdded many held={held} noteClass="dialog-note" onHold={setHeld} />}
+			<button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => onAdd(chosen, merges && held)}>{MEMBERSHIP_TEXT.add}</button>
 			{failure !== null && <p className="dialog-note" role="alert">{failure}</p>}
 		</fieldset>
 	);
@@ -169,14 +172,15 @@ function AddRunning({ repository }: { repository: string }) {
 		const membership = membershipOf(state, repository, worker.worktree);
 		return membership === null ? [] : [{ path: worker.worktree.path, label: describeWorkerIssue(worker), name: worker.name, membership }];
 	});
-	const add = async (worktrees: string[]) => {
+	const merges = state.crewPlans[repository]?.approved?.merge === true;
+	const add = async (worktrees: string[], hold: boolean) => {
 		setBusy(true);
 		setFailure(null);
-		const answer = await store.changeCrewWorkers({ repository, change: { kind: "add", worktrees } });
+		const answer = await store.changeCrewWorkers({ repository, change: { kind: "add", worktrees, ...(hold ? { hold: true as const } : {}) } });
 		setBusy(false);
 		if (answer.outcome === "refused") setFailure(answer.message);
 	};
-	return <RunningWorkers workers={workers} busy={busy} failure={failure} onAdd={worktrees => void add(worktrees)} />;
+	return <RunningWorkers workers={workers} busy={busy} failure={failure} merges={merges} onAdd={(worktrees, hold) => void add(worktrees, hold)} />;
 }
 
 /**

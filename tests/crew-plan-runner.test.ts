@@ -1978,3 +1978,65 @@ describe("a worker's pull request (issue 1376)", () => {
 		expect(await types(one)).toEqual(["opened"]);
 	});
 });
+
+describe("merging when ready (issue 1554)", () => {
+	const tick = (one: Awaited<ReturnType<typeof approved>>, change: object, planId: string) => one.crew.changeMerge({ repository: REPOSITORY, planId, change });
+
+	test("is off unless the person's approval says so, and an agent's plan file cannot say it", async () => {
+		const one = scene();
+		const request = one.ask({ command: "propose", text: JSON.stringify({ goal: "Fix the port.", merge: true, tasks: [{ ...TASK, noMerge: true }] }) });
+		await request.run();
+		const { proposed } = await one.view();
+		expect(proposed).not.toHaveProperty("merge");
+		expect(await one.approve(proposed!.id)).toEqual({ outcome: "done" });
+		const view = await one.view();
+		expect(view.approved).not.toHaveProperty("merge");
+		expect(view.merge).toBeUndefined();
+	});
+
+	test("the tick at approval is kept over a restart and told to the orchestrator", async () => {
+		const one = scene();
+		const { request, proposed } = await one.propose(TASK);
+		await one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "approve", revision: proposed.revision, rows: proposed.rows, merge: true });
+		await settle();
+		expect(JSON.stringify(await request.run())).toContain("The person has the app merge");
+		one.restart();
+		expect((await one.view()).approved!.merge).toBe(true);
+		expect((await one.view()).merge).toMatchObject({ on: true });
+		const status = await one.ask({ command: "status" }).run();
+		expect((status as { status: { mergeWhenReady?: boolean } }).status.mergeWhenReady).toBe(true);
+	});
+
+	test("can be turned off and on again while the plan runs, and only for that plan", async () => {
+		const one = await approved();
+		const planId = (await one.view()).approved!.id;
+		expect(await tick(one, { kind: "plan", on: true }, "another")).toMatchObject({ outcome: "refused" });
+		expect((await one.view()).approved).not.toHaveProperty("merge");
+		expect(await tick(one, { kind: "plan", on: true }, planId)).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.merge).toBe(true);
+		expect(await tick(one, { kind: "plan", on: false }, planId)).toEqual({ outcome: "done" });
+		expect((await one.view()).approved).not.toHaveProperty("merge");
+	});
+
+	test("Do not merge this one is kept on the worker's task over a restart, and status says it", async () => {
+		const one = await approved([TASK], { results: { 12: made("12") } });
+		const planId = (await one.view()).approved!.id;
+		await one.delegate("GH-12", "Make the port 8080.").run();
+		expect(await tick(one, { kind: "worker", worker: "GH-99", merge: false }, planId)).toMatchObject({ outcome: "refused", message: "GH-99 is not a worker of the plan." });
+		expect(await tick(one, { kind: "worker", worker: "GH-12", merge: false }, planId)).toEqual({ outcome: "done" });
+		one.restart();
+		expect((await one.view()).approved!.rows[0]!.noMerge).toBe(true);
+		const status = await one.ask({ command: "status" }).run() as { status: { workers: { worker: string; noMerge?: boolean }[] } };
+		expect(status.status.workers).toEqual([expect.objectContaining({ worker: "GH-12", noMerge: true })]);
+		expect(await tick(one, { kind: "worker", worker: "GH-12", merge: true }, planId)).toEqual({ outcome: "done" });
+		expect((await one.view()).approved!.rows[0]).not.toHaveProperty("noMerge");
+	});
+
+	test("a request with no change this app knows, and a copy without the queue, change nothing", async () => {
+		const one = await approved();
+		const planId = (await one.view()).approved!.id;
+		expect(await tick(one, { kind: "plan", on: "yes" }, planId)).toMatchObject({ outcome: "refused" });
+		expect(await one.crew.changeMerge({ repository: REPOSITORY, planId, change: { kind: "plan", on: true } }, () => "This phone was removed.")).toEqual({ outcome: "refused", message: "This phone was removed." });
+		expect((await one.view()).approved).not.toHaveProperty("merge");
+	});
+});

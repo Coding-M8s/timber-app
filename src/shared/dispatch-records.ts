@@ -68,6 +68,7 @@ export function createDispatchRecords(storage: DispatchStorage): DispatchRecords
 		for (const worktree of newWorktrees(before.switches, after.switches)) addedAt.set(worktree, ++changes);
 		for (const worktree of newWorktrees(before.checkReturns, after.checkReturns)) addedAt.set(checksKey(worktree), ++changes);
 		for (const worktree of newWorktrees(before.reviews, after.reviews)) addedAt.set(worktree, ++changes);
+		for (const worktree of newWorktrees(before.merges?.pulls, after.merges?.pulls)) addedAt.set(worktree, ++changes);
 	}
 
 	/** Whether a worker or follow-up is still there: its worktree is listed, or it was added after the listing began. */
@@ -76,10 +77,10 @@ export function createDispatchRecords(storage: DispatchStorage): DispatchRecords
 		return (worktree, added) => listed.has(worktree) || (addedAt.get(added) ?? 0) > mark;
 	}
 
-	function losesAny({ workers, followUps = [], switches = [], checkReturns = [], reviews = [] }: SavedDispatches, repository: Repository, mark: number): boolean {
+	function losesAny({ workers, followUps = [], switches = [], checkReturns = [], reviews = [], merges }: SavedDispatches, repository: Repository, mark: number): boolean {
 		const still = stays(repository, mark);
 		return !workers.every(worker => worker.attempt !== undefined || still(worker.worktree, worker.worktree))
-			|| ![...switches, ...reviews].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
+			|| ![...switches, ...reviews, ...merges?.pulls ?? []].every(one => still(one.worktree, one.worktree)) || !followUps.every(each => still(each.worktree, each.id))
 			|| !checkReturns.every(each => still(each.worktree, checksKey(each.worktree)));
 	}
 
@@ -96,6 +97,7 @@ export function createDispatchRecords(storage: DispatchStorage): DispatchRecords
 			...(saved.switches === undefined ? {} : { switches: saved.switches.filter(each => still(each.worktree, each.worktree)) }),
 			...(saved.checkReturns === undefined ? {} : { checkReturns: saved.checkReturns.filter(each => still(each.worktree, checksKey(each.worktree))) }),
 			...(saved.reviews === undefined ? {} : { reviews: saved.reviews.filter(each => still(each.worktree, each.worktree)) }),
+			...(saved.merges === undefined ? {} : { merges: { ...saved.merges, pulls: saved.merges.pulls.filter(each => still(each.worktree, each.worktree)) } }),
 			...(unanswered.length === 0 ? {} : { crewPlan }),
 			...(saved.scorecard === undefined ? {} : { scorecard: scorecardAfterRemoval(saved, worktree => still(worktree, worktree)) }),
 		};

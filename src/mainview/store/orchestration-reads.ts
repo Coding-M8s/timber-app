@@ -6,6 +6,7 @@
  * repository only. The changes a person makes to them are here too, with what
  * to say when nobody heard back, and what is written and not sent.
  */
+import type { CrewMergeRequest } from "../../shared/crew-merge";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
 import type { CrewWorkersRequest } from "../../shared/crew-added";
 import type { CrewAskDecision, CrewDecisionAnswer, CrewPauseRequest, CrewPlanDecision, CrewPlanView } from "../../shared/crew-plan";
@@ -28,7 +29,7 @@ type OrchestrationState = Pick<AppState,
 type OrchestrationEngine = Pick<Engine,
 	| "readDispatches" | "onDispatchesChanged" | "dispatchIssues" | "changeDispatchQueue"
 	| "readCrewQuestions" | "onCrewQuestionsChanged" | "answerCrewQuestion"
-	| "readCrewPlan" | "onCrewPlanChanged" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew"
+	| "readCrewPlan" | "onCrewPlanChanged" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge"
 	| "readFollowUps" | "onFollowUpsChanged" | "changeFollowUp"
 	| "readWorkerLimits" | "onWorkerLimitsChanged" | "changeWorkerLimit"
 	| "readOrchestratorSwitch" | "onOrchestratorSwitchChanged" | "changeOrchestrator"
@@ -187,6 +188,7 @@ function crewPlanReads({ engine, state, update }: Host) {
 				return answer;
 			},
 			pauseCrew: (request: CrewPauseRequest) => decided(engine.pauseCrew(request)),
+			changeCrewMerge: (request: CrewMergeRequest) => decided(engine.changeCrewMerge(request)),
 			crewPlanDraft: (repository: string) => drafts.get(repository),
 			keepCrewPlanDraft: (repository: string, kept: KeptPlanDraft) => void drafts.set(repository, kept),
 			crewAddDraft: (key: string) => addDrafts.get(key),

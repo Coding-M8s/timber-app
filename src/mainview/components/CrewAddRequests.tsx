@@ -3,6 +3,7 @@ import { ADD_EXPLANATION } from "../../shared/crew-added";
 import { CREW_COMMENT_LIMIT, type CrewPlanView, REPORT_BRIEF } from "../../shared/crew-plan";
 import { type PlanAgents, addAnswer, problemOf } from "../crew-plan-rows";
 import { type AddDraft, PLAN_TEXT, addDraft, addDraftKey, briefLine, editedRow, workerCommands } from "../crew-plan-format";
+import { MergeAdded } from "./MergeControls";
 import { PlanAgentFields } from "./PlanAgentFields";
 
 /**
@@ -23,9 +24,11 @@ interface AddProps {
 	busy: boolean;
 	drafts: AddDrafts;
 	onAnswer: (id: string, answer: AddAnswer) => void;
+	/** Whether the approved plan merges when ready (issue 1554). */
+	merges: boolean;
 }
 
-function AddRequest({ repository, request, from, busy, drafts, onAnswer }: AddProps) {
+function AddRequest({ repository, request, from, busy, drafts, onAnswer, merges }: AddProps) {
 	const { id, worker, running = false } = request;
 	const key = addDraftKey(request);
 	const draft = addDraft(request, drafts.read(key));
@@ -43,6 +46,7 @@ function AddRequest({ repository, request, from, busy, drafts, onAnswer }: AddPr
 				<>
 					<p className="crew-plan-note">{PLAN_TEXT.runsAlready}</p>
 					<p className="crew-plan-note">{ADD_EXPLANATION}</p>
+					{merges && <MergeAdded held={draft.hold === true} noteClass="crew-plan-note" onHold={hold => write({ ...draft, hold })} />}
 					{request.brief !== "" && <p className="crew-plan-text" tabIndex={0}>{request.brief}</p>}
 				</>
 			) : (
@@ -62,7 +66,7 @@ function AddRequest({ repository, request, from, busy, drafts, onAnswer }: AddPr
 				</>
 			)}
 			<div className="crew-plan-actions">
-				<button type="button" className="button primary" aria-label={`${PLAN_TEXT.addToPlan}: ${worker}`} disabled={busy || problem !== null} onClick={() => onAnswer(id, addAnswer(running, row, from))}>{PLAN_TEXT.addToPlan}</button>
+				<button type="button" className="button primary" aria-label={`${PLAN_TEXT.addToPlan}: ${worker}`} disabled={busy || problem !== null} onClick={() => onAnswer(id, { ...addAnswer(running, row, from), ...(running && merges && draft.hold === true ? { hold: true as const } : {}) })}>{PLAN_TEXT.addToPlan}</button>
 				<textarea className="field-input crew-plan-comment" rows={1} maxLength={CREW_COMMENT_LIMIT} aria-label={`${PLAN_TEXT.reason}: ${worker}`} placeholder={PLAN_TEXT.reason} value={draft.reason} onChange={event => write({ ...draft, reason: event.target.value })} />
 				<button type="button" className="button" aria-label={`${PLAN_TEXT.refuse}: ${worker}`} disabled={busy} onClick={() => onAnswer(id, { approve: false, reason: draft.reason })}>{PLAN_TEXT.refuse}</button>
 			</div>
@@ -70,13 +74,13 @@ function AddRequest({ repository, request, from, busy, drafts, onAnswer }: AddPr
 	);
 }
 
-export function CrewAddRequests({ view, ...props }: Omit<AddProps, "repository" | "request"> & { view: CrewPlanView }) {
+export function CrewAddRequests({ view, ...props }: Omit<AddProps, "repository" | "request" | "merges"> & { view: CrewPlanView }) {
 	if (view.adds === undefined) return null;
 	return (
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.adds}>
 			<h4 className="crew-plan-heading">{PLAN_TEXT.adds}</h4>
 			<ul className="crew-plan-rows">
-				{view.adds.map(request => <AddRequest key={request.id} repository={view.repository} request={request} {...props} />)}
+				{view.adds.map(request => <AddRequest key={request.id} repository={view.repository} request={request} merges={view.approved?.merge === true} {...props} />)}
 			</ul>
 		</div>
 	);

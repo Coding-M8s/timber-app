@@ -85,6 +85,7 @@ function desktop(over: { on?: boolean; offer?: OrchestratorOffer | null; listed?
 		crewPlans: {
 			decide: async (decision, whyNot) => (note("decide", [decision, whyNot?.()]), { outcome: "done" as const }),
 			decideAsk: async (decision, whyNot) => (note("task", [decision, whyNot?.()]), { outcome: "done" as const }),
+			changeMerge: async (request, whyNot) => (note("merge", [request, whyNot?.()]), { outcome: "done" as const }),
 		},
 	};
 	return { handlers: crewHandlers(shared as never, parts), reached, state };
@@ -113,6 +114,16 @@ describe("the desktop's rules for a phone", () => {
 		gone = "This phone was removed.";
 		await handlers.decideCrewTask({ repository: R, id: ID, approve: true }, () => gone);
 		expect(reached.map(([, value]) => (value as unknown[])[1])).toEqual([null, "This phone was removed."]);
+	});
+
+	test("merging when ready (issue 1554) is changed only while Orchestration is on, by a phone that may still ask", async () => {
+		const change = { repository: R, planId: ID, change: { kind: "plan" as const, on: true } };
+		const off = desktop({ on: false });
+		expect(await off.handlers.changeCrewMerge(change, stays)).toEqual({ outcome: "refused", message: ORCHESTRATION_OFF });
+		expect(off.reached).toEqual([]);
+		const { handlers, reached } = desktop();
+		await handlers.changeCrewMerge(change, () => "This phone was removed.");
+		expect(reached).toEqual([["merge", [change, "This phone was removed."]]]);
 	});
 
 	test("a clear is refused while Orchestration is off, and asks in its own turn whether the phone was removed", async () => {
@@ -294,7 +305,7 @@ test("a plan that takes another's place is news, and gets a draft of its own", (
 });
 
 test("the plan's card shows what waits, and what was approved", () => {
-	const draw = (view: CrewPlanView) => renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} onClear={nothing} collapsed={false} onCollapse={nothing} />);
+	const draw = (view: CrewPlanView) => renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onMerge={nothing} onReview={nothing} onClear={nothing} collapsed={false} onCollapse={nothing} />);
 	const waiting = draw(planView({ proposed, paused: true, asks: [{ id: "a1", worker: "GH-12", reason: "One more.", brief: "Do it." }] as never }));
 	expect(waiting).toContain(PLAN_TEXT.paused);
 	expect(waiting).toContain("data-plan-review");
@@ -318,7 +329,7 @@ test("the plan's card shows what waits, and what was approved", () => {
 
 test("a collapsed approved plan is one line in the desktop's words, and what waits stays (issue 1513)", () => {
 	const view = planView({ approved: { id: "a", goal: "Ship the port", rows: [row] } as never, asks: [{ id: "a1", worker: "GH-12", reason: "One more.", brief: "Do it." }] as never });
-	const shut = renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} onClear={nothing} collapsed onCollapse={nothing} />);
+	const shut = renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onMerge={nothing} onReview={nothing} onClear={nothing} collapsed onCollapse={nothing} />);
 	expect(shut).toContain("Approved plan: 1 task</button>");
 	expect(shut).toContain('aria-expanded="false"');
 	expect(shut).not.toContain("Ship the port");

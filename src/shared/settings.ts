@@ -1,3 +1,4 @@
+import { type SavedMerges, readSavedMerges } from "./crew-merge";
 import { type CheckReturn, readCheckReturns } from "./check-return";
 import { type CrewPlanSaved, isEmptyCrewPlan, readCrewPlanSaved } from "./crew-plan";
 import { type FollowUp, readFollowUps } from "./follow-up";
@@ -83,6 +84,8 @@ export interface SavedRepository {
 	switches?: SwitchRecord[];
 	/** What was sent for each worker's failing checks (issue 1246). */
 	checkReturns?: CheckReturn[];
+	/** The pull requests the plan merges (issue 1554, ./crew-merge.ts). */
+	merges?: SavedMerges;
 	/** Who led the orchestrator's run (issue 1249, ./orchestrator-switch.ts). */
 	lead?: LeadRecord;
 	/** Where each worker's review rounds stand (issue 1245). */
@@ -261,7 +264,7 @@ function readRepositoryLinks(repository: SavedRepository, entry: Record<string, 
 
 /** Set a repository's worktree tags, color, worktree order, and what Dispatch keeps from its entry, each dropped on its own when it cannot be read. */
 function readRepositoryLook(repository: SavedRepository, entry: Record<string, unknown>): void {
-	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps, switches, checkReturns, reviews, lead, scorecard } = entry;
+	const { worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps, switches, checkReturns, merges, reviews, lead, scorecard } = entry;
 	// Tags and a color that cannot be read cost only themselves.
 	const tags = readWorktreeTags(worktreeTags);
 	if (Object.keys(tags).length > 0) repository.worktreeTags = tags;
@@ -287,6 +290,8 @@ function readRepositoryLook(repository: SavedRepository, entry: Record<string, u
 	if (switched.length > 0) repository.switches = switched;
 	const sent = readCheckReturns(checkReturns);
 	if (sent.length > 0) repository.checkReturns = sent;
+	const merging = readSavedMerges(merges);
+	if (merging !== null) repository.merges = merging;
 	const led = readLead(lead);
 	if (led !== null) repository.lead = led;
 	const loops = readReviewLoops(reviews);
@@ -371,7 +376,7 @@ function writeRepository({ path, commonDir, group, agent, ...look }: SavedReposi
 }
 
 /** A repository's worktree tags, colors, worktree order, and what Dispatch keeps as written, each only once set, so an older file stays as it was. */
-function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps, switches, checkReturns, reviews, lead, scorecard }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
+function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, dispatched, dispatchQueue, workersAtOnce, crewPlan, followUps, switches, checkReturns, merges, reviews, lead, scorecard }: Omit<SavedRepository, "path" | "commonDir" | "group" | "agent">) {
 	return {
 		// Written only once a worktree has a tag other than Work, or the header a color.
 		...(worktreeTags && Object.keys(worktreeTags).length > 0 ? { worktreeTags: readWorktreeTags(worktreeTags) } : {}),
@@ -386,9 +391,16 @@ function writeRepositoryLook({ worktreeTags, color, arenaColors, worktreeOrder, 
 		...(isWorkerLimit(workersAtOnce) ? { workersAtOnce } : {}),
 		...writeWaiting(crewPlan, followUps),
 		...writeWorkerRecords(switches, checkReturns, reviews),
+		...writeMerges(merges),
 		...writeLead(lead),
 		...(scorecard && scorecard.length > 0 ? { scorecard: readScorecardEntries(scorecard) } : {}),
 	};
+}
+
+/** What the plan merges, once there is anything. */
+function writeMerges(merges: SavedMerges | undefined) {
+	const read = readSavedMerges(merges);
+	return read === null ? {} : { merges: read };
 }
 
 /** Who led, once it is known. */

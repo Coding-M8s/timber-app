@@ -39,3 +39,4 @@ Mac, and there may be more.
 | Chop editing off until the saved preferences are read | `chopEditBlockedReason` in `src/mainview/chop-format.ts`; `tests/chops-unread-browser.test.ts` |
 | HTTPS for the phone through the Tailscale app | `src/bun/tailscale.ts` |
 | Pictures in diffs, on the desktop and on a paired phone (issue 1528) | [Design](design.md), `src/mainview/components/DiffImages.tsx` |
+| Merging a plan's pull requests by itself (issue 1554): the built app merging, rebasing, and pushing | `src/bun/auto-merge.ts`, [Design](design.md) |

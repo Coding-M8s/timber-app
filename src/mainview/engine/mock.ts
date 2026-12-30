@@ -129,6 +129,7 @@ import { followSpeechSwitch } from "../../shared/speech-service";
 import type { AddHostRepositoryResult } from "../../shared/host-folders";
 import { createMockHostFolders } from "./mock-host-folders";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
+import { type MergingControls, createMockMerging } from "./mock-merging";
 import { type LandingControls, createMockLanding } from "./mock-landing";
 import { withUnansweredReads } from "./unanswered-reads";
 
@@ -564,7 +565,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls {
+export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
@@ -1740,6 +1741,8 @@ export function createMockEngine(
 		create: request => engine.newWorktree(request),
 		pullRequest: request => engine.createPullRequest(request),
 		emit,
+		// What waits for a landing goes on (issue 1554).
+		moved: repository => orchestration.landingChanged(repository),
 		stepMilliseconds: commandMilliseconds,
 	});
 	// As the main process does: only a worktree listed right now, whose folder is there.
@@ -1994,8 +1997,11 @@ export function createMockEngine(
 	const listedNow = async (path: string) => structuredClone(current.find(repository => repository.path === path) ?? null);
 	// The runners of Orchestration, linked as the main process links them (../../shared/orchestration-wiring.ts). What the engine
 	// itself answers is asked of it each time, so a test that replaces a method is heard.
+	const merging = createMockMerging({ listNow: repository => pullRequests.listNow(repository), mergedPull: (repository, url) => pullRequests.mergedPull(repository, url) });
 	const orchestration = createOrchestration({
 		saved: dispatchRecords,
+		merging,
+		landing: repository => landings.readLanding(repository),
 		repositories: async () => current.map(repository => repository.path),
 		includes: async path => current.some(repository => repository.path === path),
 		find: listedNow,
@@ -2098,6 +2104,7 @@ export function createMockEngine(
 		decideCrewTask: decision => crewPlans.decideAsk(decision),
 		changeCrewWorkers: request => crewPlans.changeWorkers(request),
 		pauseCrew: request => crewPlans.pause(request),
+		changeCrewMerge: request => crewPlans.changeMerge(request),
 		readFollowUps: repository => followUps.read(repository),
 		changeFollowUp: request => followUps.change(request),
 		readWorkerLimits: repository => workerLimits.read(repository),
@@ -2185,6 +2192,8 @@ export function createMockEngine(
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),
 		...pullRequests,
+		setMergeFacts: merging.setMergeFacts,
+		merged: merging.merged,
 		// As the main process: every read tells the runners that need it.
 		readPullRequests: repository => orchestration.readPullRequests(repository),
 		...pullRequestComments,

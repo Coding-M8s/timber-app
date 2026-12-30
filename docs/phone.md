@@ -5258,6 +5258,16 @@ phone. See docs/design.md, Phone orchestration, for how they look.
   start. It fills in its own model and effort.
 - Ticked issues must be in a list answered to a phone, as for Dispatch.
 
+### Merge when ready
+
+- The plan card and Review plan have the desktop's tick, "Merge when ready"
+  (issue 1554), drawn by the same component. `changeCrewMerge` turns it on or
+  off for the approved plan. Approving from Review plan carries it.
+- It needs no permission of its own, as approving a plan does not, and is
+  refused while Orchestration is off or once the phone was removed.
+- A worker's card says where its pull request stands, shows the command that
+  runs, and has "Do not merge this one".
+
 ### Deciding
 
 - `decideCrewPlan` names the plan and revision shown, and the desktop's runner

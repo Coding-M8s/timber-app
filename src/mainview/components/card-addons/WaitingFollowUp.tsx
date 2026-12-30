@@ -12,6 +12,7 @@ export const FOLLOW_UP_TEXT = {
 	fromOrchestrator: "From the orchestrator.",
 	fromChecks: "About a failing check.",
 	fromReview: "From the review.",
+	fromMerge: "About merge conflicts.",
 	send: "Send",
 	cancel: "Cancel",
 	edit: "Edit",
@@ -56,7 +57,7 @@ const sendChange = (id: string, send: Exclude<FollowUpSend, null>): WaitingChang
 	({ kind: "send", id, paste: send === "paste", ...(send === "again" ? { again: true } : {}) });
 
 /** What says who a waiting message is from, before why it waits. */
-const FROM_WORDS: Record<FollowUpView["from"], string> = { person: "", orchestrator: `${FOLLOW_UP_TEXT.fromOrchestrator} `, checks: `${FOLLOW_UP_TEXT.fromChecks} `, review: `${FOLLOW_UP_TEXT.fromReview} ` };
+const FROM_WORDS: Record<FollowUpView["from"], string> = { person: "", orchestrator: `${FOLLOW_UP_TEXT.fromOrchestrator} `, checks: `${FOLLOW_UP_TEXT.fromChecks} `, review: `${FOLLOW_UP_TEXT.fromReview} `, merge: `${FOLLOW_UP_TEXT.fromMerge} ` };
 
 /** One message that waits: its words, why it waits, and what can be done with it. Editing one holds it. */
 export function WaitingFollowUp({ followUp, busy, editable = true, onChange }: WaitingFollowUpProps) {
