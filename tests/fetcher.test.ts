@@ -6,6 +6,7 @@ import { join, sep } from "node:path";
 import { BATCH_SSH_COMMAND, type GitRun, type RunGit, batchSshCommand, createGitRunner, fetchEnvironment } from "../src/bun/fetch-git";
 import { createFetcher } from "../src/bun/fetcher";
 import { type WatchTarget, createRepositoryWatcher } from "../src/bun/repository-watcher";
+import { REMOTE_HEADS_PATTERN } from "../src/shared/fallback-base";
 import { type ForcePushMarks, type RepositoryFetch, withForcePushes } from "../src/shared/git-fetch";
 import { manualClock } from "./support/clock";
 import { windows } from "./support/runtime";
@@ -81,12 +82,15 @@ describe.skipIf(windows)("createGitRunner", () => {
 	});
 });
 
+/** Every scripted remote's cached default branch, so no fetch asks a remote for it. */
+const CACHED_HEADS = ["origin", "mirror", "upstream", "fork"].map(remote => `refs/remotes/${remote}/HEAD\0refs/remotes/${remote}/main`).join("\n");
+
 /** A runner whose answers the test decides, recording every call. */
 function scriptedGit(answer: (args: readonly string[], network: boolean) => Partial<GitRun> | Promise<Partial<GitRun>>) {
 	const calls: { args: readonly string[]; network: boolean; env: Record<string, string> | undefined }[] = [];
 	const runGit: RunGit = async (args, { network, env }) => {
 		calls.push({ args, network, env });
-		return { exitCode: 0, stdout: "", stderr: "", timedOut: false, ...await answer(args, network) };
+		return { exitCode: 0, stdout: args.includes(REMOTE_HEADS_PATTERN) ? CACHED_HEADS : "", stderr: "", timedOut: false, ...await answer(args, network) };
 	};
 	return { runGit, calls, fetches: () => calls.filter(call => call.network) };
 }
@@ -102,6 +106,7 @@ function plainAnswer(state: { offline: boolean } = { offline: false }) {
 		if (args.includes("refs/heads")) return { stdout: tracks("main") };
 		if (args.includes("core.sshCommand")) return { exitCode: 1 };
 		if (args.includes("--get-all")) return { stdout: "+refs/heads/*:refs/remotes/origin/*\n" };
+		if (args.includes(REMOTE_HEADS_PATTERN)) return { stdout: CACHED_HEADS };
 		return {};
 	};
 }
@@ -780,6 +785,75 @@ describe("createFetcher against real repositories", () => {
 		expect(tracking()).toContain("main [behind 1]");
 		expect(changed).toEqual([mine]);
 		expect(fetcher.marks(mine)).toEqual({});
+	});
+
+	/** A fetcher whose asks for a default branch are counted, and can be made to fail. */
+	function askingFetcher() {
+		const run = createGitRunner("git", testEnvironment);
+		const asks = { made: 0, fail: false };
+		const changed: string[] = [];
+		const fetcher = createFetcher({
+			runGit: async (args, options) => {
+				if (!args.includes("ls-remote")) return run(args, options);
+				asks.made++;
+				return asks.fail ? { exitCode: 128, stdout: "", stderr: "fatal: Could not read from remote repository.\n", timedOut: false } : run(args, options);
+			},
+			onChanged: path => changed.push(path), onStatus: () => {}, environment: testEnvironment,
+		});
+		fetcher.sync([target]);
+		return { fetcher, asks, changed };
+	}
+	const forgetHead = () => git(mine, "remote", "set-head", "origin", "--delete");
+	const cachedHead = () => git(mine, "for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD").trim();
+	const renameDefault = () => {
+		git(theirs, "push", "-q", "origin", "main:develop");
+		git(remote, "symbolic-ref", "HEAD", "refs/heads/develop");
+	};
+
+	test("a remote with no cached default branch is asked for it, the answer alone is a change, and no pointer is written", async () => {
+		const { fetcher, changed } = askingFetcher();
+		forgetHead();
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		expect([...fetcher.askedDefaults(mine)]).toEqual([["origin", "refs/remotes/origin/main"]]);
+		expect(changed).toEqual([mine]);
+		expect(cachedHead()).toBe("");
+		await fetcher.fetchNow(mine);
+		expect(changed).toEqual([mine]);
+	});
+
+	test("a cached default branch is taken, nothing is asked, and an earlier answer goes", async () => {
+		const { fetcher, asks } = askingFetcher();
+		await fetcher.fetchNow(mine);
+		expect(asks.made).toBe(0);
+		forgetHead();
+		await fetcher.fetchNow(mine);
+		expect(asks.made).toBe(1);
+		git(mine, "remote", "set-head", "origin", "main");
+		await fetcher.fetchNow(mine);
+		expect(asks.made).toBe(1);
+		expect(fetcher.askedDefaults(mine).size).toBe(0);
+	});
+
+	test("a cached pointer that a prune left pointing at nothing counts as none", async () => {
+		const { fetcher } = askingFetcher();
+		renameDefault();
+		git(remote, "update-ref", "-d", "refs/heads/main");
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched" });
+		expect([...fetcher.askedDefaults(mine)]).toEqual([["origin", "refs/remotes/origin/develop"]]);
+	});
+
+	test("an ask that fails leaves the fetch done, and the last answer", async () => {
+		const { fetcher, asks } = askingFetcher();
+		forgetHead();
+		asks.fail = true;
+		expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "fetched", fetch: { failure: null } });
+		expect(fetcher.askedDefaults(mine).size).toBe(0);
+		asks.fail = false;
+		await fetcher.fetchNow(mine);
+		asks.fail = true;
+		renameDefault();
+		await fetcher.fetchNow(mine);
+		expect([...fetcher.askedDefaults(mine)]).toEqual([["origin", "refs/remotes/origin/main"]]);
 	});
 
 	test("a fetch that brings nothing new reports no change, and wakes no watcher", async () => {

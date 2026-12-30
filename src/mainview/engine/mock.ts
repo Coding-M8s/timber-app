@@ -849,6 +849,13 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	 * whether a worktree of that repository is on that branch.
 	 */
 	rewriteUpstream(path: string, branch: string, by: "them" | "you" | null): boolean;
+	/**
+	 * Act out a repository at `path` with no cached default branch: until a
+	 * fetch that works, `main` and `master` get no Force push, and after it the
+	 * remote's answer, `remoteDefault`, decides. The interface is told.
+	 * Answers whether that repository is listed.
+	 */
+	forgetRemoteHead(path: string, remoteDefault: string): boolean;
 	/** Every force-push the interface said the person saw, oldest first. */
 	seenForcePushes(): ForcePushSeen[];
 	/**
@@ -1550,12 +1557,20 @@ export function createMockEngine(
 		})));
 		if (worktree.conflicts.operation !== null) operations.set(worktree.path, worktree.conflicts.operation);
 	}
+	/** The repositories acted out with no cached default branch: what their remote answers, and whether a fetch has asked. */
+	const forgottenHeads = new Map<string, { remoteDefault: string; asked: boolean }>();
+	/** The default branch of `origin` as far as a listing knows it. */
+	const knownHead = (path: string): string | undefined => {
+		const forgotten = forgottenHeads.get(path);
+		if (forgotten === undefined) return "refs/remotes/origin/main";
+		return forgotten.asked ? `refs/remotes/origin/${forgotten.remoteDefault}` : undefined;
+	};
 	/** A repository as listed, with each worktree's files in conflict from its pretend files and operation, as the main process reads them from Git (issue 839). */
 	const listedWithConflicts = (repository: Repository): Repository => {
 		const read = asRead(repository);
 		return {
 			...read,
-			worktrees: read.worktrees.map(withForcePushable).map(({ conflicts: _given, ...worktree }) => {
+			worktrees: read.worktrees.map(each => withForcePushable(each, knownHead(read.path))).map(({ conflicts: _given, ...worktree }) => {
 				const files = (fileChangeLists.get(worktree.path) ?? []).filter(file => file.change.area === "conflicted").length;
 				return files === 0 ? worktree : { ...worktree, conflicts: { files, operation: operations.get(worktree.path) ?? null } };
 			}),
@@ -2325,7 +2340,8 @@ export function createMockEngine(
 				const status = await look();
 				if (status.state !== "ready") return syncNotRun(request.action, "Timber is not ready.");
 			}
-			const acted = actOutSyncAction[request.action](worktree, request, syncEndingOf[request.action], Date.now(), mockHash);
+			const remoteDefault = forgottenHeads.get(request.repository)?.remoteDefault ?? "main";
+			const acted = actOutSyncAction[request.action](worktree, request, syncEndingOf[request.action], Date.now(), mockHash, remoteDefault);
 			if (acted.sync !== null && worktree.branch !== null) {
 				const after = acted.sync;
 				if (keptBackup(acted.result)) syncedBases.set(`${repository.path}\0${worktree.branch}`, worktree.sync);
@@ -2930,6 +2946,12 @@ export function createMockEngine(
 				if (fetchEnding === "fetches") {
 					const fetch = { ...before, fetching: false, lastFetched: Date.now(), failure: null };
 					tellFetch(fetch);
+					// As the main process does: a fetch asks the remote, and a new answer has the repository read again.
+					const forgotten = forgottenHeads.get(path);
+					if (forgotten !== undefined && !forgotten.asked) {
+						forgotten.asked = true;
+						announce(path);
+					}
 					return { outcome: "fetched", fetch: structuredClone(fetch) };
 				}
 				const fetch = { ...before, fetching: false, failure: { kind: fetchEnding, message: MOCK_FETCH_FAILURES[fetchEnding], at: Date.now() } };
@@ -2989,6 +3011,12 @@ export function createMockEngine(
 			});
 			if (found) announce(path);
 			return found;
+		},
+		forgetRemoteHead(path, remoteDefault) {
+			if (!current.some(repository => repository.path === path)) return false;
+			forgottenHeads.set(path, { remoteDefault, asked: false });
+			announce(path);
+			return true;
 		},
 		seenForcePushes: () => structuredClone(seen),
 		reviewSeen(next) {

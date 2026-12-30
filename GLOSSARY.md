@@ -42,8 +42,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   or an amend: `timber publish --force-with-lease=<commit>`, over the commit
   the dialog showed. The row offers it only when you rewrote the branch (see
   Rewritten by); the menu and the palette for every diverged branch whose
-  upstream has its name, never the remote's default. Not the force-pushed
-  mark, which says a fetch found an upstream rewritten. src/bun/force-push.ts.
+  upstream has its name, never the remote's default, and not `main` or
+  `master` while the default is not known. Not the force-pushed mark, which
+  says a fetch found an upstream rewritten. src/bun/force-push.ts.
 - **Held-out case.** A replayed conflict (scripts/replay-landing.ts) left
   out of what those who tune the merge see, chosen by a salt they do not have.
 - **Mass-merge.** Turning finished local branches into one tested stack on a

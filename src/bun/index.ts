@@ -294,7 +294,9 @@ const { listings, repositories, preferences, botOverviews } = createListParts({
 	settingsFile, settings, pickFolder, configuredBase,
 	timber: () => timber.current(),
 	fetchedReviews: () => backgroundFetching,
-	// Each read goes through the upkeep made further down (see ./repository-upkeep.ts). Nothing reads a repository before it is.
+	// Each read goes through the upkeep made further down (see ./repository-upkeep.ts). Nothing reads a repository before it is,
+	// nor before the fetcher, made before the upkeep, which holds what the remotes answered.
+	askedDefaults: path => fetcher.askedDefaults(path),
 	listings: { listing: (path, task) => upkeep.listing(path, task), watching: path => upkeep.watching(path) },
 	// The bots as the window shows them, for the phones, and a bot's switch from either side (see ./bot-overviews.ts).
 	bots: { tellPhones: repository => events.tellPhone("botsChanged", { repository }), tellWindow: repository => readBotsAgain(repository) },

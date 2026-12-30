@@ -71,6 +71,27 @@ describe("where Force push is offered", () => {
 		expect(syncMenuEntries(main).map(entry => entry.action)).not.toContain("force-push");
 	});
 
+	test("with no cached default branch, main waits for a fetch, and then the remote's answer decides", async () => {
+		for (const remoteDefault of ["main", "develop"]) {
+			const { engine, store } = await setUp();
+			const main = () => store.getState().repositories.find(each => each.path === REPOSITORY)!.worktrees[0]!;
+			const offered = () => syncMenuEntries(main()).map(entry => entry.action).includes("force-push");
+			engine.forgetRemoteHead(REPOSITORY, remoteDefault);
+			engine.rewriteUpstream(REPOSITORY, "main", "you");
+			await until(() => { const sync = main().sync; return sync?.kind === "tracking" && sync.ahead > 0; });
+			expect(offered()).toBe(false);
+			await engine.fetchNow(REPOSITORY);
+			if (remoteDefault === "main") {
+				await Bun.sleep(20);
+				expect(offered()).toBe(false);
+				continue;
+			}
+			await until(offered);
+			const shown = await store.readForcePush({ repository: REPOSITORY, worktree: main().path }) as Read;
+			expect(await store.runSyncAction({ action: "force-push", repository: REPOSITORY, worktree: main().path, target: forcePushTargetOf(shown) })).toMatchObject({ outcome: "done" });
+		}
+	});
+
 	test("steps aside on the row, and is off in the menu, while a pull runs", async () => {
 		const { worktree } = await setUp();
 		const pulling = { pullAsks: true, pulling: true, pushAsks: true, pushing: false };
