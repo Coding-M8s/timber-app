@@ -16,6 +16,7 @@ import { createAppStore } from "../src/mainview/store/store";
 import { defaultLayout } from "../src/shared/layout";
 import type { DiffLine, FileChange } from "../src/shared/file-changes";
 import { OUTDATED_MARK, notedLines } from "../src/shared/review";
+import type { Repository } from "../src/shared/model";
 import { PASTE_NOT_READY } from "../src/shared/terminal";
 import { pastEnter } from "./support/enter";
 
@@ -233,6 +234,28 @@ describe("review notes", () => {
 		await notesOnTwoFiles(store);
 		engine.setRepositories(sampleRepositories.map(repository => ({ ...repository, worktrees: repository.worktrees.filter(worktree => worktree.id !== FEATURE.id) })));
 		await store.reloadRepository(TIMBER);
+		expect(store.getState().reviews[FEATURE.id]).toBeUndefined();
+	});
+
+	test("stay while their repository cannot be read, until a good read without the worktree", async () => {
+		const { engine, store } = await startedStore();
+		await notesOnTwoFiles(store);
+		const notes = store.getState().reviews[FEATURE.id];
+		const relisted = async (change: (repository: Repository) => Partial<Repository>) => {
+			engine.setRepositories(sampleRepositories.map(repository => repository.path === TIMBER ? { ...repository, ...change(repository) } : repository));
+			// A reload of everything: one repository read on its own answers nothing for a missing folder.
+			await store.refresh();
+		};
+		// A folder that cannot be read lists nothing, and does not say a read failed.
+		const unavailable = () => ({ available: false, worktrees: [] });
+		await relisted(unavailable);
+		expect(store.getState().reviews[FEATURE.id]).toEqual(notes);
+		await relisted(() => ({ failure: "Git could not list the worktrees.", worktrees: [] }));
+		expect(store.getState().reviews[FEATURE.id]).toEqual(notes);
+		await relisted(() => ({}));
+		expect(store.getState().reviews[FEATURE.id]).toEqual(notes);
+		await relisted(unavailable);
+		await relisted(repository => ({ worktrees: repository.worktrees.filter(worktree => worktree.id !== FEATURE.id) }));
 		expect(store.getState().reviews[FEATURE.id]).toBeUndefined();
 	});
 

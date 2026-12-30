@@ -3366,11 +3366,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		fileViewer.change(id, { mode: "edit", draft: view.draft ?? editableFileText(view)! });
 	}
 
-	/** Forget the notes of a worktree that left the list. */
+	/** Forget the notes of worktrees that are gone. A repository that could not be read keeps its notes (see `knownWorktrees`). */
 	function forgetGoneReviews(): void {
-		const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-		const kept = Object.entries(state.reviews).filter(([id]) => listed.has(id));
-		if (kept.length !== Object.keys(state.reviews).length) update({ reviews: Object.fromEntries(kept) });
+		const known = knownWorktrees();
+		const reviews = keepEntries(state.reviews, id => known.has(id));
+		if (reviews !== state.reviews) update({ reviews });
 	}
 
 	/** A worktree in the list by its identity, with its repository's path. */
