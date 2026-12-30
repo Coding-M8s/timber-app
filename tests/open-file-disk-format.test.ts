@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { Text } from "@codemirror/state";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { MOCK_NOTES_FOLDER } from "../src/mainview/engine/mock-worktree-files";
-import { describeDiskChange, describeUnsavedFileQuestion, sameFileResult } from "../src/mainview/file-view-format";
+import { describeDiskChange, sameFileResult } from "../src/mainview/file-view-format";
 import { FILE_CHECK_MILLISECONDS, createAppStore } from "../src/mainview/store/store";
 import { caretAfterReload, changeBetween } from "../src/mainview/text-editor-format";
 import { manualClock } from "./support/clock";
 import type { WorktreeFileResult } from "../src/shared/worktree-files";
 import { fileIdOf, fileTabOf } from "./support/doc-tabs";
+import { describeUnsavedFileQuestion } from "../src/mainview/store/open-documents";
 
 const TIMBER = "/work/timber";
 const FEATURE = sampleRepositories[0]!.worktrees[1]!;

@@ -6,7 +6,7 @@ import { type Context, MarkdownAnchor, MarkdownView, blocks } from "../src/mainv
 import { RestartPromptView } from "../src/mainview/components/settings/RestartPrompt";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { updateConfirmText } from "../src/mainview/app-update-format";
-import { afterSave, canTickTasks, describeQuitQuestion, describeUnsavedFileQuestion, describeUnsavedFiles, hasUnsavedEdits, tickRefusal, unsavedFileCount } from "../src/mainview/file-view-format";
+import { afterSave, canTickTasks, describeQuitQuestion, describeUnsavedFiles, hasUnsavedEdits, tickRefusal, unsavedFileCount } from "../src/mainview/file-view-format";
 import { decodeEntities, headingId, headingIds, markdownLink, markdownTokens, taskBoxes } from "../src/mainview/markdown-format";
 import { restartStepAfterPlan } from "../src/mainview/restart-format";
 import { createAppStore } from "../src/mainview/store/store";
@@ -16,6 +16,7 @@ import type { WorktreeFileResult } from "../src/shared/worktree-files";
 import type { ReactElement } from "react";
 import { editableText, isMarkdownPath, textToSave, textToSaveProblem, usesCrLf } from "../src/shared/worktree-files";
 import { fileIdOf, fileShows, fileTabOf } from "./support/doc-tabs";
+import { describeUnsavedFileQuestion } from "../src/mainview/store/open-documents";
 
 const settle = () => Bun.sleep(0);
 const FEATURE = sampleRepositories[0]!.worktrees[1]!;

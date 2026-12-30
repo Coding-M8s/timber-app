@@ -8897,7 +8897,7 @@ Comparing against a backup is a later step.
   two tabs on one file become one (`diffTabsAfterRead` in
   `src/mainview/store/changes-read.ts`); a switch of "Compare with" closes
   them all, once asked about edits it would drop. When the worktree leaves the list,
-  `settleTabs` in `src/mainview/file-view-format.ts` closes them.
+  [the open documents module](#the-open-documents-module) closes them.
   `src/mainview/components/DiffTab.tsx` draws the tab, with the Review
   button while there are notes and the Changes view is not on screen, and
   `src/mainview/components/DiffView.tsx` the diff: old and new line numbers,
@@ -8917,7 +8917,8 @@ Comparing against a backup is a later step.
     holds what the file tab's editor and this one share).
   - *What can be edited* is `diffEditing`, with the reason when it cannot.
     `holdsDraft` and `draftLostWith` say which tabs keep edits and whether a
-    step would drop them, so `UnsavedFileDialog` asks only then.
+    step would drop them, so
+    [the open documents module](#the-open-documents-module) asks only then.
   - *Laying it out.* `planDiff` in `src/mainview/diff-plan.ts` is pure: from
     the diff, the text the diff was read with, and the text now, it says
     what each line of the text is, which removed lines, headers, and rows of
@@ -9834,9 +9835,7 @@ edited and saved in a small editor.
   a read that is not text, a path that does not open, and Markdown
   switched to Rendered. One still waiting when the person left the File
   tab before the read answered is followed when the tab shows again. A
-  link held back by the question about unsaved edits keeps its place in
-  the question's step (`UnsavedFileStep`). A path clicked in a terminal goes
-  through the store's `openTerminalPath`, which settles which file it means
+  path clicked in a terminal goes through the store's `openTerminalPath`, which settles which file it means
   (below) and then calls `openFile`. A path that wraps onto the next rows is found whole (below). An absolute
   path inside the worktree, under its registered or real path, is read as
   its relative path; any other complete path opens read-only through
@@ -10127,9 +10126,9 @@ edited and saved in a small editor.
   jumped from, at most `MAX_JUMPS` (20) per worktree, in the store's
   memory only. A same-file jump keeps its place at once (`jumpedInFile`);
   a jump to another file passes a `FileJump` to `openFile`, which keeps
-  it, or for go back takes the newest place, only once the file opens:
-  with unsaved edits `mayDropDraft` carries it in the `unsaved-file`
-  dialog's `then`, so Keep keeps nothing and takes nothing. A line
+  it, or for go back takes the newest place, only once the file opens. A
+  file open already, unsaved edits and all, only gets the caret moved, so
+  no jump is ever held back by the question about unsaved edits. A line
   picked from search in files opened by Shift+F12, or from a list of
   definitions, is a jump from the place the box carries (`from`).
 - **Who last changed a line (issue 856).**
@@ -10252,13 +10251,14 @@ edited and saved in a small editor.
 ### The file viewer module
 
 `src/mainview/store/file-viewer.ts` owns the order between each file tab's
-reads, disk checks, and saves, by tab id. The store composes it (`createFileViewer`)
-and keeps its members (`loadFromDisk`, `changeDraft`, `saveFile`,
-`discardEdits`, `fileEditMemory`) as thin layers over it; the store keeps
-what asks the person first (`mayDropDraft`) and what opens and closes a
-file (`openFile`, `closeFile`). `update()` calls the module by name, in the
-order it always had: `forgetGoneMemories` while it settles the open files,
-and `follow` last.
+reads, disk checks, and saves, by tab id. The store composes it
+(`createFileViewer`) and keeps its members (`saveFile`, `toggleTask`,
+`fileEditMemory`) as thin layers over it, and
+[the open documents module](#the-open-documents-module) calls `load`,
+`changeDraft`, `discardEdits`, and `save` once it may. What asks the person
+first, and what opens and closes a file tab, is that module's. `update()`
+calls this one by name, in the order it always had: `forgetGoneMemories`
+while it settles the open files, and `follow` last.
 
 - **The latest read wins.** `read(worktree)` takes a ticket per worktree
   before it asks the engine; an answer after a newer ticket was taken, or
@@ -10765,12 +10765,45 @@ every file of the selected worktree, to open one by name in a file tab.
   `QUICK_OPEN_LIMIT` (50) rows are drawn.
 - **Opening.** Enter or a click closes the box first, then calls the
   store's `openFile(worktree, path, at)`, the path terminal links take, so
-  the caret goes to the line and a file with unsaved edits asks first
-  (`mayDropDraft` asks only with no dialog open).
+  the caret goes to the line. It never asks about unsaved edits: a file
+  open already keeps them, and another file opens in another tab.
 - **The palette.** "Quick open a file" is a worktree entry with the key
   shown (`worktreeToolEntries`), blocked by `quickOpenBlockedReason`; with
   no worktree selected it is listed among the idle entries with
   `NO_WORKTREE_SELECTED`.
+
+### The open documents module
+
+`src/mainview/store/open-documents.ts` (issue 1577) owns the file, diff, and
+commits' diff tabs, the files open in them, the tab each worktree shows, and
+the question about unsaved edits. "Never drop unsaved text unasked" is kept
+there and nowhere else in the store.
+
+- **A step that would drop a draft** is a member of `UnsavedFileStep`, plain
+  data that the `unsaved-file` dialog holds, and a row of `STEPS`: what the
+  question says, and how the step is taken again once the edits are saved or
+  dropped. The type check fails without the row. A new one is added there,
+  and asks where it starts (`mayLeaveDiffs`, or the module's own function).
+  A step the store keeps, such as `compareChanges`, is taken again through
+  the store's public action, which the row names in `StoreActions`.
+- **The one exception** is Git's Discard: its own dialog asks, and
+  `discarded` in the file viewer module drops the draft of a file open in a
+  file tab.
+- **Settling.** After a change that may open, close, or move a document
+  (`movesOpenFiles`), `update()` calls `settle` once, before any listener:
+  tabs leave with their worktree (`settleTabs`), a file that only diff tabs
+  showed goes with the last of them or gets a tab of its own for its unsaved
+  edits (`settleDiffFiles`), and a question about a file that is gone closes.
+- **Opening.** `showingFile` answers the tab and the change, so `openFile`
+  keeps the path, the jump, and the recent files; `openingDiffFile` opens the
+  file behind the diff that shows, after the listeners.
+- **Outside it.** The Changes list's reads and writes, the choice of diff to
+  read, and the editor's own state (`fileEditMemory`, the caret, Edit or
+  Source). The tab rule is `src/mainview/store/doc-tabs.ts`, which only this
+  module makes (see [File and diff tabs](#file-and-diff-tabs)).
+- **Tests.** `tests/open-documents.test.ts` drives the draft rules with a
+  plain state object, a fake file viewer, and fake store actions;
+  `tests/diff-draft.test.ts` runs them in the whole store.
 
 ## Search in files
 
@@ -10863,7 +10896,7 @@ matching line in a file tab (issue 734).
   palette's request carries no `query`, so it opens empty.
 - **Opening.** Enter or a click closes the box first, then calls the
   store's `openFile(worktree, path, { line, column })`, as quick open does,
-  so a file with unsaved edits asks first. With `from`, as a box opened by
+  so unsaved edits stay, and nothing is asked. With `from`, as a box opened by
   Shift+F12, it is a jump go back returns from.
 - **The palette.** "Search in files" is a worktree entry with the key
   shown, blocked by `quickOpenBlockedReason`, and an idle entry with
@@ -13016,7 +13049,8 @@ and one diff tab per worktree.
   diff is read. Choosing a session's chip, the sidebar's jump, and an
   editor session clear the worktree's `shownDocs`.
 - **Preview and kept.** `createDocTabs` in
-  `src/mainview/store/doc-tabs.ts` picks the tab and changes `files`,
+  `src/mainview/store/doc-tabs.ts`, used through
+  [the open documents module](#the-open-documents-module), picks the tab and changes `files`,
   `diffs`, and `commitDiffs` together; `openFile`, `selectChangedFile`, and
   `openCommitFile` all open through its `showing` (issue 1401). It reuses
   the tab open on the same document; else the tab a step names (`into`);

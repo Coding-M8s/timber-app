@@ -1,6 +1,7 @@
 import type { ListedFrom } from "../file-order";
 import type { Landing } from "../../shared/landing";
 import type { LandingPlace } from "./landing-reads";
+import type { UnsavedFileStep } from "./open-documents";
 import { type RemovalRow, removalOf } from "../../shared/removals";
 import type { ConflictSheet } from "../../shared/conflict-sheets";
 import type { CheckReturnView } from "../../shared/check-return";
@@ -174,15 +175,6 @@ export interface TerminalPathChoice {
 	files: ListedFile[];
 	at: FilePlace | null;
 }
-
-/** `jump`: the file opens as a jump of go to definition, or go back, kept once it opens (../jump-history.ts). */
-/** What would drop a file's unsaved edits, taken once they may go. The last three drop those of a diff tab. */
-export type UnsavedFileStep =
-	| { kind: "close" }
-	| { kind: "load" }
-	| { kind: "close-diff"; tab: string }
-	| { kind: "step"; by: 1 | -1 }
-	| { kind: "compare"; compare: Comparison };
 
 /**
  * What search in files opens with, beyond an empty box: a text, whole words
