@@ -137,7 +137,7 @@ import { savedSetting } from "./saved-setting";
 import { createSidebarArrangement } from "./sidebar-arrangement";
 import { keepEntries } from "./records";
 import { checkedLookup, linkedIssues, sameLink } from "./issue-reads";
-import { isOpenAlready, movesOpenFiles, newFileView, reopened } from "./open-file";
+import { movesOpenFiles } from "./open-file";
 import { type BackStep, type DefinitionAnswer, type DefinitionRequest, createEditorJumps } from "./editor-jumps";
 import type { FileJump, JumpPlace } from "../jump-history";
 import { unlistedDropped } from "./changes-read";
@@ -160,7 +160,7 @@ import type { OrchestratorPlan } from "../../shared/orchestrator";
 import { choiceOf } from "../../shared/agent-model";
 import { ORCHESTRATOR_TEXT, type OrchestratorTarget } from "../orchestrator-format";
 import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
-import { createDocTabs } from "./doc-tabs";
+import { createOpenDocuments } from "./open-documents";
 import { visibleTabs as visiblePaneTabs } from "./panes";
 import { subscribeLayouts } from "../tiling/layout-state";
 import { createPaneSaves } from "./pane-saves";
@@ -180,14 +180,13 @@ import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "../../shared/conflicts";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
-import { diffFileToRead, diffMayHold, diffTabsOfFile, draftLostWith, hiddenFileAt, openFileAt, settleDiffFiles, withOwnTab } from "../diff-draft";
-import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount, shownTextForGit } from "../file-view-format";
+import { canEditFile, editableFileText, pathInWorktree, unsavedFileCount, shownTextForGit } from "../file-view-format";
 import {
 	NOT_LISTED_WORKTREE, REVIEW_BASE_UNUSABLE, REVIEW_CHANGES_UNREAD, notInReviewDiff, reviewedFile, unsavedReview, unsavedReviewCount, unsavedWorktrees,
 } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
+	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
 	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownRecentChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
@@ -1865,8 +1864,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 */
 	/** Each worktree's pane layout, kept with the saved sessions (issue 840). */
 	const paneSaves = createPaneSaves({ engine, state: () => state, schedule });
-	// The file and diff tabs: which tab shows a document, keeping and closing them (see ./doc-tabs.ts).
-	const docs = createDocTabs(() => state);
+	// The open documents and the question about their unsaved edits (see ./open-documents.ts).
+	const docs = createOpenDocuments({ state: () => state, update: patch => update(patch), viewer: () => fileViewer, actions: () => api });
 	const removals = createRemovals({
 		engine,
 		state: () => state,
@@ -2124,10 +2123,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** The File and diff tabs never show empty, and open files and diffs leave with their worktree. */
 	function settleOpenFiles(): void {
-		const settled = settleTabs(state);
+		const settled = docs.settle();
 		if (settled) state = { ...state, ...settled };
-		const files = settleDiffFiles(state.files, state.diffs);
-		if (files) state = { ...state, files };
 		// The editor's memory goes with its file: closed, replaced, or gone with its worktree.
 		fileViewer.forgetGoneMemories();
 		reportUnsaved();
@@ -2325,13 +2322,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	/** The file whose diff shows is read, to be edited there (issue 1213), unless it is open already. */
 	function readDiffFile(): void {
-		const file = diffFileToRead(state);
-		const view = state.changes;
-		const worktree = file === null || view === null ? null : worktreeOf(view.repository, view.worktree);
-		if (file === null || view === null || !worktree) return;
-		const id = docs.newId();
-		update({ files: { ...state.files, [id]: { ...newFileView({ id, worktree: view.worktree, preview: false, repository: view.repository, worktreePath: worktree.path, path: file.path, wanted: file.path, outside: false, place: null }), diffOnly: true } } });
-		void fileViewer.read(id);
+		const opened = docs.openingDiffFile();
+		if (!opened) return;
+		update(opened.patch);
+		void fileViewer.read(opened.id);
 	}
 
 	function toggleSidePanel(view: SidePanelView): boolean {
@@ -3232,37 +3226,6 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ reviews: notes.length > 0 ? { ...others, [worktreeId]: notes } : others, ...(chosenGone ? { chosenNote: null } : {}) });
 	}
 
-	/**
-	 * Whether a step that would drop a file tab's draft may go ahead now.
-	 * With unsaved edits it may not: the tab shows, and the person is
-	 * asked, unless another dialog is open, when the step is just not taken.
-	 */
-	function mayDropDraft(id: string, then: UnsavedFileStep): boolean {
-		const view = state.files[id];
-		if (!view || !hasUnsavedEdits(view)) return true;
-		if (state.dialog === null) update({ ...docs.shown(view.worktree, tabOfFile(view)), dialog: { kind: "unsaved-file", file: id, then } });
-		return false;
-	}
-
-	/** The tab that shows an open file: its own, or while it has none, a diff tab of it, the shown one first. */
-	function tabOfFile(view: FileView): string {
-		if (view.diffOnly !== true) return view.id;
-		const tabs = diffTabsOfFile(state.diffs, view).map(tab => tab.id);
-		return tabs.find(tab => tab === state.shownDocs[view.worktree]) ?? tabs[0] ?? view.id;
-	}
-
-	/** Whether diff tabs may close, or move to another file: asks first when the last tab with a file's unsaved edits is among them. */
-	function mayLeaveDiffs(tabs: readonly string[], then: UnsavedFileStep): boolean {
-		const lost = draftLostWith(state, tabs);
-		return lost === null || mayDropDraft(lost.id, then);
-	}
-
-	/** A preview tab becomes a normal one: double-clicked, edited, or dragged to another pane. */
-	function keepTab(id: string): void {
-		const patch = docs.kept(id);
-		if (patch) update(patch);
-	}
-
 	// The Changes view's commit graph, the sections under it, and the commits' diff tabs (issue 836).
 	const commitGraph = createCommitGraph({
 		showGraph: () => void setChangesSectionShown("graph", true),
@@ -3359,7 +3322,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openFile(view.worktree, target.path, target.line === null ? undefined : { line: target.line }, undefined, {
 			from: { order: view.from.order, path: target.path },
 			// A tab with a draft to keep, or a save under way, stays on its file.
-			into: view.saving || hasUnsavedEdits(view) ? undefined : id,
+			into: docs.staysOnFile(view) ? undefined : id,
 			stepped: true,
 		});
 	}
@@ -3381,29 +3344,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const wanted = relative ?? outside;
 		// A new object for every link, so the same place asked twice is gone to twice.
 		const place: FilePlace | null = at === undefined ? null : { line: at.line, column: at.column ?? null };
-		// The file open already: its tab shows as it is, edits and all, without reading it again. A place to go to moves the caret there.
-		// Open in its diff already: that view gets the tab, so its unsaved edits and undo history are one.
-		const inDiff = outside === null && wanted !== null ? hiddenFileAt(state.files, worktreeId, wanted) : null;
-		const { id, open, patch } = docs.showing("files", {
-			worktree: worktreeId,
-			adopt: inDiff ?? undefined,
-			same: candidate => isOpenAlready(candidate, wanted, outside !== null, worktree.path),
-			sticky: how.sticky === true,
-			into: how.into,
-			tab: ({ id, preview }, open) => {
-				if (inDiff !== null) return { ...withOwnTab(inDiff, preview && !hasUnsavedEdits(inDiff)), ...reopened(inDiff, place), from };
-				if (!open) return newFileView({ id, worktree: worktreeId, preview, repository: selection.repository, worktreePath: worktree.path, path, wanted, outside: outside !== null, place, from });
-				const { goTo, mode } = reopened(open, place);
-				// Opened from no list, the tab keeps the one it has.
-				const listed = from ?? open.from;
-				return goTo !== open.goTo || mode !== open.mode || preview !== open.preview || listed !== open.from ? { ...open, goTo, mode, preview, from: listed } : open;
-			},
+		const { id, patch, read } = docs.showingFile({
+			worktree: worktreeId, repository: selection.repository, worktreePath: worktree.path,
+			path, wanted, outside: outside !== null, place, from, sticky: how.sticky === true, into: how.into,
 		});
 		steppedTo = how.stepped === true ? id : null;
 		editorJumps.opened(worktreeId, jump);
 		update(patch);
 		if (relative !== null) recordOpened(worktree.path, relative);
-		if (!open && inDiff === null && wanted !== null) void fileViewer.read(id);
+		if (read) void fileViewer.read(id);
 	}
 
 	/** Remember a file of a worktree as the one opened last; only once the saved layout was read, so a default one is never saved over it. */
@@ -3411,92 +3360,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (savedLayout !== null) showLayout(rememberRecentFile(state.layout, worktree, path));
 	}
 
-	function closeFile(id: string): void {
-		const view = state.files[id];
-		if (!view) return;
-		// A diff tab of the file still shows it: it keeps the unsaved edits, so nothing is dropped.
-		if (view.diffOnly !== true && diffMayHold(state, view)) {
-			const { files, ...rest } = docs.closed(id);
-			update({ ...rest, files: { ...files, [id]: { ...view, preview: false, diffOnly: true } } });
-			return;
-		}
-		if (!mayDropDraft(id, { kind: "close" })) return;
-		update(docs.closed(id));
-	}
-
-	function loadFromDisk(id: string): void {
-		const view = state.files[id];
-		if (!view || view.saving || !mayDropDraft(id, { kind: "load" })) return;
-		fileViewer.load(id);
-	}
-
 	function editFile(id: string): void {
 		const view = state.files[id];
 		if (!view || !canEditFile(view)) return;
 		fileViewer.change(id, { mode: "edit", draft: view.draft ?? editableFileText(view)! });
-	}
-
-	/** The text typed in a file tab. A preview tab that now holds unsaved edits becomes a normal one, so no open replaces it. */
-	function changeDraft(id: string, text: string): void {
-		fileViewer.changeDraft(id, text);
-		const view = state.files[id];
-		if (!view || !hasUnsavedEdits(view)) return;
-		if (view.preview) keepTab(id);
-		// The same for the diff tabs it can be edited in.
-		for (const tab of diffTabsOfFile(state.diffs, view)) if (tab.preview) keepTab(tab.id);
-	}
-
-	/** Drop the draft of an open file. A diff tab that stayed only for it, its file no longer listed, closes. */
-	function discardEdits(id: string): void {
-		const view = state.files[id];
-		fileViewer.discardEdits(id);
-		if (view) closeUnlistedDiffs(view);
-	}
-
-	/** Close the diff tabs of a file with nothing unsaved that the list, as read, no longer has. */
-	function closeUnlistedDiffs(view: FileView): void {
-		const listed = state.changes?.worktree === view.worktree ? state.changes?.files ?? null : null;
-		if (listed === null) return;
-		const gone = diffTabsOfFile(state.diffs, view).filter(tab => !listed.some(file => sameFileChange(file, tab.file)));
-		if (gone.length > 0) update(docs.closed(...gone.map(tab => tab.id)));
-	}
-
-	/** Take the step a question about unsaved edits held back, now that the draft may go. */
-	function continueAfterDraft(id: string, then: UnsavedFileStep): void {
-		switch (then.kind) {
-			case "close":
-				return closeFile(id);
-			case "load":
-				return loadFromDisk(id);
-			case "close-diff":
-				return closeDiff(then.tab);
-			case "step":
-				return void stepChangedFile(then.by);
-			case "compare":
-				return void compareChanges(then.compare);
-		}
-	}
-
-	async function answerUnsavedFile(answer: "save" | "discard" | "keep"): Promise<void> {
-		const dialog = state.dialog;
-		if (dialog?.kind !== "unsaved-file") return;
-		const { file: id, then } = dialog;
-		if (answer === "keep") {
-			update({ dialog: null });
-			return;
-		}
-		if (answer === "save") {
-			// The question stays while saving. When the save did not write, it closes and the reason shows in a file tab.
-			const saved = await fileViewer.save(id);
-			if (!saved) {
-				if (state.dialog === dialog) update({ dialog: null });
-				return;
-			}
-		} else {
-			discardEdits(id);
-		}
-		if (state.dialog === dialog) update({ dialog: null });
-		continueAfterDraft(id, then);
 	}
 
 	/** Forget the notes of a worktree that left the list. */
@@ -3994,7 +3861,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (next === null) return null;
 		// A tab that shows the next file already is shown, and this one stays as it is.
 		const elsewhere = Object.values(state.diffs).some(tab => tab.worktree === view.worktree && sameFileChange(tab.file, next));
-		if (shown !== undefined && !elsewhere && next.path !== shown.file.path && !mayLeaveDiffs([shown.id], { kind: "step", by: step })) return null;
+		if (shown !== undefined && !elsewhere && next.path !== shown.file.path && !docs.mayLeaveDiffs([shown.id], { kind: "step", by: step })) return null;
 		await selectChangedFile(next, false, shown?.id);
 		return next;
 	}
@@ -4016,14 +3883,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ changeFilters: { ...state.changeFilters, [worktreeId]: text } });
 	}
 
-	/** What closing every diff tab of a worktree changes, as another comparison is read: their diffs are of the old list. */
-	function closedDiffs(worktreeId: string): Partial<AppState> {
-		return docs.closed(...Object.values(state.diffs).filter(tab => tab.worktree === worktreeId).map(tab => tab.id));
-	}
-
 	function closeDiff(id: string): void {
 		const tab = state.diffs[id];
-		if (!tab || !mayLeaveDiffs([id], { kind: "close-diff", tab: id })) return;
+		if (!tab || !docs.mayLeaveDiffs([id], { kind: "close-diff", tab: id })) return;
 		const patch = docs.closed(id);
 		// The diff read is of this tab's file: no other tab shows it.
 		const reading = state.changes?.worktree === tab.worktree && state.changes.selected !== null && sameFileChange(state.changes.selected, tab.file);
@@ -4051,14 +3913,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (file) void changesView.selectFile(file);
 	}
 
-	/** Show only what is staged in a diff tab, or its unstaged edits too. Not while it holds unsaved edits, which would be out of sight. */
+	/** Show only what is staged in a diff tab, or its unstaged edits too (see `stagedOnlyDiffs` in ./open-documents.ts). */
 	async function showStagedOnly(id: string, only: boolean): Promise<void> {
-		const tab = state.diffs[id];
-		if (!tab || (tab.stagedOnly === true) === only) return;
-		const file = openFileAt(state.files, tab.worktree, tab.file.path);
-		if (file !== null && hasUnsavedEdits(file)) return;
-		const { stagedOnly: _was, ...rest } = tab;
-		const diffs = { ...state.diffs, [id]: only ? { ...rest, stagedOnly: true as const } : rest };
+		const diffs = docs.stagedOnlyDiffs(id, only);
+		if (diffs === null) return;
+		const tab = diffs[id]!;
 		const reading = state.changes?.worktree === tab.worktree && state.changes.selected !== null && sameFileChange(state.changes.selected, tab.file);
 		if (reading) await changesView.readDiffAfresh({ diffs });
 		else update({ diffs });
@@ -4074,7 +3933,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const view = state.changes;
 		if (!view) return;
 		// Every diff tab of the worktree closes with the old list.
-		if (view.compared !== compare && !mayLeaveDiffs(Object.values(state.diffs).filter(tab => tab.worktree === view.worktree).map(tab => tab.id), { kind: "compare", compare })) return;
+		if (view.compared !== compare && !docs.mayLeaveDiffs(Object.values(state.diffs).filter(tab => tab.worktree === view.worktree).map(tab => tab.id), { kind: "compare", compare })) return;
 		// A note on its way into view is let go: the diff it waited for is not coming.
 		if (state.noteInView !== null) update({ noteInView: null });
 		const layout = chooseComparison(state.layout, view.worktree, compare);
@@ -4085,7 +3944,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (view.compared === compare) return;
 		// The list of the other comparison is a different list: read it afresh, so nothing of the old one shows under the new header.
 		// A diff tab shows a file of the old list, so it closes.
-		await changesView.readAfresh(view.repository, view.worktree, closedDiffs(view.worktree));
+		await changesView.readAfresh(view.repository, view.worktree, docs.closedDiffs(view.worktree));
 	}
 
 	const editorSettings = () => update({ dialog: { kind: "settings", section: "editor" } });
@@ -5479,7 +5338,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ dialog: request });
 	}
 
-	return {
+	// Named for the steps a question about unsaved edits held back (see ./open-documents.ts).
+	const api: AppStore = {
 		showTab,
 		openDialog,
 		getState: () => state,
@@ -5872,8 +5732,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		jumpedInFile: editorJumps.jumped,
 		goBack: editorJumps.goBack,
 		findDefinitionElsewhere: editorJumps.findDefinitionElsewhere,
-		loadFromDisk,
-		closeFile,
+		loadFromDisk: docs.loadFromDisk,
+		closeFile: docs.closeFile,
 		stepFile,
 		takeFileStep,
 		showFileAs: (worktreeId, mode) => fileViewer.change(worktreeId, mode === "rendered" ? { mode, goTo: null } : { mode }),
@@ -5881,13 +5741,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.files[worktreeId]?.goTo === goTo) fileViewer.change(worktreeId, { goTo: null });
 		},
 		editFile,
-		changeDraft,
-		keepTab,
+		changeDraft: docs.changeDraft,
+		keepTab: docs.keepTab,
 		saveFile: (worktreeId, options) => fileViewer.save(worktreeId, options),
 		toggleTask: (worktreeId, task, done) => fileViewer.toggleTask(worktreeId, task, done),
-		discardEdits,
+		discardEdits: docs.discardEdits,
 		fileEditMemory: (id, path) => fileViewer.editMemory(id, path),
-		answerUnsavedFile,
+		answerUnsavedFile: docs.answerUnsavedFile,
 		readChanges,
 		readChops,
 		async readBots(repository) {
@@ -6379,4 +6239,5 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.quitRequest !== null) update({ quitRequest: null });
 		},
 	};
+	return api;
 }

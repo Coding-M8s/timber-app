@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef } from "react";
-import { describeUnsavedFileQuestion } from "../file-view-format";
+import { type UnsavedFileStep, describeUnsavedFileQuestion } from "../store/open-documents";
 import { useAppState, useStore } from "../store/react";
-import type { UnsavedFileStep } from "../store/state";
 import { useDialogDismiss } from "./dialog-dismiss";
 
 /**

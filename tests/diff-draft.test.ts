@@ -3,7 +3,8 @@ import { createMockEngine, sampleRepositories } from "../src/mainview/engine/moc
 import type { MockFileChange } from "../src/mainview/engine/mock-file-changes";
 import { mockPatch } from "../src/mainview/engine/mock-patch";
 import { NOT_THE_FILE, TOO_LARGE_TO_EDIT, diffEditing } from "../src/mainview/diff-draft";
-import { describeUnsavedFileQuestion, hasUnsavedEdits } from "../src/mainview/file-view-format";
+import { hasUnsavedEdits } from "../src/mainview/file-view-format";
+import { describeUnsavedFileQuestion } from "../src/mainview/store/open-documents";
 import { docsOf } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import { host } from "../src/mainview/tiling/layout-state";
@@ -173,6 +174,32 @@ describe("the draft of a file edited in its diff", () => {
 		expect(store.getState().files[id]?.draft).toBe("typed\n");
 		store.discardEdits(id);
 		expect(tabs(store)).toEqual([]);
+	});
+
+	test("Discard on a step is taken also when the file left the list and its tab closes with the edits", async () => {
+		const { store, engine } = await started();
+		await typedIn(store, "a.ts", "typed\n");
+		engine.setFileChanges(FEATURE.path, [B]);
+		await readAgain(store);
+		await store.compareChanges("base");
+		expect(store.getState().dialog).toMatchObject({ then: { kind: "compare", compare: "base" } });
+		await store.answerUnsavedFile("discard");
+		await settle();
+		expect(store.getState().dialog).toBeNull();
+		expect(store.getState().changes?.compared).toBe("base");
+		expect(tabs(store)).toEqual([]);
+	});
+
+	test("the question goes when the worktree of its file leaves the list", async () => {
+		const { store, engine } = await started();
+		await typedIn(store, "a.ts", "typed\n");
+		store.closeDiff(diffTab(store, "a.ts").id);
+		expect(store.getState().dialog?.kind).toBe("unsaved-file");
+		engine.setRepositories(sampleRepositories.map(repository => ({ ...repository, worktrees: repository.worktrees.filter(worktree => worktree.id !== FEATURE.id) })));
+		await store.reloadRepository(REPO);
+		await settle();
+		expect(store.getState().files).toEqual({});
+		expect(store.getState().dialog).toBeNull();
 	});
 
 	test("a diff with unsaved edits follows its file to another group", async () => {

@@ -1,4 +1,4 @@
-import type { AppState, FileMode, FilePlace, FileView, UnsavedFileStep } from "./store/state";
+import type { AppState, FileMode, FilePlace, FileView } from "./store/state";
 import type { Worktree } from "../shared/model";
 import { type QuitRequest, describeKeptRunning, describeQuitRequest } from "../shared/terminal";
 import { type ImageType, MAX_IMAGE_BYTES, imageAddress } from "../shared/image-files";
@@ -286,28 +286,6 @@ export function describeUnsavedFiles(paths: readonly string[]): string | null {
 	if (paths.length === 0) return null;
 	if (paths.length === 1) return `${fileName(paths[0]!)} has unsaved edits, which will be lost.`;
 	return `${paths.length} files have unsaved edits, which will be lost.`;
-}
-
-/** What would drop a file's unsaved edits, as the question about them says it. */
-function unsavedStepWords(then: UnsavedFileStep): string {
-	switch (then.kind) {
-		case "close":
-		case "close-diff":
-			return "Closing it";
-		case "load":
-			return "Loading it from disk";
-		case "step":
-			return then.by === 1 ? "Opening the next file" : "Opening the previous file";
-		case "compare":
-			return "Switching Compare with";
-	}
-}
-
-/** The question about one file's unsaved edits, by what would drop them. */
-export function describeUnsavedFileQuestion(path: string, then: UnsavedFileStep): { title: string; text: string } {
-	const name = fileName(path);
-	const what = unsavedStepWords(then);
-	return { title: `Save ${name}?`, text: `${path} has edits that are not saved. ${what} drops them unless you save first.` };
 }
 
 /** The view after a save answered: the file as saved, or why it was not. */

@@ -318,6 +318,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   Send, a question that is yours, a race to pick, or a worker that stopped
   with no pull request. One per thing, taken back once it is answered or
   gone. A click opens the Orchestration board. src/shared/crew-notices.ts.
+- **Open documents.** The file, diff, and commits' diff tabs of the
+  worktrees, the files open in them, the tab each worktree shows, and the
+  question about unsaved edits with the step it holds back. One module of the
+  store owns them (`src/mainview/store/open-documents.ts`).
 - **On screen.** What the main pane shows now: a repository's issues board,
   its Orchestration board, an arena's dashboard, or the selected worktree in its chosen tab, and in
   its Workspace tab the shown file tab, diff tab, or chip's session. A board
