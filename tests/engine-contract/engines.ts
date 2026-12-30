@@ -289,7 +289,7 @@ function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (t
 		locked: false, prunable: false, pathExists: true, changes: scene.merging
 			? { kind: "known", modified: primary ? [] : [MERGING.conflicted], untracked: [] }
 			: { kind: "known", modified: primary && scene.overlapping ? [OVERLAPPING] : [...modified], untracked: [...untracked] },
-		base: null, issue: null, sync: null, baseCounts: null,
+		base: primary ? { kind: "unassigned" } : null, issue: null, sync: null, baseCounts: null,
 	};
 }
 
@@ -771,7 +771,7 @@ function bunEngineBy(by: By): EngineFactory {
 				git(scene.root, "init", "-q", "--bare", remote);
 				git(scene.primary, "remote", "add", "origin", remote);
 				git(scene.primary, "push", "-q", "-u", "origin", "main");
-				git(scene.primary, "push", "-q", "origin", `main:${remoteDefault}`);
+				if (remoteDefault !== "main") git(scene.primary, "push", "-q", "origin", `main:${remoteDefault}`);
 				git(remote, "symbolic-ref", "HEAD", `refs/heads/${remoteDefault}`);
 				git(scene.primary, "commit", "-q", "--amend", "--allow-empty", "-m", "Initial commit, amended");
 			},

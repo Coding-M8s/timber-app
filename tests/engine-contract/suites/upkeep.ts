@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { pullsInsteadOfRebase } from "../../../src/shared/fallback-base";
 import type { Repository } from "../../../src/shared/model";
 import { type EngineFactory, onScene } from "../engines";
 
@@ -52,6 +53,26 @@ export function upkeepSuite(engineName: string, factory: EngineFactory): void {
 			expect(await offeredOnMain()).toBe(false);
 			expect((await engine().fetchNow(scene().primary)).outcome).toBe("fetched");
 			expect(await offeredOnMain()).toBe(true);
+			const repository = (await engine().listRepositories())[0]!;
+			expect(repository.fallbackBase).toBe("refs/remotes/origin/develop");
+			expect(pullsInsteadOfRebase(repository, repository.worktrees.find(worktree => worktree.path === scene().primary)!)).toBe(false);
+		});
+	});
+
+	describe(`${engineName}: Pull in Rebase's place with no cached default branch`, () => {
+		const { scene, engine, divergeMainWithNoPointer } = onScene(factory);
+
+		const onMain = async () => {
+			const repository = (await engine().listRepositories())[0]!;
+			const primary = repository.worktrees.find(worktree => worktree.path === scene().primary)!;
+			return { fallbackBase: repository.fallbackBase, pulls: pullsInsteadOfRebase(repository, primary) };
+		};
+
+		test("Rebase stays until a fetch has asked the remote, and then its answer offers Pull", async () => {
+			await divergeMainWithNoPointer("main");
+			expect(await onMain()).toEqual({ fallbackBase: null, pulls: false });
+			expect((await engine().fetchNow(scene().primary)).outcome).toBe("fetched");
+			expect(await onMain()).toEqual({ fallbackBase: "refs/remotes/origin/main", pulls: true });
 		});
 	});
 }

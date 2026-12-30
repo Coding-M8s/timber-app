@@ -14,6 +14,7 @@ import { type ForcePushRead, forcePushTargetOf } from "../src/shared/force-push"
 import type { Worktree } from "../src/shared/model";
 import { readSyncParams } from "../src/shared/phone/write-params";
 import { LEASE_UNSUPPORTED_MESSAGE, readPublishResult } from "../src/shared/timber-publish";
+import { pullsInsteadOfRebase } from "../src/shared/fallback-base";
 
 const REPOSITORY = "/work/timber";
 const BRANCH = "fix/macos-portability";
@@ -112,6 +113,23 @@ describe("where Force push is offered", () => {
 		expect(syncButtons(worktree())).toEqual([]);
 		const target = forcePushTargetOf(await read());
 		expect(() => readSyncParams({ action: "force-push", repository: REPOSITORY, worktree: PATH, target })).toThrow("action as pull or push");
+	});
+});
+
+describe("Pull in Rebase's place with no cached default branch", () => {
+	test("Rebase stays before a fetch, and after it the remote's answer decides", async () => {
+		for (const remoteDefault of ["main", "develop"]) {
+			const { engine, store } = await setUp();
+			const repository = () => store.getState().repositories.find(each => each.path === REPOSITORY)!;
+			const pulls = () => pullsInsteadOfRebase(repository(), repository().worktrees[0]!);
+			expect(pulls()).toBe(true);
+			engine.forgetRemoteHead(REPOSITORY, remoteDefault);
+			await until(() => repository().fallbackBase === null);
+			expect(pulls()).toBe(false);
+			await engine.fetchNow(REPOSITORY);
+			await until(() => repository().fallbackBase === `refs/remotes/origin/${remoteDefault}`);
+			expect(pulls()).toBe(remoteDefault === "main");
+		}
 	});
 });
 

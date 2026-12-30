@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConfiguredBaseReader } from "../src/bun/configured-base";
+import { type RunGit, createGitRunner } from "../src/bun/fetch-git";
+import { createFetcher } from "../src/bun/fetcher";
 import { readRemoteDefaults } from "../src/bun/git-engine";
 import { createRepositoryReader, readFallbackBase } from "../src/bun/repository-reader";
-import type { ConfiguredBase } from "../src/shared/fallback-base";
+import { type ConfiguredBase, pullsInsteadOfRebase } from "../src/shared/fallback-base";
 import type { Worktree } from "../src/shared/model";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, ready, realTimber, recordedAppConfig, standInTimber } from "./support/timber";
 
@@ -18,6 +20,8 @@ let remote: string;
 let clone: string;
 /** A repository with two remotes, neither with a cached default branch. */
 let twoRemotes: string;
+/** A clone with one remote and no cached default branch. */
+let noPointer: string;
 
 const refsOf = (path: string) => git(path, "for-each-ref", "--format=%(refname) %(objectname) %(symref)");
 
@@ -38,6 +42,10 @@ beforeAll(() => {
 	// Git 2.48 and later cache the remote's HEAD on a fetch; this repository is one without.
 	git(twoRemotes, "remote", "set-head", "origin", "--delete");
 	git(twoRemotes, "remote", "set-head", "mirror", "--delete");
+
+	noPointer = join(root, "no pointer");
+	git(root, "clone", remote, noPointer);
+	git(noPointer, "remote", "set-head", "origin", "--delete");
 });
 
 afterAll(() => {
@@ -129,6 +137,34 @@ describe("the repository's fallback base", () => {
 		expect(await readFallbackBase([primary], { ...sources("repository").sources, commonGitDir: join(twoRemotes, ".git") })).toBeNull();
 		const configured = sources("repository", { baseBranch: "main", remote: "origin" });
 		expect(await readFallbackBase([primary], { ...configured.sources, commonGitDir: join(twoRemotes, ".git") })).toBe("refs/remotes/origin/main");
+	});
+
+	/** The fallback base of the clone at `path` when its remote answered `branch`. */
+	const answered = (path: string, branch: string, configured: ConfiguredBase = { baseBranch: null, remote: null }) =>
+		readFallbackBase([primary], {
+			...sources("repository", configured).sources, commonGitDir: join(path, ".git"),
+			asked: new Map([["origin", `refs/remotes/origin/${branch}`]]),
+		});
+
+	test("with no cached default, the remote's answer is the fallback base", async () => {
+		expect(await readFallbackBase([primary], { ...sources("none").sources, commonGitDir: join(noPointer, ".git") })).toBeNull();
+		expect(await answered(noPointer, "main")).toBe("refs/remotes/origin/main");
+		expect(await answered(noPointer, "develop")).toBe("refs/remotes/origin/develop");
+		// With another default, the primary checkout on main keeps Rebase, and one on another branch does whatever it is.
+		expect(pullsInsteadOfRebase({ fallbackBase: "refs/remotes/origin/develop" }, primary)).toBe(false);
+		const feature: Worktree = { ...primary, branch: "feature", sync: { kind: "tracking", upstream: "origin/feature", ahead: 0, behind: 0, remote: "origin", upstreamRef: "refs/remotes/origin/feature" } };
+		expect(pullsInsteadOfRebase({ fallbackBase: "refs/remotes/origin/main" }, feature)).toBe(false);
+	});
+
+	test("a cached default and a base_branch win over the remote's answer", async () => {
+		expect(await answered(clone, "develop")).toBe("refs/remotes/origin/main");
+		expect(await answered(noPointer, "main", { baseBranch: "develop", remote: null })).toBe("refs/remotes/origin/develop");
+	});
+
+	test("an answer this clone has no branch for is not used, also where a longer name starts with it", async () => {
+		expect(await answered(noPointer, "trunk")).toBeNull();
+		git(noPointer, "update-ref", "refs/remotes/origin/release/1", "refs/remotes/origin/main");
+		expect(await answered(noPointer, "release")).toBeNull();
 	});
 });
 
@@ -225,5 +261,57 @@ describe.skipIf(realTimber === null)("with the installed Timber, on a real clone
 		writeFileSync(join(checkout, ".timber.toml"), 'remote = "origin"\n');
 		const remoteOnly = await reader.reload(checkout);
 		expect(remoteOnly?.fallbackBase).toBe("refs/remotes/origin/main");
+	});
+
+	test("with no cached default, the listing does not wait for the ask: Rebase until a fetch has an answer, then Pull", async () => {
+		const place = mkdtempSync(join(root, "asked-"));
+		const environment = isolatedEnvironment(place);
+		const checkout = join(place, "checkout");
+		git(place, "clone", remote, checkout);
+		git(checkout, "remote", "set-head", "origin", "--delete");
+		const runner = createGitRunner("git", environment);
+		/** How the next `ls-remote` goes: it fails, or waits until released. */
+		let lookup: "fails" | "waits" = "fails";
+		const asking = Promise.withResolvers<void>();
+		const released = Promise.withResolvers<void>();
+		const runGit: RunGit = async (args, options) => {
+			if (args.includes("ls-remote")) {
+				if (lookup === "fails") return runner(["ls-remote", "--", join(place, "nowhere.git")], options);
+				asking.resolve();
+				await released.promise;
+			}
+			return runner(args, options);
+		};
+		const fetcher = createFetcher({ runGit, onChanged: () => {}, onStatus: () => {}, environment });
+		const reader = createRepositoryReader(async () => ready(realTimber!), environment, undefined, undefined, undefined, path => fetcher.askedDefaults(path));
+		const listed = async () => (await reader.reload(checkout))!;
+		const pulls = async () => {
+			const repository = await listed();
+			return pullsInsteadOfRebase(repository, repository.worktrees[0]!);
+		};
+		try {
+			fetcher.sync([{ path: checkout, commonDir: join(checkout, ".git") }]);
+			expect((await listed()).fallbackBase).toBeNull();
+			expect((await fetcher.fetchNow(checkout)).outcome).toBe("fetched");
+			expect((await listed()).fallbackBase).toBeNull();
+			expect(await pulls()).toBe(false);
+
+			lookup = "waits";
+			const fetching = fetcher.fetchNow(checkout);
+			await asking.promise;
+			// The ask is still out, and the listing answers.
+			expect((await listed()).fallbackBase).toBeNull();
+			released.resolve();
+			await fetching;
+			expect((await listed()).fallbackBase).toBe("refs/remotes/origin/main");
+			expect(await pulls()).toBe(true);
+
+			// On another branch the primary checkout keeps Rebase.
+			git(checkout, "checkout", "-q", "-b", "develop", "--track", "origin/develop");
+			expect(await pulls()).toBe(false);
+		} finally {
+			released.resolve();
+			fetcher.stop();
+		}
 	});
 });

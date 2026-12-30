@@ -211,6 +211,11 @@ export async function readRemoteDefaults(commonGitDir: string, known?: readonly 
 	return { remotes, heads: parseRemoteHeads(refs) };
 }
 
+/** Whether the repository has a ref of exactly this full name. Read-only. */
+export async function hasRef(commonGitDir: string, ref: string): Promise<boolean> {
+	return await git(["--git-dir", commonGitDir, "show-ref", "--verify", "--quiet", ref]) !== null;
+}
+
 /** The names of a repository's remotes, from `git remote`, or null when Git could not answer. Read-only, and offline. */
 export async function readRemoteNames(commonGitDir: string): Promise<string[] | null> {
 	const names = await git(["--git-dir", commonGitDir, "remote"]);

@@ -252,12 +252,15 @@ export interface Repository {
 	setup: SetupState;
 	/**
 	 * The remote-tracking ref a worktree with no saved base is rebased onto,
-	 * such as `refs/remotes/origin/main`, as far as can be told offline: the
-	 * remote's default branch as of the last fetch, or the branch Timber's
-	 * settings name. Null when unknown and when it was not worth reading, since
-	 * it is read only for a primary checkout that tracks the remote branch of
-	 * its own name with no saved base (see ./fallback-base.ts). It only
-	 * chooses between Rebase and Pull for the primary checkout.
+	 * such as `refs/remotes/origin/main`, as far as can be told without the
+	 * network: the remote's default branch as of the last fetch (cached, or
+	 * what the remote answered where nothing is cached), or the branch
+	 * Timber's settings name. Null when unknown and when it was not worth
+	 * reading, since it is read only for a primary checkout that tracks the
+	 * remote branch of its own name with no saved base (see
+	 * ./fallback-base.ts). It chooses between Rebase and Pull for the primary
+	 * checkout, and is the base the adopt dialog, a stacked start's rebase,
+	 * and a landing begin from.
 	 */
 	fallbackBase: string | null;
 	/**

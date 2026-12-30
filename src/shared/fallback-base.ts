@@ -8,8 +8,9 @@ import { syncTargetOf } from "./sync-actions";
  *
  * This only chooses which action to show. Timber keeps every rule about a
  * rebase, and Git every check of a pull. What a worktree with no saved base
- * is rebased onto is read offline (`fallbackBaseOf`), as far as it can be:
- * when it cannot be told, Rebase stays, as before.
+ * is rebased onto is told from what is known without the network
+ * (`fallbackBaseOf`), as far as it can be: when it cannot be told, Rebase
+ * stays, as before.
  */
 
 /** How Git is asked for the remotes' cached default branches: each remote's HEAD, NUL, and the ref it points at. */
@@ -86,11 +87,13 @@ export const NOTHING_CONFIGURED: ConfiguredBase = { baseBranch: null, remote: nu
  * `origin/main` or `refs/remotes/origin/main`, is on that remote; otherwise
  * the remote is the configured one, else the only one, and the branch is
  * the configured `base_branch`, else the remote's default branch. Timber
- * asks the remote for its default live; here it is the one cached at the
- * last fetch (`heads`). Null when Timber's settings are unknown
- * (`configured` null), when no one remote is chosen or the chosen one does
- * not exist, when a `base_branch` is not a plain branch name (Timber checks
- * those itself), and when the remote has no cached default to fall back on.
+ * asks the remote for its default live; here it is the one in `heads`: as
+ * cached, or, where nothing is cached, as the remote answered at a fetch
+ * (`readFallbackBase` in ../bun/repository-reader.ts). Null when Timber's
+ * settings are unknown (`configured` null), when no one remote is chosen
+ * or the chosen one does not exist, when a `base_branch` is not a plain
+ * branch name (Timber checks those itself), and when `heads` has no
+ * default for the remote.
  */
 export function fallbackBaseOf(remotes: readonly string[], heads: ReadonlyMap<string, string>, configured: ConfiguredBase | null): string | null {
 	if (configured === null) return null;
