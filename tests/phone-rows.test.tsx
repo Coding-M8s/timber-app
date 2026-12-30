@@ -129,7 +129,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, arenas: {}, dispatches: {}, groups: emptyGroups(),
-		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenArena: () => undefined, onOpenPullRequest: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: () => undefined, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), look: NO_DRAG, onPress: () => undefined, ...over,
+		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenArena: () => undefined, onOpenPullRequest: () => undefined, onOpenReview: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: () => undefined, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), look: NO_DRAG, onPress: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
 	const rowMarkup = (markup: string, worktree: Worktree) => {
@@ -624,7 +624,7 @@ describe("a new review round on a snoozed worktree's row (issue 1488)", () => {
 			const markup = renderToStaticMarkup(<WorkspaceList
 				repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()}
 				asleep={{ [worktree.id]: { worktree: worktree.id, sessions: 2, snoozed: true } }} fetchAsked={new Set()} fetchNotes={{}} connected now={0} removals={[]} permissions={null} cleanUpAsked={null} folded={[]} theme={appearanceTheme("light", false)} look={NO_DRAG}
-				onOpen={() => {}} onOpenArena={() => {}} onOpenPullRequest={() => {}} onPush={() => {}} onFetch={() => {}} onNewWorktree={() => {}} onIssues={() => {}} onCleanUp={() => {}} onToggleFold={() => {}} onPress={() => {}}
+				onOpen={() => {}} onOpenArena={() => {}} onOpenPullRequest={() => {}} onOpenReview={() => {}} onPush={() => {}} onFetch={() => {}} onNewWorktree={() => {}} onIssues={() => {}} onCleanUp={() => {}} onToggleFold={() => {}} onPress={() => {}}
 			/>);
 			return markup.slice(markup.indexOf('<div class="row-parts">'));
 		};

@@ -18,6 +18,7 @@ import { type PhoneReporting, readProblemReportParams } from "./reports";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
 import { readUsageRefreshParams, readUsageResetParams } from "./usage-params";
+import { readDecideReviewParams, readReviewRoundParams, readReviewSeenParams, readReviewShotParams } from "./review-params";
 import { crewPlanPermission, readFollowUpParams, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
@@ -211,6 +212,14 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * are the window's own reads too, for the same tab; a phone reads
  * only an issue that a listed worktree links to, or that listIssues answered
  * (src/bun/phone-handlers.ts).
+ *
+ * Issue 1520 (the Review tab): readReview, decideReview, syncReview,
+ * readReviewRound, and readReviewShot are the window's own calls, run in the
+ * window's turns (src/bun/review-artifacts.ts), and reviewSeen is its own
+ * message that a round was shown, which clears the row's mark on both. Taken
+ * only in the shapes of ./review-params.ts. A decision is saved and pushed by
+ * Timber under the account signed in on the desktop. No permission: as for a
+ * commit and a push, a paired phone may.
  *
  * Issue 817 (merge conflicts): resolveConflict and finishOperation are the
  * window's own writes, each with a `permission`: the bridge refuses it until
@@ -488,6 +497,13 @@ export const PHONE_METHODS = {
 	readPullRequestComments: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssue: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
 	readIssueDetails: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readIssueDetailsParams, params) },
+	// Issue 1520: a branch's review, the person's decisions, a sync, and the round seen (./review-params.ts).
+	readReview: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	readReviewRound: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readReviewRoundParams, params) },
+	readReviewShot: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readReviewShotParams, params) },
+	decideReview: { kind: "engine", writes: true, wait: "write", asksAgain: "paired", params: (params: unknown) => checked(readDecideReviewParams, params) },
+	syncReview: { kind: "engine", writes: true, wait: "write", asksAgain: "paired", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	reviewSeen: { kind: "engine", writes: true, wait: "answer", params: (params: unknown) => checked(readReviewSeenParams, params) },
 	// Issue 914: browse the folders of the desktop's home folder, add a repository found there, and forget one.
 	listHostFolders: { kind: "engine", writes: false, wait: "read", permission: "repositories", params: (params: unknown) => checked(readHostFoldersParams, params) },
 	addRepositoryFolder: { kind: "engine", writes: true, wait: "write", permission: "repositories", asksAgain: true, params: (params: unknown) => checked(readAddFolderParams, params) },

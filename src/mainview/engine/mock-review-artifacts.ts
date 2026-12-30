@@ -147,7 +147,10 @@ function sampleReview(): MockReview {
  * decisions; a decision is saved locally first, and an unreachable remote
  * leaves it saved but not shared.
  */
-export function createMockReviewArtifacts(listed: (path: string) => Repository | undefined, timber: () => TimberStatus): ReviewArtifactCapabilities & ReviewArtifactControls {
+export function createMockReviewArtifacts(listed: (path: string) => Repository | undefined, timber: () => TimberStatus,
+	written: (change: { repository: string; worktree: string; login: string | null }) => void = () => {}): ReviewArtifactCapabilities & ReviewArtifactControls {
+	/** The login each repository's last decision named: the app fills it in on answers that name none. */
+	const logins = new Map<string, string>();
 	const reviews = new Map<string, MockReview>([[MOCK_REVIEW_WORKTREE, sampleReview()]]);
 	const runs: { action: ReviewAction; worktree: string; decision: ReportDecision | null }[] = [];
 	const reads = new Map<string, number>();
@@ -186,7 +189,16 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 				.map(file => ({ version: 1, ...file, orphaned: [...Object.keys(file.picks), ...Object.keys(file.answers)].filter(slug => !slugs.has(slug)) })),
 			me: me === null ? null : { login: me }, warnings, reason: null, diagnostic: null,
 		};
-		return readReviewRecord(JSON.stringify(printed), "", 0, worktree, action);
+		const answer = readReviewRecord(JSON.stringify(printed), "", 0, worktree, action);
+		if (me !== null) logins.set(repository.path, me);
+		const login = logins.get(repository.path);
+		return answer.ok && answer.record.me === null && login !== undefined ? { ok: true, record: { ...answer.record, me: { login, name: null } } } : answer;
+	};
+	/** As the main process: told after each decision and sync, however it ended. */
+	const told = async (request: ReviewRequest, run: () => Promise<ReviewLookup>): Promise<ReviewLookup> => {
+		const answer = await run();
+		written({ repository: request.repository, worktree: request.worktree, login: logins.get(request.repository) ?? null });
+		return answer;
 	};
 
 	const failure = (reason: ReviewFailure, diagnostic: string): ReviewLookup => ({ ok: false, reason, message: diagnostic });
@@ -241,7 +253,7 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 			if ("failed" in started) return started.failed;
 			return record("read", started.repository, request.worktree, "found", null);
 		},
-		async syncReview(request) {
+		syncReview: request => told(request, async () => {
 			const started = await start(request, "sync", null);
 			if ("message" in started) return { ok: false, reason: null, message: started.message, unsupported: started.unsupported ?? false };
 			if ("failed" in started) return started.failed;
@@ -250,8 +262,8 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 			fetchInto(review);
 			push(review);
 			return record("sync", started.repository, request.worktree, "synced", null);
-		},
-		async decideReview(request) {
+		}),
+		decideReview: request => told(request, async () => {
 			const started = await start(request, "decide", request.decision);
 			if ("message" in started) return { ok: false, reason: null, message: started.message, unsupported: started.unsupported ?? false };
 			if ("failed" in started) return started.failed;
@@ -268,7 +280,7 @@ export function createMockReviewArtifacts(listed: (path: string) => Repository |
 			fetchInto(review);
 			push(review);
 			return record("decide", started.repository, request.worktree, "saved", MOCK_REVIEW_LOGIN);
-		},
+		}),
 		async readReviewRound(request) {
 			const review = reviews.get(request.worktree);
 			const round = review?.local.rounds[request.round - 1];

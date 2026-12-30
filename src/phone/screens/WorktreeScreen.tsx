@@ -27,6 +27,8 @@ import { type PlaceKeeper, type Start, type WorktreePlace, openedPart, spotKeepe
 import { LIST_PLACES } from "../use-hold-place";
 import { useSpot } from "../use-spot";
 import { useKeepPlace } from "../use-keep-place";
+import type { PhoneReview } from "../review-state";
+import { useReviewDiff } from "../use-review-diff";
 import { type PullTab, usePullTab } from "../use-pull-tab";
 import { type Workflows, useWorkflows } from "../use-workflows";
 import { createWorktreeChanges } from "../worktree-changes";
@@ -46,6 +48,7 @@ import { FilesPanel } from "./FilesPanel";
 import { StartSheets, useStartSheet } from "./StartSheet";
 import { TerminalScreen } from "./TerminalScreen";
 import { PullLine, PullRequestPanel } from "./PullRequestPanel";
+import { ReviewPanel } from "./ReviewPanel";
 import { WorkflowsPanel } from "./WorkflowsPanel";
 import { ViewsSheet } from "./ViewsSheet";
 import { SleepingSessions } from "./SleepingSessions";
@@ -94,6 +97,8 @@ export interface WorktreeScreenProps {
 	initialTab?: OpeningTab | undefined;
 	/** The files opened lately in each worktree, and a way to remember one (issue 915). Absent, none are kept. */
 	recentFiles?: RecentFilesView | undefined;
+	/** The Review tab's state for this desktop (issue 1520). */
+	review: PhoneReview;
 	/** Where the person left off in this worktree (issue 911, src/phone/places.ts), read once. Absent, as in the demo, means a blank one that is not kept. */
 	place?: PlaceKeeper | undefined;
 	/** The app came back to this screen by itself, so it shows exactly what it showed. */
@@ -111,7 +116,7 @@ export interface WorktreeScreenProps {
 export function WorktreeScreen(props: WorktreeScreenProps) {
 	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWorkflowStarted, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
 	const { place, start } = useStart(props);
-	const [tab, setTab] = useState<WorktreeTab>(start.tab);
+	const { chosen, tab, reviewed, setTab } = useTab(props, start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick, place, start.diff);
@@ -126,13 +131,14 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const lists = useRepositoryLists(engine, repository.path, tab, status, reloadTick);
 	const pull = usePullTab({ engine, repository, worktree, list: pullRequests, shown: tab === "pull-request", status, place });
 	const showing = showingOf(shownSession !== null, files.opened !== null, changes.opened !== null);
-	useEffect(() => place.change({ tab, showing }), [place, tab, showing]);
+	useEffect(() => place.change({ tab: chosen, showing }), [place, chosen, showing]);
 
 	const branch = useBranchSheet();
 	const views = useViewsSheet(setTab);
 
-	const over = screenOver({ engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
-	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true });
+	const { reviewPanel, lineDiff } = useReviewViews(props, place, tab, shownSession);
+	const over = screenOver({ lineDiff, engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
+	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true, reviewPanel });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -140,7 +146,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 				<main className="screen" data-screen="worktree" data-worktree={worktree.id}>
 					<WorktreeHeader repository={repository} worktree={worktree} status={status} onBack={onBack} onBranch={branch.open} />
 					<PullLine worktree={worktree} list={pullRequests} sessions={sessions} onOpen={() => setTab("pull-request")} />
-					<Tabs tab={tab} onTab={setTab} onMore={views.open} />
+					<Tabs tab={tab} reviewed={reviewed} onTab={setTab} onMore={views.open} />
 					{panels()[tab]}
 					{views.sheet}
 				</main>
@@ -149,6 +155,27 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);
+}
+
+/** The chosen tab, and the one shown: a branch whose review went, or a place left on one that has none now, shows Sessions. */
+function useTab({ review, worktree }: WorktreeScreenProps, start: WorktreeTab) {
+	const [chosen, setTab] = useState<WorktreeTab>(start);
+	const reviewed = useHasReview(review, worktree);
+	const tab: WorktreeTab = chosen === "review" && !reviewed ? "sessions" : chosen;
+	return { chosen, tab, reviewed, setTab };
+}
+
+/** The Review tab (issue 1520), and the diff a finding's `path:line` opened, drawn over it while the tab shows with no session over it. */
+function useReviewViews({ engine, repository, worktree, status, reloadTick, review }: WorktreeScreenProps, place: PlaceKeeper, tab: WorktreeTab, session: unknown) {
+	const diff = useReviewDiff(engine, repository.path, worktree.path, status !== "not-connected", tab === "review" && session === null);
+	const reviewPanel = <ReviewPanel review={review} repository={repository} worktree={worktree} status={status} reloadTick={reloadTick} onOpenLine={diff.open} spot={spotKeeper(place, "review")}
+		onSeen={round => {
+			if (worktree.branch !== null) engine.reviewSeen({ repository: repository.path, branch: worktree.branch, round });
+		}} />;
+	const lineDiff = tab === "review" && session === null && diff.opened !== null
+		? <DiffScreen engine={engine} {...diff.opened} backLabel="Back to Review" onBack={diff.close} onGone={diff.close} status={status} reloadTick={reloadTick} />
+		: null;
+	return { reviewPanel, lineDiff };
 }
 
 /** The sheet of a conflict action: a side to keep, Continue, or Abort, with the commands the desktop would run. */
@@ -208,6 +235,13 @@ function useStart({ place: kept, openSession, initialTab, restored, sessions, wo
 	return made;
 }
 
+/** Whether the Review tab shows: the branch has a review, as the listing says, or one was already read. */
+function useHasReview(review: PhoneReview, worktree: Worktree): boolean {
+	const held = () => review.snapshot().reviewTabs[worktree.id]?.record?.round != null;
+	const read = useSyncExternalStore(review.subscribe, held, held);
+	return read || worktree.review != null;
+}
+
 /** What is over the tabs: a session covers a file or a diff. */
 const showingOf = (session: boolean, file: boolean, diff: boolean): WorktreePlace["showing"] => session ? "session" : file ? "file" : diff ? "diff" : null;
 
@@ -242,8 +276,9 @@ function tabPanels(view: {
 	onOpenElsewhere: (session: TerminalSession) => void;
 	place: PlaceKeeper;
 	drafts: FileDrafts;
+	reviewPanel: ReactNode;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed } = view;
+	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed, reviewPanel } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -265,6 +300,7 @@ function tabPanels(view: {
 		bots: <BotsPanel bots={bots} sessions={sessions.filter(session => repository.worktrees.some(each => each.id === session.worktree))} onOpenSession={session => session.worktree === worktree.id ? open(session.id) : onOpenElsewhere(session)} />,
 		workflows: <WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={opened} onWorkflowStarted={onWorkflowStarted} onNewWorktree={onNewWorktree} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
+		review: reviewPanel,
 	};
 }
 
@@ -296,6 +332,8 @@ const startedBy = (onSession: (session: TerminalSession) => void, open: (id: str
 
 /** What a session, a commit, or a diff puts over the worktree's tabs, or null when the tabs show. */
 function screenOver(view: {
+	/** The diff a finding opened over the Review tab (`useReviewViews`), which covers the screen. */
+	lineDiff: ReactNode;
 	engine: PhoneEngine;
 	repository: Repository;
 	worktree: Worktree;
@@ -324,6 +362,7 @@ function screenOver(view: {
 	place: PlaceKeeper;
 }): ReactNode {
 	const { engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close, changes, files, commit, onChanges, onBranch, fileChange, diffOf, setDiffOf, place } = view;
+	if (view.lineDiff !== null) return view.lineDiff;
 	if (shownSession !== null) {
 		return <TerminalScreen key={shownSession.id} engine={engine} worktree={worktree} session={shownSession} status={status} appearance={appearance} device={{ ...device, spot: spotKeeper(place, "session", () => place.now().session === shownSession.id) }} focusField={fresh === shownSession.id} onBack={close} onBranch={onBranch} />;
 	}
@@ -437,8 +476,8 @@ function useChanges(engine: PhoneEngine, repository: Repository, worktree: Workt
 	};
 }
 
-/** The four tabs, which scroll sideways when they do not fit, and More after them, which never scrolls away. */
-function Tabs({ tab, onTab, onMore }: { tab: WorktreeTab; onTab: (tab: WorktreeTab) => void; onMore: () => void }) {
+/** The tabs, with Review when the branch has a review, which scroll sideways when they do not fit, and More after them, which never scrolls away. */
+function Tabs({ tab, reviewed, onTab, onMore }: { tab: WorktreeTab; reviewed: boolean; onTab: (tab: WorktreeTab) => void; onMore: () => void }) {
 	const more = moreButton(tab);
 	const row = useRef<HTMLDivElement>(null);
 	// On a narrow phone the row scrolls, and the pull request's tab can be chosen from the line above it or a row: its name is brought into view.
@@ -452,6 +491,7 @@ function Tabs({ tab, onTab, onMore }: { tab: WorktreeTab; onTab: (tab: WorktreeT
 				<button type="button" role="tab" className="tab" aria-selected={tab === "changes"} onClick={() => onTab("changes")}>Changes</button>
 				<button type="button" role="tab" className="tab" aria-selected={tab === "files"} onClick={() => onTab("files")}>Files</button>
 				<button type="button" role="tab" className="tab" data-tab="pull-request" aria-selected={tab === "pull-request"} onClick={() => onTab("pull-request")}>{TAB_LABELS["pull-request"]}</button>
+				{reviewed && <button type="button" role="tab" className="tab" data-tab="review" aria-selected={tab === "review"} onClick={() => onTab("review")}>{TAB_LABELS.review}</button>}
 			</div>
 			<button type="button" className="tabs-more" data-action="views" data-shown={more.shown} aria-haspopup="dialog" aria-label={more.shown ? `${more.label}, more views` : "More views"} onClick={onMore}>{more.label}</button>
 		</div>

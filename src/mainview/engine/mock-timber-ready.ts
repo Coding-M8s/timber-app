@@ -15,7 +15,8 @@ export function timberNotReady(status: TimberStatus): string | null {
  */
 export function worktreeReadRefusal(request: { repository: string; worktree: string }, what: string, listed: (path: string) => Repository | undefined, timber: () => TimberStatus, reads: Map<string, number>): { repository: Repository } | { message: string } {
 	const { repository, worktree } = request;
-	if (typeof worktree !== "string" || !worktree.startsWith("/")) return { message: `The request for ${what} names no full worktree path.` };
+	// A full path on either system: the browser has no path module, and the contract suites run this on Windows.
+	if (typeof worktree !== "string" || !/^(\/|[A-Za-z]:[\\/])/.test(worktree)) return { message: `The request for ${what} names no full worktree path.` };
 	const found = listed(repository);
 	if (!found) return { message: `${repository} is not a repository in the app's list.` };
 	const notReady = timberNotReady(timber());

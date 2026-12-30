@@ -1,7 +1,7 @@
 import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type ReportDecision, type ReviewLookup, type ReviewRecord, decisionProblem, ownEntry } from "../../shared/review-artifact";
-import { sameDecision } from "../review-artifact-format";
+import { LOST_DECISION, NOT_SAVED_AFTER_SYNC, sameDecision, savedAlready } from "../review-artifact-format";
 import { type ReviewPlace, reviewPlaceIn } from "../review-place";
 import { latestReads } from "./latest-read";
 import type { AppState, PendingDecision, ReviewTab } from "./state";
@@ -16,20 +16,33 @@ import type { AppState, PendingDecision, ReviewTab } from "./state";
  * - Decisions of one worktree run one at a time, in the order they were
  *   made: Timber records each by moving the local ref, so two at once would
  *   race. A decision shows at once and stays marked until Timber answers.
+ *   The main process takes turns too, for the window and the phones together.
  * - Only the latest read or sync of a worktree is shown; an older answer
  *   that arrives late is dropped.
  * - A Timber without `__app-review` is noted once, and nothing more is asked
  *   of it until the Timber in use changes (`forgetSupport`).
+ *
+ * The phone's Review tab runs on this too (issue 1520, src/phone/review-state.ts),
+ * so it holds only the parts of the window's state named here.
  */
+/** What of the window's state the review reads and writes. The phone holds only this. */
+export type ReviewTabsState = Pick<AppState, "reviewTabs" | "reviewUnsupported" | "reviewTextHeld" | "selection">;
+
 export interface ReviewTabsDeps {
 	engine: Pick<Engine, "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot">;
-	state: () => AppState;
-	update: (patch: Partial<AppState>) => void;
+	state: () => ReviewTabsState;
+	update: (patch: Partial<ReviewTabsState>) => void;
 	/** The person's review login for a repository, as Timber named it on a decision, to remember across runs. */
 	rememberLogin: (repository: string, login: string) => void;
 	showToast: (text: string, problem?: boolean) => void;
 	/** Show the Review tab of a worktree, when it is still the selected one: a review link opens on it (issue 676). */
 	showTab?: (worktreeId: string) => void;
+	/**
+	 * Whether a decision's error says it was sent and never answered, so it may
+	 * have been saved, as a phone that loses its connection can tell. Absent, as
+	 * in the window, every error is worded as one that may have.
+	 */
+	isLost?: (error: unknown) => boolean;
 	now?: () => number;
 }
 
@@ -54,6 +67,13 @@ export interface ReviewTabs {
 	 * is not asked for again and again.
 	 */
 	catchUp(worktreeId: string, round: number, background: boolean): Promise<void>;
+	/**
+	 * Another device recorded a decision or synced in this worktree (issue 1520):
+	 * read its review again, with no network. While a decision or sync of this
+	 * one runs, its own answer shows instead, and the read follows when that
+	 * brought none.
+	 */
+	changed(repository: string, path: string): void;
 	/** Record the person's own decision. Never throws. */
 	decide(worktreeId: string, decision: ReportDecision): string | null;
 	/** Run a decision that failed again. */
@@ -114,6 +134,8 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 	/** The decisions waiting to run, in order, by worktree, and whether one runs. */
 	const queues = new Map<string, ReportDecision[]>();
 	const running = new Set<string>();
+	/** Worktrees whose review another device changed while this one was writing, to read once it is done. */
+	const stale = new Set<string>();
 	/** Worktrees synced once this run on their own, after the first look. */
 	const lookedOnce = new Set<string>();
 	/** The sync running for each worktree, which a second ask waits for rather than starting another. */
@@ -177,11 +199,44 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 		const current = tab(worktreeId);
 		if (!current) return;
 		if (record.me !== null) deps.rememberLogin(current.repository, record.me.login);
-		// A sync on a branch with no review answers synced with no round: that is none.
-		const round = current.round !== null && record.rounds.includes(current.round.round) && current.round.round !== record.round ? current.round : null;
-		change(worktreeId, { record, problem: null, round, ...patch });
+		change(worktreeId, { record, problem: null, round: olderStill(current, record), ...pushedSince(current, record), ...patch });
+		dropSaved(worktreeId);
 		showWanted(worktreeId, record);
 		if (record.round !== null && revealing.delete(worktreeId)) deps.showTab?.(worktreeId);
+	};
+
+	/** The older round being read, while the record still has it. A sync on a branch with no review answers synced with no round: that is none. */
+	const olderStill = ({ round }: ReviewTab, record: ReviewRecord): ReviewTab["round"] =>
+		round !== null && record.rounds.includes(round.round) && round.round !== record.round ? round : null;
+
+	/** Unpushed decisions that the remote has by now, as after a push from the other device, leave no failure to retry. */
+	const pushedSince = (before: ReviewTab, record: ReviewRecord): Partial<ReviewTab> =>
+		before.record?.shared === false && record.shared ? { syncFailure: null } : {};
+
+	/** A decision whose answer was lost goes once the record shows it was saved. */
+	const dropSaved = (worktreeId: string) => {
+		const current = tab(worktreeId);
+		if (!current?.record) return;
+		for (const [slug, waiting] of Object.entries(current.pending)) {
+			if (waiting.lost && savedAlready(current.record, waiting.decision)) withPending(worktreeId, slug, null);
+		}
+	};
+
+	/** The slugs whose answer was lost, so far. */
+	const lostIn = (worktreeId: string): string[] => Object.entries(tab(worktreeId)?.pending ?? {}).filter(([, waiting]) => waiting.lost).map(([slug]) => slug);
+
+	/** A sync started after an answer was lost takes its turn behind that decision: one its record lacks was not saved. */
+	const settleLost = (worktreeId: string, slugs: readonly string[]) => {
+		for (const slug of slugs) {
+			const waiting = tab(worktreeId)?.pending;
+			const entry = waiting ? ownEntry(waiting, slug) : undefined;
+			if (entry?.lost) withPending(worktreeId, slug, { decision: entry.decision, state: "failed", message: NOT_SAVED_AFTER_SYNC });
+		}
+	};
+
+	/** Read again after another device's change that nothing of this one's has shown. */
+	const readStale = (worktreeId: string) => {
+		if (!running.has(worktreeId) && !syncs.has(worktreeId) && stale.delete(worktreeId)) void read(worktreeId);
 	};
 
 	/** A review link waits for this worktree: once its review has a round, the tab shows, at the round asked for when there is one. */
@@ -235,6 +290,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			if (syncs.get(worktreeId) === run) {
 				syncs.delete(worktreeId);
 				opening.delete(worktreeId);
+				readStale(worktreeId);
 			}
 		});
 		syncs.set(worktreeId, run);
@@ -243,6 +299,7 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 
 	async function syncOnce(worktreeId: string, current: ReviewTab, quiet: boolean): Promise<void> {
 		change(worktreeId, { syncing: true });
+		const lost = lostIn(worktreeId);
 		const { answer, current: latest } = await ask(worktreeId, () => engine.syncReview({ repository: current.repository, worktree: current.path }), "the sync");
 		const still = tab(worktreeId);
 		if (!still || !sameTab(still, current.repository, current.path, current.branch)) return;
@@ -250,7 +307,9 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			const at = now();
 			if (latest) {
 				syncedOk.set(worktreeId, at);
+				stale.delete(worktreeId);
 				show(worktreeId, answer.record, { syncing: false, syncFailure: null, syncedAt: at });
+				settleLost(worktreeId, lost);
 			} else change(worktreeId, { syncing: false, syncFailure: null, syncedAt: at });
 			return;
 		}
@@ -270,18 +329,26 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			for (let decision = queues.get(worktreeId)?.shift(); decision !== undefined; decision = queues.get(worktreeId)?.shift()) await runDecision(worktreeId, decision);
 		} finally {
 			running.delete(worktreeId);
+			readStale(worktreeId);
+		}
+	}
+
+	/** Timber's answer to a decision, or why there is none, and whether it was sent and never answered. */
+	async function askDecision({ repository, path }: ReviewTab, decision: ReportDecision): Promise<{ answer: ReviewLookup; lost: boolean }> {
+		try {
+			return { answer: await engine.decideReview({ repository, worktree: path, decision }), lost: false };
+		} catch (error) {
+			const lost = deps.isLost?.(error) ?? false;
+			const unheard = `The app did not hear back about the decision: ${messageOf(error)}. It may have been saved: sync to see.`;
+			const told = lost ? LOST_DECISION : messageOf(error);
+			return { answer: { ok: false, reason: null, message: deps.isLost ? told : unheard, unsupported: false }, lost };
 		}
 	}
 
 	async function runDecision(worktreeId: string, decision: ReportDecision): Promise<void> {
 		const current = tab(worktreeId);
 		if (!current) return;
-		let answer: ReviewLookup;
-		try {
-			answer = await engine.decideReview({ repository: current.repository, worktree: current.path, decision });
-		} catch (error) {
-			answer = { ok: false, reason: null, message: `The app did not hear back about the decision: ${messageOf(error)}. It may have been saved: sync to see.`, unsupported: false };
-		}
+		const { answer, lost } = await askDecision(current, decision);
 		const waiting = (() => { const shown = tab(worktreeId); return shown ? ownEntry(shown.pending, decision.slug) : undefined; })();
 		// A newer decision on the same slug is waiting: this one's answer leaves it alone.
 		const superseded = waiting !== undefined && !sameDecision(waiting.decision, decision);
@@ -289,14 +356,15 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			if (!superseded) withPending(worktreeId, decision.slug, null);
 			// Newer than any read or sync still running: theirs, from before this decision, is dropped.
 			reads.begin(worktreeId);
+			stale.delete(worktreeId);
 			// Saved but not pushed: Timber kept it locally and says why on the sync bar.
 			const offline = answer.record.shared ? null : answer.record.warnings.find(warning => warning.includes("saved locally")) ?? "The remote could not be reached.";
 			show(worktreeId, answer.record, { syncFailure: offline, ...(offline === null ? { syncedAt: now() } : {}) });
 			return;
 		}
 		const message = failed(answer);
-		if (!superseded) withPending(worktreeId, decision.slug, { decision, state: "failed", message });
-		showToast(`The decision was not saved: ${message}`, true);
+		if (!superseded) withPending(worktreeId, decision.slug, { decision, state: "failed", message, ...(lost ? { lost } : {}) });
+		showToast(lost ? message : `The decision was not saved: ${message}`, true);
 	}
 
 	function decide(worktreeId: string, decision: ReportDecision): string | null {
@@ -381,6 +449,13 @@ export function createReviewTabs(deps: ReviewTabsDeps): ReviewTabs {
 			if (first) await sync(worktreeId, true);
 		},
 		sync,
+		changed(repository, path) {
+			for (const [worktreeId, shown] of Object.entries(state().reviewTabs)) {
+				if (shown.repository !== repository || shown.path !== path) continue;
+				stale.add(worktreeId);
+				readStale(worktreeId);
+			}
+		},
 		opened(worktreeId) {
 			const last = syncedOk.get(worktreeId);
 			if (last !== undefined && now() - last < OPEN_SYNC_FRESH_MS) return;

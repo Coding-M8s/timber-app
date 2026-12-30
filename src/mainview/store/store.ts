@@ -181,7 +181,9 @@ import type { DiscardResult } from "../../shared/discard-files";
 import type { FileEditMemory } from "../text-editor-format";
 import { diffFileToRead, diffMayHold, diffTabsOfFile, draftLostWith, hiddenFileAt, openFileAt, settleDiffFiles, withOwnTab } from "../diff-draft";
 import { canEditFile, editableFileText, hasUnsavedEdits, pathInWorktree, settleTabs, unsavedFileCount, shownTextForGit } from "../file-view-format";
-import { unsavedReview, unsavedReviewCount, unsavedWorktrees } from "../review-artifact-format";
+import {
+	NOT_LISTED_WORKTREE, REVIEW_BASE_UNUSABLE, REVIEW_CHANGES_UNREAD, notInReviewDiff, reviewedFile, unsavedReview, unsavedReviewCount, unsavedWorktrees,
+} from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type FileView, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type UnsavedFileStep, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
@@ -2013,10 +2015,14 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		reviewSeen.update(seen);
 	}
 
-	/** The selected worktree's row has a round its Review tab does not show yet: bring the tab up to it. */
+	/**
+	 * The selected worktree's branch has a round its Review tab does not show
+	 * yet: bring the tab up to it. The listed latest round, not only an unseen
+	 * one, as a phone may have seen it first (issue 1520).
+	 */
 	function catchUpReview(): void {
 		const selected = selectedWorktree(state);
-		const round = selected?.worktree.newReview?.round;
+		const round = selected?.worktree.review?.round ?? selected?.worktree.newReview?.round;
 		if (!selected || round === undefined || !timberReady(state)) return;
 		void reviewTabs.catchUp(selected.worktree.id, round, state.preferences.fetch.background);
 	}
@@ -3155,16 +3161,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	const unheard = (what: string, error: unknown) => notHeard(`back about ${what}`, error);
+	/** The account a repository's last review decision named, kept across runs. */
+	function rememberLogin(repository: string, login: string): void {
+		if (state.layout.reviewLogins[repository] === login) return;
+		changeLayout({ ...state.layout, reviewLogins: { ...state.layout.reviewLogins, [repository]: login } });
+		void saveLayout("layout");
+	}
 	// The Review tab's reads, decisions, and syncs (see ./review-tabs.ts).
 	const reviewTabs = createReviewTabs({
 		engine,
 		state: () => state,
 		update: patch => update(patch),
-		rememberLogin(repository, login) {
-			if (state.layout.reviewLogins[repository] === login) return;
-			changeLayout({ ...state.layout, reviewLogins: { ...state.layout.reviewLogins, [repository]: login } });
-			void saveLayout("layout");
-		},
+		rememberLogin,
 		showToast: (text, problem) => showToast(text, problem),
 		showTab(worktreeId) {
 			if (state.selection?.worktree === worktreeId && state.dialog === null) showTab("review");
@@ -5438,19 +5446,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	 */
 	async function openReviewLine(worktreeId: string, path: string, line: number | null, endLine: number | null): Promise<string | null> {
 		const listed = listedWorktree(worktreeId);
-		if (listed === null) return "The worktree is no longer listed.";
+		if (listed === null) return NOT_LISTED_WORKTREE;
 		if (state.changes?.worktree !== worktreeId) await readChanges(listed.repository, worktreeId);
 		const view = state.changes;
-		const unread = "The branch's changes could not be read. Try again once they show in the Changes view.";
-		if (view?.worktree !== worktreeId) return unread;
+		if (view?.worktree !== worktreeId) return REVIEW_CHANGES_UNREAD;
 		if (view.compared !== "base") {
-			if (view.base !== null && !view.base.usable) return "The review is of the branch against its base, which cannot be used now.";
+			if (view.base !== null && !view.base.usable) return REVIEW_BASE_UNUSABLE;
 			await compareChanges("base");
 		}
 		const now = state.changes;
-		if (now?.worktree !== worktreeId || now.compared !== "base" || now.files === null) return unread;
-		const file = now.files.find(candidate => candidate.path === path && candidate.area !== "untracked");
-		if (!file) return `${path} is not among the branch's changes against its base.`;
+		if (now?.worktree !== worktreeId || now.compared !== "base" || now.files === null) return REVIEW_CHANGES_UNREAD;
+		const file = reviewedFile(now.files, path);
+		if (!file) return notInReviewDiff(path);
 		update({ lineInView: line === null ? null : { worktree: worktreeId, path, from: line, to: Math.max(line, endLine ?? line) } });
 		await selectChangedFile(file);
 		return null;
@@ -5499,6 +5506,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				}),
 				engine.onChopRan(ran => void rememberRanChop(ran)),
 				engine.onRepositoryChanged(repositoryChanged),
+				// A phone decided or synced a review (issue 1520), or this window did: the other's shows without a fetch.
+				engine.onReviewChanged(({ repository, worktree, login }) => {
+					if (login !== null) rememberLogin(repository, login);
+					reviewTabs.changed(repository, worktree);
+				}),
 				...orchestration.subscribe(),
 				landing.subscribe(),
 				// A folder the file explorer shows changed: read it again, if it still shows.

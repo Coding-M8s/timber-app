@@ -125,3 +125,56 @@ describe("older rounds and shots", () => {
 		expect(await unlisted.readRound({ repository, worktree, commit, round: 1 })).toMatchObject({ ok: false, message: expect.stringContaining("is not a repository in the app's list") });
 	});
 });
+
+describe("decisions from the window and a phone (issue 1520)", () => {
+	/** A main process whose first Timber run is held until the test lets it go, counting the runs that began. */
+	function held(name: string, options: Partial<Parameters<typeof createReviewArtifacts>[0]> = {}) {
+		const timber = standIn(root, name, { stdout: about("app-review-decide.json") });
+		let began = 0;
+		let release = () => {};
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		const reviews = createReviewArtifacts({
+			timber: async () => {
+				if (++began === 1) await gate;
+				return ready(timber.path);
+			},
+			isListed: listedOnly(repository), ...options,
+		});
+		return { reviews, began: () => began, release: () => release() };
+	}
+	const decision = { kind: "question", slug: "offline-mode", answer: "Keep it." } as const;
+
+	test("run one at a time on a worktree, and a phone gone before its turn saves nothing", async () => {
+		const { reviews, began, release } = held("turns");
+		let asked = 0;
+		const window = reviews.decide({ repository, worktree, decision });
+		const phone = reviews.decide({ repository, worktree, decision }, () => { asked++; return "This phone was removed."; });
+		await Bun.sleep(20);
+		expect([began(), asked]).toEqual([1, 0]);
+		release();
+		expect((await window).ok).toBe(true);
+		expect(await phone).toEqual({ ok: false, reason: null, message: "This phone was removed. Nothing was saved.", unsupported: false });
+		expect([began(), asked]).toEqual([1, 1]);
+	});
+
+	test("another worktree does not wait", async () => {
+		const { reviews, release } = held("two-worktrees");
+		const first = reviews.sync({ repository, worktree });
+		await Bun.sleep(20);
+		await reviews.sync({ repository, worktree: join(root, "another") });
+		release();
+		await first;
+	});
+
+	test("each write is told with the login it named, which later reads carry", async () => {
+		const told: unknown[] = [];
+		const { reviews, release } = held("told", { savedLogin: async () => "saved-login", written: change => told.push(change) });
+		release();
+		await reviews.decide({ repository, worktree, decision });
+		expect(told).toEqual([{ repository, worktree, login: "bob" }]);
+		const read = standIn(root, "told-read", { stdout: about("app-review-read.json") });
+		const later = createReviewArtifacts({ timber: async () => ready(read.path), isListed: listedOnly(repository), savedLogin: async () => "saved-login" });
+		const answer = await later.read({ repository, worktree });
+		expect(answer.ok && answer.record.me).toEqual({ login: "saved-login", name: null });
+	});
+});

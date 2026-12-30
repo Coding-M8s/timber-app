@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { unkeptPlace } from "../src/phone/places";
 import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
+import { createPhoneReview } from "../src/phone/review-state";
 import type { PullRequestList } from "../src/shared/pull-requests";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BaseComparison, ChangeArea, FileChange } from "../src/shared/file-changes";
@@ -37,6 +38,7 @@ const ignore = () => {};
 const place = { repository: repository.path, worktree: worktree.path };
 
 const drafts = createFileDrafts(memoryDrafts());
+const review = createPhoneReview({ engine: () => null, drafts: memoryDrafts() });
 
 describe("the Commit screen as it first draws", () => {
 	test("a box per entry, as the index is, the commit line, Commit off until there is a message, and Pull on a branch behind", () => {
@@ -126,7 +128,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("the worktree opens on its sessions", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} review={review} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 		expect(markup).toContain("No sessions are open in this worktree.");
@@ -138,9 +140,9 @@ describe("the Changes tab and the worktree", () => {
 			state: { kind: "running" }, status: { state: "done", kind: null, progress: null, app: null, title: null, message: null }, children: [],
 		};
 		const row = (status: "connected" | "not-connected") =>
-			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
+			renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[done]} status={status} reloadTick={0} drafts={drafts} review={review} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />).match(/<button[^>]*data-mark-read[^>]*>/)![0];
 		const all = (status: "connected" | "not-connected") =>
-			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} drafts={createFileDrafts(memoryDrafts())} removals={noRemovals} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" mergedName="purple" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
+			withMatchMedia(() => renderToStaticMarkup(<WorkspaceScreen repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[done]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} drafts={createFileDrafts(memoryDrafts())} removals={noRemovals} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status={status} notice={[]} refreshing={false} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onOpenReview={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} appearance="light" onChangeAppearance={ignore} colors="full" mergedName="purple" />)).match(/<button[^>]*data-mark-all-read[^>]*>/)![0];
 		for (const button of [row("not-connected"), all("not-connected")]) {
 			expect(button).toContain('aria-disabled="true"');
 			expect(button).toContain('title="Not connected to Timber, so nothing can be marked read."');
@@ -151,7 +153,7 @@ describe("the Changes tab and the worktree", () => {
 	test("the Pull request tab is the fourth, and the line under the header, with a pull request, is on every tab (issue 819)", () => {
 		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: worktree.path, branch: worktree.branch, outcome: "found", pullRequest: { number: 42, url: "https://github.com/a/b/pull/42", title: "Add it", state: "open", baseBranch: "main", checks: { summary: "passing", passing: 1, failing: 0, pending: 0, runs: [] }, review: "approved", reviewers: [], reviewersComplete: true, description: "", viewerIsAuthor: null } }] };
 		const draw = (extra: { pullRequests?: PullRequestList; initialTab?: "pull-request" }) => renderToStaticMarkup(
-			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} {...extra} />,
+			<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} review={review} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} {...extra} />,
 		);
 		const sessions = draw({ pullRequests: list });
 		expect(sessions).toContain('data-action="open-pull-request"');
@@ -174,7 +176,7 @@ describe("the Changes tab and the worktree", () => {
 		const draw = (showing: "diff" | null) => {
 			const place = unkeptPlace();
 			place.change({ tab: "changes", showing, diff: { area: "unstaged", path: "src/a.ts", previousPath: null } });
-			return renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} place={place} restored />);
+			return renderToStaticMarkup(<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} review={review} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} place={place} restored />);
 		};
 		expect(draw("diff")).toContain('data-screen="diff"');
 		expect(draw("diff")).toContain("src/a.ts");
@@ -189,7 +191,7 @@ describe("the Changes tab and the worktree", () => {
 		};
 		const open = (initialSession: string | undefined, sessions: TerminalSession[]) =>
 			renderToStaticMarkup(
-				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} openSession={initialSession} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />,
+				<WorktreeScreen engine={engine} repository={repository} worktree={worktree} sessions={sessions} openSession={initialSession} status="connected" reloadTick={0} drafts={drafts} review={review} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />,
 			);
 		// The Terminal screen asks the browser for its reduced-motion setting while it draws.
 		const target = globalThis as { matchMedia?: unknown };
@@ -210,7 +212,7 @@ describe("the Changes tab and the worktree", () => {
 
 	test("a session asked to open that is not in the list shows the worktree's sessions (the Terminal screen itself draws in the browser tests)", () => {
 		const markup = renderToStaticMarkup(
-			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />,
+			<WorktreeScreen engine={engine} openSession="gone" repository={repository} worktree={worktree} sessions={[]} status="connected" reloadTick={0} drafts={drafts} review={review} appearance="light" onBack={ignore} onReload={ignore} onSession={ignore} onWorkflowStarted={ignore} onNewWorktree={ignore} onNewBranch={ignore} onOpenElsewhere={ignore} onRemoved={ignore} />,
 		);
 		expect(markup).toContain('data-screen="worktree"');
 	});
@@ -221,7 +223,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("draws a row for every worktree, the repository's header with Fetch, and no sheet until a box is pressed", () => {
 		const markup = withMatchMedia(() => renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onOpenReview={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
 		));
 		expect(markup).toContain('data-screen="workspace"');
 		expect(markup).toContain(`data-fetch="${repository.path}"`);
@@ -264,7 +266,7 @@ describe("the Workspace list's screen and Push sheet", () => {
 
 	test("Workspace has the Settings gear, no notification row and no footer, and neither Disconnect nor the dictation rows", () => {
 		const markup = withMatchMedia(() => renderToStaticMarkup(
-			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
+			<WorkspaceScreen {...listProps} onRefresh={ignore} onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onOpenReview={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]} onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={ignore} onAddRepository={ignore} onSettings={ignore} onChangeAppearance={ignore} />,
 		));
 		expect(markup).toContain('class="settings-open" aria-label="Settings"');
 		expect(markup).toContain('data-open="settings"');

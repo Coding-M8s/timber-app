@@ -53,7 +53,7 @@ function Page() {
 		<WorkspaceScreen
 			repositories={repositories} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{ [repository.path]: pullRequests }} drafts={drafts} removals={removals}
 			fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status="connected" notice={[]} refreshing={false} onRefresh={ignore}
-			onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]}
+			onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onOpenReview={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]}
 			onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={read} onAddRepository={ignore} onSettings={ignore} appearance="light"
 			onChangeAppearance={ignore} colors="full" mergedName="purple"
 		/>

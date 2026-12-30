@@ -14,7 +14,7 @@ import type { PhoneHandlers } from "../../src/bun/phone-bridge";
  */
 const OBJECT_PARTS = [
 	"repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "fileOverlaps", "repositoryFacts", "botOverviews",
-	"botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "dispatches", "speech", "backups", "phoneReports", "crew", "crewPlans", "followUps", "workerLimits", "reviewLoops", "scorecard", "planLimits", "usage", "orchestratorSwitches", "landings",
+	"botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "windowPick", "done", "reads", "dispatches", "speech", "backups", "phoneReports", "crew", "crewPlans", "followUps", "workerLimits", "reviewLoops", "scorecard", "planLimits", "usage", "orchestratorSwitches", "landings", "reviews",
 ] as const;
 type ObjectPart = typeof OBJECT_PARTS[number];
 
@@ -54,6 +54,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 	const objects = Object.fromEntries(OBJECT_PARTS.map(name => [name, notGiven<object>(name, overrides[name] ?? {})])) as unknown as Pick<EngineCoreParts, ObjectPart>;
 	return {
 		readBranches: notGivenCall("readBranches"),
+		reviewSeen: notGivenCall("reviewSeen"),
 		recordings: { save: notGivenCall("recordings.save") },
 		baseRefs: { read: notGivenCall("baseRefs.read"), fetchRemote: notGivenCall("baseRefs.fetchRemote"), sync: notGivenCall("baseRefs.sync"), undo: notGivenCall("baseRefs.undo") },
 		createPullRequest: notGivenCall("createPullRequest"),

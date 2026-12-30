@@ -433,6 +433,9 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		...requests,
 		onTerminalChanged: listener => listen("terminalChanged", listener),
 		onRepositoryChanged: listener => listen("repositoryChanged", ({ path }) => listener(path)),
+		// One that is lost leaves the row's mark, and the Review tab sends it again once connected (issue 1520).
+		reviewSeen: seen => void request("reviewSeen", seen).catch(() => undefined),
+		onReviewChanged: listener => listen("reviewChanged", listener),
 		// Typing is never queued: while not connected it goes nowhere, and the Terminal screen turns its keys off.
 		writeTerminal: (id, data) => void request("writeTerminal", { id, data }).catch((error: unknown) => {
 			console.warn(`Typing did not reach Timber: ${messageOf(error)}`);
@@ -642,6 +645,7 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 	sidebarChanged: data => readSidebarState(data),
 	pullRequestsChanged: data => readRepositoryNamed(data),
 	chopsChanged: data => readRepositoryNamed(data),
+	reviewChanged: data => readReviewChange(data),
 	botsChanged: data => readRepositoryNamed(data),
 	agentsChanged: data => readNothing(data),
 	chopOptionsChanged: data => readNothing(data),
@@ -672,6 +676,13 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 };
 
 const PHONE_EVENT_NAMES = Object.keys(EVENT_READERS) as PhoneEventName[];
+
+/** A review change as the desktop sends it (issue 1520): the worktree, and the person's login or null. */
+function readReviewChange(data: unknown): PhoneEvents["reviewChanged"] | null {
+	const change = data as Partial<Record<keyof PhoneEvents["reviewChanged"], unknown>> | null;
+	const whole = typeof change?.repository === "string" && typeof change.worktree === "string" && (change.login === null || typeof change.login === "string");
+	return whole ? data as PhoneEvents["reviewChanged"] : null;
+}
 
 /** A fetch failure as the desktop sends it: one of the three kinds, what Git said, and when. */
 function isFetchFailure(value: unknown): boolean {

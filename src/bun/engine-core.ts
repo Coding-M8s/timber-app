@@ -26,6 +26,7 @@ import type { Orchestration } from "../shared/orchestration-wiring";
 import type { OrchestratorSwitchRunner } from "../shared/orchestrator-switch-runner";
 import type { ScorecardRunner } from "../shared/scorecard-runner";
 import type { ReviewLoopRunner } from "../shared/review-loop-runner";
+import type { ReviewArtifacts } from "./review-artifacts";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
 import type { KeyPlaces } from "../shared/key-places";
 import type { LandingRunner } from "./landing";
@@ -59,14 +60,14 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "renameTerminal" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
  * glue of the window's own messages that is a decision and not a send: typing,
  * `attend`, and where a terminal change goes.
  */
-export type WindowCore = Pick<Engine, CoreRequest | "writeTerminal"> & {
+export type WindowCore = Pick<Engine, CoreRequest | "writeTerminal" | "reviewSeen"> & {
 	/** How the window is, and which worktree is selected (see `Engine.attend`). */
 	attend(next: Attention): void;
 	/** The window's attention as it last said. */
@@ -137,6 +138,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change">;
 	/** The review loop over the workers of an approved plan (issue 1245, ../shared/review-loop-runner.ts). */
 	reviewLoops: Pick<ReviewLoopRunner, "read" | "change">;
+	/** A branch's review, its decisions, and its syncs (issue 662, ./review-artifacts.ts). */
+	reviews: Pick<ReviewArtifacts, "read" | "decide" | "sync" | "readRound" | "readShot">;
 	/** What each model did in a repository (issue 1248, ../shared/scorecard-runner.ts). */
 	scorecard: Pick<ScorecardRunner, "read" | "clear">;
 	/** Landing finished branches (issue 1537, ./landing.ts). The window's alone. */
@@ -245,6 +248,13 @@ function sharedRequests(parts: EngineCoreParts): Omit<WindowCore, "attend" | "at
 		wakeSession: request => parts.wakes.wake(request, () => null),
 		readTerminal: async id => terminals.read(id),
 		writeTerminal: (id, data) => terminals.write(id, data),
+		// The Review tab's calls, the window's and a phone's (issue 1520).
+		readReview: request => parts.reviews.read(request),
+		decideReview: request => parts.reviews.decide(request),
+		syncReview: request => parts.reviews.sync(request),
+		readReviewRound: request => parts.reviews.readRound(request),
+		readReviewShot: request => parts.reviews.readShot(request),
+		reviewSeen: seen => parts.reviewSeen(seen),
 		answerTerminal: async request => terminals.answer(request),
 		planWithOrchestrator: request => terminals.plan(request),
 		readOrchestrator: repository => readOrchestrator(parts, repository),
@@ -404,6 +414,6 @@ export type WindowRequests = Pick<BunHandlers["requests"], CoreRequest>;
 
 /** Each of the core's requests as the window's bridge calls it, with its arguments as an array. */
 export function windowRequests(core: WindowCore): WindowRequests {
-	const glue = new Set<string>(["attend", "attention", "terminalChanged", "writeTerminal"]);
+	const glue = new Set<string>(["attend", "attention", "terminalChanged", "writeTerminal", "reviewSeen"]);
 	return Object.fromEntries(Object.entries(core).filter(([name]) => !glue.has(name)).map(([name, request]) => [name, (args: unknown[]) => (request as (...given: unknown[]) => unknown)(...args)])) as unknown as WindowRequests;
 }

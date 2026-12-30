@@ -22,6 +22,8 @@ import { ORCHESTRATION_OFF, dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
 import { type PhoneRemovalSources, removalHandlers } from "./phone-removal";
 import type { Removals } from "./removals";
+import type { ReviewSeen } from "../shared/review-rounds";
+import type { ReviewArtifacts } from "./review-artifacts";
 import type { WhyNot } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
 import type { WindowPick } from "./window-pick";
@@ -75,6 +77,10 @@ export interface PhoneRuleParts {
 	unsavedWorktrees(): readonly string[];
 	/** A repository changed: what was read of it before is not used again, and the window and the phones hear it. */
 	changed(repository: string): void;
+	/** The window's own decisions and syncs of a review, in its turns (./review-artifacts.ts). */
+	reviews: Pick<ReviewArtifacts, "decide" | "sync">;
+	/** A Review tab showed a round: the row's mark goes. */
+	reviewSeen(seen: ReviewSeen): void;
 	/** Which worktrees are being removed, whoever asked (./removals.ts). */
 	removals: Pick<Removals, "run">;
 }
@@ -213,6 +219,13 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 			return outcome;
 		},
 		refreshPlanLimits: async request => request.name === undefined || isShown(parts, request.name) ? shared.refreshPlanLimits(request) : undefined,
+		// Issue 1520. A decision and a sync wait their turn behind the window's, and ask again right before they write.
+		decideReview: (request, whyGone) => parts.reviews.decide(request, whyGone),
+		syncReview: (request, whyGone) => parts.reviews.sync(request, whyGone),
+		// Only for a repository in the list, so a phone saves nothing under a name of its own.
+		reviewSeen: async seen => {
+			if (await parts.repositories.includes(seen.repository)) parts.reviewSeen(seen);
+		},
 		createPullRequest: request => parts.createPullRequest(request, "phone"),
 		runSyncAction: request => parts.runSyncAction(request, "phone"),
 		// Issue 1093. The board shows on a phone only while Orchestration is on at the desktop, and never what went wrong.

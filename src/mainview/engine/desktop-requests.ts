@@ -3,6 +3,14 @@ import type { EngineRequestName } from "../../shared/rpc";
 import { answerUnheard, isUnansweredRead } from "./unanswered-reads";
 
 /**
+ * A decision or a sync may take 5 minutes in the main process
+ * (`WRITE_REVIEW_TIMEOUT_MS`), and takes its turn behind the others on its
+ * worktree: the window's own two and a phone's two may all be ahead of it.
+ * A wait longer than this says the decision may have been saved.
+ */
+const REVIEW_WRITE_LIMIT = 21 * 60_000;
+
+/**
  * How long the window waits for each request that may take longer than the
  * bridge's default of 15 seconds, in milliseconds. A request not named here
  * gets the default. `Infinity` waits for as long as the main process takes.
@@ -86,8 +94,8 @@ export const REQUEST_TIME_LIMITS = {
 	deleteReview: 180_000,
 	// The main process stops a read after 30 seconds, and a decision or a sync after five minutes.
 	readReview: 60_000,
-	decideReview: 6 * 60_000,
-	syncReview: 6 * 60_000,
+	decideReview: REVIEW_WRITE_LIMIT,
+	syncReview: REVIEW_WRITE_LIMIT,
 	readReviewRound: 60_000,
 	readReviewShot: 60_000,
 	searchIssues: 60_000,

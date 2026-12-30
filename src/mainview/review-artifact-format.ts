@@ -4,6 +4,7 @@ import type {
 } from "../shared/review-artifact";
 import { ownEntry } from "../shared/review-artifact";
 import { hasUnsavedEdits } from "./file-view-format";
+import type { FileChange } from "../shared/file-changes";
 import type { AppState, PendingDecision, ReviewTab } from "./store/state";
 
 /**
@@ -31,6 +32,45 @@ export const SEVERITY_LABELS: Record<FindingSeverity, string> = {
 export const REQUIREMENT_LABELS: Record<RequirementState, string> = { met: "Met", partial: "Partly met", unmet: "Not met", unknown: "Not known" };
 export const VERIFICATION_LABELS: Record<VerificationState, string> = { passed: "Passed", failed: "Failed", skipped: "Skipped" };
 
+/** The headings of the report's parts, in the window's and the phone's Review tab. */
+export const REVIEW_HEADINGS = {
+	score: "How the score was reached",
+	findings: "Findings",
+	questions: "Open questions",
+	requirements: "Requirements",
+	verification: "Verification",
+	evidence: "Evidence",
+	followUps: "Follow-ups",
+	dismissed: "Checked and dismissed",
+} as const;
+
+export const ANSWER_LABEL = "Your answer";
+export const NOT_FROM_FINDING = " (not from a finding)";
+export const NO_POINTS = "no points off";
+
+/** The label of the note for Other, and for a finding with no fix to take. */
+export const noteLabel = (finding: Pick<ReviewFinding, "fix">): string => finding.fix === null ? "What to do" : "What to do instead";
+
+/** The person's own pick on a round that takes none. */
+export const ownPickText = (finding: ReviewFinding, pick: string | null, note: string | null): string =>
+	`Your decision: ${pick === null ? "none" : pickLabel(finding, pick)}${note ? ` (${note})` : ""}`;
+
+export const ownAnswerText = (answer: string | null): string => `Your answer: ${answer ?? "none"}`;
+
+export const olderRoundText = (round: number, latest: number | null): string => `Round ${round} of ${latest}: older rounds are read-only. Decide on the latest round.`;
+
+export const readingRoundText = (round: number): string => `Reading round ${round}`;
+
+/** Why a finding's `path:line` opens no diff. */
+export const NOT_LISTED_WORKTREE = "The worktree is no longer listed.";
+export const REVIEW_BASE_UNUSABLE = "The review is of the branch against its base, which cannot be used now.";
+export const REVIEW_CHANGES_UNREAD = "The branch's changes could not be read. Try again once they show in the Changes view.";
+export const notInReviewDiff = (path: string): string => `${path} is not among the branch's changes against its base.`;
+
+/** The file of the comparison with the base that a finding names. The path is someone else's text: only a listed file opens. */
+export const reviewedFile = (files: readonly FileChange[], path: string): FileChange | undefined =>
+	files.find(candidate => candidate.path === path && candidate.area !== "untracked");
+
 /** Whether the review says which finding a deduction is for. One written before Timber had the field never does, and no points are guessed for it. */
 export const linksDeductions = (review: Pick<ReviewDocument, "score">): boolean => review.score?.deductions.some(deduction => deduction.finding !== null) ?? false;
 
@@ -46,6 +86,9 @@ export function findingPoints(review: Pick<ReviewDocument, "score">, slug: strin
 	const deductions = review.score!.deductions.filter(deduction => deduction.finding === slug);
 	return { total: deductions.reduce((sum, deduction) => sum + deduction.points, 0), deductions };
 }
+
+/** "-15 points", what one finding took off the score, where nothing opens to say why. */
+export const pointsOffText = (total: number): string => `-${total} ${total === 1 ? "point" : "points"}`;
 
 /** The points button's name for a screen reader; whether it is open is the button's own state. */
 export const pointsLabel = (total: number): string => `${total} ${total === 1 ? "point" : "points"} off the score. Show why`;
@@ -115,6 +158,49 @@ export function myAnswer(slug: string, mine: ReviewerDecisions | null, pending: 
 	return mine ? ownEntry(mine.answers, slug) ?? null : null;
 }
 
+/** What the Review tab shows of the review read: the round shown, and whose decisions are whose. Null with no review. */
+export interface ReportShown {
+	record: ReviewRecord;
+	/** The latest round's document, which decisions are made on. */
+	latest: ReviewDocument;
+	/** The round shown: the latest, or an older one read from the ref. */
+	review: ReviewDocument;
+	/** An older round: decisions show, and nothing can be decided. */
+	readOnly: boolean;
+	loginKnown: boolean;
+	mine: ReviewerDecisions | null;
+	others: ReviewerDecisions[];
+}
+
+/** `remembered` is the person's login from an earlier decision, for an answer that names none. */
+export function reportShown(tab: Pick<ReviewTab, "record" | "round"> | undefined, remembered: string | null): ReportShown | null {
+	const record = tab?.record;
+	if (!tab || !record?.review) return null;
+	const login = record.me?.login ?? remembered;
+	return {
+		record, latest: record.review, review: tab.round?.state === "read" ? tab.round.review : record.review, readOnly: tab.round !== null,
+		loginKnown: login !== null, ...splitDecisions(record.decisions, login),
+	};
+}
+
+/** How many of the findings have the person's own decision, not counting one Timber did not save. */
+export function decidedText(review: ReviewDocument, mine: ReviewerDecisions | null, pending: Readonly<Record<string, PendingDecision>>): string {
+	const kept = notFailed(pending);
+	const decided = review.findings.filter(finding => myPick(finding.slug, mine, kept).pick !== null).length;
+	return `${decided} of ${review.findings.length} decided`;
+}
+
+/** Whether the record already holds this decision as the person's own. */
+export function savedAlready(record: Pick<ReviewRecord, "me" | "decisions">, decision: ReportDecision): boolean {
+	const { mine } = splitDecisions(record.decisions, record.me?.login ?? null);
+	if (decision.kind === "question") {
+		const answer = myAnswer(decision.slug, mine, {});
+		return answer !== null && sameDecision(decision, { ...decision, answer });
+	}
+	const saved = savedPick(decision.slug, myPick(decision.slug, mine, {}));
+	return saved !== null && sameDecision(decision, saved);
+}
+
 /** The decisions Timber has or is saving: one it did not save stays on its card with Retry, and is not sent. */
 const notFailed = (pending: Readonly<Record<string, PendingDecision>>) => Object.fromEntries(Object.entries(pending).filter(([, entry]) => entry.state !== "failed"));
 
@@ -151,11 +237,12 @@ export interface SyncLook {
 	push: boolean;
 }
 
-export function syncLook(tab: Pick<ReviewTab, "record" | "syncing" | "syncFailure" | "syncedAt">, now: number): SyncLook {
+/** `keptAt` says where unpushed decisions are saved: "here" in the window, "on the desktop" on a phone. */
+export function syncLook(tab: Pick<ReviewTab, "record" | "syncing" | "syncFailure" | "syncedAt">, now: number, keptAt = "here"): SyncLook {
 	const fetched = tab.syncedAt === null ? "not fetched in this session" : `fetched ${agoText(tab.syncedAt, now)}`;
 	if (tab.syncing) return { state: "syncing", text: "Syncing with the remote", push: false };
 	if (tab.syncFailure !== null) {
-		const kept = tab.record?.shared === false ? "Your decisions are saved here but not pushed yet. " : "";
+		const kept = tab.record?.shared === false ? `Your decisions are saved ${keptAt} but not pushed yet. ` : "";
 		return { state: "failed", text: `${kept}The remote was not reached: ${tab.syncFailure}`, push: true };
 	}
 	if (tab.record?.shared === false) return { state: "not-pushed", text: `Your decisions are not pushed yet · ${fetched}`, push: true };
@@ -255,9 +342,14 @@ export function buildDecisionsMessage({ record, review, mine, others, pending }:
 	return [title, intro, ...blocks, ...(answers.length > 0 ? ["Answers to the review's questions:", ...answers] : [])].join("\n\n");
 }
 
+/** A decision a phone sent and heard nothing of. */
+export const LOST_DECISION = "No answer came. The decision may have been saved: fetch to see.";
+export const NOT_SAVED_AFTER_SYNC = "The sync did not find it.";
+
 /** What a decision's Retry or a failed save says. */
 export function pendingText(pending: PendingDecision): string {
-	return pending.state === "saving" ? "Saving" : `Not saved: ${pending.message ?? "Timber did not say why."}`;
+	if (pending.state === "saving") return "Saving";
+	return pending.lost ? pending.message ?? LOST_DECISION : `Not saved: ${pending.message ?? "Timber did not say why."}`;
 }
 
 /** Whether two decisions are the same, so a click on the pick already made runs nothing. */
@@ -269,11 +361,10 @@ export function sameDecision(one: ReportDecision, other: ReportDecision): boolea
 /** The decisions message of a worktree's review as the Review tab has it now, or null when there is nothing to act on. */
 export function decisionsMessageFor(state: AppState, worktreeId: string): string | null {
 	const tab = state.reviewTabs[worktreeId];
-	const record = tab?.record;
-	if (!tab || !record?.review) return null;
-	const login = record.me?.login ?? state.layout.reviewLogins[tab.repository] ?? null;
-	const { mine, others } = splitDecisions(record.decisions, login);
-	return buildDecisionsMessage({ record, review: record.review, mine, others, pending: tab.pending });
+	const shown = tab ? reportShown(tab, state.layout.reviewLogins[tab.repository] ?? null) : null;
+	if (!tab || shown === null) return null;
+	const { record, latest, mine, others } = shown;
+	return buildDecisionsMessage({ record, review: latest, mine, others, pending: tab.pending });
 }
 
 /**

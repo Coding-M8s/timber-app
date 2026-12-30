@@ -5,6 +5,8 @@ import {
 	APP_REVIEW_COMMAND, type ReviewAction, type ReviewDecideRequest, type ReportDecision, type ReviewLookup, type ReviewRequest, type ReviewRoundLookup,
 	type ReviewRoundRequest, type ReviewShotLookup, type ReviewShotRequest, SHOT_NAME, readReviewDocument, readReviewRecord, reviewArguments,
 } from "../shared/review-artifact";
+import { createRepositoryTurns } from "./repository-turns";
+import type { WhyNot } from "./repository-list";
 import { runTimberRecord, withReadyTimber } from "./timber-record";
 
 /** A read uses no network: finding the worktree and reading the ref. */
@@ -36,12 +38,17 @@ export interface ReviewArtifactOptions {
 	git?: string;
 	readTimeoutMs?: number;
 	writeTimeoutMs?: number;
+	/** The login a repository's last decision named, as the window saved it, for answers that name none. */
+	savedLogin?: (repository: string) => Promise<string | null>;
+	/** A decision or sync ran in a worktree, however it ended. `login` is the one the repository's last decision named. */
+	written?: (change: { repository: string; worktree: string; login: string | null }) => void;
 }
 
 export interface ReviewArtifacts {
 	read(request: ReviewRequest): Promise<ReviewLookup>;
-	decide(request: ReviewDecideRequest): Promise<ReviewLookup>;
-	sync(request: ReviewRequest): Promise<ReviewLookup>;
+	/** `whyGone` is a phone's, asked once it is this one's turn, right before Timber runs. */
+	decide(request: ReviewDecideRequest, whyGone?: WhyNot): Promise<ReviewLookup>;
+	sync(request: ReviewRequest, whyGone?: WhyNot): Promise<ReviewLookup>;
 	readRound(request: ReviewRoundRequest): Promise<ReviewRoundLookup>;
 	readShot(request: ReviewShotRequest): Promise<ReviewShotLookup>;
 }
@@ -100,6 +107,10 @@ function decisionShapeProblem(decision: unknown): string | null {
  * decision the latest round does not offer. Older rounds and shots are read
  * with `git cat-file` from the commit Timber named, read-only.
  *
+ * Decisions and syncs of one worktree run one at a time, whoever asked: the
+ * window and the phones (issue 1520). Timber records each by moving the local
+ * ref, so two at once would race.
+ *
  * Nothing Timber or Git printed is logged here: reviews and decisions are
  * other people's text.
  */
@@ -128,10 +139,37 @@ export function createReviewArtifacts(options: ReviewArtifactOptions): ReviewArt
 			return { ok: false as const, message: `Git could not read it: ${messageOf(error)}.` };
 		}
 	};
+	const turns = createRepositoryTurns();
+	/** The login each repository's last decision named, since the app started. */
+	const logins = new Map<string, string>();
+	const loginOf = async (repository: string) => logins.get(repository) ?? await options.savedLogin?.(repository) ?? null;
+	/** An answer with the person's login, which Timber names only on a decision. */
+	const named = async (repository: string, answer: ReviewLookup): Promise<ReviewLookup> => {
+		if (!answer.ok) return answer;
+		if (answer.record.me !== null) {
+			logins.set(repository, answer.record.me.login);
+			return answer;
+		}
+		const login = await loginOf(repository);
+		return login === null ? answer : { ok: true, record: { ...answer.record, me: { login, name: null } } };
+	};
+	const write = (request: ReviewRequest, action: "decide" | "sync", decision?: ReportDecision, whyGone?: WhyNot): Promise<ReviewLookup> => {
+		// Before the queue, which is kept by worktree: a request without one has no place in it.
+		const problem = requestProblem(request);
+		if (problem !== null) return Promise.resolve({ ok: false, reason: null, message: problem, unsupported: false });
+		const { repository, worktree } = request;
+		return turns.inTurn(worktree, async () => {
+			const gone = whyGone?.() ?? null;
+			if (gone !== null) return { ok: false, reason: null, message: `${gone} Nothing was saved.`, unsupported: false };
+			const answer = await named(repository, await timberRun(request, action, decision));
+			options.written?.({ repository, worktree, login: await loginOf(repository) });
+			return answer;
+		});
+	};
 	return {
-		read: request => timberRun(request, "read"),
-		decide: request => timberRun(request, "decide", (request as Partial<ReviewDecideRequest> | null)?.decision),
-		sync: request => timberRun(request, "sync"),
+		read: async request => named(request?.repository, await timberRun(request, "read")),
+		decide: (request, whyGone) => write(request, "decide", (request as Partial<ReviewDecideRequest> | null)?.decision, whyGone),
+		sync: (request, whyGone) => write(request, "sync", undefined, whyGone),
 		async readRound(request) {
 			const file = await roundFile(request, "review.json", ROUND_LIMIT_BYTES);
 			if (!file.ok) return { ok: false, message: `Round ${request.round} cannot be read. ${file.message}` };

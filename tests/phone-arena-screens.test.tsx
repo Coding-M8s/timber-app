@@ -49,7 +49,7 @@ describe("the Workspace list with an arena", () => {
 	const list = (over: Partial<WorkspaceListProps> = {}) => renderToStaticMarkup(
 		<WorkspaceList
 			repositories={[repository]} sessions={sessions} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} arenas={{ [repository.path]: arenas }} dispatches={{}} groups={emptyGroups()}
-			fetchAsked={new Set()} fetchNotes={{}} connected now={0} onOpen={ignore} onOpenArena={ignore} onOpenPullRequest={ignore} onPush={ignore} onFetch={ignore} onNewWorktree={ignore} onIssues={ignore} removals={[]} permissions={null} cleanUpAsked={null} onCleanUp={ignore} folded={[]} onToggleFold={ignore} theme={appearanceTheme("light", false)} look={NO_DRAG} onPress={ignore} {...over}
+			fetchAsked={new Set()} fetchNotes={{}} connected now={0} onOpen={ignore} onOpenArena={ignore} onOpenPullRequest={ignore} onOpenReview={ignore} onPush={ignore} onFetch={ignore} onNewWorktree={ignore} onIssues={ignore} removals={[]} permissions={null} cleanUpAsked={null} onCleanUp={ignore} folded={[]} onToggleFold={ignore} theme={appearanceTheme("light", false)} look={NO_DRAG} onPress={ignore} {...over}
 		/>,
 	);
 

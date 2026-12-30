@@ -27,6 +27,7 @@ import { createForcePushReader } from "../../src/bun/force-push";
 import { createBaseRefs } from "../../src/bun/base-refs";
 import { createGitRunner } from "../../src/bun/fetch-git";
 import { createRepositoryTurns } from "../../src/bun/repository-turns";
+import { createReviewArtifacts } from "../../src/bun/review-artifacts";
 import { findTimber } from "../../src/bun/timber";
 import { createSpeechModelStore } from "../../src/bun/speech-model";
 import { createMockEngine } from "../../src/mainview/engine/mock";
@@ -60,7 +61,23 @@ export type ContractEngine = Pick<Engine,
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
+	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot"
 >;
+
+/** The round `publishReview` publishes for the linked worktree's branch, as `timber review publish` takes it. */
+export const REVIEW = {
+	version: 1,
+	verdict: { state: "changes", text: "One thing to fix." },
+	score: { value: 90, deductions: [{ points: 10, reason: "The text is wrong." }] },
+	ranBy: "someone",
+	reviewers: [{ agent: "claude" }],
+	findings: [{ slug: "a", label: "Wrong text", severity: "issue", path: "tracked.txt", line: 1, problem: "It says two." }],
+};
+
+const reviewOfScene = (commit: string) => ({ ...REVIEW, target: { branch: "feat/x", commit, base: "main", mergeBase: commit, diff: { files: 1, additions: 1, deletions: 1 } } });
+
+/** Who makes the commits Timber writes on a review's ref, in an environment with no Git configuration. */
+const IDENTITY = { GIT_AUTHOR_NAME: "Timber Test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "Timber Test", GIT_COMMITTER_EMAIL: "test@example.invalid" };
 
 /** The name of the shell that sleeps in the linked worktree. */
 export const ASLEEP = "Asleep";
@@ -79,6 +96,10 @@ export interface RunningEngine {
 	edit(worktree: string, path: string, text: string): Promise<void>;
 	/** What a suite needs to drive a landing that the `Engine` contract does not say. */
 	landings: LandingDriver;
+	/** Publish `REVIEW` on the review remote for the linked worktree's branch, as a teammate's machine would. */
+	publishReview(): void;
+	/** What was told of the decisions and syncs that ran (`reviewChanged`), in order. */
+	reviewChanges(): unknown[];
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
 }
@@ -114,6 +135,8 @@ export interface SceneEngine {
 	speech(): RunningEngine["speech"];
 	receiveReport: RunningEngine["receiveReport"];
 	landings(): LandingDriver;
+	publishReview: RunningEngine["publishReview"];
+	reviewChanges: RunningEngine["reviewChanges"];
 	crewAdd: RunningEngine["crewAdd"];
 	/** Write a file of the scene (see `RunningEngine.edit`). */
 	edit: RunningEngine["edit"];
@@ -147,6 +170,8 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		heard: () => made(running).heard,
 		speech: () => made(running).speech,
 		landings: () => made(running).landings,
+		publishReview: () => made(running).publishReview(),
+		reviewChanges: () => made(running).reviewChanges(),
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
 		edit: (worktree, path, text) => made(running).edit(worktree, path, text),
@@ -264,8 +289,11 @@ export const mockEngine: EngineFactory = async scene => {
 	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none" });
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
 	engine.missingExecutables([CONTRACT_AGENTS[1]!.command, CONTRACT_AGENTS[3]!.command]);
+	const reviewChanges: unknown[] = [];
+	engine.onReviewChanged(change => void reviewChanges.push(change));
 	return {
 		engine,
+		reviewChanges: () => reviewChanges,
 		speech: engine,
 		landings: {
 			hold: () => engine.holdLanding(true),
@@ -273,6 +301,7 @@ export const mockEngine: EngineFactory = async scene => {
 			settled: path => engine.landingSettled(path),
 			moveMain: () => engine.moveLandingMain(scene.primary),
 		},
+		publishReview: () => engine.publishReviewRound(scene.linked, reviewOfScene(mockHash("Initial commit"))),
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
 		async edit(worktree, path, text) {
 			const saved = await engine.writeWorktreeFile({ repository: scene.primary, worktree, path, text, expected: null });
@@ -415,6 +444,7 @@ function bunEngineBy(by: By): EngineFactory {
 		// Off, as the setting is at first: what a recording holds is tests/terminal-recordings.test.ts's.
 		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
 		let reportsReceived = 0;
+		const reviewChanges: unknown[] = [];
 		/** The worktrees whose sleeping session was started. */
 		const woken = new Set<string>();
 		/** The worktree whose sleeping shell was last asked for: the one the saved sessions of the scene are in. */
@@ -498,7 +528,8 @@ function bunEngineBy(by: By): EngineFactory {
 			backups,
 			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
 			readBranches,
-			// The scene has no remote, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
+			reviews: createReviewArtifacts({ timber: async () => timber, isListed: path => repositories.includes(path), environment, written: change => void reviewChanges.push(change) }),
+			// The scene has no remote until a review is published, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
 			readForcePush: createForcePushReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
@@ -536,6 +567,16 @@ function bunEngineBy(by: By): EngineFactory {
 					const commit = git(scene.primary, "commit-tree", "main^{tree}", "-p", "main", "-m", "A teammate's commit").trim();
 					git(scene.primary, "update-ref", "refs/heads/main", commit);
 				},
+			},
+			reviewChanges: () => reviewChanges,
+			publishReview() {
+				const remote = join(scene.root, "review-remote.git");
+				git(scene.root, "init", "-q", "--bare", remote);
+				git(scene.primary, "remote", "add", "origin", remote);
+				const file = join(scene.app, "review.json");
+				writeFileSync(file, JSON.stringify(reviewOfScene(git(scene.linked, "rev-parse", "HEAD").trim())));
+				const published = Bun.spawnSync([timber.path, "review", "publish", "--file", file], { cwd: scene.linked, env: { ...environment, ...IDENTITY }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+				if (published.exitCode !== 0) throw new Error(`The review was not published: ${published.stderr.toString()}`);
 			},
 			receiveReport: (phone, note) => {
 				reportsReceived += 1;
@@ -587,6 +628,8 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 		// A phone starts an orchestrator only as it showed it, which the suites' requests do not say: those are the window's.
 		openTerminal: request => request.orchestrator === undefined ? phone.openTerminal(request, () => null) : window.openTerminal(request),
 		planWithOrchestrator: request => phone.planWithOrchestrator(request, () => null),
+		decideReview: request => phone.decideReview(request, () => null),
+		syncReview: request => phone.syncReview(request, () => null),
 		decideCrewPlan: decision => phone.decideCrewPlan(decision, () => null),
 		decideCrewTask: decision => phone.decideCrewTask(decision, () => null),
 	});

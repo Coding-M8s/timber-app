@@ -7279,3 +7279,467 @@ textarea.plan-field {
 		display: none;
 	}
 }
+
+/*
+ * The Review tab (issue 1520): a branch's review, stacked for a narrow screen.
+ * Its folds are the Pull request tab's. Review text is other people's, so
+ * every line of it breaks anywhere rather than scroll the screen.
+ */
+.review-screen {
+	font-size: 14px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.review-screen h4,
+.review-screen p,
+.review-screen ul,
+.review-screen dl,
+.review-screen dd,
+.review-screen figure {
+	margin: 0;
+	padding: 0;
+}
+
+.review-screen ul {
+	list-style: none;
+}
+
+/* Every control of the tab is at least 44px high. */
+.review-screen .button-second {
+	flex: none;
+	min-height: 44px;
+	height: auto;
+	padding: 0 16px;
+}
+
+.review-screen .button-second:disabled,
+.report-choice:disabled {
+	opacity: 0.45;
+}
+
+.report-lead,
+.report-finding,
+.report-question,
+.review-screen .report-target,
+.review-screen .report-list,
+.review-screen .report-deductions,
+.review-shot {
+	padding: 12px 16px;
+}
+
+.report-lead,
+.report-finding,
+.report-question {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.report-lead,
+.report-finding,
+.report-question {
+	background: var(--surface);
+}
+
+.report-finding,
+.report-question {
+	border-top: 1px solid var(--line);
+}
+
+.report-finding + .report-finding,
+.report-question + .report-question {
+	/* Shows on the dark surface too, which is the app's own color. */
+	border-top: 8px solid color-mix(in srgb, var(--text) 5%, var(--surface));
+}
+
+.report-verdict {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.report-verdict-label {
+	font-size: 18px;
+	font-weight: 600;
+}
+
+.verdict-ready .report-verdict-label {
+	color: var(--untracked);
+}
+
+.verdict-caveats .report-verdict-label,
+.verdict-changes .report-verdict-label {
+	color: var(--modified);
+}
+
+.verdict-blocked .report-verdict-label {
+	color: var(--error);
+}
+
+.report-mono,
+.report-command,
+.report-place {
+	font-family: var(--mono);
+}
+
+.report-round {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	color: var(--text-2);
+}
+
+.report-round-select {
+	min-height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	color: var(--text);
+}
+
+.report-sync {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-inline: -16px;
+	padding: 8px 16px 0;
+	border-top: 1px solid var(--line);
+}
+
+/* Its colors are src/mainview/review-chip.css's, as on the desktop. */
+.review-screen .report-sync-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+}
+
+.report-sync.older .report-sync-dot {
+	background: var(--text-3);
+}
+
+.report-sync-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--text-2);
+}
+
+.report-command {
+	color: var(--text-3);
+	font-size: 11px;
+}
+
+.report-warnings,
+.report-byline,
+.report-chip-note,
+.report-read-only {
+	color: var(--text-2);
+	font-size: 13px;
+}
+
+.review-screen .pull-fold {
+	padding-inline: 16px;
+}
+
+.review-screen .report-count {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 12px 16px;
+}
+
+.report-count .row-detail {
+	font-weight: 400;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.report-finding-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.report-pill {
+	padding: 0 8px;
+	border: 1px solid transparent;
+	background: color-mix(in srgb, var(--text) 10%, transparent);
+	border-radius: 4px;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.report-pill.severity-blocking {
+	border-color: var(--error);
+	background: var(--error);
+	color: var(--bg-app);
+}
+
+.report-pill.severity-issue {
+	border-color: var(--modified);
+	background: var(--modified);
+	color: var(--bg-app);
+}
+
+.report-no-points {
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.report-deductions .report-points {
+	color: var(--error);
+	font-family: var(--mono);
+}
+
+.report-finding-title {
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.report-place .chevron {
+	color: inherit;
+}
+
+.report-place {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	align-self: flex-start;
+	max-width: 100%;
+	min-height: 44px;
+	margin-block: -8px;
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--ahead);
+	font-size: 13px;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.report-text {
+	white-space: pre-wrap;
+}
+
+.review-screen .report-fix {
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.report-fix-label {
+	font-weight: 600;
+}
+
+.report-decision,
+.report-note-field {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.report-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.report-choice {
+	flex: 1 1 72px;
+	min-height: 44px;
+	padding: 6px 10px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: transparent;
+	overflow-wrap: anywhere;
+}
+
+/* An alternative's label is a phrase: a line of its own, under the short choices. */
+.report-choice.alternative {
+	flex-basis: 100%;
+	order: 1;
+}
+
+.report-choice[aria-pressed="true"] {
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--bg-app);
+	font-weight: 600;
+}
+
+.report-field-label {
+	color: var(--text-2);
+	font-size: 13px;
+}
+
+.report-textarea {
+	width: 100%;
+	min-height: 72px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--text) 6%, transparent);
+	resize: vertical;
+}
+
+.report-note-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
+}
+
+.report-problem {
+	color: var(--error);
+	font-size: 13px;
+}
+
+.report-pending {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	color: var(--text-2);
+	font-size: 13px;
+}
+
+.report-pending.failed {
+	color: var(--error);
+}
+
+.report-chips,
+.report-answers,
+.review-screen .report-chips,
+.review-screen .report-answers {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.report-chip-entry,
+.report-answers li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+}
+
+.report-chip .report-initials {
+	margin-right: 8px;
+}
+
+.report-initials {
+	display: inline-block;
+	flex: none;
+	min-width: 24px;
+	padding: 2px 4px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--text) 10%, transparent);
+	font-size: 11px;
+	font-weight: 600;
+	text-align: center;
+}
+
+.report-list,
+.report-deductions {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+/* A verification step stacks its state, what was run, what came of it, and the command. */
+.report-step {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.report-deductions li {
+	display: flex;
+	gap: 10px;
+}
+
+.report-deductions .report-points {
+	flex: none;
+}
+
+.report-state {
+	font-weight: 600;
+}
+
+.report-list .report-state {
+	display: block;
+}
+
+.state-passed,
+.state-met {
+	color: var(--untracked);
+}
+
+.state-failed,
+.state-unmet {
+	color: var(--error);
+}
+
+.state-partial {
+	color: var(--modified);
+}
+
+.state-skipped,
+.state-unknown {
+	color: var(--text-2);
+}
+
+.report-target {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.report-target div {
+	display: flex;
+	gap: 12px;
+}
+
+.report-target dt {
+	flex: none;
+	width: 96px;
+	color: var(--text-2);
+}
+
+.report-target dd {
+	min-width: 0;
+}
+
+.report-link {
+	display: inline-flex;
+	align-items: center;
+	min-width: 44px;
+	min-height: 44px;
+	margin-block: -12px;
+	color: var(--ahead);
+}
+
+.review-shot img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+}
+
+/* A tap on a row's new review chip opens the Review tab: its touch area is 44px high, as the agent marks' reach is. */
+.row-parts .row-review-pick .row-new-review {
+	position: relative;
+	z-index: 1;
+}
+
+.row-parts .row-review-pick .row-new-review::after {
+	content: "";
+	position: absolute;
+	inset: -14px -4px;
+}

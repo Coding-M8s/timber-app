@@ -125,7 +125,10 @@ export interface ReviewRecord {
 	shots: string[];
 	problem: string | null;
 	decisions: ReviewerDecisions[];
-	/** The signed-in account; only a decision reads it. */
+	/**
+	 * The signed-in account. Timber reads it only for a decision; on the other
+	 * answers the app fills in the one the repository's last decision named.
+	 */
 	me: { login: string; name: string | null } | null;
 	warnings: string[];
 }
@@ -486,7 +489,11 @@ export function reviewArguments(action: ReviewAction, worktree: string, decision
 	return ["__app-review", action, ...options, "--", worktree];
 }
 
-/** The command as shown before it runs. */
-export function describeReviewCommand(action: ReviewAction, worktree: string, decision?: ReportDecision): string {
-	return describeCommandLine(["timber", ...reviewArguments(action, worktree, decision)]);
+/**
+ * The command as shown before it runs. `short` leaves out the `-- <worktree>`
+ * at its end, as the phone shows it under a header that names the worktree.
+ */
+export function describeReviewCommand(action: ReviewAction, worktree: string, decision?: ReportDecision, short = false): string {
+	const command = reviewArguments(action, worktree, decision);
+	return describeCommandLine(["timber", ...(short ? command.slice(0, command.indexOf("--")) : command)]);
 }

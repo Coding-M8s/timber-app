@@ -1,11 +1,13 @@
 import { type KeyboardEvent, type Ref, useId, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { type ReportDecision, type ReviewDocument, type ReviewFinding, type ReviewQuestion, type ReviewerDecisions, describeReviewCommand, ownEntry } from "../../shared/review-artifact";
 import {
-	type FindingPoints, SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, findingPoints, initials, myAnswer, myPick, pendingText, personName, pickChoices, pickLabel, pointsLabel, savedPick,
+	ANSWER_LABEL, type FindingPoints, NO_POINTS, SEVERITY_LABELS, decisionOnLeave, findingByline, findingPlace, findingPoints, myAnswer, myPick, noteLabel, ownAnswerText, ownPickText, pendingText,
+	pickChoices, pointsLabel, savedPick,
 } from "../review-artifact-format";
 import type { ReviewPlace } from "../review-place";
 import { useStore } from "../store/react";
 import type { PendingDecision } from "../store/state";
+import { OthersAnswers, OthersPicks } from "./ReviewLists";
 import { type TypedText, useTypedText } from "./review-typed-text";
 
 /** What every card of one review shares. */
@@ -25,30 +27,6 @@ export interface CardContext {
 
 /** The command a decision runs, as it is shown before it runs. */
 const commandOf = (context: CardContext, decision: ReportDecision) => `Runs ${describeReviewCommand("decide", context.path, decision)}`;
-
-/** Everyone else's picks on a finding, as initials chips, each with the note they wrote. */
-function OthersPicks({ finding, others }: { finding: ReviewFinding; others: readonly ReviewerDecisions[] }) {
-	const picked = others.filter(person => ownEntry(person.picks, finding.slug) !== undefined);
-	if (picked.length === 0) return null;
-	return (
-		<ul className="report-chips" aria-label="Everyone else's decisions">
-			{picked.map(person => {
-				const pick = pickLabel(finding, ownEntry(person.picks, finding.slug)!);
-				const note = ownEntry(person.notes, finding.slug) ?? null;
-				return (
-					<li key={person.login} className="report-chip-entry" data-place={`${finding.slug} pick ${person.login}`}>
-						<span className="report-chip" title={`${personName(person)}: ${pick}`}>
-							<span className="report-initials" aria-hidden="true">{initials(person)}</span>
-							<span className="visually-hidden">{personName(person)}: </span>
-							{pick}
-						</span>
-						{note !== null && <span className="report-chip-note">{note}</span>}
-					</li>
-				);
-			})}
-		</ul>
-	);
-}
 
 /** What a decision waiting for Timber, or one it did not save, says, with Retry for the latter. */
 function PendingLine({ context, slug }: { context: CardContext; slug: string }) {
@@ -79,7 +57,7 @@ function OtherNote({ finding, field, note, unsaved, command, problem, onHint }: 
 	const id = useId();
 	return (
 		<div className="report-note-field">
-			<label htmlFor={id} className="report-field-label">{finding.fix === null ? "What to do" : "What to do instead"}</label>
+			<label htmlFor={id} className="report-field-label">{noteLabel(finding)}</label>
 			<textarea ref={field} id={id} className="field report-textarea" rows={2} value={note.text} onChange={event => note.edit(event.target.value)} />
 			<div className="report-note-actions">
 				<button type="button" className="button quiet" disabled={!unsaved} title={command}
@@ -204,12 +182,12 @@ function DecisionRow({ context, finding }: { context: CardContext; finding: Revi
 /** On an older round: the person's own pick, as text. */
 function ReadOnlyPick({ context, finding }: { context: CardContext; finding: ReviewFinding }) {
 	const { pick, note } = myPick(finding.slug, context.mine, context.pending);
-	return <p className="report-read-only" data-place={`${finding.slug} decision`}>Your decision: {pick === null ? "none" : pickLabel(finding, pick)}{note ? ` (${note})` : ""}</p>;
+	return <p className="report-read-only" data-place={`${finding.slug} decision`}>{ownPickText(finding, pick, note)}</p>;
 }
 
 /** What the finding took off the score, next to its severity: a button that shows why, or that it took none. */
 function PointsButton({ points, open, reasons, onToggle }: { points: FindingPoints; open: boolean; reasons: string; onToggle: () => void }) {
-	if (points.total === 0) return <span className="report-no-points">no points off</span>;
+	if (points.total === 0) return <span className="report-no-points">{NO_POINTS}</span>;
 	return (
 		<button type="button" className="report-points-button" aria-expanded={open} aria-controls={open ? reasons : undefined} aria-label={pointsLabel(points.total)}
 			title={points.deductions.map(deduction => `-${deduction.points} ${deduction.reason}`).join("\n")} onClick={onToggle}>
@@ -273,27 +251,16 @@ export function QuestionCard({ context, question }: { context: CardContext; ques
 		return refused === null;
 	});
 	const decision = typedDecision(typed.text);
-	const answered = context.others.filter(person => ownEntry(person.answers, question.slug) !== undefined);
 	return (
 		<article className="report-question">
 			{question.path !== null && <p className="report-byline" data-place={`${question.slug} place`}>{findingPlace({ path: question.path, line: question.line, endLine: null })}</p>}
 			<p className="report-text" data-place={`${question.slug} text`}>{question.text}</p>
-			{answered.length > 0 && (
-				<ul className="report-answers" aria-label="Everyone else's answers">
-					{answered.map(person => (
-						<li key={person.login} data-place={`${question.slug} answer ${person.login}`}>
-							<span className="report-initials" title={personName(person)} aria-hidden="true">{initials(person)}</span>
-							<span className="visually-hidden">{personName(person)}: </span>
-							<span className="report-text">{ownEntry(person.answers, question.slug)}</span>
-						</li>
-					))}
-				</ul>
-			)}
+			<OthersAnswers slug={question.slug} others={context.others} />
 			{context.readOnly ? (
-				<p className="report-read-only" data-place={`${question.slug} own`}>Your answer: {answer ?? "none"}</p>
+				<p className="report-read-only" data-place={`${question.slug} own`}>{ownAnswerText(answer)}</p>
 			) : (
 				<div className="report-note-field" data-place={`${question.slug} own`} {...typed.group}>
-					<label htmlFor={id} className="report-field-label">Your answer</label>
+					<label htmlFor={id} className="report-field-label">{ANSWER_LABEL}</label>
 					<textarea id={id} className="field report-textarea" rows={2} value={typed.text} onChange={event => typed.edit(event.target.value)} />
 					<div className="report-note-actions">
 						<button type="button" className="button quiet" disabled={decisionOnLeave(decision, savedDecision) === null} title={commandOf(context, decision)} onClick={typed.leave}>

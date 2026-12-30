@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef } from "react";
+import { Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
 import logo from "../../mainview/assets/logo.png";
 import { type Mark, pullHeight, pullLabel } from "../phone-format";
 import { useConnectionLogView } from "../use-connection-log";
@@ -236,4 +236,37 @@ export function FormScroller({ children }: { children: ReactNode }) {
 	useHoldPlace(body);
 	useKeepPlace(body);
 	return <div ref={body} className="scroller commit-body">{children}</div>;
+}
+
+/** A heading that is a button, at least 44px high, folding the section under it (the Pull request and Review tabs). A folded section is not drawn. */
+export function FoldSection({ id, section, heading, open, onPress, children }: { id: string; section: string; heading: ReactNode; open: boolean; onPress: (heading: HTMLElement) => void; children: ReactNode }) {
+	return (
+		<>
+			<h3 className="group-name">
+				<button type="button" className="pull-fold" data-section={section} aria-expanded={open} aria-controls={id} onClick={event => onPress(event.currentTarget)}>
+					{heading}
+					<Chevron />
+				</button>
+			</h3>
+			{open && <div id={id}>{children}</div>}
+		</>
+	);
+}
+
+/**
+ * Pressing a section's heading never moves what is above it: the heading's place on screen is put back after the
+ * section folds or opens, which changes the height below it. Returns what a heading's press calls first.
+ */
+export function useHeldHeading(scroller: { current: HTMLDivElement | null }) {
+	const held = useRef<{ heading: HTMLElement; top: number } | null>(null);
+	useLayoutEffect(() => {
+		const keep = held.current;
+		held.current = null;
+		if (keep === null || scroller.current === null) return;
+		const moved = keep.heading.getBoundingClientRect().top - keep.top;
+		if (moved !== 0) scroller.current.scrollTop += moved;
+	});
+	return (heading: HTMLElement) => {
+		held.current = { heading, top: heading.getBoundingClientRect().top };
+	};
 }

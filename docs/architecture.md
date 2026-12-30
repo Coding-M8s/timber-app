@@ -5179,7 +5179,13 @@ its Bitbucket pull requests.
   `readReviewShot` read an older round's `review.json` and a shot with
   `git cat-file` from the commit Timber named, after checking the commit,
   round, shot name, and that the repository is listed; nothing writes the
-  ref but Timber. The store's part is `createReviewTabs` in
+  ref but Timber. Decisions and syncs of one worktree run one at a time in
+  the main process, whoever asked (issue 1520): the window and each phone
+  queue their own too, but only the main process sees them all. Each one
+  that ran is told as `reviewChanged` to the window and every phone, with
+  the login Timber named last, which reads carry as `me`; both call
+  `reviewTabs.changed`, which reads that worktree again, after a write of
+  its own that is running. The store's part is `createReviewTabs` in
   `src/mainview/store/review-tabs.ts`: one `ReviewTab` per worktree in
   `AppState.reviewTabs`, only the latest read or sync shown, decisions
   queued one at a time per worktree with a newer one on the same slug
@@ -5210,7 +5216,10 @@ its Bitbucket pull requests.
   through `AppState.lineInView`, which the diff marks, opens the gap
   holding, and scrolls to. The mock engine acts out a review with two
   rounds, other viewers, and failed pushes in
-  `src/mainview/engine/mock-review-artifacts.ts`.
+  `src/mainview/engine/mock-review-artifacts.ts`. The phone's Review tab
+  runs the same `createReviewTabs` over its own small state
+  (`src/phone/review-state.ts`), which adds the folded parts and the typed
+  drafts; see [phone](phone.md#issue-1520-the-review-tab).
   A note for Other or an answer is typed into `useTypedText`
   (`src/mainview/components/review-typed-text.ts`, issue 951): the text
   stays in the card, and `decisionOnLeave` decides what leaving the

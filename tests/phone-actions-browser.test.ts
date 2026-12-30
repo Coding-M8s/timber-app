@@ -122,7 +122,7 @@ const style = (selector: string) => phone!.evaluate<Record<string, string>>(`(()
 
 test.skipIf(browserPath === null)("the Sessions tab's plus opens the start sheet with rows tall enough to tap, the back gesture closes it, and a typed command and a multiplexer's row each open their terminal with its field taking the focus (issue 950)", async () => {
 	const page = await openSessions(BRANCH);
-	expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => tab.textContent)`)).toEqual(["Sessions", "Changes", "Files", "Pull request"]);
+	expect(await phone!.evaluate(`[...document.querySelectorAll("[role=tab]")].map(tab => tab.textContent)`)).toEqual(["Sessions", "Changes", "Files", "Pull request", "Review"]);
 	// No list of starts on the tab itself: the plus at the end of the Sessions heading, at least 44px.
 	expect(await phone!.evaluate(`document.querySelector("[data-screen=worktree] [data-action-row]")`)).toBeNull();
 	expect(await phone!.evaluate(`document.querySelector("[data-start-session]").dataset.startSession`)).toBe("small");
