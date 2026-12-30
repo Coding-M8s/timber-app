@@ -9349,7 +9349,13 @@ an untracked nested repository (`nested/`). Base is review only.
 - **The capability.** `discardFiles({ repository, worktree, files, shown })`
   on the `Engine` contract, as `stageFiles` (`DiscardRequest` in
   `src/shared/discard-files.ts`), answering `written`, `refused`, or
-  `failed`. All the files are of one group, so one command runs.
+  `failed`. All the files are of one group, so one command runs. A discard
+  of several groups (issue 1606) is one request for each, in the order of
+  `discardSteps`: Unstaged, Untracked, then Staged, which would otherwise
+  take a file's unstaged entry away before its turn, and could not put a file
+  back where an untracked one stands. `runDiscardSteps` in
+  `src/mainview/components/discard-files-dialog-parts.ts` stops at the first
+  that fails.
 - **The commands.** `discardCommand` in `src/shared/discard-files.ts`, which
   the window and the main process both call:
   - Unstaged: `git restore --worktree -- <paths>`, which puts each file back
@@ -9380,11 +9386,18 @@ an untracked nested repository (`nested/`). Base is review only.
   the place of the file or of one of its folders, refuses the discard and is named.
   Only what the list names as lost may go: the file with another type, such as a
   link, or a renamed file that this discard names too.
+- **Several files.** `src/mainview/changes-selection.ts` holds the rules of
+  selecting files and which of them each action takes (`filesActions`), pure;
+  `useFileSelection` and `useFileMenu` in
+  `src/mainview/components/ChangesFileMenu.tsx` keep the selection over the
+  list and draw the menu, whose entries are `fileMenu`'s
+  (`changes-file-menu-parts.ts`). An action more, such as Stash (issue 1607),
+  is one more list of files there and one more entry.
 - **In the window.** Discard, Discard all, and Delete on a file open the
   Discard dialog (`DiscardFilesDialog` in
   `src/mainview/components/DiscardFilesDialog.tsx`), an `OperationDialog`
   marked destructive, so the keyboard starts on Cancel and Escape closes it
-  without running anything. It lists the files and the command, says it
+  without running anything. It lists the files and the commands, says it
   cannot be undone, names a staged file whose unstaged changes go too, and
   names a file open in a file tab when it has unsaved edits. It runs
   only for the files as listed when it opened. `discardFiles` in the store

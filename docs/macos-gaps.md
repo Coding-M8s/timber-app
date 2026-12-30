@@ -39,6 +39,7 @@ Mac, and there may be more.
 | Opening a review link by clicking it | [Design](design.md) |
 | Chop editing off until the saved preferences are read | `chopEditBlockedReason` in `src/mainview/chop-format.ts`; `tests/chops-unread-browser.test.ts` |
 | HTTPS for the phone through the Tailscale app | `src/bun/tailscale.ts` |
+| Selecting several changed files (issue 1606) with Cmd+click, Shift+click, and Cmd+A, and Ctrl+click opening the menu | `selectBy` and `selectionKey` in `src/mainview/changes-selection.ts` |
 | Pictures in diffs, on the desktop and on a paired phone (issue 1528) | [Design](design.md), `src/mainview/components/DiffImages.tsx` |
 | Merging a plan's pull requests by itself (issue 1554): the built app merging, rebasing, and pushing | `src/bun/auto-merge.ts`, [Design](design.md) |
 | Worktrees grouped by tag in the sidebar (issue 1526): dragging, Alt+Up and Alt+Down, and a paired phone | `src/shared/row-blocks.ts`, [Design](design.md) |

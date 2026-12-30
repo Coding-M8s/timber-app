@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { createFileChanges } from "../src/bun/file-changes";
 import { createGitWrites } from "../src/bun/git-writes";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
-import { MAX_CLEAN_CHARACTERS, TOO_MANY_TO_DELETE, alsoUnstaged, canDiscard, fileDiscardable, discardCommand, discardPaths, filesPutBack } from "../src/shared/discard-files";
+import { MAX_CLEAN_CHARACTERS, TOO_MANY_TO_DELETE, alsoUnstaged, canDiscard, fileDiscardable, discardCommand, discardPaths, discardSteps, filesPutBack } from "../src/shared/discard-files";
 import type { FileChange, FileChangeTarget } from "../src/shared/file-changes";
 import { MAX_ARGUMENT_CHARACTERS, describeGitCommand } from "../src/shared/index-writes";
 import type { Repository } from "../src/shared/model";
@@ -210,6 +210,29 @@ describe.skipIf(windows)("discarding in real repositories", () => {
 		expect(existsSync(join(sampled.linked, "added.txt"))).toBe(false);
 		expect(snapshot(sampled.linked, discarded)).toBe(others);
 		expect(indexEntries(sampled.linked, discarded)).toBe(index);
+	});
+
+	test("files of every group go with a command for each, also one in two groups and an untracked one where a staged deletion was (issue 1606)", async () => {
+		const sampled = sample("groups", linked => {
+			writeFileSync(join(linked, "keep.txt"), "one\nstaged\n");
+			writeFileSync(join(linked, "added.txt"), "added\n");
+			git(linked, "add", "keep.txt", "added.txt");
+			writeFileSync(join(linked, "keep.txt"), "one\nstaged\nunstaged\n");
+			unlinkSync(join(linked, "added.txt"));
+			git(linked, "rm", "--cached", "edited.txt");
+			writeFileSync(join(linked, "star-other.txt"), "other, kept\n");
+			writeFileSync(join(linked, "kept.txt"), "kept\n");
+		});
+		const kept = ["star-other.txt", "kept.txt"];
+		const discarded = ["keep.txt", "added.txt", "edited.txt"];
+		const others = snapshot(sampled.linked, discarded);
+		const files = (await listed(sampled)).files.filter(file => !kept.includes(file.path));
+		expect(files.map(file => `${file.area} ${file.path}`).sort()).toEqual(["staged added.txt", "staged edited.txt", "staged keep.txt", "unstaged added.txt", "unstaged keep.txt", "untracked edited.txt"]);
+		for (const step of discardSteps(files, true)) expect((await discard(sampled, step.files)).outcome).toBe("written");
+		expect(status(sampled.linked)).toBe(" M star-other.txt\n?? kept.txt\n");
+		expect(text(sampled.linked, "edited.txt")).toBe("one\n");
+		expect(existsSync(join(sampled.linked, "added.txt"))).toBe(false);
+		expect(snapshot(sampled.linked, discarded)).toBe(others);
 	});
 
 	test("an untracked file is deleted, never its folder, another untracked file, an ignored file, or a nested repository", async () => {

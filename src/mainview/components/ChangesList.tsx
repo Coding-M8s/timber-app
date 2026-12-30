@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { readCommentCounts, speakCommentCount } from "../review-comments-format";
 import { CommentCount, ReviewCommentsLine } from "./ReviewComments";
 import { type FileChange, sameFileChange } from "../../shared/file-changes";
@@ -9,8 +9,12 @@ import {
 } from "../changes-format";
 import type { IndexAction } from "../../shared/index-writes";
 import { fileDiscardable } from "../../shared/discard-files";
+import { countFiles, filesActions, keyFiles, rowFiles, sameAction, selectBy, selectionKey } from "../changes-selection";
+import { opensWorktreeMenu } from "../worktree-menu-format";
+import { type FileMenu, type FileSelecting, askDiscard, useFileMenu, useFileSelection, writeFiles } from "./ChangesFileMenu";
+import { discardTooltip } from "./changes-file-menu-parts";
 import { NESTED_REPOSITORY_LABEL } from "../../shared/nested-repository";
-import { shownDiscardPlan, shownIndexCommand } from "../store/changes-view";
+import { shownIndexCommand } from "../store/changes-view";
 import { DISCARD_ALL_LABEL, DISCARD_LABEL } from "../discard-format";
 import { CHANGES_CLOSE_LABEL, changesWanted, takesChangesPanelKey } from "../changes-panel-format";
 import { onScreen } from "../on-screen";
@@ -19,7 +23,7 @@ import { BASE_ACTION_TITLE, describeBaseAction } from "../base-change-format";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type ChangesView, changesBusy, fileViewed, selectedWorktree, writesWait } from "../store/state";
-import { type ChangeRow, type ChangesListing, type WorktreeChangesLook, changeRowKey, describeChangeRow, describeWorktreeChanges, filesIn } from "./changes-list-parts";
+import { type ChangeRow, type ChangesListing, type WorktreeChangesLook, describeChangeRow, describeWorktreeChanges, filesIn, rowKeyWrite } from "./changes-list-parts";
 import type { AppStore } from "../store/store";
 import { StatusGlyph } from "./StatusGlyph";
 import { ConflictBar, ConflictSideButtons, useConflictFocus } from "./ChangesConflicts";
@@ -109,6 +113,8 @@ interface FileListState {
 	tabStop: FileChange | null;
 	setFocused: (key: string | null) => void;
 	writable: boolean;
+	selection: FileSelecting;
+	menu: FileMenu;
 	/** Which drawings the file icons take, as in the Files panel. */
 	appearance: ReturnType<typeof currentAppearance>;
 }
@@ -118,47 +124,101 @@ interface FileListParts extends FileListState {
 }
 
 /** Stage, unstage, and discard from the list, and the list's own keys. Where the keyboard goes afterwards is the store's (see ../store/changes-view.ts). */
-function fileListActions({ store, state, view, buttons, order, tabStop, setFocused }: FileListState) {
-	const write = (action: IndexAction, files: readonly FileChange[]) => {
-		if (writesWait(state, view)) return;
-		void store.writeIndex(action, files);
-	};
-
+function fileListActions({ store, view, buttons, order, tabStop, setFocused, writable, selection }: FileListState) {
+	const write = (action: IndexAction, files: readonly FileChange[]) => writeFiles(store, view, action, files);
 	/** Ask before discarding `files`. */
-	const discard = (files: readonly FileChange[]) => {
-		if (writesWait(state, view) || files.length === 0) return;
-		store.openDialog({ kind: "discard-files", repository: view.repository, worktree: view.worktree, files: files.map(file => ({ area: file.area, path: file.path, previousPath: file.previousPath })) });
-	};
-	/** A Discard button's tooltip: the command, or why the files cannot be discarded together. */
-	const discardTitle = (files: readonly FileChange[]) => {
-		const planned = shownDiscardPlan(view, files);
-		return planned.ok ? describeIndexCommand(planned.command) : planned.message;
-	};
+	const discard = (files: readonly FileChange[]) => askDiscard(store, view, files);
+	/** A Discard button's tooltip: the commands, or why the files cannot be discarded. */
+	const discardTitle = (files: readonly FileChange[]) => discardTooltip(filesActions(files, view.hasCommit).discardSteps);
 
+	/** The keys that select, with Uncommitted: whether it was one. */
+	const selects = (event: KeyboardEvent<HTMLDivElement>): boolean => {
+		const what = writable ? selectionKey(event, isMac(), selection.files.length > 0) : null;
+		if (what === null || tabStop === null) return false;
+		const act = {
+			all: () => selection.all(order),
+			clear: () => selection.clear(tabStop),
+			toggle: () => selection.select(order, tabStop, "toggle"),
+			extend: () => {
+				const to = fileAfterKey(order, tabStop, event.key)!;
+				selection.extend(order, tabStop, to);
+				focus(to);
+			},
+		};
+		act[what]();
+		return true;
+	};
+	const focus = (file: FileChange) => {
+		setFocused(fileKey(file));
+		buttons.current.get(fileKey(file))?.focus();
+	};
 	const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (selects(event)) return event.preventDefault();
 		// Alt+Up and Alt+Down open the previous and next file (see ./DiffTab.tsx), so they do not move the keyboard here too.
 		if (withModifier(event)) return;
 		const next = fileAfterKey(order, tabStop, event.key);
 		if (next === null) return;
 		event.preventDefault();
-		setFocused(fileKey(next));
-		buttons.current.get(fileKey(next))?.focus();
+		selection.moved(next);
+		focus(next);
 	};
 	return { write, discard, discardTitle, onKey };
 }
 
-/** Delete asks to discard, as the row's Discard does; Space stages or unstages, where Enter opens the diff. */
-function onRowKey({ actions }: FileListParts, row: ChangeRow, file: FileChange, event: KeyboardEvent<HTMLButtonElement>) {
-	const action = changeRowKey(event, row);
-	if (action === null) return;
+/** Open the menu of the row's file, or of the selected ones: at the pointer, or under the row when `at` is null. */
+function showRowMenu({ selection, menu }: FileListParts, row: ChangeRow, file: FileChange, event: { preventDefault(): void; currentTarget: HTMLButtonElement }, at: { left: number; top: number } | null) {
+	event.preventDefault();
+	menu.show({ name: row.key, button: event.currentTarget, files: rowFiles(selection.files, file) }, at);
+}
+
+/** Delete asks to discard, as the row's Discard does; Space stages or unstages, where Enter opens the diff. With files selected, both take those. */
+function writeByKey({ actions, view, selection }: FileListParts, file: FileChange, event: KeyboardEvent<HTMLButtonElement>) {
+	const write = rowKeyWrite(event, keyFiles(selection.files, file), view.hasCommit);
+	if (write === null) return;
 	event.preventDefault();
 	if (event.repeat) return;
-	if (action === "discard") actions.discard([file]);
-	else actions.write(row.own!.action, [file]);
+	if (write.action === "discard") actions.discard(write.files);
+	else actions.write(write.action, write.files);
+}
+
+/** The keys on a file, with Uncommitted: Base is review only. */
+function onRowKey(parts: FileListParts, row: ChangeRow, file: FileChange, event: KeyboardEvent<HTMLButtonElement>) {
+	if (!parts.writable) return;
+	if (opensWorktreeMenu(event)) showRowMenu(parts, row, file, event, null);
+	else writeByKey(parts, file, event);
+}
+
+/** What the mouse does on a file: a plain click opens its diff, one with Ctrl or Shift selects as in VS Code, and a right-click opens the menu. */
+function fileMouse(parts: FileListParts, row: ChangeRow, file: FileChange) {
+	const { store, order, writable, selection, setFocused } = parts;
+	const by = (event: MouseEvent) => (writable ? selectBy(event, isMac()) : null);
+	return {
+		// Shift+click would select the text between two rows.
+		onMouseDown: (event: MouseEvent) => {
+			if (event.shiftKey && writable) event.preventDefault();
+		},
+		// A click opens the diff in the pane's preview tab, a double click in a tab of its own (issue 746).
+		onClick: (event: MouseEvent<HTMLButtonElement>) => {
+			const how = by(event);
+			if (how === null) {
+				selection.clear(file);
+				return void store.selectChangedFile(file);
+			}
+			selection.select(order, file, how);
+			setFocused(row.key);
+			event.currentTarget.focus();
+		},
+		onDoubleClick: (event: MouseEvent) => {
+			if (by(event) === null) void store.selectChangedFile(file, true);
+		},
+		onContextMenu: (event: MouseEvent<HTMLButtonElement>) => {
+			if (writable) showRowMenu(parts, row, file, event, { left: event.clientX, top: event.clientY });
+		},
+	};
 }
 
 function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comments: number) {
-	const { store, buttons, setFocused, appearance } = parts;
+	const { buttons, setFocused, appearance } = parts;
 	const { key } = row;
 	return (
 		<button
@@ -175,9 +235,7 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comm
 				else buttons.current.delete(key);
 			}}
 			onFocus={() => setFocused(key)}
-			// A click opens the diff in the pane's preview tab, a double click in a tab of its own (issue 746).
-			onClick={() => void store.selectChangedFile(file)}
-			onDoubleClick={() => void store.selectChangedFile(file, true)}
+			{...fileMouse(parts, row, file)}
 			onKeyDown={event => onRowKey(parts, row, file, event)}
 		>
 			<FileIcon className="change-file-icon" icon={iconFor(row.name, row.nested ? "folder" : "file", false, appearance)} />
@@ -191,38 +249,48 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comm
 	);
 }
 
-function stageButton({ state, view, setFocused, actions }: FileListParts, row: ChangeRow, file: FileChange) {
+/** A row's button when it takes several files says how many: "Stage 3", spoken as "Stage 3 files". */
+const several = (label: string, files: readonly FileChange[], file: FileChange) =>
+	(files.length > 1 ? { text: `${label} ${files.length}`, spoken: `${label} ${countFiles(files.length)}` } : { text: label, spoken: `${label} ${file.path}` });
+
+function stageButton({ state, view, setFocused, actions, selection }: FileListParts, row: ChangeRow, file: FileChange) {
 	const { own } = row;
-	return own !== null && (
+	if (own === null) return null;
+	const files = sameAction(rowFiles(selection.files, file), file);
+	const { text, spoken } = several(own.label, files, file);
+	return (
 		<button
 			type="button"
 			className="change-file-action"
-			title={describeIndexCommand(shownIndexCommand(view, own.action, [file]))}
-			aria-label={`${own.label} ${file.path}`}
+			title={describeIndexCommand(shownIndexCommand(view, own.action, files))}
+			aria-label={spoken}
 			aria-disabled={writesWait(state, view) || undefined}
 			tabIndex={row.tabIndex}
 			onFocus={() => setFocused(row.key)}
-			onClick={() => actions.write(own.action, [file])}
+			onClick={() => actions.write(own.action, files)}
 		>
-			{own.label}
+			{text}
 		</button>
 	);
 }
 
-function discardButton({ state, view, setFocused, actions }: FileListParts, row: ChangeRow, file: FileChange) {
-	return row.discards && (
+function discardButton({ state, view, setFocused, actions, selection }: FileListParts, row: ChangeRow, file: FileChange) {
+	if (!row.discards) return null;
+	const files = filesActions(rowFiles(selection.files, file), view.hasCommit).discard;
+	const { text, spoken } = several(DISCARD_LABEL, files, file);
+	return (
 		<button
 			type="button"
 			className="change-file-action discard"
-			title={actions.discardTitle([file])}
-			aria-label={`${DISCARD_LABEL} ${file.path}`}
+			title={actions.discardTitle(files)}
+			aria-label={spoken}
 			aria-haspopup="dialog"
 			aria-disabled={writesWait(state, view) || undefined}
 			tabIndex={row.tabIndex}
 			onFocus={() => setFocused(row.key)}
-			onClick={() => actions.discard([file])}
+			onClick={() => actions.discard(files)}
 		>
-			{DISCARD_LABEL}
+			{text}
 		</button>
 	);
 }
@@ -238,7 +306,7 @@ function sideButtons({ state, view, writable, setFocused }: FileListParts, row: 
 function fileRow(parts: FileListParts, file: FileChange) {
 	const { state, view, writable, tabStop } = parts;
 	const viewed = fileViewed(state, view.worktree, view.compared, file);
-	const row = describeChangeRow(file, { writable, hasCommit: view.hasCommit, tabStop, selected: view.selected, viewed });
+	const row = describeChangeRow(file, { writable, hasCommit: view.hasCommit, tabStop, selected: view.selected, viewed, picked: parts.selection.has(file) });
 	// Review comments are on the pull request's diff, which is the comparison with the base.
 	const comments = view.compared === "base" ? readCommentCounts(state.reviewComments[view.worktree]).get(file.path) ?? 0 : 0;
 	return (
@@ -327,8 +395,13 @@ function changeGroup(parts: FileListParts, group: FileGroup) {
  * does the same; each of those groups has Discard all, last in its heading. They open a dialog
  * that asks first; afterwards the keyboard goes to the file that took the
  * discarded one's place.
+ *
+ * With Uncommitted, several files can be selected as in VS Code (issue
+ * 1606): Ctrl+click, Shift+click, Shift with the arrows, Ctrl+Space, and
+ * Ctrl+A. They keep the open file's mark, and Stage, Unstage, Discard,
+ * Space, Delete, and the right-click menu then take all of them.
  */
-function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
+function FileList({ view, dimmed, selection, menu }: { view: ListedView; dimmed: string; selection: FileSelecting; menu: FileMenu }) {
 	const store = useStore();
 	const state = useAppState();
 	const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -353,10 +426,11 @@ function FileList({ view, dimmed }: { view: ListedView; dimmed: string }) {
 		buttons.current.get(fileKey(next))?.focus();
 	});
 
-	const listState: FileListState = { store, state, view, buttons, order, tabStop, setFocused, writable, appearance };
+	const listState: FileListState = { store, state, view, buttons, order, tabStop, setFocused, writable, selection, menu, appearance };
 	const parts: FileListParts = { ...listState, actions: fileListActions(listState) };
 	return (
 		<div className={`change-groups${dimmed}`} onKeyDown={parts.actions.onKey}>
+			<span className="visually-hidden" role="status">{selection.spoken}</span>
 			{groupFileChanges(view.files).map(group => changeGroup(parts, group))}
 		</div>
 	);
@@ -375,6 +449,8 @@ interface ChangesParts {
 	look: WorktreeChangesLook;
 	/** Whether a write button waits, as while another write or a commit runs. */
 	waits: boolean;
+	selection: FileSelecting;
+	menu: FileMenu;
 	/** How many review notes the worktree has. */
 	notes: number;
 }
@@ -556,7 +632,7 @@ function writeProblem({ look }: ChangesParts) {
 	);
 }
 
-const LISTINGS: Record<NonNullable<ChangesListing>, (look: WorktreeChangesLook) => ReactNode> = {
+const LISTINGS: Record<NonNullable<ChangesListing>, (look: WorktreeChangesLook, parts: Pick<ChangesParts, "selection" | "menu">) => ReactNode> = {
 	clean: look => (
 		<div className={`changes-clean${look.dimmed}`}>
 			<PanelEmpty icon="changes" title="No changes" text={describeNoChanges(look.compared, look.base)} />
@@ -567,7 +643,7 @@ const LISTINGS: Record<NonNullable<ChangesListing>, (look: WorktreeChangesLook) 
 			<PanelEmpty icon="search" title="No changed files match" text={look.filterResult} />
 		</div>
 	),
-	files: look => <FileList view={{ ...look.view!, files: look.shownFiles! }} dimmed={look.dimmed} />,
+	files: (look, { selection, menu }) => <FileList view={{ ...look.view!, files: look.shownFiles! }} dimmed={look.dimmed} selection={selection} menu={menu} />,
 };
 
 /** The merge or rebase in progress, over the list: it shows with no file left to list too. Base is review only. */
@@ -587,7 +663,7 @@ function changesFiles(parts: ChangesParts) {
 			{readProblem(parts)}
 			{writeProblem(parts)}
 			{conflictBar(parts)}
-			{look.listing !== null && LISTINGS[look.listing](look)}
+			{look.listing !== null && LISTINGS[look.listing](look, parts)}
 			{look.more && <p className="changes-more">{MORE_FILES_NOTE}</p>}
 		</div>
 	);
@@ -672,6 +748,14 @@ function changesFooter({ repository, worktree, list }: ChangesParts, state: AppS
 	return { footer: shown.length > 0 ? shown.map(draw) : null, style: { "--sections": shown.length } as CSSProperties };
 }
 
+/** What the state says the view shows, whether its writes wait, and the files selected in it with their menu. */
+function useChangesLook(store: AppStore, state: AppState, worktree: Worktree, overList: boolean) {
+	const look = describeWorktreeChanges(state, worktree, overList);
+	const selection = useFileSelection(look.view, look.shownFiles);
+	const menu = useFileMenu(store, look.view, selection);
+	return { look, selection, menu, waits: look.view !== null && writesWait(state, look.view) };
+}
+
 /** What the Changes view shows for a worktree: in the header Refresh and ⋯; Compare with and the filter under it; the commit box pinned under them; the base, the counts, and the files; and its sections at its foot. */
 function WorktreeChanges({ repository, worktree, titleId }: { repository: Repository; worktree: Worktree; titleId: string }) {
 	const store = useStore();
@@ -688,11 +772,11 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 	const sections = useSectionHeads(notes);
 	const shell = { view: "changes", className: "changes-panel", bodyClassName: "changes-panel-body", titleId, context: worktreeLabel(worktree), closeLabel: CHANGES_CLOSE_LABEL } as const;
 
+	const { look, selection, menu, waits } = useChangesLook(store, state, worktree, overList);
+
 	if (!worktree.pathExists) return <SidePanelShell {...shell}>{missingFolder()}</SidePanelShell>;
 
-	const look = describeWorktreeChanges(state, worktree, overList);
-	const waits = look.view !== null && writesWait(state, look.view);
-	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits, notes };
+	const parts: ChangesParts = { store, repository, worktree, ids, list, refreshing, overList, commit, look, waits, selection, menu, notes };
 	const toolbar = (
 		<>
 			{compareSwitch(parts)}
@@ -700,7 +784,7 @@ function WorktreeChanges({ repository, worktree, titleId }: { repository: Reposi
 		</>
 	);
 	return (
-		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts, sections.resetOrder)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} {...changesFooter(parts, state, refreshed, sections.head)} extra={sections.extra}>
+		<SidePanelShell {...shell} actions={<>{refreshButton(parts)}{moreMenu(parts, sections.resetOrder)}</>} toolbar={toolbar} pinned={commitArea(parts) || null} {...changesFooter(parts, state, refreshed, sections.head)} extra={<>{sections.extra}{menu.menu}</>}>
 			<div className="changes">{changesFiles(parts)}</div>
 		</SidePanelShell>
 	);

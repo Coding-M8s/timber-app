@@ -9,3 +9,21 @@
 	font-size: 12px;
 	overflow-wrap: anywhere;
 }
+
+/* Files of several groups: a list for each under its name. */
+.discard-part {
+	display: grid;
+	gap: 6px;
+}
+
+.discard-part-title {
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.discard-part-title span {
+	font-family: var(--font-mono);
+	font-weight: 400;
+	color: var(--text-3);
+}

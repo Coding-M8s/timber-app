@@ -7,7 +7,10 @@ import {
 	AREA_TITLES, INDEX_KEY, INDEX_KEY_NAME, KIND_LABELS, REFRESHING_CHANGES, baseUnavailable, describeComparison, describeFileCounts, describeFilterResult, fileIndexAction, fileKey,
 	filterFiles, listStageAll, speakLineCounts, splitPath, totalLineCounts,
 } from "../changes-format";
+import { filesActions, sameAction } from "../changes-selection";
+import type { IndexAction } from "../../shared/index-writes";
 import { DISCARD_KEY, DISCARD_KEY_NAME } from "../discard-format";
+import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { AppState, ChangesView } from "../store/state";
 
 /** "3 files in Staged": how many files a group's button acts on, and where. */
@@ -37,10 +40,19 @@ export interface ChangeRowPlace {
 	tabStop: FileChangeTarget | null;
 	selected: FileChangeTarget | null;
 	viewed: boolean;
+	/** Whether the file is one of several selected, or null while none are: then the open file is the marked one. */
+	picked?: boolean | null;
 }
 
+/** A row's keys, as `aria-keyshortcuts` says them, or none with nothing to do to the file. */
+function rowShortcuts(writable: boolean, writes: boolean, discards: boolean): string | undefined {
+	return [writes && INDEX_KEY_NAME, discards && DISCARD_KEY_NAME, writable && WORKTREE_MENU_SHORTCUTS].filter(Boolean).join(" ") || undefined;
+}
+
+const fileClass = (marked: boolean, viewed: boolean) => ["change-file", marked && "selected", viewed && "viewed"].filter(Boolean).join(" ");
+
 /** What one row of the list draws, worked out from its file alone. Pure, so the row can be tested without a window. */
-export function describeChangeRow(file: FileChange, { writable, hasCommit, tabStop, selected, viewed }: ChangeRowPlace) {
+export function describeChangeRow(file: FileChange, { writable, hasCommit, tabStop, selected, viewed, picked = null }: ChangeRowPlace) {
 	const own = writable ? fileIndexAction(file) : null;
 	const discards = writable && fileDiscardable(file, hasCommit);
 	const isSelected = selected !== null && sameFileChange(selected, file);
@@ -57,10 +69,10 @@ export function describeChangeRow(file: FileChange, { writable, hasCommit, tabSt
 		/** A nested repository: drawn with the folder icon the Files view gives it, and its label in place of counts. */
 		nested,
 		rowClass: `change-row${own === null && !discards ? "" : " writable"}`,
-		fileClass: `change-file${isSelected ? " selected" : ""}${viewed ? " viewed" : ""}`,
+		fileClass: fileClass(picked ?? isSelected, viewed),
 		current: isSelected ? ("true" as const) : undefined,
-		label: changeFileLabel(file, viewed),
-		keyShortcuts: [own === null ? null : INDEX_KEY_NAME, discards ? DISCARD_KEY_NAME : null].filter(Boolean).join(" ") || undefined,
+		label: `${changeFileLabel(file, viewed)}${picked ? ", selected" : ""}`,
+		keyShortcuts: rowShortcuts(writable, own !== null, discards),
 		title: changeRowTitle(file),
 	};
 }
@@ -75,6 +87,15 @@ export function changeRowKey(event: RowKey, row: Pick<ChangeRow, "own" | "discar
 	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
 	if (row.discards && event.key === DISCARD_KEY) return "discard";
 	return row.own === null || event.key !== INDEX_KEY ? null : "index";
+}
+
+/** The write a key on the list asks for, and which of `files`, the ones the key acts on (`keyFiles`), it takes. Null for another key, or with nothing to take. */
+export function rowKeyWrite(event: RowKey, files: readonly FileChange[], hasCommit: boolean): { action: IndexAction | "discard"; files: FileChange[] } | null {
+	const own = fileIndexAction(files[0]!);
+	const { discard } = filesActions(files, hasCommit);
+	const key = changeRowKey(event, { own, discards: discard.length > 0 });
+	if (key === null) return null;
+	return key === "discard" ? { action: "discard", files: discard } : { action: own!.action, files: sameAction(files, files[0]!) };
 }
 
 /** What shows where the list goes: nothing before the first read, the clean note, the filter's empty result, or the files. */

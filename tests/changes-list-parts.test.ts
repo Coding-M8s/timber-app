@@ -33,7 +33,7 @@ describe("a changed file's row", () => {
 		expect(row.own?.label).toBe("Stage");
 		expect(row.discards).toBe(true);
 		expect(row.rowClass).toBe("change-row writable");
-		expect(row.keyShortcuts).toBe("Space Delete");
+		expect(row.keyShortcuts).toBe("Space Delete Shift+F10 ContextMenu");
 		expect(row.name).toBe("a.ts");
 		expect(row.folder).toBe("src");
 	});

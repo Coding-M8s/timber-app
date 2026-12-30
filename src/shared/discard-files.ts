@@ -113,6 +113,28 @@ export function discardCommand(files: readonly FileChangeTarget[], hasCommit: bo
 	return { ok: true, command: { args: [...verb, "--pathspec-from-file=-", "--pathspec-file-nul"], input: paths.map(path => `${path}\0`).join("") } };
 }
 
+/** One command of a discard: files of one group, and the command for them or why none fits. */
+export interface DiscardStep {
+	files: FileChangeTarget[];
+	planned: DiscardPlan;
+}
+
+/**
+ * The order the groups of one discard run in. Staged is last: it puts files
+ * back on disk too, so it would take a file's unstaged entry away before its
+ * turn, and could not put back a file where an untracked one stands.
+ */
+const DISCARD_ORDER: readonly ChangeArea[] = ["unstaged", "untracked", "staged"];
+
+/** The commands that discard `files` of any groups, one for each group, in the order they run. */
+export function discardSteps(files: readonly FileChangeTarget[], hasCommit: boolean): DiscardStep[] {
+	const areas = [...DISCARD_ORDER, ...new Set(files.map(file => file.area).filter(area => !DISCARD_ORDER.includes(area)))];
+	return areas.flatMap(area => {
+		const own = files.filter(file => file.area === area);
+		return own.length === 0 ? [] : [{ files: own, planned: discardCommand(own, hasCommit) }];
+	});
+}
+
 /**
  * The staged files of `files` that also have unstaged changes in `listed`:
  * discarding them from Staged puts back HEAD's version on disk too, so

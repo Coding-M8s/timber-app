@@ -86,7 +86,7 @@ describe("discarding from the Changes view", () => {
 		// The group's Discard all leaves the folder out.
 		expect(markup).toContain(`title="Runs git clean -f -- notes/todo.md" aria-label="Discard all: 1 file in Untracked"`);
 		expect(markup).not.toContain("Discard all: 1 file in Merge conflicts");
-		expect(markup).toMatch(/class="change-file[^"]*"[^>]*aria-keyshortcuts="Space Delete"/);
+		expect(markup).toMatch(/class="change-file[^"]*"[^>]*aria-keyshortcuts="Space Delete Shift\+F10 ContextMenu"/);
 	});
 
 	test("a group's heading reads Stage all or Unstage all, then Discard all (issue 1517)", async () => {
