@@ -70,6 +70,7 @@ import { type TimberChoice, sameTimberChoice } from "../../shared/timber-choice"
 import { TIMBER_PIN } from "../../shared/timber-pin";
 import { type CommandEnding, actOutNew, actOutOpen, isCommandEnding } from "./mock-commands";
 import { type RebaseEnding, actOutRebase, isRebaseEnding } from "./mock-rebase";
+import { mayFallBackToUpstream } from "../../shared/fallback-base";
 import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, keptBackup, readMockAlign, readMockForcePush, withForcePushable, withSampleTarget } from "./mock-sync";
 import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotRun } from "../../shared/sync-actions";
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
@@ -851,8 +852,9 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	rewriteUpstream(path: string, branch: string, by: "them" | "you" | null): boolean;
 	/**
 	 * Act out a repository at `path` with no cached default branch: until a
-	 * fetch that works, `main` and `master` get no Force push, and after it the
-	 * remote's answer, `remoteDefault`, decides. The interface is told.
+	 * fetch that works, `main` and `master` get no Force push and there is no
+	 * fallback base, and after it the remote's answer, `remoteDefault`, decides
+	 * both. The interface is told.
 	 * Answers whether that repository is listed.
 	 */
 	forgetRemoteHead(path: string, remoteDefault: string): boolean;
@@ -1129,6 +1131,20 @@ export function createMockEngine(
 	let current = repositories;
 	let failure: string | null = null;
 	const timberFailures = new Map<string, string>();
+	/** The repositories acted out with no cached default branch: what their remote answers, and whether a fetch has asked. */
+	const forgottenHeads = new Map<string, { remoteDefault: string; asked: boolean }>();
+	/** The default branch of `origin` as far as a listing knows it. */
+	const knownHead = (path: string): string | undefined => {
+		const forgotten = forgottenHeads.get(path);
+		if (forgotten === undefined) return "refs/remotes/origin/main";
+		return forgotten.asked ? `refs/remotes/origin/${forgotten.remoteDefault}` : undefined;
+	};
+	/** A repository with no cached default branch has the fallback base the remote's answer gives, read for the same primary checkouts as the main process reads it for. */
+	const withAskedBase = (repository: Repository): Repository => {
+		if (!forgottenHeads.has(repository.path)) return repository;
+		const primary = repository.worktrees.find(worktree => worktree.primary);
+		return { ...repository, fallbackBase: primary !== undefined && mayFallBackToUpstream(primary) ? knownHead(repository.path) ?? null : null };
+	};
 	// As the main process does: a failed listing brings the diagnostic and no worktrees.
 	// Each repository's worktrees in the order the person moved them into. Kept apart from the list, which stays in Timber's order.
 	const worktreeOrders = new Map<string, string[]>();
@@ -1136,7 +1152,7 @@ export function createMockEngine(
 		const saved = worktreeOrders.get(repository.path);
 		if (saved) repository = { ...repository, worktrees: applyOrder(repository.worktrees, saved) };
 		const diagnostic = timberFailures.get(repository.path);
-		if (diagnostic === undefined || !repository.available) return repository;
+		if (diagnostic === undefined || !repository.available) return withAskedBase(repository);
 		// A failed read does not know whether there is anything to fetch, nor the remotes.
 		const { nothingToFetch: _unknown, remotes: _unread, ...rest } = repository;
 		return { ...rest, failure: diagnostic, setup: "unknown", fallbackBase: null, worktrees: [] };
@@ -1557,14 +1573,6 @@ export function createMockEngine(
 		})));
 		if (worktree.conflicts.operation !== null) operations.set(worktree.path, worktree.conflicts.operation);
 	}
-	/** The repositories acted out with no cached default branch: what their remote answers, and whether a fetch has asked. */
-	const forgottenHeads = new Map<string, { remoteDefault: string; asked: boolean }>();
-	/** The default branch of `origin` as far as a listing knows it. */
-	const knownHead = (path: string): string | undefined => {
-		const forgotten = forgottenHeads.get(path);
-		if (forgotten === undefined) return "refs/remotes/origin/main";
-		return forgotten.asked ? `refs/remotes/origin/${forgotten.remoteDefault}` : undefined;
-	};
 	/** A repository as listed, with each worktree's files in conflict from its pretend files and operation, as the main process reads them from Git (issue 839). */
 	const listedWithConflicts = (repository: Repository): Repository => {
 		const read = asRead(repository);
@@ -3008,7 +3016,7 @@ export function createMockEngine(
 		rewriteUpstream(path, branch, by) {
 			const found = changeSync(path, branch, sync => {
 				const { rewrittenBy: _by, forcePushed: _seen, ...tracking } = sync?.kind === "tracking" ? sync : { kind: "tracking" as const, upstream: `origin/${branch}`, ahead: 0, behind: 0 };
-				return { ...tracking, ahead: Math.max(1, tracking.ahead), behind: Math.max(1, tracking.behind), ...(by === null ? {} : { rewrittenBy: by }) };
+				return withSampleTarget({ ...tracking, ahead: Math.max(1, tracking.ahead), behind: Math.max(1, tracking.behind), ...(by === null ? {} : { rewrittenBy: by }) });
 			});
 			if (found) announce(path);
 			return found;

@@ -34,6 +34,14 @@ const approval = (landing: Landing): LandingApproveRequest =>
 	({ repository: REPOSITORY, id: landing.id, commit: landing.commit!, title: "Land", body: "Done.", command: landingPullRequestCommand(landing, "Land", "Done.") });
 
 describe("the mock's landings (issue 1537)", () => {
+	test("with no cached default branch, a landing goes into the one the remote answered", async () => {
+		const engine = mock();
+		engine.forgetRemoteHead(REPOSITORY, "develop");
+		await engine.fetchNow(REPOSITORY);
+		const planned = await engine.planLanding({ repository: REPOSITORY, branches: BRANCHES });
+		expect(planned).toMatchObject({ outcome: "planned", plan: { main: { ref: "refs/remotes/origin/develop" } } });
+	});
+
 	test("a branch that breaks the check with another is set aside, and both are named", async () => {
 		const engine = mock();
 		engine.breakLanding(REPOSITORY, "spare/c", ["spare/a"]);

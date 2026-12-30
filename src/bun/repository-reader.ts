@@ -4,7 +4,7 @@ import { type BaseCounts, type Repository, type SetupState, type SyncState, type
 import type { ListedWorktree } from "../shared/timber-ls";
 import { syncTargetOf } from "../shared/sync-actions";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
-import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRebasingBranch, readRemoteDefaults, readRemoteNames, readRewriter, readUnpushedCount } from "./git-engine";
+import { commonDirectory, hasRef, readBaseCounts, readBranchUpstreams, readConflicts, readRebasingBranch, readRemoteDefaults, readRemoteNames, readRewriter, readUnpushedCount } from "./git-engine";
 import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
 import { readSetupState } from "./setup-state";
 import { describeTimberStatus } from "./timber";
@@ -24,8 +24,9 @@ export type RepositoryRead =
  * `timber ls --json` lists, in its order. Git adds only what Timber does not
  * report: how each branch stands against its upstream, how many commits of
  * an unpublished branch no remote has, how each worktree stands against its
- * saved base, which files are in conflict in it, the remotes' names, and
- * their cached default branches.
+ * saved base, which files are in conflict in it, the remotes' names, their
+ * cached default branches, and whether this clone has the branch a remote
+ * answered as its default.
  * Timber's settings are read only for `fallbackBase`. Everything is read-only.
  */
 export interface RepositoryReader {
@@ -212,6 +213,8 @@ export interface FallbackBaseSources {
 	remoteDefaults?: typeof readRemoteDefaults;
 	/** The remotes' names when they were read already, so `git remote` is not run twice. */
 	remotes?: readonly string[] | null;
+	/** What remotes with no cached default branch answered when asked for it (`Fetcher.askedDefaults`). */
+	asked?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -221,15 +224,21 @@ export interface FallbackBaseSources {
  * Timber's settings, which may name the base, are read only when one of its
  * settings files exists ("none" means nothing is configured), and an
  * unknown setup gives null.
+ *
+ * With no base from those, the remote's answer is used (`asked`), when this
+ * clone has that branch: a clone that fetches only some branches may not, and
+ * what reads the fallback base takes it for a ref that is there.
  */
 export async function readFallbackBase(worktrees: readonly Worktree[], sources: FallbackBaseSources): Promise<string | null> {
 	const primary = worktrees.find(worktree => worktree.primary);
 	if (primary === undefined || !mayFallBackToUpstream(primary) || sources.setup === "unknown") return null;
 	const defaults = await (sources.remoteDefaults ?? readRemoteDefaults)(sources.commonGitDir, sources.remotes);
 	if (defaults === null) return null;
-	if (sources.setup === "none") return fallbackBaseOf(defaults.remotes, defaults.heads, NOTHING_CONFIGURED);
-	const configured = await sources.configuredBase(sources.timber, sources.primaryRoot);
-	return fallbackBaseOf(defaults.remotes, defaults.heads, configured);
+	const configured = sources.setup === "none" ? NOTHING_CONFIGURED : await sources.configuredBase(sources.timber, sources.primaryRoot);
+	const offline = fallbackBaseOf(defaults.remotes, defaults.heads, configured);
+	if (offline !== null) return offline;
+	const answered = fallbackBaseOf(defaults.remotes, sources.asked ?? new Map(), configured);
+	return answered !== null && await hasRef(sources.commonGitDir, answered) ? answered : null;
 }
 
 /** A repository that Git can read but whose worktrees Timber did not list. Its setup is not told apart then. */
@@ -280,10 +289,11 @@ export function createRepositoryReader(
 			readRemoteNames(commonGitDir),
 		]);
 		const branches = upstreams?.sync ?? null;
+		const asked = askedDefaults(primaryWorktreeRoot);
 		const counted = await countUnpushed(commonGitDir, listing.worktrees.map(listed => ({ head: listed.head, sync: syncOf(listed, branches) })));
 		const rewritten = await findRewritten(commonGitDir, listing.worktrees.map(({ branch, head }, index) => ({ branch, head, sync: counted[index] ?? null })));
 		const apart = listing.worktrees.map(({ branch }, index) => ({ branch, sync: rewritten[index] ?? null }));
-		const syncs = await findForcePushable(commonGitDir, apart, remotes, readRemoteDefaults, askedDefaults(primaryWorktreeRoot));
+		const syncs = await findForcePushable(commonGitDir, apart, remotes, readRemoteDefaults, asked);
 		const reviews = await readReviews(commonGitDir, primaryWorktreeRoot, setup, status.path, listing.worktrees);
 		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => {
 			const review = listed.branch === null ? undefined : reviews?.get(listed.branch);
@@ -299,7 +309,7 @@ export function createRepositoryReader(
 				...(rebased === null ? {} : { rebasing: rebased }),
 			};
 		});
-		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase, remotes });
+		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase, remotes, asked });
 		return {
 			outcome: "read",
 			repository: {

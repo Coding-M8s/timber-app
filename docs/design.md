@@ -3682,10 +3682,14 @@ approval. How it works is in
   rewrites local commits. That is so when its saved base is its upstream,
   or when it has no saved base, its branch tracks the remote branch of the
   same name, and that is the remote's default branch as of the last fetch
-  (`refs/remotes/<remote>/HEAD`) or the branch Timber's `base_branch`
-  setting names. When that cannot be told offline, as for a remote with no
-  cached default, Rebase stays. Where Pull takes its place, the app offers
-  no rebase there, onto any base; `timber rebase` in a terminal still can. The entry is the row's Pull, with the same
+  or the branch Timber's `base_branch` setting names. The default is the
+  cached one (`refs/remotes/<remote>/HEAD`), or, where the repository has
+  none, what the remote answered at the app's last fetch. When neither can
+  be told, as before the first fetch after a start and when the remote
+  could not be asked, Rebase stays; `main` and `master` are not guessed.
+  Where Pull takes its place, the app offers no rebase there, onto any
+  base; `timber rebase` in a terminal still can. The entry is the row's
+  Pull, with the same
   commands, checks, dialog (or none, as the Pull setting says), and
   toasts, and it is offered also when the branch is not behind, is ahead,
   or has diverged: Pull fetches and only fast-forwards, so Git refuses

@@ -983,8 +983,9 @@ The sidebar shows exactly the worktrees Timber lists, in Timber's order
   Pull (`pullsInsteadOfRebase` in `src/shared/fallback-base.ts`) needs what
   a worktree with no saved base is rebased onto, which Timber does not
   report. `Repository.fallbackBase` holds it as far as it can be told
-  offline (`readFallbackBase` in `src/bun/repository-reader.ts`), and only
-  for a primary checkout on a branch with no saved base that tracks the
+  without the network (`readFallbackBase` in
+  `src/bun/repository-reader.ts`), and only for a primary checkout on a
+  branch with no saved base that tracks the
   remote branch of its own name; otherwise it is null and nothing more
   runs. Git gives the remotes (`git remote`) and their cached default
   branches (`git for-each-ref --format=%(refname)%00%(symref)
@@ -998,16 +999,22 @@ The sidebar shows exactly the worktrees Timber lists, in Timber's order
   `refs/remotes/origin/main`) is on that remote; otherwise the remote is
   the configured one, else the only one. The fallback is then
   `refs/remotes/<remote>/<base_branch>`, or with no `base_branch` the
-  remote's cached default. It is null when the settings cannot be read,
+  remote's cached default. With none cached, it is what the remote answered
+  at a fetch (see "Asking for a default branch" under "Fetching"), and only
+  when this clone has that remote-tracking ref (`git show-ref --verify`): a
+  clone that fetches only some branches may not, and the adopt dialog, a
+  stacked start, and a landing take the fallback base for a ref that is
+  there. It is null when the settings cannot be read,
   when the setup is unknown, when the configured remote does not exist or
   no single remote is chosen, when a `base_branch` is not a plain branch
-  name, and when the remote has no cached default to fall back on. The
+  name, and when no default of the remote is cached or answered. The
   read runs while the repository is read, so the first list read of such
   a repository waits for it (at most 10 seconds); later ones use the kept
-  answer. Timber asks the remote for its
-  live default first; the app uses the cached one and never reaches the
-  network for this. It only chooses which action is shown; Timber keeps
-  every rule about a rebase and Git every check of a pull.
+  answer. Timber asks the remote for its live default first; the app uses
+  the cached one, or the answer a fetch kept, and never reaches the network
+  while it lists. It only chooses which action is shown and which base is
+  filled in; Timber keeps every rule about a rebase and Git every check of a
+  pull.
 - **Base counts.** Timber does not report how far a worktree is from its
   saved base either. For each listed worktree whose saved base Git can
   compare with (`savedBaseRef`: a canonical ref under `refs/` or a full
@@ -2926,9 +2933,12 @@ the remote's configured refspecs and may also fetch tags and write
   leaves the fetch's result and the last answer; a remote that names no
   default, or a pointer that is there again, drops it. A restart forgets the
   answers, so until the first fetch only `main` and `master` are held back
-  from Force push. The ask runs inside the fetch, so a remote that hangs on it
-  delays that fetch's marks and a Pull or Push waiting for it. A sync
-  action's own fetch does not ask.
+  from Force push, and a primary checkout with no saved base and no
+  `base_branch` keeps Rebase. Force push and the fallback base (see "Fallback
+  base" under [the worktree list](#the-worktree-list)) both use the answer.
+  The ask runs inside the fetch, so a remote that hangs on it delays that
+  fetch's marks and a Pull or Push waiting for it. A sync action's own fetch
+  does not ask.
 - **Force-pushed.** Before and after each fetch the app reads every
   remote-tracking ref. When the upstream of a local branch moved, `git
   merge-base --is-ancestor` asks whether its previous commit is an ancestor
