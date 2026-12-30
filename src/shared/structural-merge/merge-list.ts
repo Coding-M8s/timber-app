@@ -229,6 +229,55 @@ function theirsFirst(run: Run, added: Added, behind: number, mine: readonly Entr
 	return !removedAt(run, run.ours, behind) && removedAt(run, run.theirs, behind) && guardsFree(mine, own);
 }
 
+/**
+ * How many of the keeper's new entries at this place stand in front of what the
+ * other side took out there, when the rest stand behind all of it: the other
+ * side's new entries stand where it took out, between the two. Null when the
+ * keeper took something out there too, or has a new entry amid what was taken.
+ */
+function aheadOfRemoved(run: Run, keeper: Side, behind: number, added: readonly number[]): number | null {
+	const remover = keeper === run.ours ? run.theirs : run.ours;
+	const kept: number[] = [];
+	for (let index = behind + 1; index < run.sides.base.entries.length && !(keeper.at.has(index) && remover.at.has(index)); index++) {
+		const at = keeper.at.get(index);
+		if (at === undefined) return null;
+		kept.push(at);
+	}
+	if (kept.length === 0) return null;
+	const [first, last] = [Math.min(...kept), Math.max(...kept)];
+	if (added.some(index => index > first && index < last)) return null;
+	return added.filter(index => index < first).length;
+}
+
+type Woven = ReturnType<typeof woven>;
+
+/**
+ * The order of both sides' new entries at a place where one side took entries
+ * out and the other kept them: the remover's stand where it took out, between
+ * what the keeper put in front of those entries and what it put behind them.
+ * Null where that does not say more than "ours first".
+ */
+function aroundRemoved(run: Run, behind: number, found: Woven, ours: readonly number[], theirs: readonly number[]): { order: Woven; said: string } | null {
+	const [mine, other] = [found.filter(one => one.side === "ours"), found.filter(one => one.side === "theirs")];
+	const oursAhead = aheadOfRemoved(run, run.ours, behind, ours);
+	if (oursAhead !== null && oursAhead < mine.length) {
+		return { order: [...mine.slice(0, oursAhead), ...other, ...mine.slice(oursAhead)], said: "theirs where it took entries out" };
+	}
+	const theirsAhead = aheadOfRemoved(run, run.theirs, behind, theirs);
+	if (theirsAhead !== null && theirsAhead > 0) {
+		return { order: [...other.slice(0, theirsAhead), ...mine, ...other.slice(theirsAhead)], said: "ours where it took entries out" };
+	}
+	return null;
+}
+
+/** The order of what each side added alone at one place, and how the rule names it. */
+function orderOf(run: Run, added: Added, behind: number, found: Woven, [ours, theirs]: readonly (readonly number[])[], turned: boolean, [mine, own]: [string, string]): { order: Woven; said: string } {
+	if (turned) return { order: [...found.filter(one => one.side === "theirs"), ...found.filter(one => one.side === "ours")], said: `theirs first: ${own}, then ${mine}` };
+	const around = added.twice.size > 0 ? null : aroundRemoved(run, behind, found, ours!, theirs!);
+	if (around) return { order: around.order, said: `${around.said}: ${mine}, and ${own}` };
+	return { order: found, said: `ours first: ${mine}, then ${own}` };
+}
+
 /** Both sides' new entries at one place, ours first unless theirs have to be. */
 function runAt(run: Run, added: Added, behind: number): Placed[] {
 	const [ours, theirs] = [added.ours.get(behind) ?? [], added.theirs.get(behind) ?? []];
@@ -239,11 +288,10 @@ function runAt(run: Run, added: Added, behind: number): Placed[] {
 	let found = woven(added, ours, theirs);
 	if (mine.length > 0 && own.length > 0) {
 		checkPlace(run.sides.base, mine, own, run.merge.body, run.merge.made);
-		const turned = theirsFirst(run, added, behind, mine, own);
-		if (turned) found = [...found.filter(one => one.side === "theirs"), ...found.filter(one => one.side === "ours")];
-		const said = [mine, own].map(entries => entries.map(entry => entry.label).join(", "));
-		const order = turned ? `theirs first: ${said[1]}, then ${said[0]}` : `ours first: ${said[0]}, then ${said[1]}`;
-		run.merge.rules.push(`Kept both additions to ${run.sides.base.name}, ${order}.`);
+		const said = [mine, own].map(entries => entries.map(entry => entry.label).join(", ")) as [string, string];
+		const ordered = orderOf(run, added, behind, found, [ours, theirs], theirsFirst(run, added, behind, mine, own), said);
+		found = ordered.order;
+		run.merge.rules.push(`Kept both additions to ${run.sides.base.name}, ${ordered.said}.`);
 	}
 	return found.map((one, at) => placedAt(run, added, one, found[at - 1], behind));
 }

@@ -557,8 +557,30 @@ describe("an addition beside what the other side replaced", () => {
 	const hook = "export const use = () => kept<Kept>();";
 	const base = lines("interface Kept {", "\ta: A;", "}", "", hook);
 	merges("src/a.ts", [
-		["is no second replacement", base, lines("interface Saved {", "\ta: A;", "}", "", "export const use = () => kept<Saved>();"), lines("interface View {", "\tb: B;", "}", "", "interface Kept {", "\ta: A;", "}", "", hook), lines("interface Saved {", "\ta: A;", "}", "", "interface View {", "\tb: B;", "}", "", "export const use = () => kept<Saved>();")],
+		["is no second replacement", base, lines("interface Saved {", "\ta: A;", "}", "", "export const use = () => kept<Saved>();"), lines("interface View {", "\tb: B;", "}", "", "interface Kept {", "\ta: A;", "}", "", hook), lines("interface View {", "\tb: B;", "}", "", "interface Saved {", "\ta: A;", "}", "", "export const use = () => kept<Saved>();")],
 	]);
+});
+
+describe("what one side put in place of an entry, beside the other side's additions (issue 1550)", () => {
+	const file = (...imports: string[]) => lines('import { z } from "z";', ...imports, 'import { t } from "./terminal";', "", "z(t);");
+	const [old, changed, one, two] = ['import type { W } from "./handoff";', 'import { H, type W } from "./handoff";', 'import { P } from "./program";', 'import { S } from "./status";'];
+	merges("src/a.ts", [
+		["stands where the entry was, in front of what the other added behind it", file(old), file(old, one), file(changed), file(changed, one)],
+		["the same with the sides swapped", file(old), file(changed), file(old, one), file(changed, one)],
+		["stands behind what the other added in front of the entry", file(old), file(one, old), file(changed), file(one, changed)],
+		["stands between what the other added in front and behind", file(old), file(one, old, two), file(changed), file(one, changed, two)],
+		["and so does each of two it put there", file(old), file(one, old), file(changed, two), file(one, changed, two)],
+	]);
+
+	const pair = 'import { b } from "./b";';
+	test("is ours first, as before, where the other side added amid two entries it took out", () => {
+		const merged = text(run("src/a.ts", file(old, pair), file(old, one, pair), file(changed)));
+		expect(merged).toBe(file(one, changed));
+	});
+
+	test("is refused, as before, where each side took an entry out there", () => {
+		expect(reason(run("src/a.ts", file(old, pair), file(one, pair), file(old, two)))).toContain("replaced");
+	});
 });
 
 describe("a moved list whose new declaration uses what the other side added beside it", () => {
@@ -584,4 +606,42 @@ describe("an addition moved off the comment it stood under", () => {
 	merges("src/a.ts", [
 		["takes the space its side had behind it", `${head}${doc}\n${a}`, `${head}${doc}\n${o}\n${a}`, `${head}${doc}\n${t}\n${a}`, `${head}${doc}\n${o}\n${t}\n${a}`],
 	]);
+});
+
+describe("what other projects taught (issue 1550)", () => {
+	const decorated = (name: string, ...members: string[]) => lines(`@Component({ selector: "${name}" })`, "export class A {", ...members, "}");
+	const global = (imports: string[], members: string[], vars: string[] = []) => lines('import { A } from "./a";', ...imports, "", "declare global {", "\tinterface Window {", "\t\ta: A;", ...members, "\t}", ...vars, "}");
+	const half = lines("/** Half of it. */", "function half(n) {", "\t// n / 2 is half", "\treturn n / 2;", "}");
+
+	merges("src/a.ts", [
+		["members to a class that is decorated and exported", decorated("a", "\tload() {}"), decorated("a", "\tload() {}", "", "\tsave() {}"), decorated("a", "\tload() {}", "", "\tclear() {}"), decorated("a", "\tload() {}", "", "\tsave() {}", "", "\tclear() {}")],
+		["what both removed, beside a comment one of them wrote elsewhere", lines("const a = 1;", "", half, "const b = 2;"), lines("// a / b / c, see docs/x", "const a = 1;", "", "const b = 2;"), lines("const a = 1;", "", "const b = 2;", "const c = 4;"), lines("// a / b / c, see docs/x", "const a = 1;", "", "const b = 2;", "const c = 4;")],
+	]);
+	refuses("src/a.ts", [
+		["two changes to one decorator", decorated("a", "\tload() {}"), decorated("b", "\tload() {}"), decorated("c", "\tload() {}"), "differently"],
+		["a property one side removed and the other moved and changed", lines("export const g = {", "\ta: 1,", "\tb: 2,", "\tc: 3,", "\td: 4,", "};"), lines("export const g = {", "\ta: 1,", "\tb: 2,", "\td: 4,", "};"), lines("export const g = {", "\ta: 1,", "\tc: 30,", "\tb: 2,", "\td: 4,", "};"), "removed"],
+	]);
+
+	merges("src/global.d.ts", [
+		["changes to different parts of one declare global, beside two imports", global([], []), global(['import { B } from "./b";'], [], ["", "\tvar b: B;"]), global(['import { C } from "./c";'], ["\t\tc?: C;"]), global(['import { B } from "./b";', 'import { C } from "./c";'], ["\t\tc?: C;"], ["", "\tvar b: B;"])],
+	]);
+	refuses("src/global.d.ts", [
+		["one name added to the global scope as two things", global([], []), global([], ["\t\tb: A;"]), global([], ["\t\tb: string;"]), "different content"],
+	]);
+
+	merges("src/a.js", [
+		["imports in a JavaScript file", lines('import { a } from "a";', "", "a();"), lines('import { a } from "a";', 'import { b } from "b";', "", "a();"), lines('import { a } from "a";', 'import { c } from "c";', "", "a();"), lines('import { a } from "a";', 'import { b } from "b";', 'import { c } from "c";', "", "a();")],
+	]);
+	refuses("src/a.js", [
+		["two bare calls in a JavaScript file", lines("start();"), lines("start();", "one();"), lines("start();", "two();"), "order may matter"],
+	]);
+
+	test("a file both added is not taken from the side with a merge left open in it", () => {
+		const closed = '<svg><path d="M1 1 2 2 3 3 4 4"/></svg>\n';
+		const open = lines("<<<<<<< HEAD", closed.trim(), "=======", '<svg><g><path d="M1 1 2 2 3 3 4 4 5 5"/></g></svg>', ">>>>>>> other");
+		expect(reason(run("a.svg", null, open, closed))).toContain("left open");
+		expect(reason(run("a.svg", null, closed, open))).toContain("left open");
+		// Without the marks, the larger one is still taken.
+		expect(text(run("a.txt", null, "one two three four five six\n", "one two three four five six seven eight\n"))).toBe("one two three four five six seven eight\n");
+	});
 });

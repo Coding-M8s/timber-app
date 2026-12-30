@@ -8,7 +8,9 @@ import { arrayList, classList, enumList, groupList, objectList, typeList, unionL
 import { blockList, switchList } from "./code-statements";
 import { outermost } from "./tree";
 
-export function codeParser(jsx: boolean) {
+/** JavaScript is read with JSX, which many of its files hold, and without TypeScript's types. */
+export function codeParser(jsx: boolean, typed = true) {
+	if (!typed) return parser.configure({ dialect: "jsx" });
 	return parser.configure({ dialect: jsx ? "ts jsx" : "ts" });
 }
 

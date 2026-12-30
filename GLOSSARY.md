@@ -167,6 +167,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   (issue 1094). It also takes typed tasks: a quick fix, or an issue made
   first (issue 1233). Not Start work, which starts one issue from
   the issues board and can also take over one someone else has.
+- **Practice set.** Conflicted merge commits of other projects made into
+  cases (issue 1550, scripts/practice-landing.ts), read only as Git objects,
+  for tuning the merge on conflicts it has not seen. A third, the part kept
+  aside, is only ever read as totals. Not a held-out case, which is from this
+  repository and scored by someone else.
 - **Problem report.** What a phone sends with "Report a problem": a line of
   what went wrong, what its page saw (sizes, switches, when dictation started
   and ended with its error codes, its last minute of turns, keyboard, focus and

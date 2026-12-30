@@ -7382,6 +7382,26 @@ tested stack of them, which one approval turns into one pull request.
   call or pass on the same thing: refusing those too would have refused five
   more of the 343 open past conflicts, each merged right as it is. What the
   functions they call do is not known, so there the landing's check decides.
+  Where one side put entries in place of ones it took out, and the other side
+  kept those and added in front of or behind them, the new entries of the
+  first stand where it took out, between the other's: an import one side
+  changed stays in front of the imports the other added behind it.
+  JavaScript files (`.js`, `.mjs`, `.cjs`, `.jsx`) are read by the same
+  grammar as TypeScript, without its types. Where the grammar lacks a form
+  TypeScript has (`src/shared/structural-merge/code-gaps.ts`), the words it
+  cannot read are blanked in a copy the parser reads, one sign for one, and the
+  merge works on the real text: a decorated class that is exported, a tuple
+  member that may be missing, the type of what a `catch` takes, and the rest
+  listed there. A file both sides added is refused when the larger one has the
+  marks of a merge left open in it. The second check counts each word and sign:
+  a sign with no letter or digit in it may also stand as often as what each
+  side took out and put in allows, since both sides may have taken out the same
+  one; a name, a number, or a text is held to the counts alone. These came from
+  merge commits of other projects (issue 1550): `scripts/practice-landing.ts`
+  makes a case of each conflicted merge commit in a clone, reading only its Git
+  objects, leaves out those where a person wrote new words while merging, and
+  keeps a third aside that is only ever read as totals
+  (docs/verification/1550-landing-unseen-conflicts.md).
   One large file takes about a
   second (docs/verification/1538-landing-screen.md), which would stall the
   window, so `src/bun/landing-merge.ts` runs each file in a process of its

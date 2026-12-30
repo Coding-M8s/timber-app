@@ -26,6 +26,26 @@ const GAPS: Gap[] = [
 	[/export\s*\{[^}]*\}/g, all => all.replace(/([{,]\s*)type (?=[\w$])/g, "$1     ")],
 	// Type arguments of an element, as in <Menu<Id>.
 	[/(<[A-Z][\w$.]*)(<[\w$., |[\]]+>)(?=\s|\/>)/g, (_all, name, types) => name + blank(types!)],
+	// "export" between a decorator and its class: the class is read as declared, with its decorators.
+	[/(@[\w$.]+(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))?\s*)(export\s+(?:default\s+)?)(?=(?:abstract\s+)?class\b)/g, (_all, decorator, exported) => decorator + blank(exported!)],
+	// A member of a tuple that may be missing.
+	[/([\w$>\]])\?(?=\s*[,\]])/g, (_all, before) => `${before} `],
+	// The type of what a catch takes.
+	[/(\bcatch\s*\(\s*[\w$]+)(\s*:\s*[\w$]+)(?=\s*\))/g, (_all, before, type) => before + blank(type!)],
+	// The type parameters of an async arrow function.
+	[/(\basync\s*)(<[^<>()=]*(?:<[^<>()=]*>[^<>()=]*)*>)(?=\s*\()/g, (_all, before, types) => before + blank(types!)],
+	// A value given another type where it is assigned to, in brackets.
+	[/\(([\w$.]+)(\s+as\s+[\w$.]+)\)(?=\s*=[^=>])/g, (_all, value, type) => ` ${value}${blank(type!)} `],
+	// The type parameters of a call signature.
+	[/^([ \t]*)(<[^<>(){};=]*>)(?=\()/gm, (_all, before, types) => before + blank(types!)],
+	// A module declared by its path: read as one with a name.
+	[/(\bdeclare\s+module\s+)(["'][^"'\n]*["'])(?=\s*\{)/g, (_all, before, path) => before + "_".repeat(path!.length)],
+	// "type" before the star of an export.
+	[/(\bexport\s+)type(?=\s*\*)/g, (_all, before) => `${before}    `],
+	// A class without a name that implements something.
+	[/(\bclass\s+)(implements\s+[\w$.]+(?:<[^<>{}]*>)?)(?=\s*\{)/g, (_all, before, type) => before + blank(type!)],
+	// What an import is to be read as.
+	[/(\bfrom\s*(?:"[^"\n]*"|'[^'\n]*'))(\s*with\s*\{[^{}]*\})/g, (_all, before, attributes) => before + blank(attributes!)],
 ];
 
 /** How far the grammar may stop from the start or the end of what it could not read. */

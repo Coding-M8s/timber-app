@@ -39,10 +39,15 @@ function missing({ base, ours }: MergeInput): string {
 	return `${gone} deleted the file, which ${kept} changed.`;
 }
 
+/** The lines Git puts around the two sides of a conflict. */
+const LEFT_OPEN = /^<{7} [^\n]*\n[\s\S]*^>{7} /m;
+
 /** A file both added is taken from the side whose text holds all of the other's. */
 function addedTwice(input: MergeInput, ours: string, theirs: string): MergeResult {
-	const held = larger(ours, theirs, 2, /\.[mc]?tsx?$/i.test(input.path));
+	const held = larger(ours, theirs, 2, /\.[mc]?[jt]sx?$/i.test(input.path));
 	if (held === null) return refused(missing(input));
+	// A file with a merge left open in it holds all of both sides, and is no answer.
+	if (LEFT_OPEN.test(held === "one" ? ours : theirs)) return refused("Both sides added this file, and one has the marks of a merge left open in it.");
 	return taken(held === "one" ? ours : theirs, `Both sides added this file; ${held === "one" ? "ours" : "theirs"} holds all of the other, so it is taken.`);
 }
 

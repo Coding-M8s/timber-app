@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkCase, type Checker, failTogether, MOST_TESTS, toCheck, type Written } from "../scripts/replay-landing/check";
-import { checkoutChecker } from "../scripts/replay-landing/checkout";
+import { checkoutChecker, lastLine } from "../scripts/replay-landing/checkout";
 import { git } from "../scripts/test-choice/checkout";
 import type { CaseAnswer, CaseScore } from "../scripts/replay-landing/types";
 
@@ -44,9 +44,15 @@ describe("checkCase", () => {
 		expect(await verdict({ choose: { files: [] } })).toEqual(["right", "typecheck passed; no test covers the change"]);
 	});
 
-	test("wrong when it fails typecheck or a test twice", async () => {
+	test("wrong when it fails typecheck, or a test twice and again after the landed commit passed it", async () => {
 		expect(await verdict({ typed: (_, merged) => !merged })).toEqual(["wrong", "typecheck failed"]);
-		expect(await verdict({ merged: [["a"], ["a"]] })).toEqual(["wrong", "typecheck passed; tests/a.test.ts failed"]);
+		expect(await verdict({ merged: [["a"], ["a"], ["a"]] })).toEqual(["wrong", "typecheck passed; tests/a.test.ts failed"]);
+		expect(await verdict({ merged: [["a", "b"], ["b", "a"], ["b"]], landed: ["a"] })).toEqual(["wrong", "typecheck passed; tests/a.test.ts failed"]);
+	});
+
+	test("does not blame a test that passes with the merged files once the landed commit has passed it (issue 1550)", async () => {
+		expect((await verdict({ merged: [["a"], ["a"], []] }))[0]).toBe("right");
+		expect((await verdict({ merged: [["a"], ["a"], ["b"]] }))[0]).toBe("right");
 	});
 
 	test("blames a failure neither once nor when the landed commit has it too", async () => {
@@ -57,7 +63,9 @@ describe("checkCase", () => {
 
 	test("stays unchecked when the tests cannot be narrowed or the checks cannot run", async () => {
 		expect(await verdict({ choose: { why: "there is no map" } })).toEqual(["unchecked", "typecheck passed; the covering tests could not be chosen: there is no map"]);
-		expect(await verdict({ typed: () => { throw new Error("install"); } })).toEqual(["unchecked", "the checks could not run"]);
+		expect(await verdict({ typed: () => { throw new Error("install"); } })).toEqual(["unchecked", "the checks could not run: install"]);
+		expect(await verdict({ typed: () => { throw new Error(`\n bun install failed: ${"x".repeat(400)}\nmore`); } })).toEqual(["unchecked", `the checks could not run: bun install failed: ${"x".repeat(280)}...`]);
+		expect(await verdict({ typed: () => { throw ""; } })).toEqual(["unchecked", "the checks could not run: no reason was given"]);
 	});
 
 	test("leaves unchecked what too many test files cover", async () => {
@@ -106,4 +114,9 @@ describe("the real checkout", () => {
 		await checker.load(commit, []);
 		expect(await checker.typecheck()).toBe(true);
 	});
+});
+
+test("a command that failed is told by the last line it said", () => {
+	expect(lastLine("Reading the map\n  error: the map is of another commit \n\n")).toBe("error: the map is of another commit");
+	expect(lastLine(" \n")).toBe("it said nothing");
 });

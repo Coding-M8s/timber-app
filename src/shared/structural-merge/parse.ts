@@ -36,18 +36,27 @@ function parsePastGaps(parser: { parse: (text: string) => Tree }, text: string):
 	return errorAt(tree) === null ? tree : first;
 }
 
+const TYPED = new Set(["ts", "mts", "cts", "tsx"]);
+const UNTYPED = new Set(["js", "mjs", "cjs", "jsx"]);
+
+/** TypeScript, or JavaScript, which is read with JSX and without types. */
+function codeGrammar(type: string): Grammar | null {
+	if (!TYPED.has(type) && !UNTYPED.has(type)) return null;
+	const parser = codeParser(type === "tsx", TYPED.has(type));
+	return { id: "code", parse: text => parsePastGaps(parser, text), lists: codeLists };
+}
+
+const css: Grammar = { id: "css", parse: text => cssParser.parse(text), lists: cssLists };
+const json: Grammar = { id: "json", parse: text => jsonParser.parse(text), lists: (source, root) => jsonLists(source, root) };
+const html: Grammar = { id: "html", parse: text => htmlParser.parse(text), lists: htmlLists, broken: htmlBroken };
+const markdown: Grammar = { id: "markdown", parse: text => markdownParser.parse(text), lists: markdownLists };
+const OTHERS: Record<string, Grammar> = { css, json, html, htm: html, md: markdown };
+
 /** The grammar of a file, or null when its kind has none. */
 export function grammarOf(path: string): Grammar | null {
 	const type = /\.([a-z]+)$/i.exec(path)?.[1]?.toLowerCase();
-	if (type === "ts" || type === "mts" || type === "cts" || type === "tsx") {
-		const parser = codeParser(type === "tsx");
-		return { id: "code", parse: text => parsePastGaps(parser, text), lists: codeLists };
-	}
-	if (type === "css") return { id: "css", parse: text => cssParser.parse(text), lists: cssLists };
-	if (type === "json") return { id: "json", parse: text => jsonParser.parse(text), lists: (source, root) => jsonLists(source, root) };
-	if (type === "html" || type === "htm") return { id: "html", parse: text => htmlParser.parse(text), lists: htmlLists, broken: htmlBroken };
-	if (type === "md") return { id: "markdown", parse: text => markdownParser.parse(text), lists: markdownLists };
-	return null;
+	if (type === undefined) return null;
+	return codeGrammar(type) ?? (Object.hasOwn(OTHERS, type) ? OTHERS[type]! : null);
 }
 
 export type Outline = { ok: true; unit: Unit } | { ok: false; line: number };
