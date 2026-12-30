@@ -25,7 +25,7 @@ function placed(from: Worktree, branch: string): Worktree {
 export const landingSampleRepository: Repository = {
 	...sampleRepositories[0]!,
 	path: PATH,
-	name: "timber-landing",
+	name: "timber-mass-merge",
 	worktrees: [placed(primary, "main"), ...landingSampleBranches.map(branch => placed(branch === UNCOMMITTED ? changed : clean, branch))],
 };
 

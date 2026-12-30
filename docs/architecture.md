@@ -7373,7 +7373,8 @@ the sample), and `timberMock.endBackupCommands("refused")`, `("partial")`, or
 ## Landing finished branches
 
 The landing engine (issue 1537) takes finished local branches and makes one
-tested stack of them, which one approval turns into one pull request.
+tested stack of them, which one approval turns into one pull request. The
+interface calls it Mass-merge.
 
 - **Parts.** The shapes and pure decisions are in `src/shared/landing.ts`
   and the order in `src/shared/landing-order.ts`. The landing runner,
@@ -7452,21 +7453,23 @@ tested stack of them, which one approval turns into one pull request.
   (`src/shared/landing-check-suggestion.ts`).
 - **The screen.** `LandingScreen` (`src/mainview/components/Landing.tsx`) takes
   the Workspace's place, as the Orchestration board does. What the branches,
-  steps, rows, and squares are is worked out from the `Landing` alone by plain
+  steps, rows, and tiles are is worked out from the `Landing` alone by plain
   functions (`src/mainview/landing-states.ts`), and the words and which
   worktrees can land in `src/mainview/landing-format.ts`, so List and Cards
   read one state. The store's part, with what the person ticked and typed, is
-  `src/mainview/store/landing-reads.ts`. `showLanding`, `landingView`, and
-  `landingChecks` are preferences; a repository taken out of the app keeps its
-  check, for when it is added again. See docs/design.md, "Landing".
+  `src/mainview/store/landing-reads.ts`. `showLanding`, `landingView`,
+  `landingColors`, and `landingChecks` are preferences; a repository taken out
+  of the app keeps its check, for when it is added again. `landingColors` holds
+  the colors the person picked, by the keys of `src/shared/landing-colors.ts`,
+  and is saved as it is picked. See docs/design.md, "Mass-merge".
 - **What a phone screen would need.** There is none. It would need
   `readLanding`, `changeLanding`, `approveLanding`, and `readLandingMerge` as
   `PhoneEngineMethod`s, with `planLanding`, `startLanding`, and
   `suggestLandingCheck` too if it may start one; `onLandingChanged` sent to
   phones; and phone rules for each, of which approving matters most, as it
-  publishes a branch. `landing-states.ts` and `landing-format.ts` can be used
-  as they are. The three diffs need one column, a square needs a larger tap
-  target than 24 pixels, and its line must open on a tap, as there is no
+  publishes a branch. `landing-states.ts`, `landing-format.ts`, and
+  `src/shared/landing-colors.ts` can be used as they are. The three diffs need
+  one column, and the line under the tiles must open on a tap, as there is no
   pointing.
 - **Approve.** It takes the commit the check passed on and the command shown.
   A landing without a check command can be made but not approved.

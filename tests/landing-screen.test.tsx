@@ -14,7 +14,7 @@ import { applyLandingSample, landingSampleBranches, landingSampleRepository } fr
 import { landingShown, onScreen } from "../src/mainview/on-screen";
 import { settingsSearch } from "../src/mainview/settings-search-format";
 import { createAppStore } from "../src/mainview/store/store";
-import { describeEnded, endedStates, legendOf, legendWords } from "../src/mainview/landing-states";
+import { describeEnded, endedStates, legendOf, toneOf } from "../src/mainview/landing-states";
 import type { Landing, LandingPlan } from "../src/shared/landing";
 import { landingMergeSide } from "../src/shared/landing-merge-side";
 import { manualClock } from "./support/clock";
@@ -35,7 +35,7 @@ async function started(shown = true) {
 	const store = createAppStore(engine, manualClock().schedule);
 	store.start();
 	await settle();
-	if (shown) await store.savePreferences({ showLanding: true });
+	if (!shown) await store.savePreferences({ showLanding: false });
 	const draw = () => renderToStaticMarkup(<App store={store} />);
 	const landing = () => store.getState().landings[REPOSITORY]!;
 	return { engine, store, draw, landing };
@@ -66,7 +66,7 @@ async function sameInBoth(app: Awaited<ReturnType<typeof started>>) {
 	await app.store.savePreferences({ landingView: "list" });
 	expect(cards).toContain(describeEnded(app.landing()));
 	expect(cards).not.toContain("data-step");
-	const squares = [...cards.matchAll(/<button[^>]*class="landing-square [^>]*aria-label="((?:\d+\. )?[^:"]+): /g)].map(match => match[1]);
+	const squares = [...cards.matchAll(/<button[^>]*class="landing-tile [^>]*aria-label="((?:\d+\. )?[^:"]+): /g)].map(match => match[1]);
 	expect(squares).toEqual(states.map(({ number, branch }) => `${number === null ? "" : `${number}. `}${branch}`));
 	const rows = [...list.matchAll(/crew-plan-number">(\d+)<\/span><button[^>]*>([^<]+)</g)].map(match => `${match[1]}. ${match[2]}`);
 	expect(rows).toEqual(states.filter(({ kind }) => kind === "landed").map(({ number, branch }) => `${number}. ${branch}`));
@@ -75,19 +75,19 @@ async function sameInBoth(app: Awaited<ReturnType<typeof started>>) {
 }
 
 describe("the Landing row and screen", () => {
-	test("off at first: no row, and opening it does nothing", async () => {
+	test("turned off: no row, and opening it does nothing", async () => {
 		const app = await started(false);
 		app.store.openLanding(REPOSITORY);
 		expect(landingShown(onScreen(app.store.getState()))).toBeNull();
 		expect(app.draw()).not.toContain("landing-row");
 	});
 
-	test("on, the row opens Pick, and turning it off shows the worktree again", async () => {
+	test("on at first, the row opens Pick, and turning it off shows the worktree again", async () => {
 		const app = await started();
 		expect(app.draw()).toContain("landing-row");
 		app.store.openLanding(REPOSITORY);
 		await settle();
-		expect(titleBarNames(app.store.getState()).branch).toBe("Landing");
+		expect(titleBarNames(app.store.getState()).branch).toBe("Mass-merge");
 		const markup = app.draw();
 		expect(markup).toContain("Finished worktrees");
 		expect(markup).toContain("It has uncommitted changes");
@@ -104,20 +104,43 @@ describe("the Landing row and screen", () => {
 		const markup = app.draw();
 		expect(markup).toContain('role="checkbox"');
 		expect(markup).toContain("Not ticked");
-		expect(markup).toContain("Press a square to tick or untick it.");
-		expect(markup.split('class="landing-squares').length - 1).toBe(1);
+		expect(markup).toContain("Press a card to tick or untick it.");
+		expect(markup).toMatch(/<ul class="landing-legend"[^>]*><li /);
+		expect(markup.split('class="landing-board"').length - 1).toBe(1);
 	});
 
-	test("Pick's one grid has the planned numbers and the conflict mark on the ticked squares", () => {
+	test("Pick's one grid has the planned numbers and the conflict's file on the ticked tiles, without those that cannot be merged", () => {
 		const row = (branch: string) => ({ branch, worktree: landingSampleRepository.worktrees[0]!, title: `Title of ${branch}`, words: "", ready: true });
 		const choices = { finished: ["a", "b", "c"].map(row), cannot: [{ ...row("d"), reason: "Its HEAD is detached" }] };
 		const plan = { order: ["b", "a"], conflicts: [{ branch: "a", with: "b", files: ["x.ts"] }] } as unknown as LandingPlan;
 		const squares = pickSquares({ choices, ticked: ["a", "b"], plan });
-		expect(squares.map(({ branch, number, kind, ring }) => [branch, number, kind, ring])).toEqual([["a", 2, "ticked", "meets"], ["b", 1, "ticked", "meets"], ["c", null, "unticked", null], ["d", null, "cannot", null]]);
+		expect(squares.map(({ branch, number, kind, ring }) => [branch, number, kind, ring])).toEqual([["a", 2, "ticked", "meets"], ["b", 1, "ticked", "meets"], ["c", null, "unticked", null]]);
+		expect(squares.map(square => [toneOf(square), square.detail])).toEqual([["meets", "x.ts"], ["meets", "x.ts"], ["unticked", ""]]);
 		expect(squares[0]!.note).toBe("Title of a. Git cannot merge it with b in x.ts.");
-		expect(legendOf(squares).map(legendWords)).toEqual(["Meets a conflict", "Not ticked", "Cannot land"]);
-		expect(describePickSquares({ choices, ticked: ["a", "b"], plan })).toBe("2 of 3 ticked, 1 cannot land, 1 pair conflicts. Press a square to tick or untick it.");
-		expect(describePickSquares({ choices, ticked: [], plan: null })).toBe("0 of 3 ticked, 1 cannot land. Press a square to tick or untick it.");
+		expect(legendOf(squares).map(entry => entry.words)).toEqual(["2 meet a conflict", "1 not ticked"]);
+		expect(describePickSquares({ choices, ticked: ["a", "b"], plan })).toBe("2 of 3 ticked. Press a card to tick or untick it.");
+		expect(describePickSquares({ choices, ticked: [], plan: null })).toBe("0 of 3 ticked. Press a card to tick or untick it.");
+	});
+
+	test("on Run each branch has one tile, with its name, its state in words and the whole name on hover", async () => {
+		const app = await started();
+		app.engine.holdLanding(true);
+		await planned(app);
+		for (let stage = 0; stage < 4; stage++) await app.engine.stepLanding(REPOSITORY);
+		await app.store.savePreferences({ landingView: "cards" });
+		const markup = app.draw();
+		const names = [...markup.matchAll(/<span class="landing-branch">([^<]+)<\/span>/g)].map(match => match[1]);
+		expect([...names].sort()).toEqual([...landingSampleBranches].sort());
+		const tiles = [...markup.matchAll(/<button[^>]*class="landing-tile [\s\S]*?<\/button>/g)].map(match => match[0]);
+		expect(tiles.length).toBe(names.length);
+		for (const [at, tile] of tiles.entries()) {
+			expect(tile).toContain(`title="${names[at]}"`);
+			expect(tile).toMatch(/<span class="landing-state">.*?<span>[A-Z][^<]+<\/span><\/span>/);
+		}
+		expect(markup).toContain('class="landing-rail"');
+		expect(markup).not.toContain("landing-phases");
+		await app.store.savePreferences({ landingView: "list" });
+		expect(app.draw()).toContain("landing-phases");
 	});
 
 	test("run, ready, review, approve and opened, the same branches in List and Cards", async () => {
@@ -165,7 +188,7 @@ describe("the Landing row and screen", () => {
 		expect((await app.store.approveLanding({ ...request, id: again.id, commit: again.commit!, command: landingPullRequestCommand(again, "T", "B") })).outcome).toBe("done");
 		await settle();
 		expect(app.draw()).toContain("Open pull request");
-		expect(actionNames(app.landing())).toEqual(["New landing"]);
+		expect(actionNames(app.landing())).toEqual(["New mass-merge"]);
 		await sameInBoth(app);
 		await app.store.changeLanding({ repository: REPOSITORY, id: again.id, action: "forget" });
 		await settle();
@@ -200,7 +223,73 @@ describe("the Landing row and screen", () => {
 		app.store.select(landingSampleRepository.worktrees[0]!.id);
 		await settled(app);
 		expect(app.store.getState().toasts.map(toast => toast.text).join()).toContain("is ready for your approval");
-		expect(app.draw()).toContain("Landing is ready for your approval");
+		expect(app.draw()).toContain("Mass-merge is ready for your approval");
+	});
+});
+
+/** The fill of each branch's tile in Cards, or of its row in List, by branch. */
+function fills(markup: string, view: "list" | "cards"): Record<string, string> {
+	if (view === "cards") return Object.fromEntries([...markup.matchAll(/<button[^>]*class="landing-tile [^"]*" style="--landing-fill:([^;]+);[^"]*" title="([^"]+)"/g)].map(match => [match[2]!, match[1]!]));
+	return Object.fromEntries([...markup.matchAll(/<li[^>]*style="--landing-fill:([^;]+);[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].flatMap(match => {
+		const branch = landingSampleBranches.find(name => match[2]!.includes(`>${name}<`));
+		return branch === undefined ? [] : [[branch, match[1]!]];
+	}));
+}
+
+async function sameColors(app: Awaited<ReturnType<typeof started>>) {
+	await app.store.savePreferences({ landingView: "list" });
+	const rows = fills(app.draw(), "list");
+	await app.store.savePreferences({ landingView: "cards" });
+	const tiles = fills(app.draw(), "cards");
+	expect(Object.keys(tiles).length).toBeGreaterThan(1);
+	expect(rows).toEqual(tiles);
+}
+
+describe("the colors in List and Cards", () => {
+	test("a row and its tile have one color on Pick, through the run, and after it", async () => {
+		const app = await started();
+		app.store.openLanding(REPOSITORY);
+		await settle();
+		await sameColors(app);
+		app.engine.holdLanding(true);
+		await planned(app);
+		for (let stage = 0; stage < 40 && app.landing().phase !== "ready"; stage++) {
+			await app.engine.stepLanding(REPOSITORY);
+			await settle();
+			if (app.landing().order.length > 0) await sameColors(app);
+		}
+		app.engine.holdLanding(false);
+		await settled(app);
+		for (const view of ["review", "approve"] as const) {
+			app.store.showLandingView(REPOSITORY, app.landing().id, view);
+			await sameColors(app);
+		}
+	});
+
+	test("a picked color changes the tile, the row's bar, the legend and a done step, and Reset brings the default back", async () => {
+		const app = await started();
+		await planned(app);
+		await settled(app);
+		const branch = app.landing().landed.find(entry => entry.merged.length === 0)!.branch;
+		const drawn = async () => {
+			await app.store.savePreferences({ landingView: "list" });
+			const row = fills(app.draw(), "list")[branch];
+			await app.store.savePreferences({ landingView: "cards" });
+			const cards = app.draw();
+			return {
+				row,
+				tile: fills(cards, "cards")[branch],
+				legend: cards.slice(cards.indexOf('class="landing-legend"')).match(/<li style="--landing-fill:([^;]+);/)?.[1],
+				step: cards.match(/<li class="done" style="--landing-fill:([^;]+);[^"]*" data-step="all"/)?.[1],
+			};
+		};
+		const all = (color: string) => ({ row: color, tile: color, legend: color, step: color });
+		expect(await drawn()).toEqual(all("#73c991"));
+		await app.store.savePreferences({ landingColors: { good: "#123456" } });
+		expect(await drawn()).toEqual(all("#123456"));
+		await app.store.setLandingColors({});
+		expect(await drawn()).toEqual(all("#73c991"));
+		expect(app.store.getState().landingColorsPending).toBeNull();
 	});
 });
 
@@ -243,7 +332,7 @@ describe("starting what Pick planned", () => {
 });
 
 describe("small parts", () => {
-	test("the arrow keys move among a card's squares, five to a row, and ten in the one grid", () => {
+	test("the arrow keys move among the tiles by as many as a row has", () => {
 		expect([squareAfterKey(0, 12, "ArrowRight", 5), squareAfterKey(0, 12, "ArrowDown", 5), squareAfterKey(1, 12, "ArrowUp", 5), squareAfterKey(3, 12, "End", 5), squareAfterKey(3, 12, "a", 5), squareAfterKey(0, 12, "ArrowDown", 10)]).toEqual([1, 5, 1, 11, null, 10]);
 	});
 
@@ -265,7 +354,7 @@ describe("small parts", () => {
 		const draft = { shown: false, view: "list" as const, checks: { "/a": "bun test" } };
 		const repositories = [{ path: "/a", name: "a" }, { path: "/b", name: "b" }];
 		const markup = renderToStaticMarkup(<LandingSettingsView draft={draft} repositories={repositories} suggestions={{ "/a": "bun test", "/b": "go test ./..." }} onEdit={() => {}} />);
-		expect(markup).toContain("Show Landing");
+		expect(markup).toContain("Show Mass-merge");
 		expect(markup).toContain('<fieldset class="settings-choice" disabled="">');
 		expect(markup).toContain("Use go test ./..., from this repository");
 		expect(markup).not.toContain("Use bun test, from this repository");
@@ -275,6 +364,7 @@ describe("small parts", () => {
 	});
 
 	test("Settings search finds the switch", () => {
-		expect(JSON.stringify(settingsSearch("Show Landing"))).toContain("orchestration");
+		expect(JSON.stringify(settingsSearch("Show Mass-merge"))).toContain("orchestration");
+		for (const typed of ["Colors", "Reset colors"]) expect(JSON.stringify(settingsSearch(typed))).toContain("Colors");
 	});
 });

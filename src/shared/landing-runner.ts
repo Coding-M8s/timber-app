@@ -149,7 +149,7 @@ const STEP_LIMIT = 500;
 /** What each phase was doing, for a landing the app closed on. */
 const DOING: Partial<Record<Landing["phase"], string>> = {
 	planning: "checking the branches",
-	creating: "making the landing worktree",
+	creating: "making the mass-merge worktree",
 	combining: "combining the branches",
 	checking: "running the check",
 	searching: "looking for the branch that breaks the check",
@@ -379,7 +379,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		if (!memory.forNow.includes(branch)) return tell(live);
 		landing.setAside = landing.setAside.filter(other => other.branch !== branch);
 		memory.forNow = memory.forNow.filter(name => name !== branch);
-		step(live, `${branch} lands after all`);
+		step(live, `${branch} is merged after all`);
 	}
 
 	/** Puts the branches that are not out for good on main, telling of each. */
@@ -419,7 +419,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 			enter(live, "combining", "Combining the branches");
 			const names = landing.order.filter(name => !forGood(live.stored).some(entry => entry.branch === name));
 			const built = await combineAll(live, names, signal);
-			if (built.landed.length === 0) throw new Error("No branch is left to land.");
+			if (built.landed.length === 0) throw new Error("No branch is left to merge.");
 			enter(live, "checking", landing.check === "" ? "No check was given, so nothing is tested" : "Checking the combination");
 			if (await passes(live, built.tip, built.landed.map(entry => entry.branch), signal)) {
 				await move(live, built.tip);
@@ -504,7 +504,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		live.running = Promise.resolve().then(() => work(live, abort.signal)).catch((error: unknown) => {
 			const { landing } = live.stored;
 			if (!abort.signal.aborted) enter(live, "failed", messageOf(error));
-			else if (abort.signal.reason === "close") enter(live, "stopped", closedWhile(DOING[landing.phase] ?? "landing"));
+			else if (abort.signal.reason === "close") enter(live, "stopped", closedWhile(DOING[landing.phase] ?? "mass-merging"));
 			else enter(live, "stopped", "Stopped. Continue goes on from what was done.");
 		}).finally(() => {
 			live.abort = null;
@@ -546,14 +546,14 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		return main === landing.main.commit ? branches : [landingPullRequestBase(landing.main.ref), ...branches];
 	}
 
-	const movedAnswer = (moved: string[]): LandingAnswer => ({ outcome: "moved", moved, message: `Moved since the check: ${moved.join(", ")}. Land them again to check anew.` });
+	const movedAnswer = (moved: string[]): LandingAnswer => ({ outcome: "moved", moved, message: `Moved since the check: ${moved.join(", ")}. Mass-merge them again to check anew.` });
 	const done = (live: Live): LandingAnswer => ({ outcome: "done", landing: structuredClone(live.stored.landing) });
 
 	async function start(request: LandingStartRequest): Promise<LandingAnswer> {
-		if (!isStartRequest(request)) return refused("The request to start a landing is not complete.");
+		if (!isStartRequest(request)) return refused("The request to start a mass-merge is not complete.");
 		const { repository, branches, main, branch, command } = request;
 		const current = records.get(repository)?.stored.landing;
-		if (starting.has(repository) || (current !== undefined && current.phase !== "opened")) return refused("This repository has a landing already. Forget it first.");
+		if (starting.has(repository) || (current !== undefined && current.phase !== "opened")) return refused("This repository has a mass-merge already. Forget it first.");
 		starting.add(repository);
 		try {
 			const found = await listed(repository);
@@ -571,13 +571,13 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 
 	async function resume(live: Live): Promise<LandingAnswer> {
 		const { landing } = live.stored;
-		if (landing.phase !== "stopped") return refused("Only a stopped landing can go on.");
+		if (landing.phase !== "stopped") return refused("Only a stopped mass-merge can go on.");
 		const moved = await movedSince(live.stored);
 		if (moved.length > 0) return movedAnswer(moved);
 		const trouble = landing.worktree === null ? null : await steps.trouble(landing, madeCommits(live.stored));
 		if (trouble !== null) return refused(`${trouble} Nothing was changed.`);
 		// The remote may take a while to answer: the landing may be forgotten, or gone on with, by now.
-		if (records.get(landing.repository) !== live) return refused("This landing is not there any more.");
+		if (records.get(landing.repository) !== live) return refused("This mass-merge is not there any more.");
 		if (live.abort !== null || landing.phase !== "stopped") return refused("It is under way already.");
 		run(live);
 		return done(live);
@@ -591,7 +591,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		const branches = memory.branches.flatMap(({ name }) => (heads.has(name) ? [{ name, head: heads.get(name)! }] : []));
 		if (branches.length === 0) return refused("None of the branches is there any more.");
 		const branch = await newBranchName(landing.repository);
-		if (live.abort !== null || records.get(landing.repository) !== live) return refused("The landing changed meanwhile.");
+		if (live.abort !== null || records.get(landing.repository) !== live) return refused("The mass-merge changed meanwhile.");
 		return done(begin(landing.repository, { branches, main, branch, check: landing.check }));
 	}
 
@@ -621,9 +621,9 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 	async function change(request: LandingChangeRequest): Promise<LandingAnswer> {
 		const { repository, id, action } = request ?? {};
 		const live = seen(repository, id);
-		if (live === undefined) return refused("This landing is not there any more.");
+		if (live === undefined) return refused("This mass-merge is not there any more.");
 		if (action === "stop") return stop(live);
-		if (!Object.hasOwn(actions, action)) return refused("The request to change the landing is not complete.");
+		if (!Object.hasOwn(actions, action)) return refused("The request to change the mass-merge is not complete.");
 		if (live.abort !== null || live.stored.landing.phase === "opening") return refused("Stop it first.");
 		return actions[action](live);
 	}
@@ -647,8 +647,8 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 	/** Why an approval is not of what the person was shown, or null when it is. */
 	function unfitApproval({ phase, commit, worktree, main, check }: Landing, request: LandingApproveRequest): string | null {
 		const { title, body, command } = request;
-		if (phase !== "ready") return "Only a checked landing can be approved.";
-		if (check === "") return "Nothing was tested, so this landing cannot be approved. Land again with a check.";
+		if (phase !== "ready") return "Only a checked mass-merge can be approved.";
+		if (check === "") return "Nothing was tested, so this mass-merge cannot be approved. Mass-merge again with a check.";
 		if (request.commit !== commit) return "That is not the commit the check passed on.";
 		if (typeof title !== "string" || typeof body !== "string" || command !== landingPullRequestCommand({ worktree, main }, title, body)) {
 			return "The command is not the one shown any more. Look again.";
@@ -658,7 +658,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 
 	async function approve(request: LandingApproveRequest): Promise<LandingAnswer> {
 		const live = seen(request?.repository, request?.id);
-		if (live === undefined) return refused("This landing is not there any more.");
+		if (live === undefined) return refused("This mass-merge is not there any more.");
 		const why = unfitApproval(live.stored.landing, request);
 		if (why !== null) return refused(why);
 		// Set before anything is awaited, so a second approval finds it taken.
@@ -672,7 +672,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 	}
 
 	async function plan(request: LandingPlanRequest): Promise<LandingPlanAnswer> {
-		if (!isPlanRequest(request)) return { outcome: "failed", message: "The request to plan a landing is not complete." };
+		if (!isPlanRequest(request)) return { outcome: "failed", message: "The request to plan a mass-merge is not complete." };
 		try {
 			const repository = await listed(request.repository);
 			const main = await mainNow(repository);
@@ -689,7 +689,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 	/** The landed file a request names, or why there is none. */
 	function mergedFile({ repository, id, branch, path }: LandingMergeRequest): { landing: Landing; landed: LandedBranch; file: MergedFile } | string {
 		const landing = seen(repository, id)?.stored.landing;
-		if (landing === undefined) return "This landing is not there any more.";
+		if (landing === undefined) return "This mass-merge is not there any more.";
 		const landed = landing.landed.find(entry => entry.branch === branch);
 		const file = landed?.merged.find(entry => entry.path === path);
 		return landed === undefined || file === undefined ? "The merge decided no such file of this branch." : { landing, landed, file };

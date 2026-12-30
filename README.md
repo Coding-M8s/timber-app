@@ -72,6 +72,9 @@ and Bitbucket are set up in Settings.
 - **On your phone:** follow and answer your agents over your own Wi-Fi. Off
   until you [connect a phone](docs/phone-setup.md).
 
+Mass-merge (also known as landing, the code's name) merges finished worktrees
+into one tested branch and opens one pull request when you approve it.
+
 Orchestration, where one agent plans work and hands it to others, is off until
 you turn it on in Settings.
 

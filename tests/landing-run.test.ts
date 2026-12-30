@@ -173,7 +173,7 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		expect(landing.setAside).toEqual([{ branch: "bad", reason: { kind: "breaks-alone" } }, { branch: "on-bad", reason: { kind: "needs", branch: "bad" } }]);
 		expect(landing.landed.map(entry => entry.branch)).toEqual(["good", "on-good"]);
 		const said = landing.steps.map(step => step.text);
-		expect(said).toContain("good lands after all");
+		expect(said).toContain("good is merged after all");
 		expect(said.filter(text => text.startsWith("Set aside good"))).toHaveLength(1);
 	});
 
@@ -338,7 +338,7 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		expect(fresh.theirs).toMatchObject({ added: 3, removed: 0 });
 
 		expect(await landings.readMerge({ ...request, branch: "one" })).toMatchObject({ outcome: "failed" });
-		expect(await landings.readMerge({ ...request, repository: "" })).toMatchObject({ outcome: "failed", message: "This landing is not there any more." });
+		expect(await landings.readMerge({ ...request, repository: "" })).toMatchObject({ outcome: "failed", message: "This mass-merge is not there any more." });
 	});
 
 	test("shows a side that deleted the file, and says when Git no longer has the texts", async () => {

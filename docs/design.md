@@ -3238,53 +3238,82 @@ plan, has a "Race" box.
   Dispatch screen starts a race too, and its board has the race's card (see
   [Phone](#phone)).
 
-## Landing
+## Mass-merge
 
-The Landing screen (issue 1538) merges finished worktrees into one tested
-branch and opens one pull request after one approval. How it works is in
+The Mass-merge screen (issues 1538 and 1558; the code calls it landing) merges
+finished worktrees into one tested branch and opens one pull request after one
+approval. How it works is in
 [architecture](architecture.md#landing-finished-branches).
 
-- **Off at first.** Settings, Orchestration, has the group "Landing": the
-  switch "Show Landing", "View the branches as" List or Cards, and each
-  repository's check command, with a button that uses the command its files
-  suggest. While it is on, each repository has a "Landing" row under Issues,
-  with a mark when its landing is ready, stopped, or failed. A landing that becomes
-  ready or fails while another screen shows also says so in a toast.
+- **On at first.** Settings, Orchestration, has the group "Mass-merge": the
+  switch "Show Mass-merge", "View the branches as" List or Cards, the colors,
+  and each repository's check command, with a button that uses the command its
+  files suggest. While it is on, each repository has a "Mass-merge" row under
+  Issues, with a mark when its mass-merge is ready, stopped, or failed. One
+  that becomes ready or fails while another screen shows also says so in a
+  toast.
 - **The header** has the name, List and Cards, the buttons, a sentence that
   says what happens, and a line under it. Planning, creating, combining,
   checking, or searching has Stop. Stopped has Continue, Again, and Forget;
-  failed has Again and Forget. Forget says that the landing worktree stays and
-  that Done removes it.
+  failed has Again and Forget. Forget says that the mass-merge worktree stays
+  and that Done removes it.
 - **Pick.** Finished worktrees with a checkbox, ticked at first when the pull
   request is open, its checks do not fail or run, and no changes are
-  requested. Those that cannot land are listed below, each with why. Beside
-  them: the planned order, the conflicts Git cannot merge by itself, the check
-  command, and the Timber command that will run.
+  requested. Those that cannot be merged are listed below, each with why.
+  Beside them: the planned order, the conflicts Git cannot merge by itself, the
+  check command, and the Timber command that will run.
 - **Run.** Each branch in order with its state, the steps with the commands
   they ran, and what the last failed check printed.
-- **Review.** What was set aside and why, what landed, and each conflict the
-  merge decided: its rule, both sides, and the result, in the app's diff.
+- **Review.** What was set aside and why, what was merged, and each conflict
+  the merge decided: its rule, both sides, and the result, in the app's diff.
+  In Cards the board takes the wider column, three tiles a row, so twenty
+  branches show whole beside the conflicts at 1440 by 900.
 - **Approve.** The pull request's title and description, which can be edited,
   the `timber pr` command as it will run, and one button that says how many
   branches it approves. With no check command there is no approval. When main or
   a branch moved, or Timber refuses, the reason shows and Again is offered.
-- **List and Cards** show one state, and give a branch the same number. In
-  Cards a branch is a numbered square. On Run there is a card for each step,
-  side by side, as each shows another moment. Everywhere else each branch shows
-  once, in one grid with rows of ten, under one line. On Review, Approve, and
-  the opened pull request the squares have the state each branch ended in, and
-  the line sums up the steps: "17 landed, 3 conflicts merged, 3 set aside, the
-  check passes". On Pick they are the checkboxes, with their planned numbers
-  and the conflict mark. The legend of a grid lists only the states it shows.
-- **Squares.** No state is told by color alone: each has
-  its own mark, outline, or shape, and a legend in words. A ring means a
-  conflict. The squares of a card or grid are one tab stop, and the arrow keys, Home, and
-  End move among them. The line under them tells the branch, state, and
-  reason of the square pointed at, focused, or chosen. On Pick, a square ticks
-  and unticks its branch. On Run a finished step shows its branches as they are now,
-  as a landing keeps no history.
-- **Scrolling.** The window never scrolls. Each column does, and in a narrow
-  window the columns stack and scroll together.
+- **List and Cards** show one state, and give a branch the same number and
+  color. In Cards every branch is drawn once, as a tile in a solid color with
+  its number, its name, its state in words, and a short detail: the file of a
+  conflict, or the branch a reason names. In List each row has a 3 px bar on
+  its left edge in the same color, and the row stays dark. A state with no fill
+  has a plain line-colored bar. On Run a slim row of the seven steps is above
+  the tiles, each with a mark and a short count, in place of the header's
+  phases line. A narrow panel says only the current step in words. On Pick a
+  tile is the checkbox of its branch.
+- **Colors and marks.** Each state has its own mark, so none is told by color
+  alone. Seven colors, the same in dark and light:
+
+  | Color | Default | States |
+  |---|---|---|
+  | Good | #73c991 | ticked, merged, passes together |
+  | Conflict solved | #45c9b0 | conflict solved |
+  | Working | #6ea8fe | combining, testing |
+  | Meets a conflict | #d7af00 | meets a conflict, approval that waits |
+  | Fails or breaks the check | #eb4a4a | fails together, set aside: breaks the check |
+  | Refused by the merge | #ff8162 | set aside: refused, or another reason |
+  | Set aside with its base | #f5aaa0 | set aside with its base |
+
+  Waiting is grey; left out, not ticked, and cannot be merged are outline only.
+  Settings has a picker for each and one "Reset colors". A pick is saved at
+  once (`landingColors`), and changes tiles, List bars, the legend, and the row
+  of steps. The words on a tile turn dark or light to keep 4.5 to 1. Words
+  beside a tile, on the panel, keep the theme's hue, or take the picked color,
+  and have at least 4.5 to 1 too.
+- **The legend and the line.** Under the tiles a legend counts only the states
+  shown ("14 merged", "1 conflict solved"). The line sums up the mass-merge.
+  While a tile is pointed at, focused, or chosen, it tells that branch, its
+  state, and its reason.
+- **Keyboard and names.** The tiles are one tab stop, and the arrow keys, Home,
+  and End move among them. A long name is cut with an ellipsis on a tile, shows
+  whole when pointed at and in the line under the tiles, and wraps in List.
+- **Changes** of state are soft. With reduced motion there are none, and the
+  working spinner stands still.
+- **Scrolling.** The window never scrolls, and no panel scrolls inside another.
+  Only a column scrolls: the steps, the output, and the command are as long as
+  they are, and the newest step is kept in view unless the person scrolled
+  away. In a narrow window the columns stack and scroll together. The
+  description's field keeps its own scrolling.
 
 ## Workspace
 

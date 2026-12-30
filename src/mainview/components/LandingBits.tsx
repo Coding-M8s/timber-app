@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import type { ShownStatus } from "../../shared/session-status";
 import { LANDING_TEXT } from "../landing-format";
-import { type BranchKind, type BranchState, KINDS } from "../landing-states";
+import { type BranchKind, type BranchState, KINDS, toneOf } from "../landing-states";
 import { StatusGlyph } from "./StatusGlyph";
+import { toneStyle, useLandingPalette } from "./use-landing-palette";
 
 /** What every view of the screen is given: the branch the person chose, and the way to choose one. */
 export interface Selection {
@@ -17,11 +18,11 @@ export function KindGlyph({ kind }: { kind: BranchKind }) {
 }
 
 /** A branch's state as glyph and words, colored as a session's status is. */
-export function KindWord({ branch }: { branch: Pick<BranchState, "kind" | "ring"> & { words?: string } }) {
+export function KindWord({ branch }: { branch: Pick<BranchState, "kind"> }) {
 	return (
 		<span className={`screen-tile-status status-${KINDS[branch.kind].glyph}`}>
 			<KindGlyph kind={branch.kind} />
-			{branch.words ?? KINDS[branch.kind].word}
+			{KINDS[branch.kind].word}
 		</span>
 	);
 }
@@ -55,10 +56,11 @@ export function LandingColumn({ label, children, className = "" }: { label: stri
 
 /** The set-aside branches, each with why and the way to its worktree. */
 export function AsideList({ branches, selection, onOpen }: { branches: readonly BranchState[]; selection: Selection; onOpen: (branch: string) => void }) {
+	const palette = useLandingPalette();
 	return (
 		<ul className="orchestration-merged-list landing-list">
 			{branches.map(branch => (
-				<li key={branch.branch} className={selection.selected === branch.branch ? "orchestration-queued selected" : "orchestration-queued"}>
+				<li key={branch.branch} className={selection.selected === branch.branch ? "orchestration-queued selected" : "orchestration-queued"} style={toneStyle(palette, toneOf(branch))}>
 					<span className="orchestration-queued-text">
 						<BranchName branch={branch.branch} selection={selection} />
 						<span className="orchestration-queued-note landing-note">{branch.note}</span>

@@ -52,7 +52,7 @@ describe("scripts/land.ts", () => {
 			writeFileSync(module, 'export const mergeFile = ({ ours, theirs }) => ({ ok: true, text: ours + theirs, rules: ["both"] });\n');
 			const { code, printed } = await land(made, "left", "right", "--merge", module, "--no-setup");
 			expect(printed).toContain("  right with left: shared.txt");
-			expect(printed).toContain("Nothing was tested: no --check was given, so this is not a tested landing.");
+			expect(printed).toContain("Nothing was tested: no --check was given, so this is not a tested mass-merge.");
 			expect(printed).not.toContain("Set aside");
 			expect(code).toBe(0);
 		} finally {
@@ -82,10 +82,10 @@ describe("scripts/land.ts", () => {
 			made.branch("good", { "good.txt": "x\n" });
 			const missing = await land(made, "missing");
 			expect(missing.printed).toContain("Set aside missing: There is no local branch of this name");
-			expect(missing.printed).toEndWith("Nothing to land. Not pushed.");
+			expect(missing.printed).toEndWith("Nothing to merge. Not pushed.");
 			expect(missing.code).toBe(1);
 			const failing = await land(made, "good", "--check", "echo broken; exit 1");
-			expect(failing.printed).toContain("Not landed. The check fails on main itself, so no branch is to blame.\nThe check printed:\nbroken\n");
+			expect(failing.printed).toContain("Not merged. The check fails on main itself, so no branch is to blame.\nThe check printed:\nbroken\n");
 			expect(failing.code).toBe(1);
 		} finally {
 			made.remove();
@@ -108,7 +108,7 @@ describe("scripts/land.ts", () => {
 			expect(check).toBeGreaterThan(0);
 			ran.kill("SIGINT");
 			expect(await ran.exited).toBe(1);
-			expect(await printed).toMatch(/Not landed\. Stopped\..*\n(.*\n)*Worktree: .*landing-.*\nNot pushed\./);
+			expect(await printed).toMatch(/Not merged\. Stopped\..*\n(.*\n)*Worktree: .*landing-.*\nNot pushed\./);
 			expect(() => process.kill(check, 0)).toThrow();
 		} finally {
 			made.remove();

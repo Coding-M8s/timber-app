@@ -1,7 +1,11 @@
 import { useEffect, useId, useState } from "react";
+import { LANDING_COLOR_DEFAULTS, LANDING_COLOR_KEYS, type LandingColorKey, type LandingColors, type LandingTone, landingInkOn } from "../../../shared/landing-colors";
 import { LANDING_VIEWS, type LandingView } from "../../../shared/preferences";
-import { LANDING_SETTINGS_TEXT, LANDING_TEXT, describeSettingsSuggestion } from "../../landing-format";
-import { useStore } from "../../store/react";
+import { LANDING_COLOR_TEXT, LANDING_SETTINGS_TEXT, LANDING_TEXT, describeSettingsSuggestion } from "../../landing-format";
+import { useAppState, useStore } from "../../store/react";
+import { ToneMark } from "../LandingCards";
+import { currentLandingColors } from "../use-landing-palette";
+import { ColorFields } from "./ColorFields";
 import { SettingsGroup, SettingsRows } from "./SettingsSection";
 
 /** What the Orchestration section saves for Landing (issue 1538). */
@@ -22,6 +26,11 @@ export interface LandingSettingsViewProps {
 	repositories: readonly LandingRepository[];
 	/** The check each repository's files name, by its path. */
 	suggestions?: Readonly<Record<string, string>>;
+	/** The picked colors, which save as they are picked, without the section's Save. */
+	colors?: LandingColors;
+	/** Why the colors could not be saved, or null. */
+	problem?: string | null;
+	onColors?: (colors: LandingColors) => void;
 	onEdit: (draft: LandingDraft) => void;
 }
 
@@ -63,8 +72,37 @@ function Repository({ repository, check, suggestion, disabled, onCheck }: {
 	);
 }
 
+/** The tone whose mark each color's sample shows. */
+const SAMPLE_TONES: Record<LandingColorKey, LandingTone> = { good: "landed", solved: "solved", working: "testing", meets: "meets", fails: "fails", refused: "refused", needs: "needs" };
+
+/** A picker for each color of the states, with a sample of it, and one reset. */
+function LandingColorFields({ colors, disabled, problem, onColors }: { colors: LandingColors; disabled: boolean; problem: string | null; onColors: (colors: LandingColors) => void }) {
+	const shown = (key: LandingColorKey) => colors[key] ?? LANDING_COLOR_DEFAULTS[key];
+	const labels = Object.fromEntries(LANDING_COLOR_KEYS.map(key => [key, LANDING_COLOR_TEXT[key].label])) as Record<LandingColorKey, string>;
+	const values = Object.fromEntries(LANDING_COLOR_KEYS.map(key => [key, shown(key)])) as Record<LandingColorKey, string>;
+	return (
+		<ColorFields
+			legend={LANDING_SETTINGS_TEXT.colorsLegend}
+			keys={LANDING_COLOR_KEYS}
+			labels={labels}
+			values={values}
+			sample={key => (
+				<em className="landing-sample" aria-hidden="true" data-color={key} style={{ background: shown(key), color: landingInkOn(shown(key)) }}>
+					<ToneMark tone={SAMPLE_TONES[key]} />{LANDING_COLOR_TEXT[key].sample}
+				</em>
+			)}
+			reset={{ label: LANDING_SETTINGS_TEXT.colorsReset, unchanged: Object.keys(colors).length === 0 }}
+			disabled={disabled}
+			hint={LANDING_SETTINGS_TEXT.colorsHint}
+			problem={problem === null ? null : `Could not save the colors. ${problem}`}
+			onPick={(key, color) => onColors({ ...colors, [key]: color })}
+			onReset={() => onColors({})}
+		/>
+	);
+}
+
 /** The Landing group as drawn from its data, so it can be tested without a window. */
-export function LandingSettingsView({ draft, repositories, suggestions = {}, onEdit }: LandingSettingsViewProps) {
+export function LandingSettingsView({ draft, repositories, suggestions = {}, colors = {}, problem = null, onColors = () => {}, onEdit }: LandingSettingsViewProps) {
 	const hintId = useId();
 	return (
 		<SettingsGroup title={LANDING_SETTINGS_TEXT.group} description={LANDING_SETTINGS_TEXT.description}>
@@ -88,6 +126,9 @@ export function LandingSettingsView({ draft, repositories, suggestions = {}, onE
 					</fieldset>
 					<span id={`${hintId}-view`} className="field-hint">{LANDING_SETTINGS_TEXT.viewHint}</span>
 				</div>
+				<div className="field landing-colors">
+					<LandingColorFields colors={colors} disabled={!draft.shown} problem={problem} onColors={onColors} />
+				</div>
 			</SettingsRows>
 			{repositories.map(repository => (
 				<Repository
@@ -104,8 +145,9 @@ export function LandingSettingsView({ draft, repositories, suggestions = {}, onE
 }
 
 /** The group with each repository's suggested check, read while Landing is on. */
-export function LandingSettings({ draft, repositories, onEdit }: Omit<LandingSettingsViewProps, "suggestions">) {
+export function LandingSettings({ draft, repositories, onEdit }: Pick<LandingSettingsViewProps, "draft" | "repositories" | "onEdit">) {
 	const store = useStore();
+	const state = useAppState();
 	const [suggestions, setSuggestions] = useState<Record<string, string>>({});
 	const paths = draft.shown ? JSON.stringify(repositories.map(({ path }) => path)) : "[]";
 	useEffect(() => {
@@ -119,5 +161,15 @@ export function LandingSettings({ draft, repositories, onEdit }: Omit<LandingSet
 			stale = true;
 		};
 	}, [store, paths]);
-	return <LandingSettingsView draft={draft} repositories={repositories} suggestions={suggestions} onEdit={onEdit} />;
+	return (
+		<LandingSettingsView
+			draft={draft}
+			repositories={repositories}
+			suggestions={suggestions}
+			colors={currentLandingColors(state)}
+			problem={state.landingColorsProblem}
+			onColors={colors => void store.setLandingColors(colors)}
+			onEdit={onEdit}
+		/>
+	);
 }

@@ -59,12 +59,12 @@ export function planLines(plan: LandingPlan): string[] {
 export function endLines(landing: Landing): string[] {
 	const lines = landing.phase === "ready"
 		? [
-			landing.check === "" ? "Nothing was tested: no --check was given, so this is not a tested landing." : "The check passed.",
+			landing.check === "" ? "Nothing was tested: no --check was given, so this is not a tested mass-merge." : "The check passed.",
 			`Branch: ${landing.branch}`,
 			`Commit: ${landing.commit}`,
 			`Worktree: ${landing.worktree}`,
 		]
-		: [`Not landed. ${landing.message}`, ...(landing.output === null ? [] : [`The check printed:\n${landing.output.trimEnd()}`]), ...(landing.worktree === null ? [] : [`Branch: ${landing.branch}`, `Worktree: ${landing.worktree}`])];
+		: [`Not merged. ${landing.message}`, ...(landing.output === null ? [] : [`The check printed:\n${landing.output.trimEnd()}`]), ...(landing.worktree === null ? [] : [`Branch: ${landing.branch}`, `Worktree: ${landing.worktree}`])];
 	return [...lines, ...landing.setAside.map(entry => `Set aside ${entry.branch}: ${describeSetAside(entry.reason)}`), "Not pushed."];
 }
 
@@ -107,7 +107,7 @@ export async function main(argv: readonly string[], print: (line: string) => voi
 	}
 	const found = await findTimber(environment);
 	if (found.state !== "ready") {
-		print("Timber is needed for a landing, and no usable one was found.");
+		print("Timber is needed for a mass-merge, and no usable one was found.");
 		return 1;
 	}
 	const { landings, repository } = await runner(wanted, found.path, print, environment);
@@ -125,7 +125,7 @@ async function carryOut(landings: LandingRunner, repository: string, plan: Landi
 	const command = landingWorktreeCommand(repository, branch, plan.main.ref);
 	for (const line of planLines({ ...plan, branch, command })) print(line);
 	if (plan.order.length === 0) {
-		print("Nothing to land. Not pushed.");
+		print("Nothing to merge. Not pushed.");
 		return 1;
 	}
 	const started = await landings.start({ repository, branches: plan.branches, main: plan.main, branch, check: wanted.check, command });

@@ -1,20 +1,23 @@
 import type { Landing } from "../../shared/landing";
 import { LANDING_TEXT, describeConflicts, shortLandingCommit } from "../landing-format";
-import { endedStates } from "../landing-states";
+import { endedStates, toneOf } from "../landing-states";
 import { AsideList, BranchName, LandingGroup, type Selection } from "./LandingBits";
+import { toneStyle, useLandingPalette } from "./use-landing-palette";
 
 /** The branches on the landing, each with its commit, under the words `title`. States and numbers are those of the squares in Cards. */
 export function LandedList({ landing, title, selection }: { landing: Landing; title: string; selection: Selection }) {
+	const palette = useLandingPalette();
 	return (
 		<LandingGroup title={title} count={landing.landed.length}>
 			<ol className="orchestration-merged-list landing-list">
-				{endedStates(landing).filter(({ kind }) => kind === "landed").map(({ branch, number, ring }) => {
+				{endedStates(landing).filter(({ kind }) => kind === "landed").map(state => {
+					const { branch, number, ring } = state;
 					const { commit, merged } = landing.landed.find(entry => entry.branch === branch)!;
 					return (
-						<li key={branch} className={selection.selected === branch ? "orchestration-merged selected" : "orchestration-merged"}>
+						<li key={branch} className={selection.selected === branch ? "orchestration-merged selected" : "orchestration-merged"} style={toneStyle(palette, toneOf(state))}>
 							<span className="crew-plan-number">{number}</span>
 							<BranchName branch={branch} selection={selection} />
-							<span className="orchestration-merged-title">{ring === null ? "" : `${describeConflicts(merged.length)} merged`}</span>
+							<span className="orchestration-merged-title">{ring === null ? "" : `${describeConflicts(merged.length)} solved`}</span>
 							<code className="crew-plan-command">{shortLandingCommit(commit)}</code>
 						</li>
 					);

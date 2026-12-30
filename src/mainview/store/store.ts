@@ -686,6 +686,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	setCommitDetailsOnHover(on: boolean): Promise<void>;
 	/** Preview the plan limit colors immediately and save the latest choice. */
 	setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void>;
+	/** The colors of the states of a mass-merge, saved as they are picked. */
+	setLandingColors(colors: Preferences["landingColors"]): Promise<void>;
 	/**
 	 * Look again for the saved agents' executables (`agentLocations`), as
 	 * after installing one. An answer older than the one shown is dropped.
@@ -2863,19 +2865,26 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
-	const savePlanLimitsColors = mergeOverlapping<"colors">(async () => {
-		const pending = state.planLimitsColorsPending;
-		if (pending === null) return;
-		const result = await savePreferences({ planLimitsColors: pending });
-		if (state.planLimitsColorsPending === pending) {
-			update({ planLimitsColorsPending: null, planLimitsColorsProblem: result.outcome === "failed" ? result.message : null });
-		}
-	});
-
-	function setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void> {
-		update({ planLimitsColorsPending: colors, planLimitsColorsProblem: null });
-		return savePlanLimitsColors("colors");
+	/** Saves a set of picked colors as they are picked: one save at a time, and what was picked meanwhile after it. */
+	function colorSaver(key: "planLimitsColors" | "landingColors") {
+		const pendingKey = `${key}Pending` as const;
+		const problemKey = `${key}Problem` as const;
+		const save = mergeOverlapping<"colors">(async () => {
+			const pending = state[pendingKey];
+			if (pending === null) return;
+			const result = await savePreferences({ [key]: pending });
+			if (state[pendingKey] === pending) {
+				update({ [pendingKey]: null, [problemKey]: result.outcome === "failed" ? result.message : null });
+			}
+		});
+		return (colors: Preferences[typeof key]): Promise<void> => {
+			update({ [pendingKey]: colors, [problemKey]: null });
+			return save("colors");
+		};
 	}
+
+	const setPlanLimitsColors = colorSaver("planLimitsColors");
+	const setLandingColors = colorSaver("landingColors");
 
 	// Looks are latest reads until shown, so an older answer that arrives last never replaces a newer one.
 	const agentLooks = latestRead({ until: "shown" });
@@ -5671,6 +5680,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		resetChangesSectionOrder,
 		setCommitDetailsOnHover,
 		setPlanLimitsColors,
+		setLandingColors,
 		locateAgents,
 		loadAgentSignIns,
 		signInAgent,

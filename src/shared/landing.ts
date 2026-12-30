@@ -48,7 +48,7 @@ export type SetAsideReason =
 	| { kind: "needs"; branch: string }
 	/** Its worktree has uncommitted changes. Nothing in it was touched. */
 	| { kind: "uncommitted"; worktree: string }
-	/** It changes nothing that is not on main or in the landing already. */
+	/** It changes nothing that is not on main or in the mass-merge already. */
 	| { kind: "nothing-to-land" }
 	/** Git could not read it as a branch to merge. */
 	| { kind: "unreadable"; why: string };
@@ -267,13 +267,13 @@ export function describeSetAside(reason: SetAsideReason): string {
 		case "breaks-alone":
 			return "The check fails with this branch alone on main";
 		case "breaks-together":
-			return `The check passes with this branch alone, and fails once it lands with ${reason.with.join(", ")}`;
+			return `The check passes with this branch alone, and fails once it is merged with ${reason.with.join(", ")}`;
 		case "needs":
 			return `It is built on ${reason.branch}, which was set aside`;
 		case "uncommitted":
 			return "Its worktree has uncommitted changes. Nothing in it was touched";
 		case "nothing-to-land":
-			return "It changes nothing that is not on main or in the landing already";
+			return "It changes nothing that is not on main or in the mass-merge already";
 		case "unreadable":
 			return reason.why;
 	}
@@ -286,8 +286,8 @@ const decided = ({ merged }: LandedBranch): string =>
 /** The pull request a landing starts with: what landed, what was set aside and why, and what tested it. */
 export function landingPullRequestText(landing: Pick<Landing, "landed" | "setAside" | "check" | "commit">): { title: string; body: string } {
 	const { landed, setAside, check, commit } = landing;
-	const title = landed.length === 1 ? `Land ${landed[0]!.branch}` : `Land ${landed.length} finished branches`;
-	const parts = [`Landed, in this order:\n\n${landed.map(branch => `- ${branch.branch}${decided(branch)}`).join("\n")}`];
+	const title = landed.length === 1 ? `Mass-merge ${landed[0]!.branch}` : `Mass-merge ${landed.length} finished branches`;
+	const parts = [`Merged, in this order:\n\n${landed.map(branch => `- ${branch.branch}${decided(branch)}`).join("\n")}`];
 	if (setAside.length > 0) parts.push(`Set aside:\n\n${setAside.map(({ branch, reason }) => `- ${branch}: ${describeSetAside(reason)}`).join("\n")}`);
 	parts.push(check === "" ? "No check was run: nothing here was tested." : `\`${check}\` passed on ${commit ?? "the combination"}.`);
 	return { title, body: parts.join("\n\n") };

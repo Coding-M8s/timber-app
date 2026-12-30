@@ -119,7 +119,7 @@ describe.skipIf(realTimber === null || windows)("a landing's state", () => {
 		await remote.asked();
 		git(landing.worktree!, "commit", "--quiet", "--allow-empty", "-m", "Not tested");
 		remote.release();
-		expect(await answer).toMatchObject({ outcome: "refused", message: expect.stringContaining("moved since the landing left it") });
+		expect(await answer).toMatchObject({ outcome: "refused", message: expect.stringContaining("moved since the mass-merge left it") });
 		expect(asked).toEqual([]);
 	});
 
@@ -140,7 +140,7 @@ describe.skipIf(realTimber === null || windows)("a landing's state", () => {
 		await remote.asked();
 		expect(await landings.change({ repository: made.repository, id, action: "forget" })).toEqual({ outcome: "done", landing: null });
 		remote.release();
-		expect(await goingOn).toEqual({ outcome: "refused", message: "This landing is not there any more." });
+		expect(await goingOn).toEqual({ outcome: "refused", message: "This mass-merge is not there any more." });
 		await landings.settled(made.repository);
 		expect(await landings.read(made.repository)).toBeNull();
 		expect(told.at(-1)).toBeNull();
@@ -151,7 +151,7 @@ describe.skipIf(realTimber === null || windows)("a landing's state", () => {
 		const { landings, asked, start, finished } = harness(made);
 		await start(["one"], "");
 		const landing = await finished();
-		expect(await landings.approve(approval(landing))).toEqual({ outcome: "refused", message: "Nothing was tested, so this landing cannot be approved. Land again with a check." });
+		expect(await landings.approve(approval(landing))).toEqual({ outcome: "refused", message: "Nothing was tested, so this mass-merge cannot be approved. Mass-merge again with a check." });
 		expect(asked).toEqual([]);
 		expect((await landings.read(made.repository))!.phase).toBe("ready");
 	});

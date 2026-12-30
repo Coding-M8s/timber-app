@@ -169,7 +169,7 @@ describe("the landing runner's rules", () => {
 		}));
 		expect(aside(landing)).toEqual(["a breaks-alone"]);
 		expect(onIt(landing)).toEqual(["b"]);
-		expect(said(landing)).toContain("b lands after all");
+		expect(said(landing)).toContain("b is merged after all");
 	});
 
 	test("does not check the same combination twice, and says when a second run passed", async () => {
@@ -225,12 +225,12 @@ describe("the landing runner's rules", () => {
 			const answer = await runner.start({ ...request, ...changed });
 			return answer.outcome === "refused" ? answer.message : answer.outcome;
 		};
-		expect(await why({ branch: "-x" })).toBe("The request to start a landing is not complete.");
+		expect(await why({ branch: "-x" })).toBe("The request to start a mass-merge is not complete.");
 		expect(await why({ main: { ...MAIN, commit: "older" } })).toBe("Main moved since the plan. Plan again.");
 		expect(await why({ branches: [{ name: "a", head: "older" }] })).toBe("Moved since the plan: a. Plan again.");
 		expect(await why({ command: "other" })).toBe("The command is not the one shown any more. Plan again.");
 		expect(await why({})).toBe("done");
-		expect(await why({})).toBe("This repository has a landing already. Forget it first.");
+		expect(await why({})).toBe("This repository has a mass-merge already. Forget it first.");
 	});
 
 	test("opens one pull request, and only while nothing moved", async () => {

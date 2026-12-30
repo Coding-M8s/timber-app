@@ -1,35 +1,32 @@
-import { useId, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import { type LandingPlan, describeSetAside } from "../../shared/landing";
 import type { LandingView } from "../../shared/preferences";
-import { LANDING_TEXT, type PickRow, describeLandButton, describeOrderNote, describePairs } from "../landing-format";
-import { type BranchState, planSquares } from "../landing-states";
+import { LANDING_TEXT, type PickRow, describeLandButton, describeOrderNote } from "../landing-format";
+import { type BranchState, planSquares, toneOf } from "../landing-states";
 import { BranchName, LandingColumn, LandingGroup, type Selection } from "./LandingBits";
 import { LandingGrid } from "./LandingCards";
+import { toneStyle, useLandingPalette } from "./use-landing-palette";
 import type { LandingPick as PickState } from "./use-landing-pick";
 
 type Picked = Pick<PickState, "choices" | "ticked" | "plan">;
 
-/** The squares of Pick: a checkbox a worktree, numbered as planned, with a ring on the ticked ones that meet a conflict. */
+/** The tiles of Pick: a checkbox a finished worktree, numbered as planned, marked where a ticked one meets a conflict. Those that cannot land have their own list. */
 export function pickSquares({ choices, ticked, plan }: Picked): BranchState[] {
 	const planned = new Map(planSquares(plan?.order ?? [], plan?.conflicts ?? []).map(square => [square.branch, square]));
-	return [
-		...choices.finished.map((row): BranchState => {
-			const { number = null, ring = null, note = "" } = planned.get(row.branch) ?? {};
-			return { branch: row.branch, number, kind: ticked.includes(row.branch) ? "ticked" : "unticked", ring, note: [row.title, row.words, note].filter(Boolean).join(". ") };
-		}),
-		...choices.cannot.map((row): BranchState => ({ branch: row.branch, number: null, kind: "cannot", ring: null, note: row.reason })),
-	];
+	return choices.finished.map((row): BranchState => {
+		const { number = null, ring = null, note = "", detail = "" } = planned.get(row.branch) ?? {};
+		return { branch: row.branch, number, kind: ticked.includes(row.branch) ? "ticked" : "unticked", ring, note: [row.title, row.words, note].filter(Boolean).join(". "), reason: null, detail };
+	});
 }
 
-/** The line over the squares of Pick. The conflicts are not known while the plan is worked out. */
-export function describePickSquares({ choices, ticked, plan }: Picked): string {
-	const conflicts = plan === null ? "" : `, ${describePairs(plan.conflicts.length)}`;
-	return `${ticked.length} of ${choices.finished.length} ticked, ${choices.cannot.length} cannot land${conflicts}. Press a square to tick or untick it.`;
+/** The quiet line under the tiles of Pick. */
+export function describePickSquares({ choices, ticked }: Picked): string {
+	return `${ticked.length} of ${choices.finished.length} ticked. Press a card to tick or untick it.`;
 }
 
-function Row({ row, ticked, selection, onToggle }: { row: PickRow; ticked: boolean; selection: Selection; onToggle: () => void }) {
+function Row({ row, ticked, tone, selection, onToggle }: { row: PickRow; ticked: boolean; tone: CSSProperties; selection: Selection; onToggle: () => void }) {
 	return (
-		<li className={selection.selected === row.branch ? "orchestration-merged selected" : "orchestration-merged"}>
+		<li className={selection.selected === row.branch ? "orchestration-merged selected" : "orchestration-merged"} style={tone}>
 			<label className="done-check">
 				<input type="checkbox" checked={ticked} onChange={onToggle} />
 				<span className="orchestration-merged-key">{row.branch}</span>
@@ -100,6 +97,7 @@ export function LandingPick({ pick, view, unread, selection, onOpen, onProblem }
 	onProblem: (problem: string | null) => void;
 }) {
 	const [starting, setStarting] = useState(false);
+	const palette = useLandingPalette();
 	const { choices, ticked } = pick;
 	if (choices.finished.length + choices.cannot.length === 0) {
 		return (
@@ -126,7 +124,9 @@ export function LandingPick({ pick, view, unread, selection, onOpen, onProblem }
 					: (
 						<LandingGroup title={LANDING_TEXT.finished} count={choices.finished.length}>
 							<ul className="orchestration-merged-list landing-list">
-								{choices.finished.map(row => <Row key={row.branch} row={row} ticked={ticked.includes(row.branch)} selection={selection} onToggle={() => pick.toggle(row.branch)} />)}
+								{pickSquares(pick).map((square, at) => (
+									<Row key={square.branch} row={choices.finished[at]!} ticked={ticked.includes(square.branch)} tone={toneStyle(palette, toneOf(square))} selection={selection} onToggle={() => pick.toggle(square.branch)} />
+								))}
 							</ul>
 						</LandingGroup>
 					)}

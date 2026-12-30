@@ -2,37 +2,63 @@ import { useEffect, useRef } from "react";
 import type { Landing, LandingConflict, LandingStep } from "../../shared/landing";
 import type { LandingView } from "../../shared/preferences";
 import { LANDING_TEXT } from "../landing-format";
-import { RUN_LEGEND, branchStates, describeHeading, stepCards } from "../landing-states";
+import { branchStates, describeHeading, describeRun, stepCards, toneOf } from "../landing-states";
 import { BranchName, KindWord, LandingColumn, LandingGroup, type Selection } from "./LandingBits";
 import { LandingCards } from "./LandingCards";
+import { toneStyle, useLandingPalette } from "./use-landing-palette";
 
 const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 /** A command of several lines, as a pull request's is, as its first line. */
 const firstLine = (command: string) => command.includes("\n") ? `${command.slice(0, command.indexOf("\n"))} \u2026` : command;
 
+/** The nearest ancestor that scrolls up and down. */
+function scrollerOf(element: Element): HTMLElement | null {
+	for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
+		const overflow = parent.ownerDocument.defaultView?.getComputedStyle(parent).overflowY;
+		if (overflow === "auto" || overflow === "scroll") return parent;
+	}
+	return null;
+}
+
+/** Whether any of `item` shows in `scroller`, or starts within 4 px under its end. */
+function inView(item: Element, scroller: Element): boolean {
+	const [shown, box] = [item.getBoundingClientRect(), scroller.getBoundingClientRect()];
+	return shown.bottom <= box.bottom + 4 && shown.bottom > box.top;
+}
+
 /**
- * The steps, each with the command it ran, kept at the newest unless the person
- * scrolled up. With `short`, under a command already shown whole, only its first line.
+ * Keeps the newest step in view of `scroller` while it is followed, and answers what stops listening. A column of
+ * the screen starts at the newest step. A narrow window's one scroller starts at the top, so there the newest is
+ * followed once it is seen.
+ */
+function follow(element: Element, scroller: Element, following: { current: boolean | null }): () => void {
+	const shows = () => element.lastElementChild !== null && inView(element.lastElementChild, scroller);
+	following.current ??= scroller.classList.contains("landing-column") || shows();
+	if (following.current) element.lastElementChild?.scrollIntoView({ block: "nearest" });
+	const heard = () => {
+		following.current = shows();
+	};
+	scroller.addEventListener("scroll", heard, { passive: true });
+	return () => scroller.removeEventListener("scroll", heard);
+}
+
+/**
+ * The steps, each with the command it ran. The list does not scroll by itself:
+ * the column around it does, and the newest step is kept in view there unless
+ * the person scrolled away. With `short`, under a command already shown whole,
+ * only its first line, and nothing is followed.
  */
 export function LandingSteps({ steps, short = false }: { steps: readonly LandingStep[]; short?: boolean }) {
 	const list = useRef<HTMLOListElement>(null);
-	const following = useRef(true);
+	const following = useRef<boolean | null>(null);
 	useEffect(() => {
 		const element = list.current;
-		if (element !== null && following.current) element.scrollTop = element.scrollHeight;
-	}, [steps.length]);
+		const scroller = element === null || short ? null : scrollerOf(element);
+		return element === null || scroller === null ? undefined : follow(element, scroller, following);
+	}, [steps.length, short]);
 	return (
-		<ol
-			ref={list}
-			className="landing-steps"
-			tabIndex={0}
-			aria-label={LANDING_TEXT.steps}
-			onScroll={event => {
-				const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
-				following.current = scrollHeight - scrollTop - clientHeight < 4;
-			}}
-		>
+		<ol ref={list} className="landing-steps" aria-label={LANDING_TEXT.steps}>
 			{steps.map((step, at) => (
 				<li key={at}>
 					<time dateTime={step.at}>{time(step.at)}</time>
@@ -47,6 +73,7 @@ export function LandingSteps({ steps, short = false }: { steps: readonly Landing
 const ACTIVE = new Set(["combining", "testing", "passes", "fails"]);
 
 function BranchRows({ landing, picked, selection }: { landing: Landing; picked: readonly string[]; selection: Selection }) {
+	const palette = useLandingPalette();
 	const branches = branchStates(landing, { picked });
 	const list = useRef<HTMLOListElement>(null);
 	const combining = landing.now?.kind === "combining" ? landing.now.branch : null;
@@ -60,7 +87,7 @@ function BranchRows({ landing, picked, selection }: { landing: Landing; picked: 
 				{branches.map(branch => {
 					const marked = branch.kind === "left" ? "left-out" : ACTIVE.has(branch.kind) ? "now" : "";
 					return (
-						<li key={branch.branch} className={`orchestration-merged ${marked}${selection.selected === branch.branch ? " selected" : ""}`}>
+						<li key={branch.branch} className={`orchestration-merged ${marked}${selection.selected === branch.branch ? " selected" : ""}`} style={toneStyle(palette, toneOf(branch))}>
 							<span className="crew-plan-number">{branch.number}</span>
 							<BranchName branch={branch.branch} selection={selection} />
 							<span className="landing-spacer" />
@@ -111,7 +138,7 @@ export function LandingRun({ landing, view, started, selection }: {
 		return (
 			<div className="landing-over">
 				<LandingColumn label="Branches">
-					<LandingCards cards={stepCards(landing, { picked, plan: started ?? null })} legend={RUN_LEGEND} selection={selection} />
+					<LandingCards cards={stepCards(landing, { picked, plan: started ?? null })} squares={branchStates(landing, { picked })} summary={describeRun(landing)} selection={selection} />
 				</LandingColumn>
 				<div className="landing-columns">
 					<LandingColumn label={LANDING_TEXT.steps}>{steps}</LandingColumn>

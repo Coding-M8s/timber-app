@@ -205,7 +205,7 @@ export function squashed(commits: readonly Written[], branch: string): { author:
 		known.add(id);
 		trailers.push(`Co-authored-by: ${person.name}${person.email === "" ? "" : ` <${person.email}>`}`);
 	}
-	return { author, message: [body || `Land ${branch}`, listed, trailers.join("\n")].filter(part => part !== "").join("\n\n") };
+	return { author, message: [body || `Merge ${branch}`, listed, trailers.join("\n")].filter(part => part !== "").join("\n\n") };
 }
 
 /** One commit on `tip`, by the branch's author and committed by the repository's identity. No hook runs, nothing is signed. */
