@@ -4196,8 +4196,10 @@ one of those, the section offers to restart the app.
 - **The same app.** Electrobun's launcher starts the app and sets
   `ELECTROBUN_LAUNCHER_PID`. The main process reads that launcher from
   `/proc`: its arguments, its environment as it started, and its working
-  folder, and starts `<install>/app/bin/launcher` again with them. A
-  launcher that is not the installed one, such as a shell, is never started.
+  folder, and starts `<install>/app/bin/launcher` again with them. That is a
+  script which turns into `bin/launcher-native` (see [a library missing at
+  launch](#a-library-missing-at-launch)), so the process must be that one.
+  Any other, such as a shell, is never started.
   The environment goes to the waiter as its own environment, never in its
   arguments, which every user of the machine can read.
 - **Only an installed copy on Linux.** A copy started from source (`bun run
@@ -15545,8 +15547,8 @@ See [docs/phone.md](phone.md#issue-1163-answering-an-agents-question).
     macOS lets a process show notifications only when the identifier in its
     code signature is its bundle's. The main process is the bundled `bun`,
     signed under another, so the build signs it again, ad hoc, under the
-    app's identifier (`scripts/sign-main-process.ts`, Electrobun's
-    `postBuild` hook). Without that macOS refuses every notification and
+    app's identifier (`scripts/post-build.ts`, Electrobun's `postBuild`
+    hook). Without that macOS refuses every notification and
     asks the person nothing; Electrobun only logs it.
   - *Agents on Windows.* Windows' ConPTY drops an OSC sequence written to a
     program's input, so the answer to the OSC 7501 probe never arrives,
@@ -17273,6 +17275,28 @@ install time, the installer records them and the uninstaller removes from
 those folders; that was read in the guide and not run. Neither was the
 third folder `--delete-data` covers, for logs under `~/.local/state`, which
 this app never made.
+
+### A library missing at launch
+
+A library can go after the app was installed. Electrobun's own launcher then
+prints what is missing and exits, and a start from the menu shows nothing,
+since the entry has `Terminal=false`. No part of the app can draw a window
+without WebKitGTK, so the check is a shell script in front of it (issue 1534):
+`bin/launcher` in the app is `scripts/linux-launcher.sh`, and Electrobun's
+launcher sits beside it as `bin/launcher-native`. The `postBuild` hook does the
+swap (`scripts/post-build.ts`), before the app is compressed, so the menu
+entry, the updater, and a restart all go through the script, however the app
+was installed.
+
+- **What it checks.** What `ldd` says `libNativeWrapper.so` cannot find, so no
+  list of libraries is kept in step by hand. When nothing is missing, or `ldd`
+  cannot tell, it `exec`s the native launcher, which keeps the process id that
+  restarting and updating wait for.
+- **What it says.** The missing files, the command that installs their
+  packages with apt-get, dnf, or pacman (the names `scripts/install.sh` uses),
+  and the command that reinstalls them. It installs nothing.
+- **Where.** On standard error, and when that is no terminal, in the first that
+  works of `zenity`, `kdialog`, `xdg-open` on a text file, and `notify-send`.
 
 ## Uninstalling from the app
 

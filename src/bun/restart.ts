@@ -72,11 +72,12 @@ function spawnWaiter(command: string[], options: { env: Record<string, string>; 
 
 /**
  * How the launcher with this pid was started, read from `procRoot`. The
- * launcher must be the one installed beside this app: anything else, such as
- * a shell, is not started again. Its arguments, environment, and working
- * folder are taken as they were.
+ * process must be `native`, the program that the installed `launcher` script
+ * turns into: anything else, such as a shell, is not started again. Its
+ * arguments, environment, and working folder are taken as they were, and
+ * `launcher` is what starts them again.
  */
-export async function readLaunch(procRoot: string, pid: number, launcher: string): Promise<Launch | string> {
+export async function readLaunch(procRoot: string, pid: number, native: string, launcher: string): Promise<Launch | string> {
 	const folder = join(procRoot, String(pid));
 	let executable: string;
 	try {
@@ -85,7 +86,7 @@ export async function readLaunch(procRoot: string, pid: number, launcher: string
 		return `The app's launcher could not be read: ${messageOf(error)}`;
 	}
 	// The kernel names the launcher with links resolved, so compare it with the installed one resolved too.
-	const installed = await realpath(launcher).catch(() => launcher);
+	const installed = await realpath(native).catch(() => native);
 	if (executable !== installed) return `The app was not started by its own launcher (${launcher}).`;
 	try {
 		const [cmdline, environ, cwd] = await Promise.all([
@@ -115,7 +116,8 @@ export function createRestarter(dependencies: RestarterDependencies): Restarter 
 		}
 		const pid = launcherPid !== undefined && /^[1-9]\d{0,9}$/.test(launcherPid) ? Number(launcherPid) : null;
 		if (pid === null) return `The app could not tell which launcher started it. ${BY_HAND}`;
-		const launch = await readLaunch(procRoot, pid, join(root, "app", "bin", "launcher"));
+		const bin = join(root, "app", "bin");
+		const launch = await readLaunch(procRoot, pid, join(bin, "launcher-native"), join(bin, "launcher"));
 		return typeof launch === "string" ? `${launch} ${BY_HAND}` : { pid, launch };
 	}
 

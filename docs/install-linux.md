@@ -93,8 +93,12 @@ Your repositories and worktrees are never touched. See
 
 ## When something goes wrong
 
+- **A window says libraries are missing.** A library the app needs was not
+  there when it started, for example after a system upgrade or after a
+  package was removed. Run the command the window shows, then open Timber
+  again. Its text can be selected and copied, and it is also saved in
+  `~/.cache/com.codingm8s.timber-app/stable/missing-libraries.txt`. The window
+  is `zenity`'s or `kdialog`'s, or the text file opened in your editor; with
+  none of those it is only a notification, and the file has the rest.
 - **Nothing opens.** Start it from a terminal to see why:
   `~/.local/share/com.codingm8s.timber-app/stable/app/bin/launcher`.
-- **It names a missing library.** Install the packages above. The longer list
-  the message suggests comes from Electrobun, and its Fedora line names
-  `libappindicator-gtk3`, which is not the library the app links.

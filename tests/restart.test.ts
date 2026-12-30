@@ -25,14 +25,16 @@ function installed(options: { exe?: string; cmdline?: string; environ?: string }
 	mkdirSync(bin, { recursive: true });
 	const launcher = join(bin, "launcher");
 	writeFileSync(launcher, "");
+	const native = join(bin, "launcher-native");
+	writeFileSync(native, "");
 	const proc = join(root, "proc");
 	const pid = join(proc, "4242");
 	mkdirSync(pid, { recursive: true });
-	symlinkSync(options.exe ?? launcher, join(pid, "exe"));
+	symlinkSync(options.exe ?? native, join(pid, "exe"));
 	symlinkSync(join(root, "home"), join(pid, "cwd"));
 	writeFileSync(join(pid, "cmdline"), options.cmdline ?? `${launcher}\0--flag\0two words\0`);
 	writeFileSync(join(pid, "environ"), options.environ ?? "HOME=/home/sam\0XDG_CONFIG_HOME=/tmp/config\0EMPTY=\0");
-	return { root, launcher, proc, execPath: join(bin, "bun"), home: join(root, "home") };
+	return { root, launcher, native, proc, execPath: join(bin, "bun"), home: join(root, "home") };
 }
 
 function restarter(change: Partial<RestarterDependencies> & { execPath: string; proc: string }) {
@@ -99,7 +101,7 @@ const windows = process.platform === "win32";
 describe.skipIf(windows)("restarting in the main process", () => {
 	test("an installed copy started by its launcher can restart, with the launcher's arguments, environment, and folder", async () => {
 		const setup = installed();
-		expect(await readLaunch(setup.proc, 4242, setup.launcher)).toEqual({
+		expect(await readLaunch(setup.proc, 4242, setup.native, setup.launcher)).toEqual({
 			executable: setup.launcher,
 			args: ["--flag", "two words"],
 			env: { HOME: "/home/sam", XDG_CONFIG_HOME: "/tmp/config", EMPTY: "" },
