@@ -48,6 +48,8 @@ describe("the sidebar's filters", () => {
 	test("Only detached HEAD shows only detached worktrees, and filters combine", () => {
 		expect(passesSidebarFilters(linked, { ...noSidebarFilters(), onlyDetached: true }, false)).toBe(false);
 		expect(passesSidebarFilters(detached, { ...noSidebarFilters(), onlyDetached: true }, false)).toBe(true);
+		// A worktree being rebased keeps its branch's name, so it is not one of them (issue 1544).
+		expect(passesSidebarFilters({ ...detached, rebasing: "feat/x" }, { ...noSidebarFilters(), onlyDetached: true }, false)).toBe(false);
 		expect(passesSidebarFilters(detached, { ...noSidebarFilters(), onlyDetached: true, hideSnoozed: true }, true)).toBe(false);
 	});
 

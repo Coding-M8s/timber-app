@@ -1053,7 +1053,8 @@ change them here first when they change.
   review not seen yet, issue 1488), Hide the primary checkout (which holds
   the default branch), Only worktrees created with Timber (hiding those
   marked as not, issue 324; the primary checkout and a worktree whose record
-  does not say stay), and Only detached HEAD. A line sets them apart from
+  does not say stay), and Only detached HEAD (a worktree a branch is being
+  rebased in is not one, issue 1544). A line sets them apart from
   Clear filters, which turns them all off and is off, saying "No filter is
   on.", while none is. All are off by default. They are kept in the saved
   layout and survive a restart, so while any is on the button is marked
@@ -1538,11 +1539,23 @@ change them here first when they change.
   with their words. A merged or closed one shows only its number and state,
   so "merged" says the worktree can go. A branch with no pull request shows
   nothing.
+- A worktree where a branch is being rebased (issue 1544) keeps that
+  branch's name for as long as the rebase lasts, though Git has detached
+  HEAD: in the row, and everywhere else that names the worktree, on the
+  desktop and the phone, and in the typed filter. In place of "detached
+  HEAD" it has a quiet "rebasing" flag, whose tooltip names the branch and
+  the commit the folder is at: "A rebase of feature-login is in progress
+  here. The folder is at commit 241a5e8." It holds with either of Git's
+  rebase backends, whether files are in conflict, every one is marked
+  resolved, or the rebase paused at an `edit` step, and it goes on the next
+  read once the rebase is finished or aborted. A detached HEAD that is being
+  rebased has no branch to show, so it reads "detached at …" as before.
+  Actions that need a checked-out branch stay as on any detached HEAD.
 - A worktree with files in conflict in its index, as when a rebase or a
   merge stopped on conflicts, shows a red "merge conflicts" flag (issue
   839). It comes after "not from Timber" and the removal's word, and before
-  every other flag, so mid-rebase it reads "merge conflicts" then "detached
-  HEAD", and it comes before the pull request's words, such as "checks
+  every other flag, so mid-rebase it comes before "rebasing", and it comes
+  before the pull request's words, such as "checks
   fail". Its tooltip says what stopped, on how many files, and what to do
   next, the same on the phone, which finishes with buttons, and on the
   desktop, whose Changes view does too: "A rebase stopped on conflicts in

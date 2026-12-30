@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { REMOTE_HEADS_FORMAT, REMOTE_HEADS_PATTERN, parseRemoteHeads } from "../shared/fallback-base";
 import type { LandingBranch, LandingConflict, SetAside } from "../shared/landing";
+import { parseRebaseHeadName } from "../shared/git-parse";
 import { landingOrder } from "../shared/landing-order";
 import type { Repository, Worktree } from "../shared/model";
 import { type Git, type GitOptions, conflictFiles, mergeMany } from "./landing-git";
@@ -64,7 +65,8 @@ async function stateOf(git: Git, worktree: Worktree): Promise<{ branch: string |
 	const folder = (await git.run(worktree.path, ["rev-parse", "--absolute-git-dir"])).trim();
 	const operation = OPERATIONS.some(name => existsSync(join(folder, name)));
 	const rebasing = ["rebase-merge", "rebase-apply"].map(name => join(folder, name, "head-name")).find(file => existsSync(file));
-	const branch = worktree.branch ?? (rebasing === undefined ? null : readFileSync(rebasing, "utf8").trim().replace(/^refs\/heads\//, ""));
+	// Read here and not taken from `Worktree.rebasing`, which is absent for a folder Timber could not read: a branch being rebased there is still held.
+	const branch = worktree.branch ?? (rebasing === undefined ? null : parseRebaseHeadName(readFileSync(rebasing, "utf8")));
 	if (operation) return { branch, busy: true };
 	const status = await git.run(worktree.path, ["status", "--porcelain", "-z", "--untracked-files=normal"]);
 	return { branch, busy: status !== "" };

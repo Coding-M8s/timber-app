@@ -12,6 +12,16 @@ const branchPrefix = "refs/heads/";
 const remotesPrefix = "refs/remotes/";
 
 /**
+ * The branch named in the `head-name` file of a rebase in progress: the full
+ * ref of the branch being rebased, or "detached HEAD" when none is, which
+ * answers null, as does anything else.
+ */
+export function parseRebaseHeadName(text: string): string | null {
+	const ref = text.trim();
+	return ref.startsWith(branchPrefix) && ref.length > branchPrefix.length ? ref.slice(branchPrefix.length) : null;
+}
+
+/**
  * Whether an upstream is a branch of a remote: its full ref is a
  * remote-tracking ref and it comes from a remote, not from the repository
  * itself (`.`). The fetcher fetches only the remotes of such upstreams.

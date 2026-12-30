@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Marker, WorktreeRow, pickableReview } from "../src/mainview/components/WorktreeRow";
 import { browserSampleRepositories } from "../src/mainview/engine/mock";
 import { describeRowMarkers } from "../src/mainview/format";
+import { describeRowSyncControls, syncMenuEntries } from "../src/mainview/sync-action-format";
 import type { ReactElement } from "react";
 import type { Worktree } from "../src/shared/model";
 import type { PullRequestEntry } from "../src/shared/pull-requests";
@@ -354,4 +355,15 @@ test("the row draws files in conflict as a red merge conflicts flag on its secon
 	expect(meta.indexOf(flag)).toBeLessThan(meta.indexOf(">detached HEAD<"));
 	expect(markup).toContain(`${sentence} No branch is checked out here.`);
 	expect(render(clean)).not.toContain("merge conflicts");
+});
+
+test("a worktree mid-rebase is named by its branch and flagged rebasing, and offers what a detached one does (issue 1544)", () => {
+	const detached: Worktree = { ...clean, branch: null, detached: true, head: "4f9c2ab81d3e56f7a0b1c2d3e4f5a6b7c8d9e0f1", sync: null };
+	const rebasing: Worktree = { ...detached, rebasing: "feat/x" };
+	const markup = render(rebasing);
+	expect(markup).toContain("feat/x");
+	expect(markup).not.toContain("detached");
+	expect(markersIn(markup).map(marker => marker.text)).toEqual(["rebasing"]);
+	expect(describeRowSyncControls(rebasing)).toEqual(describeRowSyncControls(detached));
+	expect(syncMenuEntries(rebasing)).toEqual(syncMenuEntries(detached));
 });

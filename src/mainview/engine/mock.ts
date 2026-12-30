@@ -244,7 +244,7 @@ export const sampleRepositories: Repository[] = [
 
 /**
  * A repository with the row states the two above do not have: a detached
- * HEAD, a locked worktree, a prunable one whose folder is still there, a
+ * HEAD, a rebase stopped part way, a locked worktree, a prunable one whose folder is still there, a
  * status Timber could not read, an upstream state Git could not read, saved
  * base metadata Timber cannot use, a record with no base at all, a base that
  * is a commit rather than a branch, and a row
@@ -265,6 +265,7 @@ export const sampleStatesRepository: Repository = {
 		// A rebase stopped on conflicts, which detaches HEAD (issue 839).
 		worktree("billing", "review-build", {
 			branch: null,
+			rebasing: "review-build",
 			head: "4f9c2ab81d3e56f7a0b1c2d3e4f5a6b7c8d9e0f1",
 			sync: null,
 			changes: sampleChanges(2, 0),
@@ -301,6 +302,8 @@ export const sampleStatesRepository: Repository = {
 			// Git could not count against the base, as when its branch was deleted.
 			baseCounts: { kind: "unreadable" },
 		}),
+		// Checked out at a release's commit, on no branch: a detached HEAD with nothing being rebased.
+		worktree("billing", "v2.3.1", { branch: null, head: "9b1c3e70d5a24f8e6c10b9a8d7f6e5c4b3a29180", sync: null, base: { kind: "unassigned" } }),
 	],
 };
 
@@ -1505,9 +1508,19 @@ export function createMockEngine(
 		const { result, files } = answerMockFinish(filesOf(listed.worktree), structuredClone(request), operations.get(path) ?? null);
 		if (files === null || result.outcome !== "finished") return result;
 		if (commitFailure !== null) return { outcome: "failed", command: result.command, message: commitFailure };
-		operations.delete(path);
+		endOperation(path);
 		fileChangeLists.set(path, files);
 		return result;
+	};
+	/** Nothing is in progress at `path` any more. A pretend rebase that ended puts its worktree back on the branch, as Git does. */
+	const endOperation = (path: string) => {
+		if (operations.get(path) === "rebase") {
+			current = current.map(repository => ({ ...repository, worktrees: repository.worktrees.map(worktree => {
+				const { rebasing, ...rest } = worktree;
+				return worktree.path !== path || rebasing === undefined ? worktree : { ...rest, branch: rebasing, detached: false, sync: withSampleTarget(inSync(rebasing)) };
+			}) }));
+		}
+		operations.delete(path);
 	};
 	const mockGenerate = createMockGenerate();
 	let commitFailure: string | null = null;
@@ -2588,8 +2601,8 @@ export function createMockEngine(
 			commitDelay = milliseconds;
 		},
 		setOperation(path, operation) {
-			if (operation === null) operations.delete(path);
-			else operations.set(path, operation);
+			if (operation !== "rebase") endOperation(path);
+			if (operation !== null) operations.set(path, operation);
 		},
 		setNoCommit(path, none) {
 			if (none) noCommit.add(path);

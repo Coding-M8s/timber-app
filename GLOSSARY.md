@@ -591,7 +591,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Sidebar filters.** The kinds of worktree the sidebar's Filters menu hides
   (issue 848): snoozed worktrees (but not the selected one, nor one with a
   review not seen yet), the primary checkout, worktrees not created
-  with Timber, and all but those on a detached HEAD. Beside the typed filter,
+  with Timber, and all but those on a detached HEAD, which a worktree with a
+  branch being rebased in it does not count as. Beside the typed filter,
   which matches names. Saved in the layout, off by default.
   `SidebarFilters` in src/shared/sidebar-filters.ts.
 - **Sidebar state.** What the sidebar draws that only the settings file

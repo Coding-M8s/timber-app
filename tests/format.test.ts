@@ -41,6 +41,7 @@ describe("worktree text", () => {
 		expect(worktreeLabel(base)).toBe("main");
 		expect(worktreeLabel({ ...base, branch: null })).toBe("detached at 1234567");
 		expect(worktreeLabel({ ...base, branch: null, head: null })).toBe("detached");
+		expect(worktreeLabel({ ...base, branch: null, rebasing: "feat/x" })).toBe("feat/x");
 	});
 
 	test("describes changes, and says why when Timber could not read the folder", () => {
@@ -146,6 +147,18 @@ describe("describeRowMarkers", () => {
 	test("merge conflicts go once no file is in conflict", () => {
 		expect(describeRowMarkers({ ...level, conflicts: { files: 0, operation: "rebase" } })).toEqual([]);
 		expect(describeRowMarkers(level).map(marker => marker.kind)).not.toContain("merge-conflicts");
+	});
+
+	test("a worktree being rebased is flagged rebasing in place of detached HEAD (issue 1544): merge conflicts first, then base counts, then rebasing", () => {
+		const stopped: Worktree = {
+			...level, branch: null, detached: true, sync: null, rebasing: "feat/x",
+			base: { kind: "assigned", ref: "refs/remotes/origin/main" }, baseCounts: { kind: "counted", ahead: 4, behind: 1 },
+			changes: { kind: "known", modified: ["a"], untracked: [] }, conflicts: { files: 1, operation: "rebase" },
+		};
+		expect(describeRowMarkers(stopped).map(marker => marker.kind)).toEqual(["merge-conflicts", "base-counts", "rebasing", "modified"]);
+		expect(describeRowMarkers({ ...level, branch: null, detached: true, sync: null, rebasing: "feat/x" })).toEqual([
+			{ kind: "rebasing", place: "state", text: "rebasing", tooltip: "A rebase of feat/x is in progress here. The folder is at commit 1234567." },
+		]);
 	});
 
 	test("merge conflicts come after not from Timber and a removal, before detached HEAD and the pull request's checks", () => {
@@ -299,7 +312,7 @@ describe("sample data", () => {
 		const worktrees = browserSampleRepositories.flatMap(repository => repository.worktrees);
 		const kinds = new Set(worktrees.flatMap(worktree => describeRowMarkers(worktree)).map(marker => marker.kind));
 		expect([...kinds].sort()).toEqual([
-			"ahead", "base-counts", "base-unknown", "behind", "detached", "folder-missing", "local-only", "locked", "merge-conflicts", "modified", "not-from-timber", "prunable", "status-unknown", "sync-unknown", "untracked", "upstream-gone",
+			"ahead", "base-counts", "base-unknown", "behind", "detached", "folder-missing", "local-only", "locked", "merge-conflicts", "modified", "not-from-timber", "prunable", "rebasing", "status-unknown", "sync-unknown", "untracked", "upstream-gone",
 		]);
 		expect(worktrees.some(worktree => describeRowMarkers(worktree).length === 0)).toBe(true);
 		expect(new Set(worktrees.map(worktree => worktree.id)).size).toBe(worktrees.length);

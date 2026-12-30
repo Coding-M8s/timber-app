@@ -1,8 +1,8 @@
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { OPERATION_MARKERS, operationOf } from "../shared/commit-staged";
 import { isCommitHash, savedBaseRef } from "../shared/file-changes";
-import { BRANCH_LIST_FORMAT, BRANCH_SYNC_FORMAT, countUnmergedFiles, parseBranchList, parseBranchSync, parseLeftRightCount, tracksARemote } from "../shared/git-parse";
+import { BRANCH_LIST_FORMAT, BRANCH_SYNC_FORMAT, countUnmergedFiles, parseBranchList, parseBranchSync, parseLeftRightCount, parseRebaseHeadName, tracksARemote } from "../shared/git-parse";
 import { REMOTE_HEADS_FORMAT, REMOTE_HEADS_PATTERN, parseRemoteHeads, parseRemoteNames } from "../shared/fallback-base";
 import type { BaseCounts, BranchSuggestion, SavedBase, SyncState, WorktreeConflicts } from "../shared/model";
 import { readGit } from "./read-git";
@@ -17,7 +17,7 @@ const GIT_QUERY_TIMEOUT_MS = 30_000;
  * Timber lists the worktrees (see ./timber-ls.ts). Git is asked directly only
  * for what Timber does not report: which repository a folder belongs to, how
  * each branch stands against its upstream, how each worktree stands against
- * its saved base, which files are in conflict in it, and which branches there are to offer for picking. Git is always invoked as an
+ * its saved base, which files are in conflict in it, which branch is being rebased in it, and which branches there are to offer for picking. Git is always invoked as an
  * executable plus an argument array, never through a shell, and nothing here
  * changes a repository.
  */
@@ -126,6 +126,26 @@ export async function readConflicts(worktree: string): Promise<WorktreeConflicts
 	if (paths.length !== OPERATION_MARKERS.length) return { files, operation: null };
 	const present = await Promise.all(paths.map(path => lstat(isAbsolute(path) ? path : join(worktree, path)).then(() => true, () => false)));
 	return { files, operation: operationOf(present) };
+}
+
+/** Where each of Git's two rebase backends keeps the branch it is rebasing. */
+const REBASE_HEAD_NAMES = ["rebase-merge/head-name", "rebase-apply/head-name"];
+
+/**
+ * The branch being rebased in a worktree (issue 1544), whose HEAD is detached
+ * for the length of the rebase. `worktree` is the folder of a worktree Timber
+ * lists. `git rev-parse --git-path` names the files, which a linked worktree
+ * keeps in its own Git folder. Null when no branch is being rebased there, as
+ * for a rebase of a detached HEAD, or when Git could not say.
+ */
+export async function readRebasingBranch(worktree: string): Promise<string | null> {
+	const named = await git(["-C", worktree, "rev-parse", ...REBASE_HEAD_NAMES.flatMap(file => ["--git-path", file])]);
+	for (const path of named?.split("\n").filter(line => line !== "") ?? []) {
+		const text = await readFile(isAbsolute(path) ? path : join(worktree, path), "utf8").catch(() => null);
+		const branch = text === null ? null : parseRebaseHeadName(text);
+		if (branch !== null) return branch;
+	}
+	return null;
 }
 
 /**
