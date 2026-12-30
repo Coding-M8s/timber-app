@@ -48,7 +48,7 @@ export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 	return (
 		<dialog
 			ref={dialog}
-			className="dialog review-dialog"
+			className="dialog fit review-dialog"
 			aria-labelledby={titleId}
 			{...dismiss}
 		>
@@ -56,13 +56,15 @@ export function SendPromptDialog({ request }: { request: SendPromptRequest }) {
 				<header className="dialog-head">
 					<h2 id={titleId} className="dialog-title">Send {request.chop}</h2>
 				</header>
-				<div className="dialog-fields">
-					<AgentChoices sessions={sessions} picked={picked} onPick={setPicked} name="prompt-agent" legend="Send to" disabled={false}>
-						{newAgentOption({ picked, setPicked, newAgent })}
-					</AgentChoices>
-					{promptWarning(chosen)}
-					{promptPreview(request.text, chop)}
-					<p className="dialog-note">The prompt goes as one paste, then Enter, so its line breaks do not send it early. An agent that is busy gets it as typed input.</p>
+				<div className="dialog-body">
+					<div className="dialog-fields">
+						<AgentChoices sessions={sessions} picked={picked} onPick={setPicked} name="prompt-agent" legend="Send to" disabled={false}>
+							{newAgentOption({ picked, setPicked, newAgent })}
+						</AgentChoices>
+						{promptWarning(chosen)}
+						{promptPreview(request.text, chop)}
+						<p className="dialog-note">The prompt goes as one paste, then Enter, so its line breaks do not send it early. An agent that is busy gets it as typed input.</p>
+					</div>
 				</div>
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">

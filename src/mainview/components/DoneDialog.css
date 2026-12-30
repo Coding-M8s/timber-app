@@ -80,7 +80,6 @@
 }
 
 .done-files-list {
-	max-height: 132px;
 	margin: 0;
 	padding: 6px 10px;
 	border: 1px solid var(--line);
@@ -89,7 +88,6 @@
 	font-family: var(--font-mono);
 	font-size: 11.5px;
 	list-style: none;
-	overflow-y: auto;
 	overflow-wrap: anywhere;
 }
 

@@ -1615,11 +1615,10 @@ keeps what was typed in each mode, and is not possible while a command runs.
 Each mode lists every label its submit button can show (`submitLabels`), and
 the frame reserves room for all of them across modes, so the button keeps one
 width. The dialog is as tall as what it shows, up to the window's height
-less a margin (issue 1202): it keeps the layout of `.dialog.steady` in
-`components/OperationDialog.css`, where only the fields scroll, and
-`components/NewWorktreeDialog.css` takes the fixed height off it. So its
-footer buttons move up and down with the mode, the workflow, a run, and a
-failure. A height a person dragged it to is set inline and stays.
+less a margin, as every `OperationDialog` is (`.dialog.fit`, see
+**Dialogs** below). So its footer buttons move up and down with the mode,
+the workflow, a run, and a failure. A height a person dragged it to is set
+inline and stays.
 
 "New branch" is the first mode, with a name and an optional start point.
 
@@ -3376,10 +3375,7 @@ Every operation reports how it ended in the same way.
   is shown before it runs. While it runs, the fields and buttons are
   disabled, a progress bar shows, the dialog cannot be closed, and a second
   submission does nothing. The submit button keeps room for "Running" and
-  any `reserveLabels` (in `data-reserve`), and a `className` of "steady"
-  with a class that sets `--steady-height` keeps the dialog one height with
-  only its fields scrolling, and a failure or progress pinned under them
-  (the worktree dialog takes the layout but not the height). When it worked, the dialog closes and the toast
+  any `reserveLabels` (in `data-reserve`). When it worked, the dialog closes and the toast
   shows. Done and Clean up merged are the exceptions: their removals are the
   store's (`removeWorktree`, `cleanUpMerged`), and Remove closes the dialog
   as they start. A Done failure is shown when its dialog is opened again
@@ -3388,6 +3384,22 @@ Every operation reports how it ended in the same way.
   that opened the dialog, such as a worktree row, when it is still in the
   window and enabled. When it is not, as after a removal, the Done dialog
   puts it on the repository's first worktree row (`focusFirstWorktree`).
+- **Dialog heights** (issues 1202 and 1485, `components/OperationDialog.css`).
+  Every `OperationDialog` is `.dialog.fit`, as are the Send, Slack callers,
+  and rebase conflicts dialogs, which draw their own: `height: fit-content`
+  up to `.dialog`'s `max-height`. Past that the form is a grid, so the body
+  between the header and the footer, a failure or progress, and what is over
+  the footer's buttons each get what they need or an equal share, and scroll
+  on their own. A dialog with its own `<dialog>` needs the `.dialog-body`
+  wrapper for this, and `.dialog-status` for its failure. A list in a `fit`
+  dialog has no height of its own, so it does not scroll inside the body; the
+  rebase conflicts list is the one that does, in what the ways on under it
+  leave. The setup wizard is `.dialog.steady` alone, one height from
+  `--steady-height`. "steady" beside `fit` (New worktree, Start work,
+  Dispatch, Plan) keeps that layout's least size, 493 pixels high. Settings
+  and the pickers have layouts of their own. In a window of 540 pixels or
+  less a `fit` or `steady` dialog scrolls as a whole, and in one over 400 a
+  dialog's title stays over it (`components/Dialogs.css`).
 - **Failures.** A failed Timber command is always shown by
   `TimberFailureDetails`: the diagnostic, and a details area, closed at
   first, with the command and what it printed. The data is `TimberFailure` in

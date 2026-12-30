@@ -22,16 +22,17 @@ function discardBody(files: readonly FileChangeTarget[], look: DiscardDialogLook
 	if (look.blocked) return <p className="dialog-note">{planned.ok ? DISCARD_LIST_CHANGED : planned.message}</p>;
 	return (
 		<>
-			<ul className="discard-files" aria-label="Files">
+			{/* What is at stake comes first, so a long list cannot push it out of view. */}
+			<p className="dialog-note">{describeDiscardEffect(area, files.length)}</p>
+			{also !== null && <p className="dialog-note">{also}</p>}
+			{unsaved !== null && <p className="dialog-note">{describeUnsavedDiscard(unsaved)}</p>}
+			<ul className="discard-files" aria-label="Files" tabIndex={0}>
 				{files.map(file => (
 					<li key={`${file.previousPath ?? ""}\0${file.path}`}>
 						{discardFileLabel(file)}
 					</li>
 				))}
 			</ul>
-			<p className="dialog-note">{describeDiscardEffect(area, files.length)}</p>
-			{also !== null && <p className="dialog-note">{also}</p>}
-			{unsaved !== null && <p className="dialog-note">{describeUnsavedDiscard(unsaved)}</p>}
 		</>
 	);
 }

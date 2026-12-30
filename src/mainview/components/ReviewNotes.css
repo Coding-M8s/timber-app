@@ -278,7 +278,6 @@
 }
 
 .review-preview {
-	max-height: 50vh;
 	margin: 0 0 8px;
 	padding: 8px 10px;
 	overflow: auto;

@@ -7,7 +7,7 @@ import { useAppState, useStore } from "../store/react";
 import { type CleanUpItem, type CleanUpRow, type CleanUpSession, type CleanUpSessionState, type SharedPreviews, createCleanUpSession, previewedRows, readyRows, sharePreviews, tickedRows } from "../store/clean-up-session";
 import { type DialogRequest, isBeingRemoved, runningSessionCount } from "../store/state";
 import type { AppStore } from "../store/store";
-import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpReviewSwitch, CleanUpSkippedList } from "./CleanUpMergedDialog";
+import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpReviewSwitch, CleanUpSessionsNote, CleanUpSkippedList } from "./CleanUpMergedDialog";
 import { cleanUpReviewOf } from "./done-dialog-parts";
 
 /** One repository's part of the dialog for a group. */
@@ -55,6 +55,7 @@ export function CleanUpMergedGroupDialogView(props: CleanUpMergedGroupDialogView
 		<CleanUpFrame kind="clean-up-merged-group" title={describeCleanUpTitle(group)} ticked={ticked.map(({ row }) => row.worktree.path)} ready={ready} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
 			<CleanUpReviewSwitch on={groupDeletesReviews(sections.map(section => section.session))} onChange={onDeletesReviews} />
+			<CleanUpSessionsNote total={sessionsTotal} />
 			<CleanUpReadyHead count={ready} label="Ready worktrees in every repository" onTickAll={onTickAll} />
 			{sections.map(({ repository, name, session }) => (
 				<section key={repository} className="clean-up-repository" aria-label={name}>
@@ -69,7 +70,7 @@ export function CleanUpMergedGroupDialogView(props: CleanUpMergedGroupDialogView
 					<CleanUpSkippedList session={session} label={`Skipped in ${name}`} beingRemoved={path => beingRemoved(repository, path)} onOpenDone={row => onOpenDone(repository, row)} />
 				</section>
 			))}
-			<CleanUpFoot sessionsTotal={sessionsTotal} ticked={ticked.map(({ row }) => row)} previewed={sections.flatMap(section => previewedRows(section.session))} loading={loading > 0} onRefresh={onRefresh} />
+			<CleanUpFoot ticked={ticked.map(({ row }) => row)} previewed={sections.flatMap(section => previewedRows(section.session))} loading={loading > 0} onRefresh={onRefresh} />
 		</CleanUpFrame>
 	);
 }

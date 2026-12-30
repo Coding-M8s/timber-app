@@ -317,9 +317,9 @@ describe("OperationDialog", () => {
 				<p>Fields</p>
 			</OperationDialog>,
 		);
-		expect(markup).toContain('<dialog class="dialog steady worktree-dialog"');
+		expect(markup).toContain('<dialog class="dialog fit steady worktree-dialog"');
 		expect(markup).toContain('<button type="submit" class="button primary" data-reserve="Create worktree\nOpen worktree\nRun setup\nRunning">Run setup</button>');
-		// The fields, a failure, and progress are one body, which scrolls in a dialog that keeps one height.
+		// The fields, a failure, and progress are one body, which scrolls between the header and the footer.
 		expect(markup).toContain('<div class="dialog-body"><fieldset class="dialog-fields"><p>Fields</p></fieldset></div><footer class="dialog-foot">');
 	});
 

@@ -1,15 +1,10 @@
 /*
- * The Dispatch dialog (DispatchDialog.tsx, issue 1091): one height, and only its body scrolls (`.dialog.steady`), so the
- * commands and the buttons stay in view however many issues the tracker lists.
+ * The Dispatch dialog (DispatchDialog.tsx, issue 1091): as tall as what it shows, and past the window's height only its
+ * body scrolls (`.dialog.fit`), so the commands and the buttons stay in view however many issues the tracker lists.
  */
 .dispatch-dialog {
-	--steady-height: 720px;
 	width: min(860px, calc(100% - 48px));
 	max-width: none;
-}
-
-.dispatch-dialog .dialog-body {
-	position: relative;
 }
 
 .dispatch-list {

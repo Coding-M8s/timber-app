@@ -39,11 +39,9 @@ interface OperationDialogProps {
 	 */
 	reserveLabels?: readonly string[];
 	/**
-	 * Set for a dialog that keeps one height across its steps or modes, so its
-	 * footer never moves: "steady" (`.dialog.steady` in OperationDialog.css)
-	 * and a class of its own that sets `--steady-height`. The fields scroll
-	 * when taller, and the header and footer stay. The worktree dialog takes
-	 * that layout at its content's height (NewWorktreeDialog.css).
+	 * A class of the dialog's own, such as for its width. Every one is as tall
+	 * as what it shows (`.dialog.fit` in OperationDialog.css); "steady" beside
+	 * it keeps the larger least size of a dialog with many fields.
 	 */
 	className?: string;
 	/** Beside the progress bar while the command runs, for example "Creating the worktree". */
@@ -214,7 +212,7 @@ export function OperationDialog(props: OperationDialogProps) {
 	return (
 		<dialog
 			ref={dialog}
-			className={className ? `dialog ${className}` : "dialog"}
+			className={className ? `dialog fit ${className}` : "dialog fit"}
 			aria-labelledby={titleId}
 			{...dismiss}
 		>
@@ -223,21 +221,26 @@ export function OperationDialog(props: OperationDialogProps) {
 					<h2 id={titleId} className="dialog-title">{title}</h2>
 					{headerAside}
 				</header>
-				{/* What scrolls in a `steady` dialog. Elsewhere it is not a box of its own. */}
+				{/* What scrolls between the header and the footer. In a very short window it is not a box of its own. */}
 				<div className="dialog-body">
 					<fieldset ref={fields} className="dialog-fields" disabled={running}>{children}</fieldset>
 				</div>
 				{/* Under the fields, never scrolled out of view with them, so a failure or progress is always seen. */}
 				{(failure || running) && dialogStatus({ failure, running, failureTitle, failureNote, runningLabel, showElapsed })}
 				<footer className={commandLabel ? "dialog-foot labelled" : "dialog-foot"}>
-					{commandLabel && <p className="dialog-command-label" aria-hidden="true">{commandLabel}</p>}
-					{command !== null && <pre className="dialog-command" aria-label="Command that will run">{command}</pre>}
-					{followUps.map(followUp => (
-						<Fragment key={followUp.command}>
-							<p className="dialog-note">{followUp.note}</p>
-							<pre className="dialog-command" aria-label="Command that will start next">{followUp.command}</pre>
-						</Fragment>
-					))}
+					{/* What gives way in a tall footer, so the buttons stay. */}
+					{(commandLabel || command !== null || followUps.length > 0) && (
+						<div className="dialog-foot-text">
+							{commandLabel && <p className="dialog-command-label" aria-hidden="true">{commandLabel}</p>}
+							{command !== null && <pre className="dialog-command" aria-label="Command that will run">{command}</pre>}
+							{followUps.map(followUp => (
+								<Fragment key={followUp.command}>
+									<p className="dialog-note">{followUp.note}</p>
+									<pre className="dialog-command" aria-label="Command that will start next">{followUp.command}</pre>
+								</Fragment>
+							))}
+						</div>
+					)}
 					<div className="dialog-buttons">
 						<button ref={cancel} type="button" className="button quiet" disabled={!closable} autoFocus={destructive} onClick={onClose}>{cancelLabel}</button>
 						{submitButton({ destructive, retry, reserve, running, canSubmit, run, submitLabel })}

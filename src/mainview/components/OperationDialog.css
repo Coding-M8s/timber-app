@@ -35,17 +35,24 @@
 	color: var(--text-3);
 }
 
-/* Between a dialog's header and its footer: the fields, then a failure or progress. Not boxes of their own, except in a `steady` dialog. */
+/*
+ * Between a dialog's header and its footer: the fields, then a failure or progress; and in the footer, what is over the
+ * buttons. Not boxes of their own, except in a `fit` or `steady` dialog.
+ */
 .dialog-body,
-.dialog-status {
+.dialog-status,
+.dialog-foot-text {
 	display: contents;
 }
 
 /*
- * A dialog with steps or modes keeps one height whatever it shows, so its header, footer, and buttons never move, as
- * Settings does: only the body between them scrolls when it is taller. Each such dialog sets `--steady-height` to fit its
- * usual steps unscrolled. The body reaches the dialog's edges, so its scroll bar sits there and focus rings are not cut.
- * New worktree and Start work take this layout but not its height, which follows their content (NewWorktreeDialog.css).
+ * A `fit` dialog is as tall as what it shows, up to the window's height (`.dialog`'s max-height), and past that only the
+ * body between its header and footer scrolls (issues 1202 and 1485). Every OperationDialog is one.
+ *
+ * The setup wizard is `steady` alone: it keeps one height whatever step it shows, set in `--steady-height`, so its
+ * buttons never move, as Settings does. New worktree, Start work, Dispatch, and Plan are both: they fit their content and
+ * keep a `steady` dialog's least size. In both kinds the body reaches the dialog's edges, so its scroll bar sits there
+ * and focus rings are not cut.
  */
 .dialog.steady {
 	/* Header, footer, and the body's own least, so the dialog is never too short for its footer: the 540px window's rule below is never needed. */
@@ -54,15 +61,22 @@
 	overflow: hidden;
 }
 
+/* Not `auto`, which would stretch a modal dialog to the window. After `.steady`, whose height it replaces. A size a
+   person dragged it to still wins, set inline. */
+.dialog.fit {
+	height: fit-content;
+}
+
 .dialog.steady > .dialog-form {
 	height: 100%;
 }
 
-.dialog.steady .dialog-body {
+.dialog:is(.steady, .fit) .dialog-body {
 	/* It takes what the header, the footer, and a failure or progress leave, but keeps room for a field or two however
 	   long a failure is, so the field to correct stays in view; a failure gives way below that. */
 	flex: 1 1 0;
 	min-height: 96px;
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
@@ -72,7 +86,8 @@
 }
 
 /* A failure or progress stays in view under the fields, which make room for it; a long failure scrolls on its own. */
-.dialog.steady .dialog-status {
+.dialog:is(.steady, .fit) .dialog-status {
+	position: relative;
 	flex: 0 1 auto;
 	min-height: 0;
 	max-height: 45%;
@@ -84,32 +99,103 @@
 	overflow-y: auto;
 }
 
+/* A `fit` dialog with little to show leaves no empty room. */
+.dialog.fit .dialog-body {
+	min-height: 0;
+}
+
+/* Shorter windows scroll the whole dialog (below). */
+@media (min-height: 541px) {
+	.dialog.fit[open] {
+		display: flex;
+		flex-direction: column;
+	}
+
+	/*
+	 * A grid, so that where all of it does not fit, the fields, a failure, and a long footer share the height: each gets
+	 * what it needs or an equal share, and what one leaves goes to the others. Only the fields' row takes spare room, so
+	 * the footer stays at the bottom of a dialog made taller by hand.
+	 */
+	.dialog.fit > .dialog-form {
+		flex: 1 1 auto;
+		height: auto;
+		min-height: 0;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: max-content minmax(0, auto) minmax(var(--foot-row, 0px), max-content);
+	}
+
+	.dialog.fit > .dialog-form:has(> .dialog-status) {
+		grid-template-rows: max-content minmax(0, auto) minmax(0, max-content) minmax(var(--foot-row, 0px), max-content);
+	}
+
+	/* In a dialog made small by hand, a share could leave the command no room at all: its footer keeps the buttons, a label, and a line. */
+	.dialog.fit[data-sized] > .dialog-form:has(> .dialog-foot > .dialog-foot-text) {
+		--foot-row: 98px;
+	}
+
+	.dialog.fit .dialog-status {
+		max-height: none;
+	}
+
+	/* What is over the buttons scrolls as one, and they stay. No `margin-top: auto`, as a sized dialog's footer has
+	   (Dialogs.css): it would give the footer its content's height and not its row's. */
+	.dialog.fit > .dialog-form > .dialog-foot {
+		margin-top: 0;
+		min-height: 0;
+		justify-content: flex-end;
+	}
+
+	.dialog.fit .dialog-foot-text {
+		position: relative;
+		flex: 0 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		overflow-y: auto;
+	}
+
+	.dialog.fit .dialog-foot-text > * {
+		flex: none;
+	}
+
+	.dialog.fit .dialog-foot-text > .dialog-command {
+		max-height: none;
+		overflow: visible;
+	}
+
+	.dialog.fit .dialog-buttons {
+		flex: none;
+	}
+}
+
 /*
  * In a window too short for the header, the footer, and some of the body, the whole dialog scrolls instead, under a footer
  * that stays at the bottom (see the sticky .dialog-foot in Dialogs.css). The room for the scroll bar is kept whether or not it shows, so
  * the buttons do not move sideways from one step to the next.
  */
 @media (max-height: 540px) {
-	.dialog.steady {
+	.dialog:is(.steady, .fit) {
 		overflow-y: auto;
 		scrollbar-gutter: stable;
 	}
 
 	/* A sticky footer stays inside the form's content box, so the form's top padding is the header's instead: a footer
 	   nearly as tall as the dialog, as New worktree's at the smallest window, then still reaches the bottom. */
-	.dialog.steady > .dialog-form {
+	.dialog:is(.steady, .fit) > .dialog-form {
 		height: auto;
 		min-height: 100%;
 		padding-top: 0;
 	}
 
-	.dialog.steady .dialog-head {
+	.dialog:is(.steady, .fit) .dialog-head {
 		margin-top: 0;
 		padding-top: 18px;
 	}
 
-	.dialog.steady .dialog-body,
-	.dialog.steady .dialog-status {
+	.dialog:is(.steady, .fit) .dialog-body,
+	.dialog:is(.steady, .fit) .dialog-status {
 		flex: none;
 		max-height: none;
 		margin: 0;
@@ -117,7 +203,7 @@
 		overflow: visible;
 	}
 
-	.dialog.steady .dialog-foot {
+	.dialog:is(.steady, .fit) .dialog-foot {
 		margin-top: auto;
 	}
 }

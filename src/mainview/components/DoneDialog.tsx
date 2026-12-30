@@ -159,8 +159,11 @@ function doneOptions({ session: { options }, baseDraft, basePending, onBaseDraft
 /** What a preview that has not expired says would be removed. */
 function readyPreview(ready: DonePreview, worktree: Worktree, options: DoneOptions) {
 	const commits = describeUnpublishedCommits(ready, worktree.sync);
+	// What becomes of the branch comes before the files, so a long list cannot push it out of view.
 	return (
 		<>
+			<p className="done-line">{describeBranchEffect(ready)}</p>
+			{commits && <p className="done-warning">{commits}</p>}
 			{filesLost(ready) > 0
 				? <p className="done-warning">These files exist only in this folder and are deleted with it:</p>
 				: <p className="done-line">No modified or untracked files.</p>}
@@ -171,8 +174,6 @@ function readyPreview(ready: DonePreview, worktree: Worktree, options: DoneOptio
 				</>
 			)}
 			<p className="done-line">{describeIgnoredEffect(ready)}</p>
-			<p className="done-line">{describeBranchEffect(ready)}</p>
-			{commits && <p className="done-warning">{commits}</p>}
 			<p className="done-line">{describeRemoteEffect(ready, options.review !== "keep")}</p>
 		</>
 	);

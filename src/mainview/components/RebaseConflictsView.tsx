@@ -65,31 +65,33 @@ export function RebaseConflictsView({ label, path, conflicts, remotes, onOpenTer
 	const dismiss = useDialogDismiss(onClose, { kind: "rebase-conflicts", dialog });
 	const { failure } = conflicts;
 	return (
-		<dialog ref={dialog} className="dialog" aria-labelledby={titleId} {...dismiss}>
+		<dialog ref={dialog} className="dialog fit rebase-conflicts-dialog" aria-labelledby={titleId} {...dismiss}>
 			<div className="dialog-form">
 				<header className="dialog-head">
 					<h2 ref={title} id={titleId} className="dialog-title rebase-conflicts-title" tabIndex={-1}>{describeConflictsTitle(label)}</h2>
 				</header>
-				<p className="dialog-note">{describeConflictsLead(conflicts.base, remotes)}</p>
-				<div className="field">
-					<p className="field-label rebase-conflicts-count">{describeConflictCount(conflicts.conflicts.length)}</p>
-					<ul className="rebase-conflicts" aria-label="Conflicted files" tabIndex={0}>
-						{conflicts.conflicts.map(file => <li key={file}>{file}</li>)}
-					</ul>
+				<div className="dialog-body">
+					<p className="dialog-note">{describeConflictsLead(conflicts.base, remotes)}</p>
+					<div className="field">
+						<p className="field-label rebase-conflicts-count">{describeConflictCount(conflicts.conflicts.length)}</p>
+						<ul className="rebase-conflicts" aria-label="Conflicted files" tabIndex={0}>
+							{conflicts.conflicts.map(file => <li key={file}>{file}</li>)}
+						</ul>
+					</div>
+					<section className="rebase-way" aria-label={RESOLVE_YOURSELF_TITLE}>
+						<h3 className="rebase-way-title">{RESOLVE_YOURSELF_TITLE}</h3>
+						<p className="dialog-note rebase-advice">
+							Fix and stage the files, then run <code>git rebase --continue</code>. To go back to before the rebase, run <code>git rebase --abort</code>.
+						</p>
+						<button type="button" className="button primary" onClick={onOpenTerminal}>Open a terminal here</button>
+					</section>
+					<AgentWay path={path} resolve={resolve} note={note} onNote={onNote} onResolve={onResolve} onSend={onSend} onSettings={onSettings} onHandoffSettings={onHandoffSettings} />
+					<details className="failure-details">
+						<summary>{CONFLICTS_OUTPUT_TITLE}</summary>
+						<p className="failure-diagnostic">{failure.diagnostic}</p>
+						<TimberRunOutput command={failure.command} output={failure.output} />
+					</details>
 				</div>
-				<section className="rebase-way" aria-label={RESOLVE_YOURSELF_TITLE}>
-					<h3 className="rebase-way-title">{RESOLVE_YOURSELF_TITLE}</h3>
-					<p className="dialog-note rebase-advice">
-						Fix and stage the files, then run <code>git rebase --continue</code>. To go back to before the rebase, run <code>git rebase --abort</code>.
-					</p>
-					<button type="button" className="button primary" onClick={onOpenTerminal}>Open a terminal here</button>
-				</section>
-				<AgentWay path={path} resolve={resolve} note={note} onNote={onNote} onResolve={onResolve} onSend={onSend} onSettings={onSettings} onHandoffSettings={onHandoffSettings} />
-				<details className="failure-details">
-					<summary>{CONFLICTS_OUTPUT_TITLE}</summary>
-					<p className="failure-diagnostic">{failure.diagnostic}</p>
-					<TimberRunOutput command={failure.command} output={failure.output} />
-				</details>
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">
 						<button type="button" className="button quiet" onClick={onClose}>Close</button>
