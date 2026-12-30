@@ -49,6 +49,8 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	const timber = sampleRepositories.find(repository => repository.name === "timber");
 	const worktree = timber?.worktrees.find(each => !each.primary);
 	if (!timber || !worktree) throw new Error("The sample repositories have no linked worktree of timber to open sessions in.");
+	// Its branch has the sample review, whose latest round nobody has seen (issue 1520).
+	engine.markNewReview(timber.path, worktree.branch!, 2, "mona-lee");
 	const where = (path: string) => ({ repository: timber.path, worktree: path, cols: 80, rows: 24 });
 	const agent = await engine.openTerminal({ ...where(worktree.path), agent: "Claude Code" });
 	const shell = await engine.openTerminal(where(worktree.path));

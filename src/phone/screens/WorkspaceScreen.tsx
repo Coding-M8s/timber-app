@@ -78,6 +78,8 @@ export interface WorkspaceScreenProps {
 	onDismissKeepNotice: () => void;
 	/** Open a worktree's pull request in the app (issue 819). */
 	onOpenPullRequest: (worktreeId: string) => void;
+	/** Open the worktree's Review tab, from its row's new-round chip (issue 1520). */
+	onOpenReview: (worktreeId: string) => void;
 	/** Fetch now for a repository. Answers when the desktop has. */
 	onFetch: (path: string) => Promise<FetchAnswer | null>;
 	/** Open New worktree for the repository at this path. */
@@ -139,7 +141,7 @@ function useFetchPresses(onFetch: WorkspaceScreenProps["onFetch"]) {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onOpenReview, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const { fetchAsked, fetchNotes, fetchPressed } = useFetchPresses(onFetch);
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -193,7 +195,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 				<Repositories
 					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
+					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onOpenReview={onOpenReview} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
 					removals={removals.rows} permissions={cleanUp.permissions} cleanUpAsked={cleanUp.asked} onCleanUp={cleanUp.tap}
 					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 				/>

@@ -389,6 +389,8 @@ export interface PendingDecision {
 	/** `saving` while it waits or runs; `failed` when Timber did not save it, with why. Retry runs it again. */
 	state: "saving" | "failed";
 	message: string | null;
+	/** A `failed` one that was sent and never answered: it may have been saved (issue 1520). */
+	lost?: true;
 }
 
 /** An older round, read from the review's ref when the person picked it. Read-only. */

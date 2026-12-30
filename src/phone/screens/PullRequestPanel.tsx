@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import type { Worktree } from "../../shared/model";
 import type { PullRequestComment } from "../../shared/pull-request-comments";
 import { type PullRequestList, pullRequestOf } from "../../shared/pull-requests";
@@ -19,7 +19,7 @@ import { phonePullLine, type PhonePullLine, phoneRowLook } from "../workspace-ro
 import { useKeepPlace } from "../use-keep-place";
 import { useSpot } from "../use-spot";
 import type { PullTab } from "../use-pull-tab";
-import { Chevron } from "./parts";
+import { Chevron, FoldSection, useHeldHeading } from "./parts";
 
 /**
  * The Pull request tab of the Worktree screen (issue 819): the worktree's pull
@@ -78,24 +78,6 @@ export function PullRequestPanel({ worktree, list, pull }: PullRequestPanelProps
 	);
 }
 
-/**
- * Pressing a section's heading never moves what is above it: the heading's place on screen is put back after the
- * section folds or opens, which changes the height below it. Returns what a heading's press calls first.
- */
-function useHeldHeading(scroller: { current: HTMLDivElement | null }) {
-	const held = useRef<{ heading: HTMLElement; top: number } | null>(null);
-	useLayoutEffect(() => {
-		const keep = held.current;
-		held.current = null;
-		if (keep === null || scroller.current === null) return;
-		const moved = keep.heading.getBoundingClientRect().top - keep.top;
-		if (moved !== 0) scroller.current.scrollTop += moved;
-	});
-	return (heading: HTMLElement) => {
-		held.current = { heading, top: heading.getBoundingClientRect().top };
-	};
-}
-
 /** The pull request is not there to show: why, in the desktop's words. */
 function Quiet({ view }: { view: Exclude<PullRequestTabView, { kind: "found" }> }) {
 	return (
@@ -115,23 +97,14 @@ interface FoldProps {
 	children: ReactNode;
 }
 
-/** A heading that is a button, at least 44px high, folding the section under it. A folded section is not drawn. */
 function Fold({ section, heading, count, pull, onPress, children }: FoldProps) {
-	const open = !pull.folded.has(section);
-	const body = `pull-${section}`;
 	return (
-		<>
-			<h3 className="group-name">
-				<button type="button" className="pull-fold" data-section={section} aria-expanded={open} aria-controls={body} onClick={event => {
-					onPress(event.currentTarget);
-					pull.toggle(section);
-				}}>
-					{headingWithCount(heading, count)}
-					<Chevron />
-				</button>
-			</h3>
-			{open && <div id={body}>{children}</div>}
-		</>
+		<FoldSection id={`pull-${section}`} section={section} heading={headingWithCount(heading, count)} open={!pull.folded.has(section)} onPress={element => {
+			onPress(element);
+			pull.toggle(section);
+		}}>
+			{children}
+		</FoldSection>
 	);
 }
 

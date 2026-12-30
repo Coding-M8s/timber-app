@@ -44,6 +44,8 @@ export interface DiffScreenProps {
 	reloadTick: number;
 	/** A control for the header, such as the comparison's switch between two attempts. */
 	switcher?: ReactNode;
+	/** The line of the new file to show first, when a review's finding opened the diff (issue 1520). */
+	line?: number | null | undefined;
 	/** The files before and after this one, when they are not those of `listed`: the comparison's list joins two. Null shows no step buttons. */
 	neighbors?: FileNeighbors | null | undefined;
 }
@@ -101,7 +103,7 @@ function useShownDiff(result: FileDiffResult | null, problem: string | null, tar
 }
 
 /** One file's diff, read only: header, then the lines on the pane, or one line saying why there are none. */
-export function DiffScreen({ engine, request, target, fixed, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick, switcher, neighbors }: DiffScreenProps) {
+export function DiffScreen({ engine, request, target, fixed, listed, onBack, onStep, backLabel = "Back to Changes", onGone, kept, status, reloadTick, switcher, neighbors, line }: DiffScreenProps) {
 	const { read, load, result } = useDiffRead({ engine, request, target, fixed, reloadTick });
 	const view = useShownDiff(result, read.problem, target, kept?.restored === true, onGone);
 	const { diff, foldable } = foldingOf(result, listed);
@@ -123,7 +125,7 @@ export function DiffScreen({ engine, request, target, fixed, listed, onBack, onS
 				<Steps listed={listed} target={target} neighbors={neighbors} onStep={onStep} />
 			</header>
 			<DiffProblems kept={view.kept} unchanged={unchanged.problem} />
-			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} /> : <DiffNotice view={view} />}
+			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} line={line} /> : <DiffNotice view={view} />}
 		</main>
 	);
 }

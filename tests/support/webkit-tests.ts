@@ -166,6 +166,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-plan-limits-browser.test.ts": PHONE,
 	"tests/phone-pull-request-browser.test.ts": PHONE,
 	"tests/phone-report-browser.test.ts": PHONE,
+	"tests/phone-review-browser.test.ts": PHONE,
 	"tests/phone-repositories-browser.test.ts": PHONE,
 	"tests/phone-row-layout-browser.test.ts": PHONE,
 	"tests/phone-screens-browser.test.ts": PHONE,

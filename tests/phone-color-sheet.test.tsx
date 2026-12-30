@@ -27,7 +27,7 @@ const theme = appearanceTheme("light", false);
 
 const listProps = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
 	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, pullRequests: {}, fetches: {}, arenas: {}, dispatches: {}, groups,
-	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenArena: ignore, onOpenPullRequest: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: ignore,
+	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenArena: ignore, onOpenPullRequest: ignore, onOpenReview: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: ignore,
 	folded: [], onToggleFold: ignore, theme, look: NO_DRAG, onPress: ignore, ...over,
 });
 

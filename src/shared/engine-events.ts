@@ -108,6 +108,12 @@ export const ENGINE_EVENTS = {
 	/** A repository's review loops changed (issue 1245): it carries the whole list, as `Engine.readReviewLoops` answers it. */
 	reviewLoopsChanged: { audience: "window", open: asIs<ReviewLoopList>() },
 	/**
+	 * A review decision or sync ran in a worktree (issue 1520), from the window
+	 * or a phone: an open review there is read again. `login` is the account
+	 * the repository's last decision named, or null before one.
+	 */
+	reviewChanged: { audience: "both", open: asIs<{ repository: string; worktree: string; login: string | null }>() },
+	/**
 	 * A repository's landing changed (issue 1537): the whole state, as
 	 * `Engine.readLanding` answers it, with the repository it is for. A null
 	 * landing: it was forgotten.

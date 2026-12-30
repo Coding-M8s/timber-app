@@ -198,6 +198,8 @@ export const sampleRepositories: Repository[] = [
 				sync: { kind: "tracking", upstream: "origin/main", ahead: 0, behind: 2 },
 			}),
 			worktree("timber", "feat/github-issue-lookup", {
+				// Its branch has the sample review (./mock-review-artifacts.ts), whose latest round this is.
+				review: { round: 2, by: "mona-lee" },
 				changes: sampleChanges(3, 1),
 				sync: { kind: "tracking", upstream: "origin/feat/github-issue-lookup", ahead: 2, behind: 0 },
 				baseCounts: { kind: "counted", ahead: 4, behind: 1 },
@@ -1814,7 +1816,7 @@ export function createMockEngine(
 	const pullRequestComments = createMockPullRequestComments(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (repository, worktree) => pullRequests.pullRequestEntryOf(repository, worktree), listedHere);
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviews = createMockReviews(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
-	const reviewArtifacts = createMockReviewArtifacts(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
+	const reviewArtifacts = createMockReviewArtifacts(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), change => emit("reviewChanged", change));
 	const issueMoves = createMockIssueMoves(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (path, tracker) => sampleStatuses(tracker, timberConfig.effectiveTimberSettings(path)));
 	const { move: moveIssue, listed: asMoved, ...moveSupport } = issueMoves;
 	const issueFields = createMockIssueFields();

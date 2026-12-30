@@ -57,6 +57,8 @@ const FIELDS = {
 	// Plan work's goal and tracker, and Review plan's fields for a task of each issue choice (issue 1243).
 	planStart: ["goal", "plan-work-tracker"],
 	planReview: ["plan-title", "plan-brief", "plan-issue-choice", "plan-branch", "plan-tracker", "plan-issue-key", "plan-issue-title", "plan-issue-body", "plan-comment"],
+	// The Review tab's round chooser, and the one box an answer and a note of your own are typed in (issue 1520).
+	review: ["review-round", "review-text"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
@@ -159,6 +161,13 @@ test("every text field in the phone's source is one a test here opens", () => {
 	}
 	const opened = Object.values(FIELDS).flat().filter(name => !PACKAGE_FIELDS.includes(name));
 	expect(ids.sort()).toEqual(opened.sort());
+});
+
+test.skipIf(browserPath === null)("the Review tab's round chooser and text box are 16px (issue 1520)", async () => {
+	const page = await openWorkspace();
+	await page.tap(`[data-worktree-path='${worktreeAt("feat/github-issue-lookup").path}'] .row-new-review`);
+	await page.until(`document.querySelector("[data-panel=review] textarea")`, "the review showed, with its question");
+	await expectFields(FIELDS.review);
 });
 
 test.skipIf(browserPath === null)("Welcome's field is 16px", async () => {

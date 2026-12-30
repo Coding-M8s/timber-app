@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LOST_DECISION, NOT_SAVED_AFTER_SYNC } from "../src/mainview/review-artifact-format";
 import { createReviewTabs } from "../src/mainview/store/review-tabs";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import type { ReportDecision, ReviewLookup, ReviewRecord } from "../src/shared/review-artifact";
@@ -424,5 +425,95 @@ describe("the fetch opening the Review tab starts, as it ends (issue 896)", () =
 		await settle();
 		expect(state().reviewTabs[ID]!.round?.round).toBe(1);
 		expect(state().reviewTabs[ID]!.syncing).toBe(false);
+	});
+});
+
+describe("another device's change, and an answer that was lost (issue 1520)", () => {
+	const BOBS = { kind: "finding", slug: "push-moves-ref", pick: "retry", note: "Cheaper for now." } as const;
+	const UNSAVED = { kind: "finding", slug: "long-name", pick: "leave", note: null } as const;
+
+	test("a change reads the same worktree again, and leaves another's alone", async () => {
+		const { tabs, calls } = await looked();
+		tabs.changed(REPOSITORY, "/elsewhere");
+		tabs.changed("/another/repository", WORKTREE);
+		await settle();
+		expect(calls).toEqual([]);
+		tabs.changed(REPOSITORY, WORKTREE);
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["read"]);
+	});
+
+	test("a change during a sync waits for it: a sync that answers shows it, one that fails leaves a read to do", async () => {
+		const { tabs, calls } = await looked();
+		const answered = tabs.sync(ID);
+		await settle();
+		tabs.changed(REPOSITORY, WORKTREE);
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["sync"]);
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await answered;
+		await settle();
+		expect(calls).toEqual([]);
+		const failing = tabs.sync(ID);
+		await settle();
+		tabs.changed(REPOSITORY, WORKTREE);
+		calls.shift()!.answer({ ok: false, reason: null, message: "No network.", unsupported: false });
+		await failing;
+		await settle();
+		expect(calls.map(call => call.action)).toEqual(["read"]);
+	});
+
+	test("an unpushed decision that the other device pushed leaves no failure to retry", async () => {
+		const { tabs, calls, state } = await looked();
+		tabs.decide(ID, BOBS);
+		await settle();
+		calls.shift()!.answer(saved(false));
+		await settle();
+		expect(state().reviewTabs[ID]!.syncFailure).not.toBeNull();
+		tabs.changed(REPOSITORY, WORKTREE);
+		await settle();
+		calls.shift()!.answer(saved(true));
+		await settle();
+		expect(state().reviewTabs[ID]!.syncFailure).toBeNull();
+	});
+
+	/** A tab whose engine loses the answer to every decision: the reads and syncs are handed out by the test. */
+	async function lostSetUp() {
+		let state: AppState = initialState;
+		const { engine, calls } = heldEngine();
+		const tabs = createReviewTabs({
+			engine: { ...engine, decideReview: async () => { throw new Error("the connection closed"); } } as never,
+			state: () => state, update: patch => { state = { ...state, ...patch }; },
+			rememberLogin: () => {}, showToast: () => {}, isLost: () => true,
+		});
+		const look = tabs.look(REPOSITORY, ID, WORKTREE, "feature/login", false);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: { ...found(), me: { login: "bob", name: null }, decisions: [] } });
+		await look;
+		return { tabs, calls, state: () => state };
+	}
+
+	test("a decision whose answer was lost says it may have been saved, and goes once a record shows it", async () => {
+		const { tabs, calls, state } = await lostSetUp();
+		tabs.decide(ID, BOBS);
+		await settle();
+		expect(state().reviewTabs[ID]!.pending[BOBS.slug]).toMatchObject({ state: "failed", lost: true, message: LOST_DECISION });
+		tabs.changed(REPOSITORY, WORKTREE);
+		await settle();
+		calls.shift()!.answer(saved());
+		await settle();
+		expect(state().reviewTabs[ID]!.pending).toEqual({});
+	});
+
+	test("a sync whose record lacks a lost decision says it was not saved, with Retry", async () => {
+		const { tabs, calls, state } = await lostSetUp();
+		tabs.decide(ID, UNSAVED);
+		await settle();
+		const synced = tabs.sync(ID);
+		await settle();
+		calls.shift()!.answer({ ok: true, record: { ...found(), outcome: "synced" } });
+		await synced;
+		const pending = state().reviewTabs[ID]!.pending[UNSAVED.slug]!;
+		expect([pending.state, pending.message, pending.lost]).toEqual(["failed", NOT_SAVED_AFTER_SYNC, undefined]);
 	});
 });

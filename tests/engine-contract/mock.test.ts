@@ -13,6 +13,7 @@ import { landingsSuite } from "./suites/landings";
 import { listedWorktreeSuite } from "./suites/listed-worktrees";
 import { reportsSuite } from "./suites/reports";
 import { repositorySuite } from "./suites/repositories";
+import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
 
 // The engine contract suites over the mock engine. ./bun.test.ts runs the same suites over the main process's engine,
@@ -27,6 +28,7 @@ conflictsSuite("mock engine", mockEngine);
 dispatchesSuite("mock engine", mockEngine);
 speechSuite("mock engine", mockEngine);
 historySuite("mock engine", mockEngine);
+reviewsSuite("mock engine", mockEngine);
 terminalSuite("mock engine", mockEngine);
 listedWorktreeSuite("mock engine", mockEngine);
 landingsSuite("mock engine", mockEngine);

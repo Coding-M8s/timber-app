@@ -18,7 +18,7 @@ const NO_SPANS: readonly Span[] = [];
 /** One line: its marker and its text, plain or colored. */
 function Line({ section, line, word, spans, Text }: { section: number; line: DiffLine; word: WordRange | null; spans: readonly Span[] | undefined; Text: ColorText | null }) {
 	return (
-		<div className={`diff-line ${line.kind}`} data-line={line.kind} data-section={section} data-old-line={line.oldLine ?? undefined}>
+		<div className={`diff-line ${line.kind}`} data-line={line.kind} data-section={section} data-old-line={line.oldLine ?? undefined} data-new-line={line.newLine ?? undefined}>
 			<span className="diff-marker" aria-hidden="true">{MARKERS[line.kind]}</span>
 			{Text === null ? <PlainText line={line} word={word} /> : <Text text={line.text} kind={line.kind} spans={spans ?? NO_SPANS} word={word} />}
 		</div>

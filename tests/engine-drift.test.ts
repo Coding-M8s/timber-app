@@ -66,6 +66,8 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"windowPick.whyNot": () => () => null,
 		"planLimits.accounts": () => [{ name: "Claude" }],
 		"wakes.duringPick": (_repository, pick) => (pick as () => unknown)(),
+		// Answers nothing, as the real one does, so a phone's rule need not hand anything on.
+		"reviewSeen": () => undefined,
 	};
 	/** The answer says which part answered, as the window's build would name it, so two builds' answers compare. */
 	function answer(name: string, args: unknown[]) {
@@ -80,8 +82,8 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage"] as const;
-	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews"] as const;
+	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
 		...Object.fromEntries(calls1.map(name => [name, call(name)])),
@@ -125,10 +127,13 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })], speechStatus: [],
 	useUsageReset: [request({ name: "Claude", attempt: "a" })],
 	refreshPlanLimits: [request({ name: "Claude" })],
+	readReview: [request()], syncReview: [request()], decideReview: [request({ decision: { kind: "question", slug: "cache", answer: "Yes." } })],
+	readReviewRound: [request({ commit: "a".repeat(40), round: 1 })], readReviewShot: [request({ commit: "a".repeat(40), round: 1, name: "a.png" })],
+	reviewSeen: [{ repository: REPOSITORY, branch: "feat", round: 1 }],
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */
-const ASKS_WHY_NOT = new Set(["done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk"]);
+const ASKS_WHY_NOT = new Set(["reviews.decide", "reviews.sync", "done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk"]);
 
 /**
  * What differs on purpose between a phone's call and the window's (see src/bun/phone-handlers.ts), as a rewrite of

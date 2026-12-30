@@ -19,7 +19,16 @@ const pushKey = b64url(Uint8Array.of(4, ...new Uint8Array(64).fill(1)));
 
 const planView = { repository: "/work/sample", paused: false, deciding: false, proposed: null, approved: null, asks: [] };
 
+const reviewed = { repository: "/work/sample", worktree: "/work/sample-feat" };
+const reviewRound = { ...reviewed, commit: "a".repeat(40), round: 1 };
+
 export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
+	readReview: reviewed,
+	syncReview: reviewed,
+	decideReview: { ...reviewed, decision: { kind: "finding", slug: "backoff", pick: "other", note: "Cap it." } },
+	readReviewRound: reviewRound,
+	readReviewShot: { ...reviewRound, name: "before.png" },
+	reviewSeen: { repository: "/work/sample", branch: "feat", round: 1 },
 	listRepositories: undefined,
 	listTerminals: undefined,
 	listSidebarTags: undefined,
@@ -205,6 +214,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	pullRequestsChanged: { reads: [[{ repository: "/r" }, { repository: "/r" }]], heard: ["/r"], bad: [{ repository: "" }, { repository: 3 }] },
 	chopsChanged: { reads: [[{ repository: "/r" }, { repository: "/r" }]], heard: ["/r"], bad: [{ repository: "" }, { repository: 3 }, null] },
 	botsChanged: { reads: [[{ repository: "/r" }, { repository: "/r" }]], heard: ["/r"], bad: [{ repository: "" }, null] },
+	reviewChanged: {
+		reads: [[{ repository: "/r", worktree: "/w", login: "octo" }, { repository: "/r", worktree: "/w", login: "octo" }], [{ repository: "/r", worktree: "/w", login: null }, { repository: "/r", worktree: "/w", login: null }]],
+		heard: [{ repository: "/r", worktree: "/w", login: "octo" }],
+		bad: [{ repository: 7, worktree: "/w", login: null }, { repository: "/r", worktree: "/w" }, null],
+	},
 	agentsChanged: { reads: [[{}, {}], [{ any: 1 }, {}]], heard: [], bad: ["x", null, []] },
 	chopOptionsChanged: { reads: [[{}, {}]], heard: [], bad: ["x", null, []] },
 	sleepingChanged: { reads: [[{ worktrees: ["/w"] }, { worktrees: ["/w"] }]], heard: [["/w"]], bad: [{ worktrees: [1] }, { worktrees: "/w" }, null] },

@@ -418,6 +418,60 @@ report. The screens reached from another screen load as soon as the page has
 drawn, and the demo loads when it starts. See "What the page loads first" in
 [the architecture](architecture.md).
 
+## Issue 1520: the Review tab
+
+A branch's review can be read on the phone, decided on, and answered, under
+the desktop's signed-in account, with no permission to turn on.
+
+- **How to open it.** The Worktree screen has a "Review" tab after "Pull
+  request", only for a branch with a review. A tap on a row's `review N` chip
+  in Workspace opens it at the latest round, and seeing that round there
+  clears the chip on both devices.
+- **What it shows.** The verdict and score, a "Round" chooser, and a line that
+  says how this machine stands with the review remote, with Fetch or Push;
+  then Details, How the score was reached, Findings, Open questions,
+  Requirements, Verification, Evidence, Follow-ups, and Checked and dismissed,
+  in the desktop's words. The questions start open; the rest of the folding
+  parts start folded. Evidence pictures are read only once their section is
+  opened. An older round is read-only and says so, with "Latest" to go back.
+  Every word of a review is other people's text, shown only as text.
+- **A finding's `path:line`** opens that file's diff against the base over the
+  tab, at that line, and Back returns to the review. A file that is not among
+  the branch's changes is said on the card.
+- **Deciding.** Tap Fix, Leave, an alternative, or Other. Other and a question's
+  answer have a text box and Save. Each card writes out the command it runs
+  (`timber __app-review decide ...`), and the sync line writes out
+  `timber __app-review sync`. A card says Saving, or why it was not saved,
+  with Retry; a decision saved but not pushed is said on the sync line, with
+  Push.
+- **Lost connection.** The review read before stays on screen, the choices are
+  off, and typed text is kept on the phone under its repository, worktree,
+  branch, and finding or question, for 30 days, over a reload too. A decision
+  that was sent and never answered says it may have been saved; a later sync
+  says whether it was.
+- **Long text** is sent whole or refused with the reason, never cut: the
+  desktop refuses over 20,000 characters, and the phone refuses a text that
+  does not fit one message.
+- **Both devices.** Every decision and sync of one worktree runs one at a
+  time in the desktop's main process, whoever asked, and each tells the window
+  and every phone (`reviewChanged`), which read the review again.
+- **The methods** are `readReview`, `readReviewRound`, `readReviewShot`,
+  `decideReview`, `syncReview`, and `reviewSeen`, answered by the window's own
+  handlers (`createEngineCore`). Their params are read in
+  `src/shared/phone/review-params.ts`. A phone removed while its decision
+  waits its turn saves nothing.
+- **Shared with the desktop:** the state and its rules
+  (`src/mainview/store/review-tabs.ts`), the words
+  (`review-artifact-format.ts`), and the details, requirements, follow-ups,
+  dismissed checks, and other people's decisions
+  (`components/ReviewLists.tsx`). The cards and the lead are the phone's own:
+  the desktop's read the window's store, save a note on leaving it, and show
+  a command on hover. Copy, Copy link, and Send to agent are not on the phone.
+- **The demo** has a review on `feat/github-issue-lookup`.
+
+Checked in headless Chrome at a phone's size, down to 320 pixels wide, on the
+demo. Not checked on a real phone.
+
 ## What a phone may call
 
 The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
@@ -588,6 +642,10 @@ types the files without Enter. No other value is taken.
 Issue 1188 adds `sendProblemReport`, a write the bridge answers for the asking
 phone only. It saves a file beside the settings and runs and types nothing. See
 [Issue 1188](#issue-1188-report-a-problem).
+Issue 1520 adds the reads `readReview`, `readReviewRound`, and
+`readReviewShot`, and the writes `decideReview`, `syncReview`, and
+`reviewSeen` (see [Issue 1520](#issue-1520-the-review-tab)). None needs a
+permission.
 Issue 916 adds the reads `listChops` and `readChopOptions` and the write
 `runChop`, each in one exact shape (see "Issue 916" below). A phone never sends
 the text to run as its own: it says which chop, and what it showed of it.

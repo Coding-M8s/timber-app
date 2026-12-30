@@ -81,6 +81,8 @@ import { createPullRequestHistoryReader } from "./pull-request-history";
 import { addConfinedFolder, createHostFolders } from "./host-folders";
 import type { WhyNot } from "./repository-list";
 import { readReviewRemote } from "./review-rounds";
+import { ownEntry } from "../shared/review-artifact";
+import type { ReviewSeen } from "../shared/review-rounds";
 import type { FetchSetting } from "../shared/fetch-setting";
 import { createConfiguredBaseReader } from "./configured-base";
 import { readSetupState } from "./setup-state";
@@ -851,7 +853,17 @@ const pullRequestComments = createPullRequestCommentsReader({ timber: () => timb
 const issues = createIssueReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviewers = createReviewerReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const reviews = createReviews({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
-const reviewArtifacts = createReviewArtifacts({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
+// One for the window and every phone, so their decisions on a worktree take turns (issue 1520).
+const reviewArtifacts = createReviewArtifacts({
+	timber: () => timber.current(),
+	isListed: path => repositories.includes(path),
+	savedLogin: async repository => ownEntry((await settings.current()).layout?.reviewLogins ?? {}, repository) ?? null,
+	written: change => events.tell("reviewChanged", change),
+});
+/** A Review tab, in the window or on a phone, showed a round: the row's mark goes on both. */
+function seeReview({ repository, branch, round }: ReviewSeen): void {
+	if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
+}
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueStatuses = createIssueStatusReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -1324,6 +1336,8 @@ const engineParts: EngineCoreParts = {
 	usage,
 	// The window asks again, without `fresh`, and is answered from this read.
 	readLimitsAgain: name => readAnew(shownLimits, () => usage.read(name === undefined ? { fresh: true } : { fresh: true, name }), () => events.tell("agentUsageChanged", {})),
+	reviews: reviewArtifacts,
+	reviewSeen: seeReview,
 	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, repositoryFacts, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
 	readBranches,
@@ -1610,12 +1624,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listReviews: ([request]) => reviews.list(request),
 			// Deletes a review for everyone. The interface asks first, and Timber refuses anyone but the pull request's author.
 			deleteReview: ([request]) => reviews.delete(request),
-			// A branch's review on refs/timber/reviews, through Timber; reviews and decisions are other people's text, never logged (see ./review-artifacts.ts).
-			readReview: ([request]) => reviewArtifacts.read(request),
-			decideReview: ([request]) => reviewArtifacts.decide(request),
-			syncReview: ([request]) => reviewArtifacts.sync(request),
-			readReviewRound: ([request]) => reviewArtifacts.readRound(request),
-			readReviewShot: ([request]) => reviewArtifacts.readShot(request),
 			// Read-only, as listIssues: the custom filters of the repository's Jira board (see ./issue-lists.ts).
 			listBoardFilters: ([request]) => issueLists.boardFilters(request),
 			// Read-only, as listIssues: the saved Jira filters the login can see (see ./issue-lists.ts).
@@ -1805,9 +1813,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
 			},
 			statusSeen: ({ id, kind }) => terminals.see(id, kind),
-			reviewSeen: ({ repository, branch, round }) => {
-				if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
-			},
+			reviewSeen: seeReview,
 		},
 	} satisfies BunHandlers,
 });

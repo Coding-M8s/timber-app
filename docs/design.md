@@ -1518,8 +1518,9 @@ change them here first when they change.
   way, and a click anywhere else on the line does what a click on the row
   does: it shows the worktree's Workspace tab. Like the agent marks, the
   chip takes no focus and has no role: the keyboard reaches
-  the review through the row and the Review tab. The phone's chip has no
-  click of its own. It goes once the worktree's Review tab shows that round in a
+  the review through the row and the Review tab. On a phone, a tap on it
+  (issue 1520) opens the worktree's Review tab at the latest round, with a
+  hit area larger than the chip. It goes once the worktree's Review tab shows that round in a
   window that shows and has the focus, and stays gone after a restart; while
   the tab cannot bring that round, as offline, it stays. A snoozed row
   shows the chip too, after "snoozed" (issue 1488): a click on it wakes
@@ -3814,6 +3815,15 @@ branch and opens one pull request after one approval. How it works is in
   no command, and only opens links. Offline, sign-in needed, not on
   GitHub, or an answer that could not be read is said in its place with
   the reason, never as a dialog. It follows each new read.
+- The phone has a Review tab of its own (issue 1520; see
+  [phone](phone.md#issue-1520-the-review-tab)), after Pull request on the
+  Worktree screen, with the desktop's words and rules. It differs where a
+  phone has no hover and little width: parts below the findings and the
+  questions fold, decisions are buttons in place of radios, a note or an
+  answer has its own Save and is kept on the phone until then, and the
+  command of a decision and of a sync is written under its control, without
+  the `-- <worktree>` the screen already names. It has no Copy, Copy link,
+  or Send to agent.
 - The Review tab (issue 662) shows a branch's review report, written by
   review agents through Timber and kept on the branch's review ref,
   `refs/timber/reviews/<branch>`, beside Pull request. It shows only for a

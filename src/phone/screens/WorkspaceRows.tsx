@@ -20,7 +20,7 @@ import { OrchestrationIcon } from "../../mainview/components/OrchestrationIcon";
 import { ORCHESTRATION_LABEL } from "../../mainview/orchestration-format";
 import { ORCHESTRATION_SWITCH_TEXT, describeRowCount } from "../orchestration";
 import { ISSUES_TEXT, describeIssuesButton } from "../issue-screen-format";
-import { AgentMarks, OutArrow, SyncActionButton, drawMarkers } from "../../mainview/components/WorktreeRow";
+import { AgentMarks, OutArrow, SyncActionButton, drawMarkers, pickableReview } from "../../mainview/components/WorktreeRow";
 import { ProgressMark } from "../../mainview/components/ProgressMark";
 import { ARENA_BETA_NOTE, type ArenaRows, BETA, describeArenaHeader, groupArenaRows } from "../../mainview/arena-format";
 import { pullRequestLabel } from "../../mainview/pull-request-format";
@@ -76,6 +76,7 @@ export interface WorkspaceListProps {
 	onOpenArena: (repository: string, arena: string) => void;
 	/** Open a worktree's pull request in the app (issue 819): read-only, never in the browser. */
 	onOpenPullRequest: (worktreeId: string) => void;
+	onOpenReview: (worktreeId: string) => void;
 	onPush: (repository: Repository, worktree: Worktree) => void;
 	onFetch: (path: string) => void;
 	/** Open New worktree for the repository at this path. */
@@ -478,7 +479,7 @@ function RowAsleep({ all, worktree }: { all: WorkspaceListProps["asleep"]; workt
 }
 
 function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListProps & { repository: Repository; worktree: Worktree; label?: string }) {
-	const { sessions, tags, sidebarTags, pullRequests, connected, theme, onOpen, onOpenPullRequest, onPush, onPress } = props;
+	const { sessions, tags, sidebarTags, pullRequests, connected, theme, onOpen, onOpenPullRequest, onOpenReview, onPush, onPress } = props;
 	const row = phoneRowLook(worktree, pullRequests[repository.path], sessions, label);
 	const { look, push, replaced, problem } = row;
 	const tag = worktreeTag(tags, sidebarTags, repository, worktree);
@@ -500,7 +501,7 @@ function WorktreeItem({ repository, worktree, label, ...props }: WorkspaceListPr
 					<RowRemoval removals={props.removals} repository={repository.path} worktree={worktree.path} />
 					{look.progress !== null && <ProgressMark progress={look.progress} />}
 					<Lead row={row} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
-					{drawMarkers(look, "review", row.host, undefined, replaced)}
+					{pickableReview(drawMarkers(look, "review", row.host, undefined, replaced), () => onOpenReview(worktree.id))}
 					<RowFlags row={row} problem={problem?.text ?? null} problemTooltip={problem?.tooltip} onOpenPullRequest={() => onOpenPullRequest(worktree.id)} />
 					<RowSessions row={row} worktree={worktree} onOpen={onOpen} />
 					<RowAsleep all={props.asleep} worktree={worktree.id} />

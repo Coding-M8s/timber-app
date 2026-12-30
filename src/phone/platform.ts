@@ -104,6 +104,8 @@ export interface PhonePlatform {
 	};
 	/** Edits of files not saved yet (issue 823), as `src/phone/file-drafts.ts` writes them. */
 	drafts: DraftStorage;
+	/** Notes and answers of a review not saved yet (issue 1520), as `src/phone/review-state.ts` writes them. */
+	reviewDrafts: DraftStorage;
 	notify(title: string, body: string): void;
 	vibrate(milliseconds: number): void;
 	/** Web push (issue 460): this phone's subscription, made only when asked for inside a tap. */
@@ -219,6 +221,7 @@ const RECENT_FILES_KEY = "timber-phone-recent-files";
 const CONNECTION_LOG_KEY = "timber-phone-connection-log";
 /** Each draft is under this and its own name. */
 const DRAFT_PREFIX = "timber-phone-draft:";
+const REVIEW_DRAFT_PREFIX = "timber-phone-review-draft:";
 const PLACES_KEY = "timber-phone-places";
 const DICTATION_KEY = "timber-phone-dictation";
 const TEXT_SIZE_KEY = "timber-phone-terminal-text-size";
@@ -277,6 +280,7 @@ export function browserPlatform(): PhonePlatform {
 		reports: browserReports(storage),
 		connectionLog: kept(storage, CONNECTION_LOG_KEY),
 		drafts: browserDrafts(storage, DRAFT_PREFIX),
+		reviewDrafts: browserDrafts(storage, REVIEW_DRAFT_PREFIX),
 		places: keptAndCleared(storage, PLACES_KEY),
 		dictation: browserDictation(storage),
 		clipboard: browserClipboard(),

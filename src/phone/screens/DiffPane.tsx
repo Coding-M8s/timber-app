@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, memo, useMemo, useRef } from "react";
+import { type CSSProperties, Fragment, memo, useEffect, useMemo, useRef } from "react";
 import type { DiffHunk, DiffSection } from "../../shared/file-changes";
 import { type FoldGap, READING_FILE, foldGaps, gapRowText, roomLeft } from "../diff-fold";
 import { widestColumns } from "../diff-width";
@@ -19,11 +19,16 @@ export interface DiffPaneProps {
 	unchanged: UnchangedLines;
 	/** Where the diff is scrolled to (issue 911). Absent means not kept. */
 	spot?: SpotKeeper | undefined;
+	/** A line of the new file to show when the diff is first drawn, as a review's finding names one. */
+	line?: number | null | undefined;
 }
 
 /** The diff as lines in the pane, with a row for each stretch of unchanged lines, plain at first and then in color. */
-export function DiffPane({ path, sections, foldable, unchanged, spot }: DiffPaneProps) {
+export function DiffPane({ path, sections, foldable, unchanged, spot, line }: DiffPaneProps) {
 	const pane = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (line != null) pane.current?.querySelector(`[data-new-line="${line}"]`)?.scrollIntoView({ block: "center" });
+	}, []);
 	useSpot(pane, spot ?? null, true, DIFF_PLACES);
 	// The diff is read again as the file is edited: the line at the top stays there, held by its old line number.
 	useHoldPlace(pane, DIFF_PLACES);
