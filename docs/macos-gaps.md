@@ -9,8 +9,9 @@ macOS, or shipped without trying it there, so nothing is forgotten.
 - **Remove a line** in the pull request that builds it and tests it on a real
   Mac, or, for something only untested, once the test passed and is recorded in
   [docs/verification](verification/README.md).
-- No GitHub issue is needed for a line here. Windows gaps do get one; see
-  [AGENTS.md](../AGENTS.md).
+- No GitHub issue is needed for a line here. On Windows, something missing or
+  broken does get one, and something only untried goes in
+  [the Windows list](windows-gaps.md); see [AGENTS.md](../AGENTS.md).
 
 The first lines were collected from the code and docs on 2026-12-29, not on a
 Mac, and there may be more.
