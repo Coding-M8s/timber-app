@@ -3,12 +3,13 @@ import { portAddressOf } from "../../shared/port-addresses";
 import { PORTS_GAP_MILLISECONDS } from "../../shared/ports";
 import type { Repository } from "../../shared/model";
 import { sidebarOrderOf } from "../agent-worktree-rows";
-import { CONTAINERS_CLOSE_LABEL, CONTAINERS_NO_WORKTREE, type ContainerMenuSubject, type OpenContainerMenu, chooseFromContainerMenu, containersPanelModel, openContainerMenu } from "../containers-format";
+import { CONTAINERS_CLOSE_LABEL, CONTAINERS_NO_WORKTREE, type ContainerMenuSubject, chooseFromContainerMenu, containersPanelModel } from "../containers-format";
 import { worktreeLabel } from "../format";
 import { isWindows } from "../platform";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
+import { type OpenRowMenu, openRowMenu } from "../worktree-menu-format";
 import { underBox } from "./ChopsPanel";
 import { ContainersList, containerMenuButton } from "./ContainersList";
 import { PanelEmpty, PanelLoading } from "./SidePanelStates";
@@ -41,7 +42,7 @@ function useContainersReading(store: AppStore, repository: Repository | null): v
 const MENU_WIDTH = 180;
 
 /** Where a menu opens without the pointer: under a worktree's name, or under ⋯ and ending where it ends, over the list. */
-function underButton(subject: ContainerMenuSubject): OpenContainerMenu["at"] {
+function underButton(subject: ContainerMenuSubject): OpenRowMenu<ContainerMenuSubject>["at"] {
 	const button = containerMenuButton(subject.name);
 	const box = button?.getBoundingClientRect();
 	return box && button!.classList.contains("containers-more") ? { left: box.right - MENU_WIDTH, top: box.bottom } : underBox(box);
@@ -49,8 +50,8 @@ function underButton(subject: ContainerMenuSubject): OpenContainerMenu["at"] {
 
 /** The menu of a container or a group: drawn beside the panel's body, so the list does not cut it. */
 function useContainerMenu(store: AppStore, repository: string | null) {
-	const [open, setOpen] = useState<OpenContainerMenu | null>(null);
-	const show = (subject: ContainerMenuSubject, at: OpenContainerMenu["at"] | null) => setOpen(now => openContainerMenu(now, subject, at, underButton(subject)));
+	const [open, setOpen] = useState<OpenRowMenu<ContainerMenuSubject> | null>(null);
+	const show = (subject: ContainerMenuSubject, at: OpenRowMenu<ContainerMenuSubject>["at"] | null) => setOpen(now => openRowMenu(now, subject, at, underButton(subject)));
 	const menu: ReactNode = open !== null && repository !== null && (
 		<WorktreeMenu
 			label={`Actions for ${open.row.label}`}

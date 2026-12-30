@@ -9708,8 +9708,18 @@ they were.
   starts folded until the person opens it, which is kept across restarts. Its
   read is its own request (`SECTION_READS`), made by the body, which is drawn
   only while the section is open, so a folded or hidden one runs no Git and
-  an open one only its own. A click on a branch reads it into the graph
-  (scope "ref").
+  an open one only its own.
+- **A branch's menu** (issue 1613). A row of Branches opens a
+  `WorktreeMenu` (`useBranchMenu` in `FactsSection.tsx`), placed by
+  `openRowMenu` (`src/mainview/worktree-menu-format.ts`), which the
+  Containers view uses too. It is drawn in the section's body, so a scroll
+  of the section or of the footer puts it away, and it goes with a branch
+  that leaves the list. Its entries and what each does are in
+  `src/mainview/branch-menu-format.ts`. None runs a command: Open in
+  worktree opens the `new-worktree` dialog with `mode: "existing"` and the
+  branch as `selector`, Copy name writes the clipboard (`copyAndSay`), and
+  Show in graph calls `showBranchInGraph`, which reads the branch into the
+  graph (scope "ref").
 - **The six sections, shown and hidden** (issues 1110 and 1215).
   `CHANGES_SECTION_ORDER` in `src/shared/changes-sections.ts` is the one list
   of them, in the default order. `CHANGES_SECTIONS` in
@@ -9726,7 +9736,7 @@ they were.
     it reads nothing. `changesSectionShown` answers no until the saved
     preferences were read, so it does not read as the app starts either. With
     nothing to show there is no footer.
-  - `showBranchInGraph`, a click on a branch in Branches, unfolds the graph,
+  - `showBranchInGraph`, Show in graph of a branch's menu, unfolds the graph,
     which is then kept open, and shows a hidden one again. Hiding and showing
     the graph leave its fold as it was.
   - Hiding Review only stops drawing it: the notes are in the store's

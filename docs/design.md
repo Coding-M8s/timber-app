@@ -4360,9 +4360,16 @@ approval. How it works is in
   starts folded, keeps its fold across a restart, and reads only its own
   rows, and only while it is open. Branches
   lists the local branches no worktree has checked out, with "↑2 ↓1",
-  "local", or "gone", and how long since their last commit; a click shows
-  that branch in the graph, named beside the switch with an × to go back
-  to This branch. Stashes lists each stash's line and age. Remotes lists
+  "local", or "gone", and how long since their last commit. A click opens
+  a small menu under the row (issue 1613), as Shift+F10 and the menu key
+  do, and a right-click opens it at the pointer. Nothing runs until an
+  entry is chosen: Open in worktree opens New worktree on Existing branch
+  with the branch filled in, and nothing is created until it is confirmed
+  there; Copy name copies the full branch name and says so in a toast; Show
+  in graph shows that branch in the graph, named beside the switch with an
+  × to go back to This branch. The arrows move, Enter chooses, and Escape
+  closes it and gives the row the keyboard. Scrolling puts it away.
+  Stashes lists each stash's line and age. Remotes lists
   each remote and its address, without any credentials. Repository counts
   local branches, remote branches, and tags, the size on disk, and the
   last fetch.

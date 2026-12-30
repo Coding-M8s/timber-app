@@ -225,6 +225,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		expect([...new Set(await facts())]).toEqual(["readLocalBranches"]);
 		const branch = await page.evaluate<string>(`document.querySelector(".facts-row .facts-name").textContent`);
 		await page.click(".facts-row");
+		await page.until(shown(".worktree-menu"), "the branch's menu opened");
+		await page.press("End");
+		await page.press("Enter");
 		await page.until(`${shown(".graph-row")} && document.querySelector(".graph-ref-name")?.textContent === ${JSON.stringify(branch)}`, "the graph showed the branch");
 		// The first read since it was hidden is this branch's.
 		expect(await page.evaluate<unknown>(`${ENGINE}.historyRequests()[${asked}]`)).toMatchObject({ scope: "ref", ref: branch });
