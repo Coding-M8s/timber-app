@@ -31,6 +31,8 @@ import { withKeys } from "../workspace-keys";
 import { revealWishedRow } from "../sidebar-reveal";
 import { shortcutKeys } from "../../shared/shortcuts";
 import { PlanLimits } from "./PlanLimits";
+import { OrchestrationRow } from "./OrchestrationScreen";
+import { DASHBOARD_TEXT } from "../orchestration-format";
 import type { Picks } from "../sidebar-picks";
 
 /** Where a menu is asked to be. */
@@ -831,6 +833,12 @@ export function Sidebar() {
 				setPicks(null);
 			}}
 		>
+			{/* Above the filter, which searches worktrees only. */}
+			{view.state.preferences.showOrchestration && (
+				<nav className="sidebar-global" aria-label={DASHBOARD_TEXT.allRepositories}>
+					<OrchestrationRow />
+				</nav>
+			)}
 			{sidebarTools(view)}
 
 			{!view.state.loaded && !view.failure && <p className="sidebar-note">Reading worktrees</p>}

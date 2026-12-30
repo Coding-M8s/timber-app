@@ -1,7 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { OrchestratorView, type OrchestratorViewProps, orchestratorIn } from "../src/mainview/components/Orchestrator";
+import { OrchestratorView, type OrchestratorViewProps } from "../src/mainview/components/Orchestrator";
+import { orchestratorIn } from "../src/mainview/orchestration-state";
 import { PLAN_TEXT } from "../src/mainview/components/PlanDialog";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { memorySessionStorage } from "../src/mainview/engine/mock-session-storage";

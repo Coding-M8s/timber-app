@@ -138,7 +138,6 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: LANDING_SETTINGS_TEXT.colorsLegend, group: LANDING_SETTINGS_TEXT.group, keywords: ["reset colors", "default", "landing"] },
 		...Object.values(LANDING_COLOR_TEXT).map(({ label }) => ({ label, group: LANDING_SETTINGS_TEXT.group, keywords: ["color", "landing"] })),
 		{ label: LANDING_TEXT.checkLabel, group: LANDING_SETTINGS_TEXT.group, keywords: ["test", "landing", "command"] },
-		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
 		{ label: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "hold"] },
 		{ label: PLAN_HOLD_TEXT.floor, group: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "percent"] },
 		{ label: PLAN_HOLD_TEXT.reserve, group: PLAN_HOLD_TEXT.group, keywords: ["reserve", "percent"] },

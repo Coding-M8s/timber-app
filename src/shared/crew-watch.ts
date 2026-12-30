@@ -5,12 +5,13 @@
  * both engines, over its own parts.
  */
 import type { CrewQuestion } from "./crew";
-import { mergesOf, mergesPlan, plannedWorkers } from "./crew-merge";
+import { mergesOf, mergeWaitsForPerson, mergesPlan, plannedWorkers } from "./crew-merge";
 import type { CrewNoticeItem } from "./crew-notices";
 import { workerOfTask } from "./crew-outside-plan";
 import type { DispatchClock } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import type { DispatchedWorker } from "./dispatch";
+import { waitsForPerson } from "./follow-up";
 import type { KnownPullsRead } from "./known-pulls";
 import type { Preferences } from "./preferences";
 import { allStopped, isRacing } from "./race-attempt";
@@ -88,15 +89,17 @@ function planItems(repository: string, { crewPlan }: SavedDispatches, has: (sess
 
 /** The pull requests the plan would merge that need the person (issue 1554), one item for each reason. */
 const mergeItems = (repository: string, saved: SavedDispatches): CrewNoticeItem[] => {
-	if (!mergesPlan(saved) || saved.crewPlan?.paused === true) return [];
+	if (!mergesPlan(saved)) return [];
 	const planned = new Set(plannedWorkers(saved).map(each => each.task.worktree));
-	return mergesOf(saved).pulls.flatMap(({ worktree, worker, waits, merged }) =>
-		planned.has(worktree) && merged !== true && waits?.person === true ? [item("merge", repository, `${worktree} ${waits.why}`, waits.why, worker)] : []);
+	return mergesOf(saved).pulls.flatMap(record => {
+		const { worktree, worker, waits } = record;
+		return planned.has(worktree) && mergeWaitsForPerson(saved, record) ? [item("merge", repository, `${worktree} ${waits!.why}`, waits!.why, worker)] : [];
+	});
 };
 
 /** The orchestrator's messages that wait for Send or Remove. */
 const messageItems = (repository: string, { followUps = [] }: SavedDispatches): CrewNoticeItem[] => followUps.flatMap(entry =>
-	entry.from === "orchestrator" && entry.ask !== undefined && entry.approved !== true ? [item("follow-up", repository, entry.id, `${folderName(entry.worktree)}: ${entry.ask.why}`)] : []);
+	waitsForPerson(entry) ? [item("follow-up", repository, entry.id, `${folderName(entry.worktree)}: ${entry.ask!.why}`)] : []);
 
 /** The races whose every attempt stopped with none kept, one item each. */
 function raceItems(repository: string, workers: readonly DispatchedWorker[]): CrewNoticeItem[] {

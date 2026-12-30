@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect } from "react";
 import { LandingScreen } from "./Landing";
-import { OrchestrationBoard } from "./OrchestrationBoard";
+import { DASHBOARD_TEXT } from "../orchestration-format";
+import { OrchestrationScreen } from "./OrchestrationScreen";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { workspaceKindLabel } from "../workspace-actions-format";
 import { describeSavedBase } from "../base-format";
@@ -69,7 +70,7 @@ function emptyWorkspace(store: AppStore, state: AppState) {
 	);
 }
 
-function titleLine({ repository, worktree, removing }: WorkspaceParts) {
+function titleLine({ store, state, repository, worktree, removing }: WorkspaceParts) {
 	const label = worktreeLabel(worktree);
 	const kind = workspaceKindLabel(worktree);
 	return (
@@ -78,6 +79,7 @@ function titleLine({ repository, worktree, removing }: WorkspaceParts) {
 			{kind !== null && <span className="workspace-kind">{kind}</span>}
 			{removing && <span className="workspace-kind" role="status" title={BEING_REMOVED_REASON}>Removing</span>}
 			<div className="workspace-actions">
+				{state.orchestrationReturn !== null && state.preferences.showOrchestration && <button type="button" className="button orchestration-back" onClick={() => store.returnToOrchestration()}>{DASHBOARD_TEXT.back}</button>}
 				<OpenInEditorButton repository={repository.path} worktree={worktree} />
 				<WorkspaceMore repository={repository} worktree={worktree} removing={removing} />
 			</div>
@@ -215,7 +217,7 @@ export function Workspace() {
 	// A repository's issues board, its Orchestration board, or an arena's dashboard, shows in place of the selected worktree, whose sessions keep running.
 	const main = onScreen(state);
 	if (main.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
-	if (main.kind === "orchestration") return <OrchestrationBoard key={main.repository} repository={main.repository} />;
+	if (main.kind === "orchestration") return <OrchestrationScreen repository={main.repository} />;
 	if (main.kind === "landing") return <LandingScreen key={main.repository} repository={main.repository} />;
 	if (main.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;
 	if (!selection) return emptyWorkspace(store, state);

@@ -18,16 +18,20 @@ import { isMac } from "../platform";
 
 /**
  * What the title names: the repository, and the selected worktree's branch.
- * While a repository's issues board, its Orchestration board, or an arena's
- * dashboard shows, the title names its repository and the board or the arena
- * instead of the selected worktree.
+ * While a repository's issues board or an arena's dashboard shows, the title
+ * names its repository and the board or the arena instead of the selected
+ * worktree; Orchestration names itself, then the repository of its board.
  */
 export function titleBarNames(state: AppState) {
 	const selection = selectedWorktree(state);
 	const shown = onScreen(state);
-	if (shown.kind === "board" || shown.kind === "orchestration" || shown.kind === "arena" || shown.kind === "landing") {
+	// Orchestration names itself first, then a board's repository (issue 1654).
+	if (shown.kind === "orchestration") {
+		return { repository: { name: ORCHESTRATION_LABEL }, branch: state.repositories.find(candidate => candidate.path === shown.repository)?.name ?? null };
+	}
+	if (shown.kind === "board" || shown.kind === "arena" || shown.kind === "landing") {
 		const repository = state.repositories.find(candidate => candidate.path === shown.repository) ?? null;
-		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : shown.kind === "orchestration" ? ORCHESTRATION_LABEL : shown.kind === "landing" ? LANDING_LABEL : arenaTitle(shown.arena) };
+		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : shown.kind === "landing" ? LANDING_LABEL : arenaTitle(shown.arena) };
 	}
 	return { repository: selection?.repository ?? null, branch: selection && worktreeLabel(selection.worktree) };
 }

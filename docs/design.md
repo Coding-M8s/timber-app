@@ -1064,8 +1064,7 @@ change them here first when they change.
   are the other rows of its tag in its own list, so a
   pointer above them lands first, below them last, and over another
   repository, a group, or outside the sidebar lands at one of those two ends,
-  never in another place. The Issues row stays first, with the Orchestration
-  row under it or beside it while Settings shows it, backups stay last, and
+  never in another place. The Issues row stays first, backups stay last, and
   an arena's attempts keep to their arena and do not move. While a filter is
   typed, or one of the Filters menu is on, nothing moves, the rows do not
   say they can, and with only one row there is nothing to move. The order is saved per repository by worktree
@@ -1765,7 +1764,7 @@ change them here first when they change.
   nothing when done or crashed, and you are told instead of what waits on you
   in the run: a plan, a request, a message to send, a question that is yours,
   a race to pick, or a worker stopped with no pull request (issue 1514). A
-  click opens the Orchestration board. A worktree under a board or an arena's
+  click opens that repository's Orchestration board. A worktree under a board or an arena's
   dashboard does not count as on screen.
 - When an agent needs you, is done, reports an error, or crashes in a
   worktree that is not on screen, a desktop notification says so; clicking
@@ -2429,47 +2428,84 @@ but while its agent asks a question with `timber crew ask` it has a card too
 
 - **The switch.** Settings, Orchestration, in the Workflow group after
   Agents, has the group "Orchestration board", with one switch, "Show
-  Orchestration", and the hint "Adds an Orchestration row next to Issues in
-  each repository." Under it, "Orchestration row" chooses where the row
-  sits: "Under Issues", the default, or "Beside Issues", off while the
-  switch is off. Both save with the section's Save. The group says that
-  turning it off hides the row and the board, that agents can then use no
-  `timber crew` command, and that nothing that waits in the queue starts; it
-  stops no agent and removes no worktree. With issues queued, the switch's hint says how many,
-  and that none starts by itself while this is off. It is off on a new install and after an update, and
+  Orchestration", and the hint "Adds an Orchestration row at the top of the
+  sidebar, for every repository." It saves with the section's Save. The group
+  says that turning it off hides the row and the board, that
+  agents can then use no `timber crew` command, and that nothing that waits in
+  the queue starts; it stops no agent and removes no worktree. With issues
+  queued, the switch's hint says how many, and that none starts by itself
+  while this is off. It is off on a new install and after an update, and
   nothing asks about it at start. The Settings search finds it.
-- **The row.** With the switch on, an "Orchestration" row sits under the
-  Issues row of each repository, with a grid of four squares. Beside Issues,
-  the two rows share one line, each as wide as its name; the Issues row's
-  sprint then shows only in its hover text, and each half is still its own
-  button that the keyboard reaches. It shows, in
-  an amber pill at its right, how many workers need you, and nothing when
-  none does. It opens the board in place of the workspace, as the Issues
-  row opens the issues board, and stays selected while the board shows; the
-  title bar says "repository / Orchestration". While a filter is typed, it
-  steps aside with the Issues row. Choosing a worktree, a session, or the
-  issues board puts the board away. Turning the switch off hides the row at
-  once and, while the board shows, shows the selected worktree again.
-- **The board.** A header with "Orchestration", the repository's name, and
-  a summary such as "1 needs you, 1 pull request open, 2 working, 1
-  queued, 1 merged", which leaves out an empty group. Its second line is
-  "At most 3 at once", or "Workers run `implement`, at most 3 at once" when
-  every dispatched worker runs one workflow, and the number is a list to
-  change it in. Under it, the groups, each with its name and count, in the
-  order Needs you, Pull request open, Working, Queued, Idle, Merged; an
-  empty group is not drawn. The
-  orchestrator's tile is above them all. Only the
-  groups scroll, never the window. With no workers, under the orchestrator's
-  tile the board says "No
-  workers yet" and "A worker is a worktree linked to an issue, or a quick
-  fix. Use Dispatch to start several, or Start work on an issue on the
-  Issues board to start one." At the header's right is "Dispatch…" (see Dispatch, below). Over the
-  groups, and scrolled with them, the board says which worktree Dispatch is
-  making and which issues are next, and names each issue that went wrong
-  with Timber's reason.
+- **The row** (issue 1654). With the switch on, one "Orchestration" row, with
+  a grid of four squares, sits at the top of the sidebar, above the filter,
+  which searches worktrees only. In an amber pill at its right it shows how
+  much waits for you in every repository, folded ones and folded groups too,
+  and nothing when nothing does. It opens the dashboard in place of the
+  workspace, and stays selected while the dashboard or a board shows.
+  Choosing a worktree, a session, or another row puts them away. Turning the
+  switch off hides the row at once and, while the dashboard or a board shows,
+  shows the selected worktree again. The window reads what the count needs of
+  every repository as it opens, so the count is right before any board was
+  opened. A click on a crew notification still opens its repository's board.
+- **What waits for you** (issue 1654). One definition, used by the row, the
+  tabs, the cards, the header, and the board's Needs you group:
+  - each worker in Needs you, once, however much of it waits: a question
+    only you or also you may answer, an agent that needs you, a review that
+    waits for you, an orchestrator's message that waits for Send or Remove,
+    a merge that waits for you, or a race to pick;
+  - the orchestrator itself, once, for a question or an agent that needs you;
+  - each decision on its plan: a proposed plan, each task asked for outside
+    it, and each request to add.
+
+  A proposed plan that no decision reaches (its orchestrator ended) shows on
+  the board and is not counted, as it has no notification. A worker's plan
+  limit, an orchestrator switch, a held queue line, a failed Dispatch, and a
+  worker stopped with no pull request are not counted either.
+- **The header and tabs** (issue 1654). "Orchestration", then a line such as
+  "2 waiting for you · 6 workers in 3 repositories", or on a board "1
+  waiting for you · 3 workers"; merged workers are not counted as
+  workers. Under it, tabs: "Dashboard", then one for each repository that
+  has a card (below), each with its own amber count, in the sidebar's order.
+  Many tabs wrap. The header stays as the tabs change what is under it, so
+  the keyboard stays on its tab. The title bar says "Orchestration", and on a
+  board "Orchestration / repository".
+- **The dashboard** (issue 1654). A card for each repository that has
+  agents: an orchestrator that runs or sleeps, a worker that is not merged,
+  anything queued or waiting, or any agent that runs or sleeps. Two columns
+  where they fit. A card's header has the repository's color, its name,
+  "3 workers", its count, and "Open board", and the whole header opens the
+  board. A card with something waiting has an amber edge. Under the header,
+  one row each: the orchestrator first, then the workers, those that need
+  you first. A row has the agent's mark as the sidebar draws it, the name of
+  the task, under it why it waits, or what the agent last reported, or the
+  worktree's name, and its state at the right. One click opens its session or
+  worktree. The orchestrator's row opens the board instead while its plan
+  waits, since a plan is decided there, and so does a race's row. A card with
+  only other agents says "Its agents are in worktrees that are not workers."
+  Under the cards, "No agents running:" names the other repositories; a click
+  on a name opens its board, where Start starts an orchestrator. Only the
+  cards scroll, never the window.
+- **Back to Orchestration** (issue 1654). A worktree opened from the
+  dashboard or a board has this button in its header, and keeps it while you
+  move between worktrees. It goes back to what you left, or to the dashboard
+  when that repository has left the list, with the keyboard on its tab.
+  Opening any board, the dashboard, or an arena forgets it.
+- **The board.** Under the header, "Scorecard" and "Dispatch…" (see
+  Dispatch, below) at its right. The board's first line is "At most 3 at
+  once", or "Workers run `implement`, at most 3 at once" when every
+  dispatched worker runs one workflow, and the number is a list to change it
+  in. Under it, the groups, each with its name and count, in the order Needs
+  you, Pull request open, Working, Queued, Idle, Merged; an empty group is
+  not drawn. The orchestrator's tile is above them all. Only the groups
+  scroll, never the window. With no workers, under the orchestrator's tile
+  the board says "No workers yet" and "A worker is a worktree linked to an
+  issue, or a quick fix. Use Dispatch to start several, or Start work on an
+  issue on the Issues board to start one." Over the groups, and scrolled with
+  them, the board says which worktree Dispatch is making and which issues are
+  next, and names each issue that went wrong with Timber's reason.
 - **The groups.** Each worker is in one group, the first rule that fits
-  deciding: Needs you, its newest agent session needs you (a subagent that
-  needs you counts, as in the sidebar), whatever its pull request says;
+  deciding: Needs you, it waits for you (see What waits for you; a subagent
+  that needs you counts, as in the sidebar), whatever its pull request says;
   Merged, its pull request is merged and its worktree is still there; Pull
   request open, its pull request is open or a draft; Working, its agent is
   working or runs without reporting a status; Idle, every other, as when
@@ -2536,8 +2572,8 @@ but while its agent asks a question with `timber crew ask` it has a card too
   just after they moved, as an agent's question above. Several questions show
   oldest first, and one asked by another session than the card's screen says
   "Asked by" and its name. A card with a question is in Needs you, says "Asks
-  a question", and counts in the sidebar; the orchestrator's tile is in no
-  count, with a question or not. A worktree that is no worker, or an
+  a question", and counts in the sidebar, as the orchestrator does once for
+  a question of its own (see What waits for you). A worktree that is no worker, or an
   arena's attempt, has a card while it asks, named by the worktree; a quick
   fix keeps its own name. The orchestrator's questions are on its tile. While no command waits for the
   answer the card says "The agent is not waiting right now. It gets your

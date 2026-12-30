@@ -257,7 +257,13 @@ export interface FollowUpView {
 	sending: boolean;
 	/** The plan limit's reset it waits for, while that is to come. */
 	notBefore?: string;
+	/** Whether it waits for the person's Send or Remove (`waitsForPerson`), so its worker needs them (issue 1654). */
+	asks?: true;
 }
+
+/** Whether an orchestrator's message waits for the person's Send or Remove, as its notification and its worker's card both count it. */
+export const waitsForPerson = ({ from, ask, approved }: Pick<FollowUp, "from" | "ask" | "approved">): boolean =>
+	from === "orchestrator" && ask !== undefined && approved !== true;
 
 /** A repository's follow-ups, in the order they were written. */
 export interface FollowUpList {

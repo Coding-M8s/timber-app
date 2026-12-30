@@ -1,65 +1,12 @@
 /*
- * The Orchestration board (OrchestrationBoard.tsx, issue 1090): its row in
- * the sidebar, under the Issues row, and the board in place of the
- * workspace: a header, then the groups, which alone scroll; the window never
- * does. The tiles are ScreenTile.css, as on an arena's dashboard, wrapping
+ * Orchestration (OrchestrationScreen.tsx and OrchestrationBoard.tsx, issues
+ * 1090 and 1654), in place of the workspace: a header, then the dashboard or a
+ * board's groups, which alone scroll; the window never does. The tiles are ScreenTile.css, as on an arena's dashboard, wrapping
  * at 300px and up. The empty board borrows .board-quiet from IssuesBoard.css.
  */
 .orchestration-row-icon {
 	flex: none;
 	color: var(--text-3);
-}
-
-.orchestration-row .row-line {
-	gap: 8px;
-}
-
-/* Beside Issues, as Settings places it: the two rows share one line, each as wide as its name, and the sprint shows only on hover. */
-.board-rows {
-	display: flex;
-	gap: 4px;
-}
-
-.board-rows > .row {
-	flex: 1 1 auto;
-	width: auto;
-	min-width: 0;
-	padding: 7px 8px 7px 10px;
-}
-
-/* Issues keeps its short name whole; a narrow sidebar shortens Orchestration's instead. */
-.board-rows > .issues-row {
-	flex: none;
-}
-
-.board-rows .issues-row-sprint {
-	display: none;
-}
-
-/* Each name keeps its own width there, so a row is as wide as its name and the line does not wrap. */
-.board-rows .row-line {
-	flex-wrap: nowrap;
-	gap: 6px;
-}
-
-.board-rows .row-name {
-	flex: 0 1 auto;
-	min-width: 0;
-}
-
-.orchestration-row-count {
-	flex: none;
-	margin-left: auto;
-	min-width: 18px;
-	padding: 0 5px;
-	border-radius: 9px;
-	background: var(--behind);
-	color: var(--bg-app);
-	font-variant-numeric: tabular-nums;
-	font-size: 11px;
-	font-weight: 600;
-	line-height: 18px;
-	text-align: center;
 }
 
 .orchestration-board {
@@ -95,6 +42,7 @@
 }
 
 .orchestration-limit {
+	flex: none;
 	margin: 0;
 	color: var(--text-2);
 	font-size: 12px;
@@ -106,11 +54,6 @@
 	background: var(--bg-app);
 	color: var(--text);
 	font: inherit;
-}
-
-/* Scorecard and Dispatch are at the header's right end. Issues 1091 and 1248. */
-.orchestration-scorecard {
-	margin-left: auto;
 }
 
 /* How Dispatch goes on, over the groups and scrolled with them, so a long list of failures never pushes the tiles out of the window. */
@@ -320,4 +263,86 @@
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+/* The dashboard's cards (issue 1654): a row for each agent. */
+.dashboard-rows {
+	margin: 0;
+	padding: 6px;
+	list-style: none;
+}
+
+.dashboard-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 42px;
+	padding: 3px 8px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text);
+	text-align: left;
+}
+
+.dashboard-row:hover {
+	background: var(--fill-hover);
+}
+
+.dashboard-row-mark {
+	display: flex;
+	flex: none;
+	justify-content: center;
+	min-width: 34px;
+}
+
+.dashboard-row-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.dashboard-row-title,
+.dashboard-row-subtitle {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dashboard-row-title {
+	font-weight: 500;
+}
+
+.dashboard-row-subtitle {
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.dashboard-row-words {
+	flex: none;
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.dashboard-note {
+	margin: 0;
+	padding: 10px 14px;
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.dashboard-quiet {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+	margin: 0;
+	color: var(--text-2);
+	font-size: 12px;
 }

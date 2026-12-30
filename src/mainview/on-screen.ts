@@ -5,8 +5,8 @@ import { type AppState, type DiffTab, type FileView, type MainView, type Workspa
 
 /**
  * What the main pane shows right now (see "On screen" in GLOSSARY.md). A
- * repository's issues board, its Orchestration board, its Landing screen, or an arena's
- * dashboard covers the selected worktree in every tab. Otherwise the selected worktree shows: in its
+ * repository's issues board, its Orchestration board or the dashboard of every
+ * repository's, its Landing screen, or an arena's dashboard covers the selected worktree in every tab. Otherwise the selected worktree shows: in its
  * Workspace tab, the file or diff tab shown there, or else its chosen chip's
  * session; `worktree` when nothing more specific shows (its Pull request or
  * Review tab, or a Workspace tab whose chosen chip sleeps or that has none).
@@ -20,7 +20,7 @@ import { type AppState, type DiffTab, type FileView, type MainView, type Workspa
  */
 export type OnScreen =
 	| { kind: "board"; repository: string }
-	| { kind: "orchestration"; repository: string }
+	| { kind: "orchestration"; repository: string | null }
 	| { kind: "arena"; repository: string; arena: string }
 	| { kind: "landing"; repository: string }
 	| { kind: "session"; worktree: string; session: TerminalSession }
@@ -66,6 +66,8 @@ export function onScreen(state: OnScreenState): OnScreen {
 function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas" | "preferences">): MainView | null {
 	const { main } = state;
 	if (main === null) return null;
+	// The dashboard is of no one repository.
+	if (main.kind === "orchestration" && main.repository === null) return state.preferences.showOrchestration ? main : null;
 	const repository = state.repositories.find(candidate => candidate.path === main.repository);
 	if (!repository) return null;
 	if (main.kind === "board") return main;
@@ -79,7 +81,7 @@ export function boardShown(on: OnScreen): string | null {
 	return on.kind === "board" ? on.repository : null;
 }
 
-/** The repository whose Orchestration board is on screen, or null. */
+/** The repository whose Orchestration board is on screen, or null; null on the dashboard too. */
 export function orchestrationShown(on: OnScreen): string | null {
 	return on.kind === "orchestration" ? on.repository : null;
 }
@@ -91,7 +93,23 @@ export function landingShown(on: OnScreen): string | null {
 
 /** The board or dashboard that covers the selected worktree, as `attend` reports it, or null. */
 export function coverOf(on: OnScreen): Cover | null {
-	return on.kind === "board" || on.kind === "orchestration" || on.kind === "arena" || on.kind === "landing" ? { kind: on.kind, repository: on.repository } : null;
+	if (on.kind === "orchestration") return { kind: on.kind, repository: on.repository };
+	return on.kind === "board" || on.kind === "arena" || on.kind === "landing" ? { kind: on.kind, repository: on.repository } : null;
+}
+
+/**
+ * What a change of the main pane does to the way back to Orchestration (issue
+ * 1654). Leaving its dashboard or a board for a worktree, by any route,
+ * remembers it; showing any board or dashboard forgets it. A board that went
+ * with its repository is not gone back to.
+ */
+export function wayBack(before: OnScreen, state: Pick<AppState, "repositories">, change: Partial<Pick<AppState, "main" | "repositories">>): Partial<Pick<AppState, "orchestrationReturn">> {
+	if (change.main === undefined) return {};
+	if (change.main !== null) return { orchestrationReturn: null };
+	if (before.kind !== "orchestration") return {};
+	const { repository } = before;
+	const listed = repository === null || (change.repositories ?? state.repositories).some(candidate => candidate.path === repository);
+	return listed ? { orchestrationReturn: { repository } } : {};
 }
 
 /** The selected worktree, while it shows in any of its tabs: no board or dashboard covers it. */

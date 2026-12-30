@@ -60,7 +60,6 @@ describe("the Settings search", () => {
 			"setting: Show Orchestration (Workflow \u203a Orchestration \u203a Orchestration board)",
 			"setting: Show Mass-merge (Workflow \u203a Orchestration \u203a Mass-merge)",
 		]);
-		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);
 	});
 
 	test("ignores case and needs every typed word, in any order", () => {

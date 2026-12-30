@@ -5156,7 +5156,9 @@ list and told after (`src/phone/workspace-reads.ts`).
 - The groups, their order, names, and counts, the summary, and the
   workers-at-once line come from the desktop's own functions
   (`src/phone/orchestration.ts` over `src/mainview/orchestration-format.ts` and
-  `src/mainview/dispatch-queue-format.ts`).
+  `src/mainview/dispatch-queue-format.ts`). Since issue 1654 the desktop also
+  puts a worker in Needs you for a review, a message, or a merge that waits
+  for you; the phone's board does not yet (issue 1657).
 - Upright, each worker is a square card and the board scrolls down. A merged
   issue is one line, and a queued one a line with its command and its buttons
   under it. Sideways, the same cards are one row that scrolls

@@ -155,6 +155,8 @@ export interface CrewPlanRunner {
 	changeMerge(request: unknown, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
 	/** What is saved of merging changed: tell where the plan stands. */
 	mergesChanged(repository: string): void;
+	/** Tell where the plan stands again: whether its session hears a decision is known once the sessions are (issue 1654). */
+	retell(repository: string): void;
 	/** Hear where Dispatch stands, for what `wait` tells. */
 	dispatchTold(state: DispatchState): void;
 	/** Hear every change of a session: a plan whose orchestrator ended says that no decision reaches it. */
@@ -1262,6 +1264,9 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			return answer;
 		},
 		mergesChanged(repository) {
+			void tell(repository).catch(() => {});
+		},
+		retell(repository) {
 			void tell(repository).catch(() => {});
 		},
 		async changeWorkers(asked) {

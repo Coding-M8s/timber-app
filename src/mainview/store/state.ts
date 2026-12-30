@@ -760,7 +760,8 @@ export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 /** What the main pane can show in place of the selected worktree: a repository's issues board, its Orchestration board (issue 1090), or an arena's dashboard (issue 782), or a repository's Landing screen (issue 1538). */
 export type MainView =
 	| { kind: "board"; repository: string }
-	| { kind: "orchestration"; repository: string }
+	/** Every repository's dashboard with a null repository, or one's board (issue 1654). */
+	| { kind: "orchestration"; repository: string | null }
 	| { kind: "arena"; repository: string; arena: string }
 	| { kind: "landing"; repository: string };
 
@@ -1240,9 +1241,11 @@ export interface AppState {
 	 * (../on-screen.ts), which drops one whose repository or arena is gone.
 	 */
 	main: MainView | null;
+	/** The Orchestration dashboard (null) or board a worktree was opened from, which its header goes back to (issue 1654); null with none. */
+	orchestrationReturn: { repository: string | null } | null;
 	/** Each repository's issues board as last read, by the path of its primary checkout (./issue-board.ts). Kept for the run. */
 	issueBoards: Readonly<Record<string, IssueBoard>>;
-	/** Where Dispatch stands in each repository (issue 1091), by the path of its primary checkout. Missing until its Orchestration board first shows, or something is dispatched. */
+	/** Where Dispatch stands in each repository (issue 1091), by the path of its primary checkout. Missing until read at launch while Orchestration shows, or something is dispatched. */
 	dispatches: Readonly<Record<string, DispatchState>>;
 	/** The questions agents wait on with `timber crew ask` (issue 1235), in every repository, oldest first. */
 	crewQuestions: readonly CrewQuestion[];
@@ -1421,6 +1424,7 @@ export const initialState: AppState = {
 	pullRequests: {},
 	issues: {},
 	main: null,
+	orchestrationReturn: null,
 	issueBoards: {},
 	dispatches: {},
 	crewQuestions: [],
@@ -1940,7 +1944,7 @@ export function shownSession(state: Pick<AppState, "terminals" | "savedChips" | 
 
 /** What the main pane keeps showing after the list was read again: nothing of a repository that left the list. */
 export function keptMain(main: MainView | null, repositories: readonly Repository[]): MainView | null {
-	return main !== null && repositories.some(repository => repository.path === main.repository) ? main : null;
+	return main !== null && (main.repository === null || repositories.some(repository => repository.path === main.repository)) ? main : null;
 }
 
 /**

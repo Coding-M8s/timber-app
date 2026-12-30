@@ -108,16 +108,6 @@ function dispatchReads({ engine, state, update, showToast, shownBoard }: Host) {
 	return {
 		read,
 		changed,
-		/**
-		 * A quick fix is a worker only by what the app saved (issue 1233), so the
-		 * sidebar's count needs that before any board opens. What the main process
-		 * told before the window heard it is read here.
-		 */
-		catchUp(): void {
-			const { preferences, repositories, dispatches } = state();
-			if (!preferences.showOrchestration) return;
-			for (const { path } of repositories) if (dispatches[path] === undefined) void read(path);
-		},
 		actions: {
 			/** Read where Dispatch stands in every repository. */
 			readEveryDispatch: async () => void await Promise.all(state().repositories.map(({ path }) => read(path))),
@@ -281,6 +271,23 @@ export function createOrchestrationReads(host: Host) {
 		],
 		readCrewQuestions: questions.read,
 		readDispatches: dispatches.read,
-		catchUpDispatches: dispatches.catchUp,
+		/**
+		 * What the sidebar's count and the dashboard read of every repository
+		 * before any board opens (issue 1654): where Dispatch stands, the plan,
+		 * the follow-ups, and the review loops. Each is read where the window has
+		 * none, as what the main process told before the window heard it is, and
+		 * with `again` for every repository.
+		 */
+		catchUp(again = false): void {
+			const { preferences, repositories, ...known } = host.state();
+			if (!preferences.showOrchestration) return;
+			const kinds = [
+				[known.dispatches, dispatches.read],
+				[known.crewPlans, plans.actions.readCrewPlan],
+				[known.followUps, followUps.actions.readFollowUps],
+				[known.reviewLoops, reviewLoops.actions.readReviewLoops],
+			] as const;
+			for (const { path } of repositories) for (const [read, ask] of kinds) if (again || read[path] === undefined) void ask(path);
+		},
 	};
 }
