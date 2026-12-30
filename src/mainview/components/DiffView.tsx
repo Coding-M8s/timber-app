@@ -8,7 +8,7 @@ import { type CommentThread, type PlacedThreads, fileThreads, placeThreads, plac
 import { type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
 import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea, diffCounts } from "../changes-format";
-import { isNestedRepository, nestedRepositoryNoDiff } from "../../shared/nested-repository";
+import { isNestedRepository, nestedRepositoryFolder, nestedRepositoryNoDiff } from "../../shared/nested-repository";
 import { OPEN_IN_EDITOR } from "../editor-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type ChangesView, type DiffTab, sidePanelShown, sidePanelView } from "../store/state";
@@ -735,19 +735,21 @@ function diffTitle({ store, repository, worktree, file, area, save, steps, revie
 	onClose: () => void;
 }) {
 	const counts = speakLineCounts(file);
-	// A deleted file is not on disk, so there is nothing to open.
-	const onDisk = file.kind !== "deleted";
+	// A deleted file is not on disk, so there is nothing to open, and a nested repository is a folder, which neither opens.
+	const nested = isNestedRepository(file);
+	const onDisk = file.kind !== "deleted" && !nested;
+	const path = nested ? nestedRepositoryFolder(file.path) : file.path;
 	return (
 		<div className="diff-title">
 			{steps}
 			<KindLetter file={file} />
-			<span className="diff-path" title={file.path}>
+			<span className="diff-path" title={path}>
 				{file.previousPath !== null && <span className="diff-previous">{file.previousPath} → </span>}
-				{file.path}
+				{path}
 			</span>
 			<span className="diff-area">{area}</span>
-			<LineCounts file={file} />
-			{counts !== "" && <span className="visually-hidden">{counts}</span>}
+			{!nested && <LineCounts file={file} />}
+			{!nested && counts !== "" && <span className="visually-hidden">{counts}</span>}
 			{review}
 			{viewed}
 			{/* One group at the end of the line, which wraps as a whole where the diff is narrow. */}
@@ -759,7 +761,7 @@ function diffTitle({ store, repository, worktree, file, area, save, steps, revie
 					</button>
 				)}
 				{onDisk && <OpenFileButton repository={repository} worktree={worktree} file={file} />}
-				<button type="button" className="button quiet diff-close" title={`Close the diff of ${file.path}`} onClick={onClose}>Close</button>
+				<button type="button" className="button quiet diff-close" title={`Close the diff of ${path}`} onClick={onClose}>Close</button>
 			</span>
 		</div>
 	);
