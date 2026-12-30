@@ -5,6 +5,7 @@ import type { PhoneEngine } from "../../shared/phone/methods";
 import { type ShownStatusKind, canBeSeen, shownStatus } from "../../shared/session-status";
 import { type TerminalSession, agentRuns, runningAgent } from "../../shared/terminal";
 import type { Theme } from "../../shared/theme";
+import { EditIcon } from "../../mainview/components/ChopIcons";
 import { type PhoneAppearance, appearanceTheme } from "../appearance";
 import { type FollowState, terminalNotice, terminalSubtitle, terminalTakesInput, worktreeName } from "../phone-format";
 import type { TerminalDevice, TextSizeStore } from "../platform";
@@ -28,6 +29,7 @@ import { DirectKeys } from "./DirectKeys";
 import { keepFocus } from "./KeyBar";
 import { BranchButton, Chevron, HeaderButtons, type Status } from "./parts";
 import { LinkSheet, useTerminalLinks } from "./LinkSheet";
+import { useRenameSheet } from "./RenameSheet";
 import { SelectionFoot } from "./SelectionBar";
 import { type SwitchedOn, type TerminalDrawing, type TerminalTaps, TerminalView } from "./TerminalView";
 
@@ -85,15 +87,19 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 		// Last: words heard and typed into the terminal wait at its cursor, and the interrupt would clear them.
 		stopListening.current();
 	};
-	// Under Settings nothing listens, and no text stays selected: a switch changed there may draw the terminal anew.
-	const leaveForSettings = () => {
+	const renaming = useRenameSheet(engine, [session], live);
+	// Under Settings or a sheet nothing listens, and no text stays selected: a switch changed there may draw the terminal anew.
+	const leaveTerminal = () => {
 		stopListening.current();
 		selection.cancel();
 	};
 
 	return (
 		<main className="screen terminal-screen" data-screen="terminal" data-session={session.id} data-keyboard={openMark(typing.keyboardOpen)} style={typing.style}>
-			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} onSettings={leaveForSettings} />
+			<TerminalTop worktree={worktree} session={session} live={live} notice={notice} takes={takes} size={size} onBack={onBack} stop={stop} onBranch={onBranch} onSettings={leaveTerminal} onRename={() => {
+				leaveTerminal();
+				renaming.open(session.id);
+			}} />
 			<ShownTerminal
 				// xterm takes the switch as it is made, so a change of it makes it anew (issue 1192).
 				key={String(switches.tapMoves)}
@@ -111,6 +117,7 @@ export function TerminalScreen({ engine, worktree, session, status, appearance, 
 				/>
 			</SelectionFoot>
 			<LinkSheet links={links} />
+			{renaming.sheet}
 		</main>
 	);
 }
@@ -196,7 +203,7 @@ function useTyping() {
 }
 
 /** The header, with Back, the text size, Stop, and Branch, and under it the text size row and what keeps the session from being typed into. */
-function TerminalTop({ worktree, session, live, notice, takes, size, onBack, stop, onBranch, onSettings }: { worktree: Worktree; session: TerminalSession; live: boolean; notice: string | null; takes: boolean; size: ReturnType<typeof useTextSize>; onBack: () => void; stop: () => void; onBranch: () => void; onSettings: () => void }) {
+function TerminalTop({ worktree, session, live, notice, takes, size, onBack, stop, onBranch, onSettings, onRename }: { worktree: Worktree; session: TerminalSession; live: boolean; notice: string | null; takes: boolean; size: ReturnType<typeof useTextSize>; onBack: () => void; stop: () => void; onBranch: () => void; onSettings: () => void; onRename: () => void }) {
 	return (
 		<>
 			<header className="header worktree-header terminal-header">
@@ -204,7 +211,12 @@ function TerminalTop({ worktree, session, live, notice, takes, size, onBack, sto
 					<Chevron back size={20} />
 				</button>
 				<div className="worktree-title">
-					<h1 className="terminal-name">{session.name}</h1>
+					<h1 className="terminal-name">
+						<button type="button" className="terminal-rename" aria-label={`Rename ${session.name}`} title={`Rename ${session.name}`} onClick={onRename}>
+							<span>{session.name}</span>
+							<EditIcon />
+						</button>
+					</h1>
 					<span className="row-detail terminal-subtitle">{terminalSubtitle(worktree, session)}</span>
 				</div>
 				<button type="button" className="text-size-open" aria-label="Text size" aria-expanded={size.open} aria-controls="text-size-row" onPointerDown={keepFocus} onClick={size.toggle}>Aa</button>

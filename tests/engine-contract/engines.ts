@@ -390,7 +390,7 @@ export interface HeardTerminalChanges {
  * built handler set (`createEngineCore`). The window's build, or a phone's
  * (`by: "phone"`), which answers the requests a phone may ask from the phone's
  * build and those it may not (`WINDOW_ONLY`, such as
- * `renameTerminal`) from the window's: the suites call `Engine`'s signatures,
+ * `saveTerminalRecording`) from the window's: the suites call `Engine`'s signatures,
  * so a phone's params checks (src/shared/phone/) are tests/phone-bridge.test.ts's.
  * Listing, adding, and removing go through the repository upkeep the app builds
  * (src/bun/repository-upkeep.ts). Left out here: its watch of the files, which a
@@ -705,7 +705,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "renameTerminal", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

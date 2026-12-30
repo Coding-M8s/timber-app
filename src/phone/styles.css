@@ -1537,6 +1537,7 @@ button.status {
 	padding-right: 4px;
 }
 
+.session-rename-open,
 .session-close {
 	flex: none;
 	display: flex;
@@ -7812,4 +7813,114 @@ textarea.plan-field {
 	content: "";
 	position: absolute;
 	inset: -14px -4px;
+}
+
+/* Rename (issue 1493): a pencil on a session's row and on the name in the terminal's header. */
+.session-rename-open svg {
+	flex: none;
+	width: 16px;
+	height: 16px;
+}
+
+/* Small: the header has little room for the name. */
+.terminal-rename svg {
+	flex: none;
+	width: 12px;
+	height: 12px;
+}
+
+.terminal-rename {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+}
+
+.terminal-rename span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The name's own line would clip the touch area below: the name inside it is cut instead. */
+.terminal-header .terminal-name {
+	overflow: visible;
+}
+
+/* 44px to the finger, without making the header taller. */
+.terminal-rename::after {
+	content: "";
+	position: absolute;
+	inset: -12px 0;
+}
+
+/* 16px, so the phone does not zoom in on the field when it is tapped. */
+.rename-input {
+	flex: none;
+	font-size: 16px;
+}
+
+/* A session's name shows whole where one is looked for: its row and the search. */
+.session-item .row-name,
+.session-found .row-name {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+/* On the narrowest phones, Mark read leaves the name no room beside it: the name takes a line of its own. */
+@media (max-width: 360px) {
+	.session-item:has(.session-mark-read) {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+	}
+
+	.session-item:has(.session-mark-read) .row {
+		flex-basis: 100%;
+	}
+}
+
+/* The search of sessions by name, fixed under the Workspace header, and its results over the list. */
+.file-search.workspace-search {
+	flex: none;
+	padding: 8px 16px;
+	border-bottom: 1px solid var(--line);
+}
+
+.workspace-search .file-search-clear {
+	top: 8px;
+	right: 16px;
+}
+
+.workspace-body {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.scroller.session-results {
+	position: absolute;
+	inset: 0;
+	padding-bottom: calc(8px + var(--safe-bottom));
+	background: var(--bg-app);
+}
+
+/* Sideways the screen keeps no side padding (issue 862), so the search clears the notch itself. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+	.file-search.workspace-search {
+		padding-right: calc(var(--safe-right) + 16px);
+		padding-left: calc(var(--safe-left) + 16px);
+	}
+
+	.workspace-search .file-search-clear {
+		right: calc(var(--safe-right) + 16px);
+	}
 }

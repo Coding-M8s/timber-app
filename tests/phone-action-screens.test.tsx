@@ -247,15 +247,16 @@ describe("start an agent and close a session (issue 813)", () => {
 		expect(failed).toContain("Timber did not answer in time.");
 	});
 
-	test("a session row is a wrapper with the row that opens it and an x that closes it, off while it closes", () => {
-		const markup = renderToStaticMarkup(<SessionRow session={running} connected closing={false} onOpen={ignore} onRead={ignore} onClose={ignore} />);
+	test("a session row is a wrapper with the row that opens it, a pencil that renames it (issue 1493), and an x that closes it, off while it closes", () => {
+		const markup = renderToStaticMarkup(<SessionRow session={running} connected closing={false} onOpen={ignore} onRead={ignore} onRename={ignore} onClose={ignore} />);
 		expect(markup).toStartWith('<div class="session-item">');
 		expect(markup).toContain('class="row session" data-session="s2"');
+		expect(markup).toContain('class="session-rename-open" data-rename-session="s2" aria-label="Rename Terminal 2"');
 		expect(markup).toContain('class="session-close" data-close-session="s2"');
 		expect(markup).toContain('aria-label="Close Terminal 2 and end its processes"');
 		expect(markup).not.toContain("disabled");
-		expect(renderToStaticMarkup(<SessionRow session={running} connected closing onOpen={ignore} onRead={ignore} onClose={ignore} />)).toContain("disabled");
+		expect(renderToStaticMarkup(<SessionRow session={running} connected closing onOpen={ignore} onRead={ignore} onRename={ignore} onClose={ignore} />)).toContain("disabled");
 		const ended = { ...running, state: { kind: "exited", exitCode: 0, signal: null } } as TerminalSession;
-		expect(renderToStaticMarkup(<SessionRow session={ended} connected closing={false} onOpen={ignore} onRead={ignore} onClose={ignore} />)).toContain('aria-label="Dismiss Terminal 2"');
+		expect(renderToStaticMarkup(<SessionRow session={ended} connected closing={false} onOpen={ignore} onRead={ignore} onRename={ignore} onClose={ignore} />)).toContain('aria-label="Dismiss Terminal 2"');
 	});
 });

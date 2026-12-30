@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { SleepingWorktree } from "../../shared/sleeping-sessions";
 import type { ArenaList } from "../../shared/arenas";
 import type { CrewQuestion } from "../../shared/crew";
@@ -15,7 +15,7 @@ import type { TerminalSession } from "../../shared/terminal";
 import type { SidebarTags, Tag } from "../../shared/worktree-tags";
 import { toneClass, syncButtons } from "../commit-plan";
 import type { FetchAnswer } from "../workspace-reads";
-import { type AgentsSummary, agentsSummary, statusClass, waitingBanner, worktreeName } from "../phone-format";
+import { type AgentsSummary, type FoundSession, agentsSummary, findSessions, statusClass, waitingBanner, worktreeName } from "../phone-format";
 import type { SpotKeeper } from "../places";
 import { useSpot } from "../use-spot";
 import { LIST_PLACES, useHoldPlace } from "../use-hold-place";
@@ -26,13 +26,14 @@ import { type PhoneAppearance, appearanceLabel, appearanceTheme } from "../appea
 import { useMedia } from "../use-media";
 import { useListPress } from "../use-list-press";
 import type { WorktreeColors } from "../../shared/worktree-colors";
-import { ConnectionStatus, GearIcon, PlanLimitsButton, PullStrip, type Status, SunIcon, logo } from "./parts";
+import { ConnectionStatus, GearIcon, PlanLimitsButton, PullStrip, SearchField, type Status, SunIcon, logo } from "./parts";
 import type { KeepOutcome } from "../arena-view";
 import type { PhoneRemovalsView } from "../use-removals";
 import { HeaderCleanUpSheet } from "./CleanUpSheet";
 import { ColorSheetHost } from "./ColorSheet";
 import { RemovalNotices, useHeaderCleanUp } from "./Removals";
 import { KeepOutcomeView } from "./KeepSheet";
+import { SESSION_SEARCH_LABEL, SessionResults } from "./SessionSearch";
 import { SyncSheet } from "./SyncSheet";
 import { WorkspaceList, type WorkspaceListProps } from "./WorkspaceRows";
 
@@ -156,17 +157,10 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	useSpot(scroller, spot ?? null, repositories !== null, LIST_PLACES);
 	const note = useHoldPlace(scroller);
 	useKeepPlace(scroller);
+	const search = useSessionSearch(sessions, repositories);
 	const banner = waitingBanner(waitingOrder, sessions, repositories);
 	const summary = agentsSummary(sessions, repositories, banner);
-	// The row of a worktree just made comes with the next read of the list: it is scrolled to once it is there.
-	useEffect(() => {
-		if (reveal === null) return;
-		const row = findWorktreeRow(scroller.current, reveal);
-		if (row === null) return;
-		row.scrollIntoView({ block: "nearest" });
-		note();
-		onRevealed();
-	}, [reveal, repositories]);
+	useReveal({ scroller, reveal, repositories, note, onRevealed });
 
 	return (
 		<main className="screen" data-screen="workspace">
@@ -182,30 +176,58 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 				</button>
 				<ConnectionStatus status={status} />
 			</header>
-			<div ref={scroller} className="scroller workspace-list" data-colors={colors} style={{ [MERGED_NAME_PROPERTY]: mergedNameValue(mergedName) } as CSSProperties} {...touch}>
-				<PullStrip refreshing={refreshing} pull={pull} />
-				<AgentsSummaryLine summary={summary} connected={connected} onOpen={onOpen} onMarkAllRead={() => {
-					for (const id of summary?.unread ?? []) engine?.seeTerminal(id);
-				}} />
-				<NeedsYouBanner banner={banner} onOpen={onOpen} />
-				<Problem problem={problem} />
-				{home !== null && <HomeScreenHint {...home} />}
-				<KeepNotice outcome={keepNotice} onDismiss={onDismissKeepNotice} />
-				<RemovalNotices removals={removals} />
-				{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
-				<Repositories
-					repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
-					fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onOpenReview={onOpenReview} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
-					removals={removals.rows} permissions={cleanUp.permissions} cleanUpAsked={cleanUp.asked} onCleanUp={cleanUp.tap}
-					onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
-				/>
-				<AddRepositoryButton listed={repositories !== null} connected={connected} onAdd={onAddRepository} />
-			</div>
+			{search.field}
+			<SearchedList found={search.found} onOpen={onOpen}>
+				<div ref={scroller} inert={search.found !== null} className="scroller workspace-list" data-colors={colors} style={{ [MERGED_NAME_PROPERTY]: mergedNameValue(mergedName) } as CSSProperties} {...touch}>
+					<PullStrip refreshing={refreshing} pull={pull} />
+					<AgentsSummaryLine summary={summary} connected={connected} onOpen={onOpen} onMarkAllRead={() => markRead(engine, summary)} />
+					<NeedsYouBanner banner={banner} onOpen={onOpen} />
+					<Problem problem={problem} />
+					<HomeScreenHint home={home} />
+					<KeepNotice outcome={keepNotice} onDismiss={onDismissKeepNotice} />
+					<RemovalNotices removals={removals} />
+					{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
+					<Repositories
+						repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
+						fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onOpenReview={onOpenReview} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
+						removals={removals.rows} permissions={cleanUp.permissions} cleanUpAsked={cleanUp.asked} onCleanUp={cleanUp.tap}
+						onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
+					/>
+					<AddRepositoryButton listed={repositories !== null} connected={connected} onAdd={onAddRepository} />
+				</div>
+			</SearchedList>
 			<ColorSheetHost press={press} tags={tags} sidebarTags={sidebarTags} engine={engine} connected={connected} sessions={sessions} pullRequests={pullRequests} drafts={drafts} removals={removals} onReadAgain={onSynced} />
 			<HeaderCleanUpSheet cleanUp={cleanUp} repositories={repositories} pullRequests={pullRequests} sessions={sessions} drafts={drafts} removals={removals} onReadAgain={onSynced} />
 			{engine !== null && pushing !== null && <PushSheetHost key={pushing.key} engine={engine} pushing={pushing} onSynced={onSynced} onClose={() => setPushing(null)} />}
 		</main>
 	);
+}
+
+/** The list, and over it what the search found. The list stays laid out, so it is where it was once the text is cleared. */
+function SearchedList({ found, onOpen, children }: { found: FoundSession[] | null; onOpen: WorkspaceScreenProps["onOpen"]; children: ReactNode }) {
+	return (
+		<div className="workspace-body">
+			{children}
+			{found !== null && <SessionResults found={found} onOpen={onOpen} />}
+		</div>
+	);
+}
+
+/** Mark all read: every finished agent the summary counts as unread. */
+function markRead(engine: PhoneEngine | null, summary: AgentsSummary | null): void {
+	for (const id of summary?.unread ?? []) engine?.seeTerminal(id);
+}
+
+/** The Workspace list's search of sessions by name (issue 1493): its field, shown while there is a session to find, and what it found, or null while nothing is typed. */
+function useSessionSearch(sessions: readonly TerminalSession[], repositories: readonly Repository[] | null) {
+	const [typed, setTyped] = useState("");
+	const listed = repositories ?? [];
+	const found = findSessions(sessions, listed, typed);
+	const any = sessions.some(session => listed.some(repository => repository.worktrees.some(worktree => worktree.id === session.worktree)));
+	const field = (any || typed !== "") && (
+		<SearchField id="session-search-field" className="workspace-search" label={SESSION_SEARCH_LABEL} value={typed} open={typed !== ""} closeLabel="Clear the search" onChange={setTyped} onClear={() => setTyped("")} />
+	);
+	return { field, found };
 }
 
 /** What the last Keep came to, when its arena left the list (issue 920), until it is dismissed. */
@@ -279,6 +301,18 @@ function AgentsSummaryLine({ summary, connected, onOpen, onMarkAllRead }: { summ
 	);
 }
 
+/** The row of a worktree just made comes with the next read of the list: it is scrolled to once it is there. */
+function useReveal({ scroller, reveal, repositories, note, onRevealed }: { scroller: RefObject<HTMLDivElement | null>; reveal: string | null; repositories: Repository[] | null; note: () => void; onRevealed: () => void }) {
+	useEffect(() => {
+		if (reveal === null) return;
+		const row = findWorktreeRow(scroller.current, reveal);
+		if (row === null) return;
+		row.scrollIntoView({ block: "nearest" });
+		note();
+		onRevealed();
+	}, [reveal, repositories]);
+}
+
 /** The row of the worktree at this path inside the list, or null while it is not there. */
 function findWorktreeRow(list: HTMLElement | null, path: string): Element | null {
 	return [...(list?.querySelectorAll("[data-worktree-path]") ?? [])].find(row => row.getAttribute("data-worktree-path") === path) ?? null;
@@ -290,7 +324,9 @@ const HINTS: Record<HomeHint, string> = {
 };
 
 /** What to do after pairing in Safari (issue 860): Share, Add to Home Screen, or load the page again when the app's code ran out. */
-function HomeScreenHint({ hint, onClose, onReload }: HomeView) {
+function HomeScreenHint({ home }: { home: HomeView | null }) {
+	if (home === null) return null;
+	const { hint, onClose, onReload } = home;
 	return (
 		<section className="home-hint" data-home-hint={hint}>
 			<p role="status">{HINTS[hint]}</p>

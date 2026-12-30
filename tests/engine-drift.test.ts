@@ -104,7 +104,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	stageFiles: [request()], unstageFiles: [request()], commitStaged: [request()], runSyncAction: [request()],
 	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], readDispatchAgents: [], listArenaModels: [request({ tool: "codex" })], listArenaTools: [REPOSITORY], listSessionStarts: [],
 	readSetupWait: [REPOSITORY], readHeadSubject: [request()], newWorktree: [request()], setWorktreeTag: [request({ tag: "work" })],
-	setHeaderColor: [{ kind: "repository", path: REPOSITORY }, 2], openTerminal: [request({ cols: 80, rows: 24 })], closeTerminal: ["s1"],
+	setHeaderColor: [{ kind: "repository", path: REPOSITORY }, 2], openTerminal: [request({ cols: 80, rows: 24 })], closeTerminal: ["s1"], renameTerminal: ["s1", "Name"],
 	rebaseWorktree: [request()], createPullRequest: [request()], previewDone: [request()], applyDone: [request()], discardFiles: [request()],
 	readIssueTrackers: [REPOSITORY], listIssues: [request({ tracker: "jira", list: "open" })], searchIssues: [request({ tracker: "jira", text: "x" })],
 	readMoveSupport: [REPOSITORY, "jira"], readIssueStatuses: [request(ISSUE)], updateIssue: [REPOSITORY, ISSUE.key, { tracker: "jira", status: "Done" }],

@@ -1,4 +1,4 @@
-import { type ChangeEvent, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef } from "react";
 import { treeRows } from "../../mainview/file-tree";
 import { type OpenTarget, treeOrder } from "../../mainview/file-order";
 import { rootLine, searchView } from "../files-format";
@@ -10,7 +10,7 @@ import { usePull } from "../use-pull";
 import { type Viewport, useViewport } from "../use-viewport";
 import { FindChoice, type OpenFile, Names, TextResults } from "./FilesFind";
 import { Tree, TreeBar } from "./FilesTree";
-import { PullStrip } from "./parts";
+import { PullStrip, SearchField } from "./parts";
 
 /**
  * The Files tab (issues 822 and 915): a field over a read-only tree of the worktree, as the desktop's Files view lists
@@ -45,7 +45,7 @@ export function FilesPanel({ files, icons }: { files: Files; icons: IconLookup }
 	return (
 		<div className="files-panel" data-panel="files" role="tabpanel">
 			<div className="files-top">
-				<SearchField files={files} />
+				<FilesSearchField files={files} />
 				{files.finding
 					? <FindChoice mode={files.mode} wholeWord={files.wholeWord} onMode={files.setMode} onWholeWord={files.setWholeWord} />
 					: root === null && <TreeBar rows={rows} scroller={scroller} worktree={files.tree.worktree} lastOpened={files.lastOpened} onToggle={toggle} onFoldAll={foldAll} />}
@@ -73,34 +73,14 @@ function NameMatches({ files, icons, onOpen }: { files: Files; icons: IconLookup
 	return <Names view={view} icons={icons} onOpen={onOpen} />;
 }
 
-/** The field is 16px so a phone does not zoom in on it, and 44px tall. Its x clears the text and leaves the search. */
-function SearchField({ files }: { files: Files }) {
-	const input = useRef<HTMLInputElement>(null);
+function FilesSearchField({ files }: { files: Files }) {
 	const label = files.mode === "text" && files.finding ? "Search the text of every file" : "Search files by name";
-	const clear = () => {
-		files.setSearch("");
-		files.setFinding(false);
-		input.current?.blur();
-	};
 	return (
-		<form className="file-search" role="search" onSubmit={event => event.preventDefault()}>
-			<input
-				ref={input}
-				id="file-search-field"
-				type="text"
-				inputMode="search"
-				enterKeyHint="search"
-				aria-label={label}
-				placeholder={label}
-				autoCapitalize="off"
-				autoCorrect="off"
-				autoComplete="off"
-				spellCheck={false}
-				value={files.search}
-				onFocus={() => files.setFinding(true)}
-				onChange={(event: ChangeEvent<HTMLInputElement>) => files.setSearch(event.target.value)}
-			/>
-			{(files.finding || files.search !== "") && <button type="button" className="file-search-clear" aria-label={files.search === "" ? "Close the search" : "Clear the search"} onClick={clear}>×</button>}
-		</form>
+		<SearchField id="file-search-field" label={label} value={files.search} open={files.finding || files.search !== ""} closeLabel="Close the search"
+			onFocus={() => files.setFinding(true)} onChange={files.setSearch}
+			onClear={() => {
+				files.setSearch("");
+				files.setFinding(false);
+			}} />
 	);
 }

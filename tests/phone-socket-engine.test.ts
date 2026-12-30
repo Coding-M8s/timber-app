@@ -722,7 +722,7 @@ describe("how long each request waits, and what it says when no answer comes (is
 		applyDone: ["write", "unknown"], discardFiles: ["write", "unknown"], pickArena: ["write", "unknown"], fetchNow: ["write", "unknown"],
 		addRepositoryFolder: ["write", "unknown"], removeRepository: ["write", "unknown"], setBotEnabled: ["write", "unknown"], runChop: ["write", "unknown"],
 		setPush: ["write", "unknown"],
-		setWorktreeTag: [15_000, "unknown"], setHeaderColor: [15_000, "unknown"], closeTerminal: [15_000, "unknown"], previewDone: [60_000, "unknown"],
+		setWorktreeTag: [15_000, "unknown"], setHeaderColor: [15_000, "unknown"], closeTerminal: [15_000, "unknown"], renameTerminal: [15_000, "unknown"], previewDone: [60_000, "unknown"],
 		reorderRepositories: [30_000, "unknown"], reorderWorktrees: [30_000, "unknown"], placeRepository: [30_000, "unknown"], moveRepositoryGroup: [30_000, "unknown"],
 		sendUploads: [30_000, "unknown"],
 	};

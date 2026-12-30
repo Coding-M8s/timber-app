@@ -302,7 +302,9 @@ function Session({ session, renaming }: SessionProps) {
 /** Where a chip's name is typed. Enter and leaving the field save, Escape keeps the name. */
 function RenameField({ session, onDone }: { session: TerminalSession; onDone: () => void }) {
 	const store = useStore();
-	const [draft, setDraft] = useState(session.name);
+	// The name the field opened with: one saved meanwhile, such as from a phone, is not undone by a field left as it was.
+	const [opened] = useState(session.name);
+	const [draft, setDraft] = useState(opened);
 	const field = useRef<HTMLInputElement>(null);
 	const finished = useRef(false);
 	useEffect(() => {
@@ -312,7 +314,7 @@ function RenameField({ session, onDone }: { session: TerminalSession; onDone: ()
 	const finish = (save: boolean, backToChip: boolean) => {
 		if (finished.current) return;
 		finished.current = true;
-		if (savesRename(save, draft, session.name)) void store.renameTerminal(session.id, draft);
+		if (savesRename(save, draft, opened)) void store.renameTerminal(session.id, draft);
 		onDone();
 		if (backToChip) focusSoon(sessionChipId(session.id));
 	};

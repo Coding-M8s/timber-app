@@ -1,6 +1,6 @@
-import { Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ChangeEvent, Fragment, type ReactNode, useLayoutEffect, useRef } from "react";
 import logo from "../../mainview/assets/logo.png";
-import { type Mark, pullHeight, pullLabel } from "../phone-format";
+import { type Mark, isRead, pullHeight, pullLabel, sessionKindLabel, sessionStatus, statusClass } from "../phone-format";
 import { useConnectionLogView } from "../use-connection-log";
 import { useSettingsOpener } from "../use-settings-over";
 import { usePlanLimits } from "../use-plan-limits";
@@ -12,7 +12,7 @@ import { useHoldPlace } from "../use-hold-place";
 import { useKeepPlace } from "../use-keep-place";
 import { PULL_TO_REFRESH } from "../use-pull";
 import { AgentIcon } from "../../mainview/components/AgentIcon";
-import { agentBrand } from "../../shared/session-status";
+import { agentBrand, describeSessionState, describeShownStatus } from "../../shared/session-status";
 import type { TerminalSession } from "../../shared/terminal";
 
 export { logo };
@@ -180,6 +180,51 @@ export function SessionIcon({ session }: { session: TerminalSession }) {
 	const brand = agentBrand(session);
 	if (brand !== null) return <AgentIcon brand={brand} size={20} />;
 	return session.kind === "agent" ? <UnbrandedAgentIcon /> : <ShellIcon />;
+}
+
+/**
+ * A session's line under its name: its status in the desktop's words and color, "seen" in the quiet color once read
+ * (issue 815); a session with no status mark, such as a plain shell, says what it is.
+ */
+export function SessionStatusLine({ session }: { session: TerminalSession }) {
+	const status = sessionStatus(session);
+	const read = isRead(session);
+	if (status === null) return <span className="row-detail">{sessionKindLabel(session)}</span>;
+	return <span className={`row-detail ${read ? "seen-status" : statusClass(status.kind)}`} data-status={status.kind}>{read ? describeSessionState(session, true) : describeShownStatus(status)}</span>;
+}
+
+/**
+ * A search field, of the Files tab and the Workspace list: 16px so a phone does not zoom in on it, and 44px tall. Its x
+ * shows while the search is `open`, clears it, and leaves the field.
+ */
+export function SearchField({ id, label, value, open, closeLabel, className, onFocus, onChange, onClear }: { id: string; label: string; value: string; open: boolean; closeLabel: string; className?: string; onFocus?: () => void; onChange: (value: string) => void; onClear: () => void }) {
+	const input = useRef<HTMLInputElement>(null);
+	const clear = () => {
+		onClear();
+		input.current?.blur();
+	};
+	return (
+		<form className={className === undefined ? "file-search" : `file-search ${className}`} role="search" onSubmit={event => event.preventDefault()}>
+			<input
+				ref={input}
+				id={id}
+				name="search-field"
+				type="text"
+				inputMode="search"
+				enterKeyHint="search"
+				aria-label={label}
+				placeholder={label}
+				autoCapitalize="off"
+				autoCorrect="off"
+				autoComplete="off"
+				spellCheck={false}
+				value={value}
+				onFocus={onFocus}
+				onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
+			/>
+			{open && <button type="button" className="file-search-clear" aria-label={value === "" ? closeLabel : "Clear the search"} onClick={clear}>×</button>}
+		</form>
+	);
 }
 
 /** An agent the registry does not know. */

@@ -7,7 +7,7 @@ import type { TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams } from "./history-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
-import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRenameTerminalParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readAnswerTerminalParams } from "./answer-params";
 import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
@@ -109,6 +109,11 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * a session's id (see ./action-params.ts for the other terminal calls). A
  * session that is gone closes nothing. It writes, so it is answered only on an
  * encrypted connection, and never for a phone that was removed.
+ *
+ * Issue 1493: renameTerminal is the window's own Rename, taking only a
+ * session's id and a name that `cleanSessionName` leaves something of
+ * (./action-params.ts). A session that is gone is not renamed. A phone needs no
+ * permission for it, as for closeTerminal.
  *
  * Issue 912: setHeaderColor is the window's own color for a repository's or
  * group's header, taken only as one target and one color (./action-params.ts).
@@ -456,6 +461,8 @@ export const PHONE_METHODS = {
 	// Issue 813: close a session, as the window's x does. An id that is gone closes nothing.
 	// A close takes about 2 seconds, so it waits 15, not a Pull's; no answer says it may have run.
 	closeTerminal: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, params: sessionId },
+	// Issue 1493: another name for a session, as the window's Rename gives it. Saved at once, so it waits 15 seconds, as a close does.
+	renameTerminal: { kind: "engine", writes: true, wait: "write", waitMs: 15_000, args: ["id", "name"], params: (params: unknown) => checked(readRenameTerminalParams, params) },
 	// Issue 1164. A phone needs no permission for either (issue 1221): it can start agents and type already.
 	listSleepingSessions: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readSleepingSessionsParams, params) },
 	// Issue 1221: the worktrees where any session sleeps, for the Workspace list. Counts and snoozes only.

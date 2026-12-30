@@ -4,13 +4,13 @@ import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
-import { describeSessionState, describeShownStatus } from "../../shared/session-status";
 import type { PhoneAppearance } from "../appearance";
 import type { NewWorktreeRun } from "../action-plan";
 import type { TerminalDevice } from "../platform";
-import { SESSION_CLOSED_NOTE, isRead, isUnread, sessionKindLabel, sessionStatus, sessionsIn, statusClass, syncMarkList, worktreeName } from "../phone-format";
+import { SESSION_CLOSED_NOTE, isUnread, sessionsIn, syncMarkList, worktreeName } from "../phone-format";
 import { TAB_LABELS } from "../../mainview/shell";
 import { closeTerminalLabel } from "../../mainview/terminal-format";
+import { EditIcon } from "../../mainview/components/ChopIcons";
 import { useBackCloses } from "../use-back-closes";
 import { type BotsState, useBots } from "../use-bots";
 import { type Chops, useChops } from "../use-chops";
@@ -39,6 +39,7 @@ import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
 import { ChopsPanel } from "./ChopsPanel";
 import { CloseSheet } from "./CloseSheet";
+import { useRenameSheet } from "./RenameSheet";
 import { CommitHistory } from "./CommitHistory";
 import { CommitScreen } from "./CommitScreen";
 import type { ConflictActions } from "./ConflictParts";
@@ -52,7 +53,7 @@ import { ReviewPanel } from "./ReviewPanel";
 import { WorkflowsPanel } from "./WorkflowsPanel";
 import { ViewsSheet } from "./ViewsSheet";
 import { SleepingSessions } from "./SleepingSessions";
-import { BranchButton, Chevron, ClearIcon, ConnectionStatus, HeaderButtons, Marks, SessionIcon, type Status } from "./parts";
+import { BranchButton, Chevron, ClearIcon, ConnectionStatus, HeaderButtons, Marks, SessionIcon, SessionStatusLine, type Status } from "./parts";
 
 export interface WorktreeScreenProps {
 	engine: PhoneEngine;
@@ -581,6 +582,7 @@ const woke = (onSession: (session: TerminalSession, fresh: boolean) => void, onW
 
 /** The sessions that run in the worktree, each with its x, or that there are none, with the button that starts one. */
 function OpenSessions({ engine, sessions, connected, closing, onStart, onOpen }: { engine: PhoneEngine; sessions: readonly TerminalSession[]; connected: boolean; closing: ReturnType<typeof useCloseSession>; onStart: () => void; onOpen: (id: string) => void }) {
+	const renaming = useRenameSheet(engine, sessions, connected);
 	if (sessions.length === 0) {
 		return (
 			<div className="start-empty">
@@ -595,7 +597,8 @@ function OpenSessions({ engine, sessions, connected, closing, onStart, onOpen }:
 				<div className="group-name">Sessions</div>
 				<StartButton large={false} connected={connected} onOpen={onStart} />
 			</div>
-			{sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onClose={() => closing.press(session)} />)}
+			{sessions.map(session => <SessionRow key={session.id} session={session} connected={connected} closing={closing.closing.includes(session.id)} onOpen={() => onOpen(session.id)} onRead={() => void engine.seeTerminal(session.id)} onRename={() => renaming.open(session.id)} onClose={() => closing.press(session)} />)}
+			{renaming.sheet}
 		</>
 	);
 }
@@ -620,11 +623,10 @@ function SessionsPanel({ engine, repository, worktree, sessions, closedNote, con
 /**
  * A session, with its status in the desktop's words and color, live; a session with no status mark, such as a plain
  * shell, says what it is. An unread Done, Error, or crash has Mark read beside the row (issue 815); a read one says
- * "seen" in the quiet color, as the desktop's words do. Last, an x closes it (issue 813), off while that is running.
+ * "seen" in the quiet color, as the desktop's words do. Then a pencil renames it (issue 1493), and last an x closes it
+ * (issue 813), off while that is running.
  */
-export function SessionRow({ session, connected, closing, onOpen, onRead, onClose }: { session: TerminalSession; connected: boolean; closing: boolean; onOpen: () => void; onRead: () => void; onClose: () => void }) {
-	const status = sessionStatus(session);
-	const read = isRead(session);
+export function SessionRow({ session, connected, closing, onOpen, onRead, onRename, onClose }: { session: TerminalSession; connected: boolean; closing: boolean; onOpen: () => void; onRead: () => void; onRename: () => void; onClose: () => void }) {
 	const label = closeTerminalLabel(session);
 	return (
 		<div className="session-item">
@@ -632,9 +634,7 @@ export function SessionRow({ session, connected, closing, onOpen, onRead, onClos
 				<SessionIcon session={session} />
 				<span className="row-text">
 					<span className="row-name">{session.name}</span>
-					{status === null
-						? <span className="row-detail">{sessionKindLabel(session)}</span>
-						: <span className={`row-detail ${read ? "seen-status" : statusClass(status.kind)}`} data-status={status.kind}>{read ? describeSessionState(session, true) : describeShownStatus(status)}</span>}
+					<SessionStatusLine session={session} />
 				</span>
 				<Chevron />
 			</button>
@@ -653,6 +653,9 @@ export function SessionRow({ session, connected, closing, onOpen, onRead, onClos
 					Mark read
 				</button>
 			)}
+			<button type="button" className="session-rename-open" data-rename-session={session.id} aria-label={`Rename ${session.name}`} title={`Rename ${session.name}`} onClick={onRename}>
+				<EditIcon />
+			</button>
 			<button type="button" className="session-close" data-close-session={session.id} aria-label={label} title={label} disabled={closing} onClick={onClose}>
 				<ClearIcon />
 			</button>

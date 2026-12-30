@@ -6230,6 +6230,35 @@ home-screen app:
 - That the words are there after the app was closed and opened again, and one tap on Send types them once.
 - That nothing is kept at the password prompt of `sudo`.
 
+## Issue 1493: renaming a session
+
+The desktop could rename a session's chip and the phone could not, so the
+phone's list showed long automatic names.
+
+- **Where.** A pencil on each session's row of the Sessions tab, and the name in
+  the Terminal's header. Both open one sheet (`src/phone/screens/RenameSheet.tsx`).
+  Running and ended sessions of every kind; a sleeping one is renamed after it
+  wakes, as on the desktop.
+- **The call.** `renameTerminal` is on the allowlist: the window's own call,
+  answered by the same handler. A request is `{ id, name }` and nothing else,
+  with a name `cleanSessionName` leaves something of
+  (`readRenameTerminalParams`). No permission in Settings, Phone, as for
+  closing. A removed phone is refused like every call.
+- **One name.** The name is the session's, so it shows on the desktop's chip and
+  on every phone through `terminalChanged`, both ways, and it is saved for a
+  restart as a desktop rename is.
+- **A field left alone.** A sheet saved with the name it opened with sends
+  nothing, so it never undoes a name given meanwhile. The desktop's rename field
+  now does the same.
+- **Lost connection.** Save is off while not connected. A save sent with no
+  answer says it may not have been saved; the sheet closes if the new name then
+  arrives.
+- **Finding.** The Workspace list has a search of sessions by name. It searches
+  what the phone holds, the running and ended sessions of listed worktrees, so
+  it asks the desktop for nothing. Sleeping sessions are not in it.
+
+Checked in headless Chrome only. Not tried on an iPhone.
+
 ## Not yet
 
 Done and discard (458), watching and typing in terminals (450),
@@ -6331,7 +6360,7 @@ With the keyboard open on an upright iPhone only a few lines of the chat showed:
 the header kept its full height, with 32px of empty room over it.
 
 - **One line.** While the keyboard is open the Terminal's header is Back, the
-  session's name, and Stop, 44px high, right under the safe area at the top.
+  session's name (a tap renames it, issue 1493), and Stop, 44px high, right under the safe area at the top.
   Back and Stop are 44px to tap.
 - **What goes meanwhile.** The "worktree · Agent" line, "Aa" and the text size
   row, Branch, the plan limits' button, and the gear, also where "Settings on
