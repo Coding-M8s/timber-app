@@ -1,7 +1,8 @@
+import type { CommitImageRequest } from "../diff-images";
 import { type CommitFileDiffRequest, type CommitFilesRequest, type CommitHistoryRequest, commitFileProblem, historyRequestProblem } from "../commit-history";
 import { isCommitHash, relativePathProblem } from "../file-changes";
 import { asRecord, only, path } from "./action-params";
-import { text } from "./changes-params";
+import { readImageSide, text } from "./changes-params";
 
 /**
  * Reads what a phone sent for the commit history of issue 818: a page of it,
@@ -58,4 +59,10 @@ export function readCommitFileDiffParams(params: unknown): CommitFileDiffRequest
 	if (problem !== null) throw new Error(problem);
 	const named = { kind: file.kind as CommitFileDiffRequest["file"]["kind"], path: insidePath(file, "path"), previousPath: file.previousPath === null ? null : insidePath(file, "previousPath") };
 	return { ...commitOf(record), file: named };
+}
+
+/** The request for one side of a commit's picture (issue 1528): the diff's request and the side. Throws when it is not exactly that. */
+export function readCommitImageParams(params: unknown): CommitImageRequest {
+	const { side, ...diff } = asRecord(params, "a commit's picture");
+	return { ...readCommitFileDiffParams(diff), side: readImageSide({ side }) };
 }

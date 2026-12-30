@@ -2,9 +2,12 @@ import {
 	type CommitFile, type CommitFileDiffResult, type CommitFilesResult, type CommitHistoryRequest, type CommitHistoryResult, type CommitRef, type CommitSummary,
 	HISTORY_PAGE, commitFileProblem, historyRequestProblem,
 } from "../../shared/commit-history";
+import { diffImageSides } from "../../shared/diff-images";
 import type { Engine } from "../../shared/engine";
 import { isCommitHash, readDiffOutput } from "../../shared/file-changes";
 import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
+import type { MockImages } from "./mock-file-changes";
+import { mockImage } from "./mock-images";
 import type { LocalBranch, RepositoryFactsRequest, Stash } from "../../shared/repository-facts";
 
 /**
@@ -30,6 +33,8 @@ export interface MockCommit {
 	files?: CommitFile[];
 	/** Each file's patch as Git prints it, by path, in place of the made-up one. */
 	patches?: Record<string, string>;
+	/** The pictures of a changed image, by path: its diff is Git's binary one. */
+	images?: Record<string, MockImages>;
 }
 
 export interface MockHistory {
@@ -49,7 +54,7 @@ export interface MockHistoryControls {
 
 type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts";
 
-export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | FactsRequest>;
+export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readCommitImage" | FactsRequest>;
 
 type Listed = { ok: true; worktree: Worktree } | { ok: false; outcome: "not-listed" | "failed"; message: string };
 
@@ -258,7 +263,20 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
 			const file = commit && filesOf(commit).find(candidate => candidate.path === request.file.path);
 			if (!commit || !file) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
+			if (commit.images?.[file.path] !== undefined) return { outcome: "read", file: null, diff: { kind: "binary" } };
 			return { outcome: "read", file: null, diff: readDiffOutput(commit.patches?.[file.path] ?? patchOf(file, commit.subject), false) };
+		},
+		async readCommitImage(request) {
+			const notRead = "The picture was not read.";
+			const problem = isCommitHash(request.commit) ? commitFileProblem(request.file) : "That is not a commit's full hash.";
+			if (problem !== null) return { outcome: "failed", message: `${problem} ${notRead}` };
+			const found = listed(request.repository, request.worktree, notRead);
+			if (!found.ok) return { outcome: found.outcome, message: found.message };
+			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
+			const file = commit && filesOf(commit).find(candidate => candidate.kind === request.file.kind && candidate.path === request.file.path && candidate.previousPath === request.file.previousPath);
+			if (!commit || !file) return { outcome: "failed", message: `That is not a file the commit changed. ${notRead}` };
+			if (!diffImageSides(file.kind).includes(request.side)) return { outcome: "absent" };
+			return mockImage(file.path, commit.images?.[file.path]?.[request.side]);
 		},
 		async readLocalBranches(request) {
 			const found = facts("readLocalBranches", request, "The branches were not read.");

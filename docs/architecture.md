@@ -8825,8 +8825,35 @@ Comparing against a backup is a later step.
   clears a Viewed mark.
 - **Large and binary.** Git's output is read up to 512 KiB, and Git is
   stopped beyond that. A diff of more than 5,000 lines is not drawn. Either
-  way, and for a binary file, a notice shows instead, with the Git command
-  to run in a terminal. Git is stopped after 20 seconds.
+  way, and for a binary file that is no picture, a notice shows instead, with
+  the Git command to run in a terminal. Git is stopped after 20 seconds.
+- **Pictures** (issue 1528). A diff that answers "binary" is drawn by
+  `DiffImages.tsx`, on the window and the phone, which asks for each side
+  with `readFileImage` or, in a commit, `readCommitImage`: the diff's own
+  request and a side, "before" or "after", never a revision. One side per
+  request, so each answer fits a bridge message. The answer
+  (`src/shared/diff-images.ts`) is the picture's type, size, and bytes, or
+  that the file is no picture, is not on that side, or why it was not read.
+  The type comes from the opening bytes (`imageContentOf`, then `diffImageOf`), so only a raster
+  picture's bytes are ever sent: text, SVG, and other binaries are not.
+  `diffImageSides` says which sides a kind of change has.
+  - `FileChanges.image` reads the status again and takes only a file on the
+    list, as the diff does. The old side is `HEAD:path` (staged), `:0:path`,
+    the index (unstaged), or the branch point's (base); the new side is the
+    index (staged) or else the file on disk, read by `readItself`, which
+    follows no link. `CommitHistory.image` takes only a file of the commit's
+    list, and reads it from the commit or its first parent.
+  - A blob is read with `git cat-file -s`, then `git cat-file blob` when it
+    is within 20 MB; over that only the opening bytes are read, for the type.
+  - `DiffImages` reads again when the listed file's `version` or the branch
+    point changes, keeps the old picture until the new one is in, drops a
+    late answer, and reads a failed side once more when the caller's `retry`
+    changes (the phone's reload) or on "Try again".
+  - The phone keeps an open diff's answer while the diff's text is the same.
+    A binary diff is always the same text, so `steadyResult` also compares
+    its version.
+  - A picture's `.picture` box and its decoding (`Picture.tsx`) are the file
+    tab's.
 - **Colors and changed words.** `src/mainview/diff-highlight.ts` colors a
   diff as a file tab's editor colors the file: `pickLanguage` picks the
   language from the file's name, its parser loads once on demand, and
@@ -8964,7 +8991,9 @@ Comparing against a backup is a later step.
     `withUnstaged`, and the main process answers `git diff HEAD` for it when
     the file also has unstaged edits, with `notStaged`, the new line numbers
     of `git diff`'s added lines. A tab's `stagedOnly` ("Show staged only")
-    asks without it. The phone never asks for it.
+    asks without it. The phone never asks for it. A file whose staged or
+    unstaged change is binary (no line counts) is never put together: the
+    staged diff stays the index's.
   - Base diffs, commit diffs, the phone, and any diff that is read-only are
     drawn by React as before (`DiffBody` in `DiffView.tsx`).
 - **Previous, next, and Viewed.** `stepChangedFile` opens the file before

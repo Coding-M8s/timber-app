@@ -4367,6 +4367,27 @@ branch and opens one pull request after one approval. How it works is in
   counts them for its diff; an untracked file counts all its lines as
   added. A binary file, and a conflict, show none. A screen reader hears
   them with the row, "12 lines added, 3 removed".
+- A changed PNG, JPEG, GIF, WebP, or BMP (told by what the file holds) shows
+  as a picture in its diff, with no click to open the file (issue 1528). An
+  added or untracked one shows the new picture and a deleted one the old.
+  A modified one, and one renamed with changes, shows both, labelled Before
+  and After: side by side in Split, one above the other in Unified, or where
+  the tab is too narrow for Split, which the title line then says. The
+  Unified | Split switch is the one text diffs use. Each picture is drawn as
+  a file tab draws it (fit, never enlarged, on the checkerboard), with its
+  width, height, and file size under it. The two sides are the diff's own:
+  Unstaged compares the index with the file on disk, Staged the last commit
+  with the index, so edits made after staging are not in it, Base the branch
+  point with the file on disk, and a commit's diff its first parent with the
+  commit. A staged picture is never put together with its unstaged edits, as
+  a staged text file is. A picture written over on disk shows in the open
+  diff by itself, the old one staying until the new one has loaded. A side
+  over 20 MB, damaged, or not readable says why in its place, with "Try
+  again" after a failed read, and the other side still shows. An SVG keeps
+  its text diff, and every other binary file its notice. A commit's diff tab
+  has the switch only for a binary file with two sides. Merge conflicts, a
+  rename with no change (which has no diff), a landing's review diffs, and
+  pictures kept in Git LFS (whose diff is the pointer's text) show as before.
 - "Filter files" keeps the files whose path holds the typed text, ignoring
   case, and the groups show only those. A hidden polite status says how
   many match, such as "2 of 12 files match", and "No changed file matches"
@@ -7196,7 +7217,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   upright and in the one 53px line sideways. In place of the diff one line says
   "Binary file, not shown", "Too large to show", "Empty file", "No line
   changes", "No longer changed" (then back to Changes after 1.5 seconds), or
-  the error text.
+  the error text. A changed picture shows in place of "Binary file, not
+  shown" (issue 1528), as the desktop's Unified layout shows it: Before over
+  After, each as wide as the pane at most, scrolling with the pane. The phone
+  shows pictures up to 5 MB, and says so for a larger one.
 
 - **Files** (issues 822 and 915): the tab between Changes and Pull request. A search field
   at the top, 44px tall at least, in 16px type so a phone does not zoom in,

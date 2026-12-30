@@ -246,7 +246,7 @@ export type BotApproveResult = { ok: true; changed: boolean } | { ok: false; mes
  * own failure when the engine does not answer (`UNANSWERED_READS` in
  * ../engine/unanswered-reads.ts), so none throws.
  */
-type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimberSettings" | "checkTimberConnection" | "listArenaPresets" | "listArenaTools" | "listArenaModels" | "inspectArena";
+type PassedReads = "listWorkflows" | "searchIssues" | "listIssues" | "readTimberSettings" | "checkTimberConnection" | "listArenaPresets" | "listArenaTools" | "listArenaModels" | "inspectArena" | "readFileImage" | "readCommitImage";
 
 /**
  * The single holder of what the interface shows: Timber's status, the
@@ -6055,6 +6055,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				return null;
 			}
 		},
+		readFileImage: request => engine.readFileImage(request),
+		readCommitImage: request => engine.readCommitImage(request),
 		async openLink(url) {
 			try {
 				await engine.openLink(url);

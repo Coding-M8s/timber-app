@@ -23,6 +23,9 @@ export function sizeLabel(bytes: number): string {
 	return `${Number.isInteger(value) ? value : value.toFixed(1)} ${unit}`;
 }
 
+/** What the phone says of a picture over its size limit. */
+export const phonePictureTooLarge = (bytes: number): string => `This picture is ${sizeLabel(bytes)}. The phone shows pictures up to ${sizeLabel(MAX_PHONE_IMAGE_BYTES)}.`;
+
 /** One line that stands where a file's contents would be, and whether it says something went wrong. */
 export interface FileNotice {
 	text: string;
@@ -42,7 +45,7 @@ function contentNotice(result: Extract<WorktreeFileResult, { outcome: "read" }>)
 		case "too-large":
 			return notice(tooLarge(content.bytes, content.lines));
 		case "image":
-			return content.data === null ? notice(`This picture is ${sizeLabel(content.bytes)}. The phone shows pictures up to ${sizeLabel(MAX_PHONE_IMAGE_BYTES)}.`) : null;
+			return content.data === null ? notice(phonePictureTooLarge(content.bytes)) : null;
 	}
 }
 

@@ -55,6 +55,7 @@ describe("the phone's handlers", () => {
 		fileChanges: {
 			read: async request => (changesAsked.push(request), { outcome: "not-listed", message: "none" }),
 			diff: async request => (changesAsked.push(request), { outcome: "failed", message: "none" }),
+			image: async request => (changesAsked.push(request), { outcome: "absent" }),
 			readChangedFile: async request => (changesAsked.push(request), { outcome: "unavailable", message: "none" }),
 			stage: async request => (writesAsked.push(["stage", request]), { outcome: "written", command: "git add" }),
 			unstage: async request => (writesAsked.push(["unstage", request]), { outcome: "refused", message: "not listed" }),
@@ -68,6 +69,7 @@ describe("the phone's handlers", () => {
 				read: async request => (commitsAsked.push(request), { outcome: "empty" }),
 				files: async request => (commitsAsked.push(request), { outcome: "read", message: "One", files: [], more: false }),
 				fileDiff: async request => (commitsAsked.push(request), { outcome: "failed", message: "none" }),
+				image: async request => (commitsAsked.push(request), { outcome: "absent" }),
 			},
 			textSearch: { search: async request => (filesAsked.push(["text", request]), { outcome: "found", matches: [], cut: null }) },
 		},

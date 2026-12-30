@@ -7,6 +7,8 @@ import {
 	parseStatus, readDiffOutput, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, unstagedOver, withChangedContent, withLineCounts, withUnstagedArguments, withoutUnchangedBinaries,
 } from "../shared/file-changes";
 import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
+import { type DiffImageResult, type FileImageRequest, diffImageSides } from "../shared/diff-images";
+import { readBlobImage, readDiskImage } from "./diff-images";
 import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, NO_CHANGES_READ, diffTargetProblem, writeRequestReadable } from "../shared/change-writes";
 import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMITS_AHEAD, commitGenerateBlocker, cutDiff } from "../shared/generate-text";
 import { type FinishOperationRequest, type FinishOperationResult, NO_EDITOR, NOT_FINISHED, NOT_RESOLVED, type OperationState, type ResolveConflictRequest, type ResolveConflictResult, planFinish, planResolve, resolveRequestReadable, settleFinish } from "../shared/conflicts";
@@ -64,6 +66,8 @@ export interface FileChangesDependencies {
 export interface FileChanges {
 	read(request: FileChangesRequest): Promise<FileChangesResult>;
 	diff(request: FileDiffRequest): Promise<FileDiffResult>;
+	/** One side of a changed picture of the list (see `readFileImage` in src/shared/engine.ts). Read-only. */
+	image(request: FileImageRequest): Promise<DiffImageResult>;
 	/** The text of one file of the list, for the unchanged lines of its diff, or why not (see ./changed-file.ts). Read-only. */
 	readChangedFile(request: FileDiffRequest): Promise<ChangedFileTextResult>;
 	/** One file as Git lists it now, with the files listed for its paths, for deciding what may be read of it (see ./changed-file.ts). Read-only. */
@@ -630,9 +634,33 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 
 	const changedFile = createChangedFile({ findRepository: typeof findRepository === "function" ? findRepository : findRepository.fresh, fileChanges: { listedFile } });
 
+	/**
+	 * One side of a changed picture: the version the file's diff compares, from
+	 * the file as the status lists it now. A staged one is the index's, whatever
+	 * is on disk. The disk is read with the finder of the Changes view's reads,
+	 * so a picture rewritten again and again does not run `timber ls` each time.
+	 */
+	async function image(request: FileImageRequest): Promise<DiffImageResult> {
+		const found = await listedFile(request);
+		if (found.outcome !== "read") return found;
+		const { file, commit } = found;
+		if (file === null) return { outcome: "failed", message: `${request.file.path} is not changed now. ${NO_CHANGES_READ}` };
+		if (!diffImageSides(file.kind).includes(request.side)) return { outcome: "absent" };
+		const { repository, worktree } = request;
+		const before = request.side === "before";
+		if (!before && file.area !== "staged") return readDiskImage(findRepository, { repository, worktree, path: file.path });
+		const path = before ? file.previousPath ?? file.path : file.path;
+		// The index is `:0:`, the last commit `HEAD:`, and since the base the branch point.
+		let revision = before ? "HEAD" : ":0";
+		if (before && file.area === "unstaged") revision = ":0";
+		if (before && file.area === "base") revision = commit!;
+		return readBlobImage(`${revision}:${path}`, path, { git, cwd: worktree, timeoutMs: timeoutMilliseconds });
+	}
+
 	return {
 		generationInput,
 		worktreeState,
+		image,
 
 		async read(request) {
 			const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NO_CHANGES_READ);

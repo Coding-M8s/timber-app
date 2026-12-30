@@ -58,6 +58,19 @@ export function changesSuite(engineName: string, factory: EngineFactory): void {
 			await engine().unstageFiles({ repository: primary, worktree: linked, files: [staged], shown: indexCommand("unstage", [staged], true).args });
 		});
 
+		test("readFileImage answers a picture's bytes by what it holds, and only its outcome for a side that is none", async () => {
+			const { primary, linked } = scene();
+			const tracked: FileChangeTarget = { area: "unstaged", path: "tracked.txt", previousPath: null };
+			const read = (file: FileChangeTarget, side: "before" | "after") => readOnly(() => engine().readFileImage({ repository: primary, worktree: linked, compare: "uncommitted", file, side }));
+			// A GIF is one by its opening letters, so a text edit writes one.
+			await edit(linked, "new.txt", "GIF89a");
+			expect(await read(untracked, "before")).toEqual({ outcome: "absent" });
+			expect(await read(untracked, "after")).toEqual({ outcome: "image", type: "gif", bytes: 6, data: btoa("GIF89a") });
+			expect(await read(tracked, "before")).toEqual({ outcome: "not-image" });
+			expect(await read(tracked, "after")).toEqual({ outcome: "not-image" });
+			await edit(linked, "new.txt", "new\n");
+		});
+
 		test("stageFiles refuses a command other than the one shown, and writes nothing", async () => {
 			const before = sceneFingerprint(scene());
 			const result = await engine().stageFiles({ repository: scene().primary, worktree: scene().linked, files: [untracked], shown: ["add", "--", "other.txt"] });

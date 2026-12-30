@@ -4,6 +4,7 @@ import { type FolderEntry, type WorktreeFolderResult, entryPath, folderPathProbl
 import { type WorktreeFilesResult, listedFiles } from "../../shared/worktree-file-list";
 import { type WorktreeFileResult, type WorktreeFileWriteRequest, type WorktreeFileWriteResult, fileContentOf, imageContentOf, isCompletePath, normalCompletePath, changedOnDisk, readAnswer, textToSaveProblem } from "../../shared/worktree-files";
 import type { MockFileChange } from "./mock-file-changes";
+import { STRIPES_PNG, base64Bytes } from "./mock-images";
 import { newSideOf } from "./mock-patch";
 import { NOT_CREATED, type WorktreeFileCreateResult, newFilePathProblem } from "../../shared/new-file";
 
@@ -26,10 +27,8 @@ export const MOCK_NOTES_FOLDER = "/tmp/timber-notes";
 export const MOCK_SCREENSHOT = `${MOCK_NOTES_FOLDER}/claude-1000/-home-me-project/0a1b2c3d-1e2f-4349-adfc-c1a2a631a6a7/scratchpad/shots/dark-AB.png`;
 
 /** The bytes of a real 48 by 32 PNG: blue stripes on a transparent ground. */
-const STRIPES_PNG = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAYAAABU1PscAAAAX0lEQVR42u3WMQrAIBREwX8jz+ipLROwCARjkc6FCVjFYrYQXrU+rq9Tm++0+5WMn/+S8cuANPxrQCL+GZCK//24Y8bCw8PDayEtpIW0kBaCh4eH10JaSAtpIS10Ov4GgCryagpqmDAAAAAASUVORK5CYII=";
-
 /** A pretend file holding the bytes of a base64 text. */
-const bytesOf = (base64: string): MockWorktreeFile => ({ kind: "bytes", bytes: [...atob(base64)].map(character => character.charCodeAt(0)) });
+const bytesOf = (base64: string): MockWorktreeFile => ({ kind: "bytes", bytes: base64Bytes(base64) });
 
 /** An SVG with a script and a picture from elsewhere: a file tab shows it, and neither runs nor loads. */
 const SVG_WITH_SCRIPT = [
@@ -121,6 +120,7 @@ function fileOf(set: SetFiles, worktree: string, path: string, changes: readonly
 	if (own?.has(path)) return own.get(path)!;
 	// A staged file with unstaged edits is on disk as its unstaged entry has it.
 	const changed = [...changes].sort((a, b) => Number(a.change.area === "staged") - Number(b.change.area === "staged")).find(change => change.change.path === path && change.change.kind !== "deleted");
+	if (changed?.images?.after !== undefined) return bytesOf(changed.images.after);
 	if (changed) return newSideOf(changed) ?? { kind: "bytes", bytes: [0, 1, 2] };
 	return SAMPLE_FILES[path] ?? null;
 }

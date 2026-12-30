@@ -513,7 +513,9 @@ real phone.
 The allowlist in `src/shared/phone/methods.ts` holds the reads `hello`,
 `listRepositories`, `listTerminals`, `listSidebarTags`, `listTags`, and
 `loadRepository` (issue 452), `readFileChanges` and `readFileDiff` (issue
-453), `readChangedFile` (issue 816), `readTerminal`, `subscribeTerminal`, and `unsubscribeTerminal` (issue
+453), `readChangedFile` (issue 816), `readFileImage` and `readCommitImage`
+(issue 1528, a changed picture's sides, only of a file in the changes or in a
+commit, and never one over 5 MB), `readTerminal`, `subscribeTerminal`, and `unsubscribeTerminal` (issue
 450), and `readPullSetting` (issue 454), and `readPullRequests`, `fetchStatuses`, and
 `listRepositoryGroups` (issue 464). It also holds the writes
 `writeTerminal` (issue 450), `stageFiles`, `unstageFiles`,
@@ -852,7 +854,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | The sleeping sessions of a worktree's Sessions tab (issue 1164) | `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | One that a session heard now runs from goes at once; the last two read the list again quietly. |
 | Workspace list: that sessions sleep in a worktree, or that it is snoozed (issue 1221) | `sleepingSessionsChanged` | Read again quietly. |
 | An open file, on the File screen and in the editor (issue 823) | None: its stamp is asked for | Read again when its stamp changes, looked at every 2.5 seconds while it shows. |
-| Open diff | The same as the Changes list | Read again quietly. |
+| Open diff | The same as the Changes list | Read again quietly. A picture written over is read again (issue 1528). |
 | Commit screen: its files and their ticks | The same as the Changes list | Files update; the message and the ticks stay. |
 | New worktree: the agents to pick from | `agentsChanged` | Read again. |
 | Chops, while that view is open: the list, its groups, and its order | `chopsChanged` for that repository, `chopOptionsChanged`, and `agentsChanged` | Read again quietly. A chop sheet that is open keeps the text it shows. |

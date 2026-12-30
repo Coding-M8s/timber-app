@@ -1,6 +1,7 @@
 import { type ComponentProps, type Dispatch, Fragment, type ReactNode, type RefObject, type SetStateAction, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Comparison, DiffLine, FileChange, FileDiffResult } from "../../shared/file-changes";
+import { diffImageSides } from "../../shared/diff-images";
+import type { Comparison, DiffLine, FileChange, FileDiff, FileDiffResult } from "../../shared/file-changes";
 import { NOTE_LINE_LIMIT, type NoteDraft, type ReviewNote, chooseNoteLine, notableLine, sameNotedLine } from "../../shared/review";
 import { InlineNote } from "./ReviewNotes";
 import { CommentThreadBox, ElsewhereThreads } from "./ReviewComments";
@@ -10,6 +11,7 @@ import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea, diffCounts } from "../changes-format";
 import { isNestedRepository, nestedRepositoryFolder, nestedRepositoryNoDiff } from "../../shared/nested-repository";
 import { OPEN_IN_EDITOR } from "../editor-format";
+import { diffPictureTooLarge } from "../file-view-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type ChangesView, type DiffTab, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -30,6 +32,7 @@ import { speakLineCounts } from "../changes-format";
 import { type DiffMatch, drawnLineKey } from "../diff-search";
 import { DiffEditor, type DiffEditorHandle, type LiveText, useLiveText } from "./DiffEditor";
 import { editorRowAt } from "./diff-editor-events";
+import { DiffImages } from "./DiffImages";
 import { type DiffFile, DiffFileNotes, DiffSaveButtons, type EditedDiffText, onSaveKey, useDiffFile } from "./DiffEditing";
 import { type DiffFind, DiffFindBar, inFindBar, onDiffFindKey, useDiffFind } from "./DiffFind";
 
@@ -321,11 +324,13 @@ function DiffBody(props: ComponentProps<typeof ReadDiffBody>) {
 	return isNestedRepository(props.file) ? <DiffNotice notice={nestedRepositoryNoDiff(props.file.path)} /> : <ReadDiffBody {...props} />;
 }
 
-function ReadDiffBody({ file, result, commit, noting, elsewhere, layout, cramped, sections, found, editor }: {
+function ReadDiffBody({ file, result, pictures, commit, noting, elsewhere, layout, cramped, sections, found, editor }: {
 	file: FileChange;
 	/** The pull request's review threads on this file that are on no line of its diff, shown at its top. */
 	elsewhere: readonly CommentThread[];
 	result: FileDiffResult | null;
+	/** A binary file's body: its pictures, or `fallback` when it is none (issue 1528). */
+	pictures: (shown: FileChange, fallback: ReactNode) => ReactNode;
 	commit: string | null;
 	noting: Noting;
 	layout: DiffLayout;
@@ -349,12 +354,11 @@ function ReadDiffBody({ file, result, commit, noting, elsewhere, layout, cramped
 		);
 	}
 	const shown = result.file ?? file;
-	const notice = describeDiffNotice(result.diff, shown, commit);
 	// The first line number button in the order the diff draws them: in Split, row by row, the left one first.
 	const withStop = { ...noting, tabStop: firstTabStop(sections, layout) };
 	return (
 		<>
-			{notice !== null && <DiffNotice notice={notice} />}
+			{noticeOrPictures(result.diff, shown, commit, pictures)}
 			<ElsewhereThreads threads={elsewhere} />
 			{editor !== null ? editor(marks) : sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} found={found} />)}
 		</>
@@ -368,6 +372,36 @@ function DiffNotice({ notice }: { notice: { title: string; text: string } }) {
 			<p className="empty-title">{notice.title}</p>
 			<p className="empty-text">{notice.text}</p>
 		</div>
+	);
+}
+
+/** What stands above a diff's lines: why there are none, or, for a binary file that is an image, its pictures (issue 1528). */
+function noticeOrPictures(diff: FileDiff, shown: FileChange, commit: string | null, pictures: (shown: FileChange, fallback: ReactNode) => ReactNode): ReactNode {
+	const described = describeDiffNotice(diff, shown, commit);
+	const notice = described !== null && <DiffNotice notice={described} />;
+	return diff.kind === "binary" ? pictures(shown, notice) : notice;
+}
+
+/**
+ * The pictures of a changed image, in the comparison the list shows. They are
+ * read again with the file's version, which changes with what its sides hold,
+ * and with the branch point of the base. A staged picture is the index's.
+ */
+function changePictures({ store, repository, worktree, view, file, layout, fallback }: { store: AppStore; repository: string; worktree: Worktree; view: ChangesView; file: FileChange; layout: DiffLayout; fallback: ReactNode }) {
+	const compare = view.compared ?? "uncommitted";
+	const request = { repository, worktree: worktree.path, compare, file: { area: file.area, path: file.path, previousPath: file.previousPath } };
+	return (
+		<DiffImages
+			// Another file starts with nothing read, so one file's picture never shows as another's.
+			key={`${compare}\0${file.area}\0${file.path}`}
+			path={file.path}
+			sides={diffImageSides(file.kind)}
+			version={`${file.version}\0${baseCommit(view) ?? ""}`}
+			layout={layout}
+			read={side => store.readFileImage({ ...request, side })}
+			tooLarge={diffPictureTooLarge}
+			fallback={fallback}
+		/>
 	);
 }
 
@@ -508,7 +542,7 @@ function useDragEnds(kit: DragKit, dragActive: boolean, shownWith: readonly unkn
 }
 
 /** The layout the tab shows: the one chosen, or Unified with why where Split cannot show, and the tab's width it follows. */
-function useShownLayout(result: FileDiffResult | null, layout: DiffLayout) {
+export function useShownLayout(result: FileDiffResult | null, layout: DiffLayout) {
 	const section = useRef<HTMLElement>(null);
 	const layoutNote = useId();
 	// The tab's width, so a tab too narrow for two columns shows Unified. Null until measured.
@@ -768,7 +802,7 @@ function diffTitle({ store, repository, worktree, file, area, save, steps, revie
 }
 
 /** Why the tab shows Unified, with ways to make room for Split, or to show it anyway, where the tab is too narrow. */
-function layoutNoteLine({ store, state, reason, layoutNote, setForced }: { store: AppStore; state: AppState; reason: string; layoutNote: string; setForced: (forced: boolean) => void }) {
+export function layoutNoteLine({ store, state, reason, layoutNote, setForced }: { store: AppStore; state: AppState; reason: string; layoutNote: string; setForced: (forced: boolean) => void }) {
 	return (
 		<div className="diff-layout-note">
 			<p id={layoutNote} role="status">{reason}</p>
@@ -941,6 +975,7 @@ export function DiffView(props: DiffViewProps) {
 				<DiffBody
 					file={file}
 					result={shownFile.result}
+					pictures={(changed, fallback) => changePictures({ store, repository, worktree, view, file: changed, layout: shown.layout, fallback })}
 					commit={baseCommit(view)}
 					noting={noting}
 					elsewhere={elsewhere}

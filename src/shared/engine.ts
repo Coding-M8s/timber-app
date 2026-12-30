@@ -32,6 +32,7 @@ import type { PaneRef, SavedPanes } from "./saved-panes";
 import type { ShownStatusKind } from "./session-status";
 import type { FetchResult, ForcePushSeen, RepositoryFetch } from "./git-fetch";
 import type { ReviewSeen } from "./review-rounds";
+import type { CommitImageRequest, DiffImageResult, FileImageRequest } from "./diff-images";
 import type { ChangedFileTextResult, FileChangesRequest, FileChangesResult, FileDiffRequest, FileDiffResult } from "./file-changes";
 import type { FileOverlapsRequest, FileOverlapsResult } from "./file-overlaps";
 import type { IndexWriteRequest, IndexWriteResult } from "./index-writes";
@@ -1606,6 +1607,16 @@ export interface Engine extends EngineEventSubscriptions {
 	 */
 	readFileDiff(request: FileDiffRequest): Promise<FileDiffResult>;
 	/**
+	 * One side of a changed picture, for its diff: the version that diff
+	 * compares, so an unstaged change is the index and the disk, a staged one
+	 * the last commit and the index, and a change since the base the branch
+	 * point and the disk. Only a file that `readFileChanges` lists now.
+	 * `withUnstaged` is ignored. A picture over `MAX_IMAGE_BYTES` comes without
+	 * its bytes, and a side that is no picture, or an SVG, without its
+	 * contents. Read-only and safe to call again.
+	 */
+	readFileImage(request: FileImageRequest): Promise<DiffImageResult>;
+	/**
 	 * The text on disk of one file from `readFileChanges`, for the unchanged
 	 * lines its diff leaves out. Only a file Git lists as changed now, in the
 	 * area asked, whose diff's new side is the file on disk: never an
@@ -1638,6 +1649,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * `readFileDiff` does. Writes nothing. Safe to call again.
 	 */
 	readCommitFileDiff(request: CommitFileDiffRequest): Promise<CommitFileDiffResult>;
+	/**
+	 * One side of a picture a commit changed, against its first parent, under
+	 * the rules of `readFileImage`. Only a file of that commit's changes.
+	 * Writes nothing. Safe to call again.
+	 */
+	readCommitImage(request: CommitImageRequest): Promise<DiffImageResult>;
 	/**
 	 * What the Changes view's Branches section shows (issue 836): every local
 	 * branch with how it stands against its upstream and its commit's time.

@@ -7,7 +7,9 @@ import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "../src/shared/builtin-t
 import { parseColor } from "../src/shared/color";
 import { listedOrder } from "../src/mainview/changes-format";
 import { OPEN_AT_A_TIME } from "../src/phone/diff-fold";
+import { MAX_PHONE_IMAGE_BYTES } from "../src/shared/phone/files-params";
 import { browserPath } from "./support/browser";
+import { png } from "./support/images";
 import { fingerprint, git, realTimber } from "./support/timber";
 import { fileChanges, onScreen, pairWith, phone, primary, realHandlers, repositories, root, setUpPhonePage, startBridge } from "./support/phone-page";
 
@@ -332,6 +334,80 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page's b
 		expect(await phone!.evaluate<string[]>(`window.timberShown.filter(text => /edited [34](?!\\d)/.test(text))`)).toEqual([]);
 		expect(await diffTexts()).toEqual(["original 5", "second edit"]);
 		expect(await phone!.evaluate(`document.querySelector("[data-screen=diff] h1").textContent`)).toBe("file-05.txt");
+	});
+
+	test("shows a changed picture before and after, one above the other, reads it again once written over, and does the same for a commit's", async () => {
+		const worktree = await makeWorktree({ "keep.txt": "kept\n" });
+		writeFileSync(join(worktree, "logo.png"), png(16, 16));
+		writeFileSync(join(worktree, "vast.png"), png(1, 1));
+		git(worktree, "add", ".");
+		git(worktree, "commit", "-q", "-m", "pictures");
+		writeFileSync(join(worktree, "logo.png"), png(40, 20));
+		// Over what one answer to a phone holds, and under what the window shows.
+		writeFileSync(join(worktree, "vast.png"), Buffer.concat([png(1, 1), Buffer.alloc(MAX_PHONE_IMAGE_BYTES)]));
+		const before = fingerprint(primary);
+		// The first two reads of a picture fail, so there is something to try again by hand and by itself.
+		let failures = 2;
+		const bridge = await openChanges(worktree, handlers => ({
+			...handlers,
+			readFileImage: async (request: Parameters<typeof handlers.readFileImage>[0]) => {
+				if (request.side === "after" && failures-- > 0) return { outcome: "failed" as const, message: "Git was busy." };
+				return handlers.readFileImage(request);
+			},
+		}));
+		const open = async (path: string) => {
+			await phone!.tap(`button[data-file-area=unstaged][data-file-path=${JSON.stringify(path)}]`);
+			await onScreen("diff");
+		};
+		const shown = () => phone!.evaluate<{ label: string | null; natural: number | null; notice: string | null; top: number; bottom: number }[]>(`[...document.querySelectorAll("[data-screen=diff] .diff-picture")].map(figure => ({
+			label: figure.querySelector(".diff-picture-label")?.textContent ?? null,
+			natural: figure.querySelector("img")?.naturalWidth ?? null,
+			notice: figure.querySelector(".diff-picture-notice")?.textContent ?? null,
+			top: figure.getBoundingClientRect().top,
+			bottom: figure.getBoundingClientRect().bottom,
+		}))`);
+		const widths = (expected: string) => phone!.until(`[...document.querySelectorAll("[data-screen=diff] .diff-picture img")].map(image => image.naturalWidth).join() === "${expected}"`, `the pictures ${expected} wide showed`);
+
+		await open("logo.png");
+		await phone!.until(`document.querySelector("[data-screen=diff] .diff-picture-notice")?.textContent.includes("Git was busy.")`, "the failure showed");
+		expect((await shown()).map(side => side.natural)).toEqual([16, null]);
+		expect(await phone!.evaluate<number>(`document.querySelector("[data-screen=diff] .diff-picture-again").getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44);
+		await phone!.tap("[data-screen=diff] .diff-picture-again");
+		const deadline = Date.now() + 10_000;
+		while (failures > 0) {
+			if (Date.now() > deadline) throw new Error("Never happened: Try again read the picture");
+			await Bun.sleep(25);
+		}
+		// A change of the repository reads the failed side once more.
+		bridge.send("repositoryChanged", { path: primary });
+		await widths("16,40");
+		const [old, now] = await shown();
+		expect([old!.label, now!.label]).toEqual(["Before", "After"]);
+		expect(now!.top).toBeGreaterThanOrEqual(old!.bottom);
+		expect(await phone!.evaluate(`document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight`)).toBe(true);
+		writeFileSync(join(worktree, "logo.png"), png(24, 12));
+		bridge.send("repositoryChanged", { path: primary });
+		await widths("16,24");
+		await back();
+
+		await open("vast.png");
+		await phone!.until(`document.querySelector("[data-screen=diff] .diff-picture-notice")?.textContent.includes("The phone shows pictures up to")`, "the phone's limit showed");
+		expect((await shown()).map(side => side.natural)).toEqual([1, null]);
+		await back();
+		expect(fingerprint(primary)).toBe(before);
+
+		git(worktree, "add", "logo.png");
+		git(worktree, "commit", "-q", "-m", "a new logo");
+		const commit = git(worktree, "rev-parse", "HEAD").trim();
+		await phone!.tap(`[data-action="open-history"]`);
+		await onScreen("commits");
+		await phone!.until(`document.querySelector("[data-commit='${commit}']")`, "the commit showed");
+		await phone!.tap(`[data-commit="${commit}"]`);
+		await onScreen("commit-files");
+		await phone!.until(`document.querySelector("[data-screen=commit-files] button[data-file-path]")`, "the commit's files showed");
+		await phone!.tap(`[data-screen=commit-files] button[data-file-path="logo.png"]`);
+		await onScreen("diff");
+		await widths("16,24");
 	});
 
 	test("the largest file a fold may read opens 500 lines at a time, without a long freeze", async () => {

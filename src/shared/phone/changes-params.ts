@@ -4,6 +4,7 @@ import type { IssueRequest } from "../issues";
 import type { IssueTracker } from "../model";
 import type { PullRequestCommentsRequest } from "../pull-request-comments";
 import { ISSUE_TRACKERS } from "../timber-ls";
+import type { DiffImageSide, FileImageRequest } from "../diff-images";
 import type { ChangeArea, Comparison, FileChangeTarget, FileChangesRequest, FileDiffRequest } from "../file-changes";
 
 /**
@@ -71,6 +72,18 @@ export function readIssueDetailsParams(params: unknown): IssueDetailsRequest {
 export function readDiffParams(params: unknown): FileDiffRequest {
 	const request = readChangesParams(params);
 	return { ...request, file: readFileTarget((params as Record<string, unknown>).file, DIFF_AREAS[request.compare]) };
+}
+
+/** The side of a diff whose picture is asked for. Throws when it is neither. */
+export function readImageSide(params: unknown): DiffImageSide {
+	const side = isRecord(params) ? params.side : undefined;
+	if (side !== "before" && side !== "after") throw new Error("The request needs side as before or after.");
+	return side;
+}
+
+/** The request for one side of a listed file's picture: the diff's request and the side. Throws when it is not exactly that. */
+export function readFileImageParams(params: unknown): FileImageRequest {
+	return { ...readDiffParams(params), side: readImageSide(params) };
 }
 
 /** One file as the phone names it, in one of `areas`, which are the Uncommitted list's unless given. Throws when it is not exactly that. */

@@ -51,6 +51,10 @@ export function historySuite(engineName: string, factory: EngineFactory): void {
 			expect(files).toEqual({ outcome: "read", message: "Initial commit", more: false, files: [{ kind: "added", path: "tracked.txt", previousPath: null, added: 1, removed: 0 }] });
 			const diff = await readOnly(() => engine().readCommitFileDiff({ repository: scene().primary, worktree: scene().linked, commit, file: { kind: "added", path: "tracked.txt", previousPath: null } }));
 			expect(diffPart(diff)).toEqual({ outcome: "read", lines: ["added one"] });
+			const image = (path: string, side: "before" | "after") => readOnly(() => engine().readCommitImage({ repository: scene().primary, worktree: scene().linked, commit, file: { kind: "added", path, previousPath: null }, side }));
+			expect(await image("tracked.txt", "before")).toEqual({ outcome: "absent" });
+			expect(await image("tracked.txt", "after")).toEqual({ outcome: "not-image" });
+			expect((await image("other.txt", "after")).outcome).toBe("failed");
 		});
 
 		test("readLocalBranches lists every branch, readStashes no stash, and readRepositoryCounts the counts", async () => {

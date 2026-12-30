@@ -1,5 +1,5 @@
 import type { RemovalRow } from "../../shared/removals";
-import { NOT_SAVED } from "../../shared/worktree-files";
+import { NOT_SAVED, base64Of } from "../../shared/worktree-files";
 import { dispatchAgentsOf } from "../../shared/dispatch";
 import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
 import type { WorktreeHandoff } from "../../shared/handoff";
@@ -75,7 +75,7 @@ import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotR
 import { actOutSetBase, sampleBaseCounts } from "./mock-base";
 import { type PullRequestEnding, actOutPullRequest, isPullRequestEnding } from "./mock-pr";
 import type { CreatePullRequestResult } from "../../shared/timber-pr";
-import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, savedMockFile, textMockChangedFile } from "./mock-file-changes";
+import { MOCK_REMOTES, type MockFileChange, answerMockCommit, answerMockDiscard, answerMockFinish, answerMockIndexWrite, answerMockResolve, compareMockFiles, derivedFileChanges, diffMockFileChange, imageMockFileChange, listMockFileChanges, mockBase, emptyUntracked, modifiedSample, savedMockFile, textMockChangedFile } from "./mock-file-changes";
 import { changedPaths, fileOverlaps } from "../../shared/file-overlaps";
 import { type MockLineBlameControls, createMockLineBlame } from "./mock-line-blame";
 import { type MockHistoryControls, createMockHistory, mockHash } from "./mock-history";
@@ -1467,6 +1467,13 @@ export function createMockEngine(
 			fileChangeLists.set(worktree.path, [...filesOf(worktree), { change: { area: "untracked", kind: "added", path: `src/agent-${++agentFiles}.ts`, previousPath: null, added: null, removed: null, version: "" }, patch: "" }]);
 		}
 	};
+	/** A changed picture written over on the pretend disk: its entries that compare with the disk hold the new bytes, so their version changes. */
+	const rewritePicture = (path: string, file: string, bytes: number[]) => {
+		const worktree = current.flatMap(repository => repository.worktrees).find(candidate => candidate.path === path);
+		if (worktree === undefined) return;
+		const after = base64Of(new Uint8Array(bytes));
+		fileChangeLists.set(path, filesOf(worktree).map(change => (change.change.path === file && change.change.area !== "staged" && change.images?.after !== undefined ? { ...change, images: { ...change.images, after } } : change)));
+	};
 	let indexWriteFailure: string | null = null;
 	const indexWriteLog: { worktree: string; command: string }[] = [];
 	/**
@@ -2600,6 +2607,12 @@ export function createMockEngine(
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
 			return diffMockFileChange(filesOf(listed.worktree), listed.worktree, structuredClone(request));
 		},
+		async readFileImage(request) {
+			const listed = listedForChanges(request.repository, request.worktree, NO_CHANGES_READ);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
+			const files = filesOf(listed.worktree);
+			return imageMockFileChange(files, listed.worktree, structuredClone(request), path => worktreeFiles.read(listed.worktree.path, path, files, true));
+		},
 		async readChangedFile(request) {
 			const listed = listedForChanges(request.repository, request.worktree, NO_CHANGES_READ);
 			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
@@ -2768,6 +2781,7 @@ export function createMockEngine(
 		},
 		setWorktreeFile(worktree, path, file) {
 			worktreeFiles.set(worktree, path, structuredClone(file));
+			if (file !== null && typeof file !== "string" && file.kind === "bytes") rewritePicture(worktree, path, file.bytes);
 			const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 			changeWorktreeFolder(worktree, folder);
 		},

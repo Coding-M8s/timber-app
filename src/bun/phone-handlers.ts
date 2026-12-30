@@ -1,6 +1,7 @@
 import type { IssueUpdateResult } from "../shared/bots";
 import { messageOf } from "../shared/error-message";
 import type { Engine } from "../shared/engine";
+import type { DiffImageResult } from "../shared/diff-images";
 import { dispatchesForPhone } from "../shared/dispatch";
 import type { IssueDetailsRequest } from "../shared/issue-details";
 import type { OpenWorktreeRequest, RemoveRepositoryResult, WorktreeCommandResult } from "../shared/model";
@@ -133,8 +134,15 @@ async function openListedBranch(shared: Pick<Engine, "listBranches" | "openWorkt
  * what the bridge can send.
  */
 export function withinImageCap(answer: WorktreeFileResult): WorktreeFileResult {
-	if (answer.outcome !== "read" || answer.content.kind !== "image" || answer.content.data === null || answer.content.bytes <= MAX_PHONE_IMAGE_BYTES) return answer;
+	if (answer.outcome !== "read" || answer.content.kind !== "image" || !overCap(answer.content)) return answer;
 	return { ...answer, content: { ...answer.content, data: null } };
+}
+
+const overCap = (picture: { data: string | null; bytes: number }): boolean => picture.data !== null && picture.bytes > MAX_PHONE_IMAGE_BYTES;
+
+/** As `withinImageCap`, for one side of a diff's picture. */
+export function withinDiffImageCap(answer: DiffImageResult): DiffImageResult {
+	return answer.outcome === "image" && overCap(answer) ? { ...answer, data: null } : answer;
 }
 
 /** The files of a listing up to `MAX_PHONE_LISTED_FILES`, the ones Git does not ignore first, marked as not complete when some are left out. */
@@ -204,6 +212,9 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		// Issue 822: a phone's answer is capped in size.
 		listWorktreeFiles: async request => withinListCap(await shared.listWorktreeFiles(request)),
 		readImageFile: async request => withinImageCap(await parts.files.readImage(request)),
+		// Issue 1528: the pictures of a diff, under the same cap, a commit's from the phones' own history.
+		readFileImage: async request => withinDiffImageCap(await shared.readFileImage(request)),
+		readCommitImage: async request => withinDiffImageCap(await parts.phone.commitHistory.image(request)),
 		// Issue 823: whether a file the phone shows changed.
 		readFileStamp: request => listedStamp(parts, request as WorktreeFileRequest),
 		// Runs a chop unless "Use chops" is off, which the window's own store refuses before it asks. The chops answer a repository that is not listed.

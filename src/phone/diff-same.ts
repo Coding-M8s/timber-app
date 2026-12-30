@@ -23,12 +23,17 @@ export function sameDiff(one: FileDiff, other: FileDiff): boolean {
 	});
 }
 
-/** The answer to keep: `previous` when `next` says the same of the same file, else `next`. A file's version is no part of it: a touched file with the same diff is the same diff. */
+/**
+ * The answer to keep: `previous` when `next` says the same of the same file, else `next`. A file's version is no part of
+ * it, since a touched file with the same diff is the same diff, except for a binary file: its diff says nothing of what
+ * it holds, and a picture written over is read again with its new version (issue 1528).
+ */
 export function steadyResult(previous: FileDiffResult | null, next: FileDiffResult | null): FileDiffResult | null {
 	if (previous === null || next === null || previous.outcome !== "read" || next.outcome !== "read") return next;
 	const [one, other] = [previous.file, next.file];
 	const sameFile = one === null || other === null
 		? one === other
 		: one.area === other.area && one.kind === other.kind && one.path === other.path && one.previousPath === other.previousPath && one.added === other.added && one.removed === other.removed;
-	return sameFile && sameDiff(previous.diff, next.diff) ? previous : next;
+	const rewritten = next.diff.kind === "binary" && one?.version !== other?.version;
+	return sameFile && !rewritten && sameDiff(previous.diff, next.diff) ? previous : next;
 }

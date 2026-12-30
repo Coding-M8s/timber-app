@@ -9,7 +9,10 @@ import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, descri
 import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, diffTargetProblem } from "../../shared/change-writes";
 import { type FinishOperationRequest, type FinishOperationResult, type ResolveConflictRequest, type ResolveConflictResult, finishArguments, planFinish, planResolve } from "../../shared/conflicts";
 import type { Worktree } from "../../shared/model";
-import { fileContentOf } from "../../shared/worktree-files";
+import { type WorktreeFileResult, fileContentOf } from "../../shared/worktree-files";
+import { type DiffImageResult, type FileImageRequest, diffImageOf, diffImageSides } from "../../shared/diff-images";
+import { STRIPES_PNG, mockImage } from "./mock-images";
+import { SAMPLE_AVATAR_PNG } from "./mock-sidebar-icons";
 import { mockPatch, newSideOf, oldSide } from "./mock-patch";
 
 /**
@@ -24,6 +27,17 @@ export interface MockFileChange {
 	patch: string;
 	/** The whole file on disk, when it holds more than the patch shows: the unchanged lines between its hunks. */
 	text?: string;
+	/**
+	 * The pictures of a changed image, in base64: `before` as the last commit,
+	 * the index, or the branch point has it, `after` as it is staged or on disk.
+	 */
+	images?: MockImages;
+}
+
+/** The two sides of a pretend changed picture. */
+export interface MockImages {
+	before?: string;
+	after?: string;
 }
 
 /**
@@ -120,7 +134,28 @@ function mockVersion(patch: string): string {
 }
 
 /** A pretend change as the engine answers it: with its counts and version from its patch. */
-const answered = (file: MockFileChange): FileChange => ({ ...structuredClone(file.change), ...mockLineCounts(file.change, file.patch), version: mockVersion(file.patch) });
+const answered = (file: MockFileChange): FileChange => ({ ...structuredClone(file.change), ...mockLineCounts(file.change, file.patch), version: mockVersion(file.images === undefined ? file.patch : file.patch + JSON.stringify(file.images)) });
+
+/** A changed picture, as Git's binary diff and its two sides. */
+export function sampleImageChange(area: FileChange["area"], kind: FileChange["kind"], path: string, images: MockImages): MockFileChange {
+	const mode = kind === "modified" ? [] : [`${kind === "deleted" ? "deleted" : "new"} file mode 100644`];
+	const before = images.before === undefined ? "/dev/null" : `a/${path}`;
+	const after = images.after === undefined ? "/dev/null" : `b/${path}`;
+	const patch = [`diff --git a/${path} b/${path}`, ...mode, "index 1f2e3d4..5c6b7a8 100644", `Binary files ${before} and ${after} differ`, ""].join("\n");
+	return { ...tracked(area, kind, path, patch), images };
+}
+
+/** One side of a pretend picture, by the main process's rules. `disk` reads the pretend disk as a picture. */
+export function imageMockFileChange(all: readonly MockFileChange[], worktree: Worktree, request: FileImageRequest, disk: (path: string) => WorktreeFileResult): DiffImageResult {
+	const listing = listedMockFile(all, worktree, request);
+	if (!listing.ok) return { outcome: "failed", message: listing.message };
+	const { found } = listing;
+	const { path } = request.file;
+	if (!found) return { outcome: "failed", message: `${path} is not changed now. No changes were read.` };
+	if (!diffImageSides(found.change.kind).includes(request.side)) return { outcome: "absent" };
+	if (request.side === "after" && found.change.area !== "staged") return diffImageOf(disk(found.change.path));
+	return mockImage(path, found.images?.[request.side]);
+}
 
 /** A file both sides changed, as Git's combined diff of a conflict. */
 export const conflictedSample = (path: string): MockFileChange => tracked("conflicted", "conflicted", path, [
@@ -198,12 +233,8 @@ function galleryUnstaged(): MockFileChange[] {
 		tracked("unstaged", "modified", "src/tax/rules.ts", samplePatch("src/tax/rules.ts").replace("retries = 5", "retries = 8")),
 		tracked("unstaged", "modified", "src/invoice/total.ts", samplePatch("src/invoice/total.ts")),
 		sampleSpreadEdit("src/invoice/lines.ts", 40, [6, 24]),
-		tracked("unstaged", "modified", "assets/logo.png", [
-			"diff --git a/assets/logo.png b/assets/logo.png",
-			"index 1f2e3d4..5c6b7a8 100644",
-			"Binary files a/assets/logo.png and b/assets/logo.png differ",
-			"",
-		].join("\n")),
+		sampleImageChange("unstaged", "modified", "assets/logo.png", { before: SAMPLE_AVATAR_PNG, after: STRIPES_PNG }),
+		sampleImageChange("unstaged", "deleted", "assets/old-mark.png", { before: SAMPLE_AVATAR_PNG }),
 		tracked("unstaged", "modified", "src/generated/rows.ts", [
 			"diff --git a/src/generated/rows.ts b/src/generated/rows.ts",
 			"index 0a0a0a0..1b1b1b1 100644",
@@ -252,6 +283,7 @@ function galleryUntracked(): MockFileChange[] {
 		tracked("untracked", "untracked", "src/tax/zażółć.ts", sampleNewFilePatch("src/tax/zażółć.ts")),
 		tracked("untracked", "untracked", "notes/todo.md", sampleNewFilePatch("notes/todo.md", ["- check rounding", "- ask finance"])),
 		emptyUntracked("notes/empty.txt"),
+		sampleImageChange("untracked", "untracked", "assets/badge.png", { after: STRIPES_PNG }),
 		tracked("untracked", "untracked", "assets/icon.ico", [
 			"diff --git a/assets/icon.ico b/assets/icon.ico",
 			"new file mode 100644",
@@ -354,8 +386,9 @@ export function diffMockFileChange(all: readonly MockFileChange[], worktree: Wor
 	if (!listing.ok) return { outcome: "failed", message: listing.message };
 	const { found } = listing;
 	if (!found) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
-	const unstaged = request.withUnstaged === true ? unstagedOver(found.change, listing.files.map(other => other.change)) : null;
-	if (unstaged !== null) return combinedMockDiff(found, listing.files.find(other => other.change === unstaged)!);
+	// As answered, with their counts, which tell a binary file (`unstagedOver`).
+	const unstaged = request.withUnstaged === true ? unstagedOver(answered(found), listing.files.map(answered)) : null;
+	if (unstaged !== null) return combinedMockDiff(found, listing.files.find(other => other.change.area === unstaged.area && other.change.path === unstaged.path)!);
 	const tooLarge = new TextEncoder().encode(found.patch).byteLength > MAX_DIFF_BYTES;
 	return { outcome: "read", file: answered(found), diff: readDiffOutput(tooLarge ? "" : found.patch, tooLarge) };
 }

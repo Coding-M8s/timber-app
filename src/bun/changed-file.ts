@@ -1,11 +1,8 @@
-import { realpath } from "node:fs/promises";
-import { join } from "node:path";
 import type { ChangedFileTextResult, FileDiffRequest } from "../shared/file-changes";
 import { unchangedReadable } from "../shared/file-changes";
-import { messageOf } from "../shared/error-message";
 import type { FileChanges } from "./file-changes";
 import type { FindRepository } from "./listed-worktree";
-import { locate, readPlainFile } from "./worktree-files";
+import { readItself } from "./worktree-files";
 
 const NOT_READ = "The file was not read.";
 
@@ -33,11 +30,7 @@ const unavailable = (message: string): ChangedFileTextResult => ({ outcome: "una
  *   (`unchangedReadable`): not an unchanged, untracked, deleted, conflicted,
  *   or type-changed file, and a staged file only without unstaged edits. With
  *   the base unusable, no file of the base area is listed, so none is read.
- * - The path goes through `locate`, then must be the file itself: its real
- *   path is the worktree's real root and the path asked, so no link, even
- *   one to another file of the worktree, gives text, and a link that appears
- *   after the check is not opened (`readPlainFile`). The path is looked at
- *   again after the read.
+ * - Only the file itself is read, never through a link (`readItself`).
  * - A binary or too large file (`fileContentOf`) is not answered.
  * - Writes nothing: Git runs as in ./file-changes.ts.
  */
@@ -53,25 +46,12 @@ export function createChangedFile(dependencies: ChangedFileDependencies): Change
 
 			const { repository, worktree } = request;
 			const { path } = file;
-			const located = await locate(findRepository, { repository, worktree, path }, NOT_READ);
-			if (!located.ok) {
-				const { refusal } = located;
-				if (refusal.outcome === "not-listed" || refusal.outcome === "failed") return { outcome: refusal.outcome, message: refusal.message };
-				return unavailable(refusal.message.replace(` ${NOT_READ}`, ""));
-			}
-			const expected = join(located.root, ...path.split("/"));
-			if (located.real !== expected) return unavailable(`${path} is, or is inside, a link.`);
-
-			const read = await readPlainFile(located.real, path, `${path} is not in this worktree. It may have been moved or deleted.`);
-			if (read.outcome !== "read") return read.outcome === "failed" ? read : unavailable(read.message);
+			const read = await readItself(findRepository, { repository, worktree, path });
+			if (read.outcome === "not-listed" || read.outcome === "failed") return { outcome: read.outcome, message: read.message };
+			if (read.outcome !== "read") return unavailable(read.message.replace(` ${NOT_READ}`, ""));
 			const { content } = read;
 			if (content.kind === "binary") return unavailable(`${path} is a binary file.`);
 			if (content.kind !== "text") return unavailable(`${path} is too large to show in full.`);
-			try {
-				if ((await realpath(expected)) !== expected) return unavailable(`${path} changed while it was read.`);
-			} catch (error) {
-				return unavailable(`${path} could not be checked after the read: ${messageOf(error)}`);
-			}
 			return { outcome: "read", text: content.text };
 		},
 	};

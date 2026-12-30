@@ -165,6 +165,7 @@ export const REQUEST_TIME_LIMITS = {
 	// The main process reads the list first, then Git, which it stops after 20 seconds.
 	readFileChanges: 60_000,
 	readFileDiff: 60_000,
+	readFileImage: 60_000,
 	readChangedFile: 60_000,
 	// The main process reads the list first, then Git in a few worktrees at a time, stopping each run after 20 seconds, so
 	// it ends; the window must not ask again while it runs.
@@ -173,6 +174,7 @@ export const REQUEST_TIME_LIMITS = {
 	readCommitHistory: 60_000,
 	readCommitFiles: 60_000,
 	readCommitFileDiff: 60_000,
+	readCommitImage: 60_000,
 	readLocalBranches: 60_000,
 	readStashes: 60_000,
 	readRepositoryCounts: 60_000,

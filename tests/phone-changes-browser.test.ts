@@ -207,7 +207,7 @@ describe.skipIf(browserPath === null)("the phone page's Changes tab", () => {
 		// Binary, empty, too large.
 		const notice = async (area: string, path: string) => {
 			await phone!.tap(`button[data-file-area=${area}][data-file-path=${JSON.stringify(path)}]`);
-			await phone!.until(`document.querySelector("[data-screen=diff] .diff-pane p") && document.querySelector("[data-screen=diff] .diff-pane p").textContent !== "Reading diff…"`, "a line showed in place of the diff");
+			await phone!.until(`document.querySelector("[data-screen=diff] .diff-pane p") && !["Reading diff…", "Reading the picture"].includes(document.querySelector("[data-screen=diff] .diff-pane p").textContent)`, "a line showed in place of the diff");
 			const text = await phone!.evaluate<string>(`document.querySelector("[data-screen=diff] .diff-pane p").textContent`);
 			await phone!.tap(`button[aria-label="Back to Changes"]`);
 			await onScreen("worktree");
