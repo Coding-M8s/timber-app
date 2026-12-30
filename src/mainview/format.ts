@@ -232,6 +232,7 @@ export type RowMarkerKind =
 	| "removal-failed"
 	| "merge-conflicts"
 	| "detached"
+	| "rebasing"
 	| "folder-missing"
 	| "status-unknown"
 	| "locked"
@@ -364,13 +365,15 @@ function conflictMarkers(conflicts: WorktreeConflicts | undefined, pull: PullReq
 	return sentences.length === 0 ? [] : [stateMarker("merge-conflicts", "merge conflicts", sentences.join(" "))];
 }
 
-/** The markers for the worktree's own state: a detached HEAD, its folder, a lock, a stale record, and a saved base it cannot use. */
+/** The markers for the worktree's own state: a rebase or else a detached HEAD, its folder, a lock, a stale record, and a saved base it cannot use. */
 export function worktreeStateMarkers(worktree: Worktree): RowMarker[] {
 	const { changes } = worktree;
 	const markers: RowMarker[] = [];
 	if (worktree.branch === null) {
 		const where = worktree.head ? ` The folder is at commit ${worktree.head.slice(0, 7)}.` : "";
-		markers.push(stateMarker("detached", "detached HEAD", `No branch is checked out here.${where}`));
+		markers.push(worktree.rebasing === undefined
+			? stateMarker("detached", "detached HEAD", `No branch is checked out here.${where}`)
+			: stateMarker("rebasing", "rebasing", `A rebase of ${worktree.rebasing} is in progress here.${where}`));
 	}
 	markers.push(...folderMarkers(worktree));
 	if (worktree.locked) markers.push(stateMarker("locked", "locked", "Locked: Git will not prune, move, or remove this worktree until it is unlocked."));

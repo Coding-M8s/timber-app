@@ -14,7 +14,7 @@ export const SIDEBAR_FILTER_WORDS: Readonly<Record<SidebarFilterId, { label: str
 	hideSnoozed: { label: "Hide snoozed worktrees", description: "Hide the worktrees whose sessions are snoozed until Wake, except the selected one and any with a review you have not seen." },
 	hidePrimary: { label: "Hide the primary checkout", description: "Hide each repository's primary checkout, which holds its default branch." },
 	onlyFromTimber: { label: "Only worktrees created with Timber", description: "Hide the worktrees not created with Timber, such as those from git worktree add. The primary checkout stays." },
-	onlyDetached: { label: "Only detached HEAD", description: "Show only the worktrees on a detached HEAD, with no branch checked out." },
+	onlyDetached: { label: "Only detached HEAD", description: "Show only the worktrees on a detached HEAD, with no branch checked out and none being rebased." },
 };
 
 export const CLEAR_SIDEBAR_FILTERS = "Clear filters";

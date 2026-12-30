@@ -4,7 +4,7 @@ import { type BaseCounts, type Repository, type SetupState, type SyncState, type
 import type { ListedWorktree } from "../shared/timber-ls";
 import { syncTargetOf } from "../shared/sync-actions";
 import { type ConfiguredBaseReader, createConfiguredBaseReader } from "./configured-base";
-import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRemoteDefaults, readRemoteNames, readRewriter, readUnpushedCount } from "./git-engine";
+import { commonDirectory, readBaseCounts, readBranchUpstreams, readConflicts, readRebasingBranch, readRemoteDefaults, readRemoteNames, readRewriter, readUnpushedCount } from "./git-engine";
 import { type ReviewRoundsReader, createReviewRoundsReader, readReviewRemote } from "./review-rounds";
 import { readSetupState } from "./setup-state";
 import { describeTimberStatus } from "./timber";
@@ -183,6 +183,20 @@ export async function readEveryConflict(
 	return listed.map(item => byPath.get(item.path) ?? null);
 }
 
+/**
+ * The branch being rebased in every listed worktree, in the order listed
+ * (issue 1544). Git is asked only about a worktree with no branch whose folder
+ * Timber verified, which it has when it could read its status; at most
+ * `atOnce` asks run at the same time.
+ */
+export async function readEveryRebase(
+	listed: readonly Pick<ListedWorktree, "path" | "branch" | "pathExists" | "changes">[],
+	read: typeof readRebasingBranch = readRebasingBranch,
+	atOnce = BASE_COUNTS_AT_ONCE,
+): Promise<(string | null)[]> {
+	return countEach(listed, item => item.path, async item => item.branch === null && item.pathExists && item.changes.kind === "known" ? read(item.path) : null, atOnce);
+}
+
 /** Where the fallback base of one repository is read from. */
 export interface FallbackBaseSources {
 	commonGitDir: string;
@@ -247,11 +261,12 @@ export function createRepositoryReader(
 
 		const { commonGitDir, primaryWorktreeRoot } = listing.repository;
 		// Timber reads its settings with the same environment it lists with, so the same machine defaults count.
-		const [upstreams, setup, baseCounts, conflicts, remotes] = await Promise.all([
+		const [upstreams, setup, baseCounts, conflicts, rebasing, remotes] = await Promise.all([
 			readBranchUpstreams(commonGitDir),
 			readSetupState(primaryWorktreeRoot, environment),
 			countAgainstBases(commonGitDir, listing.worktrees),
 			readEveryConflict(listing.worktrees),
+			readEveryRebase(listing.worktrees),
 			readRemoteNames(commonGitDir),
 		]);
 		const branches = upstreams?.sync ?? null;
@@ -262,6 +277,7 @@ export function createRepositoryReader(
 		const worktrees: Worktree[] = listing.worktrees.map((listed, index) => {
 			const review = listed.branch === null ? undefined : reviews?.get(listed.branch);
 			const conflict = conflicts[index] ?? null;
+			const rebased = rebasing[index] ?? null;
 			return {
 				id: worktreeId(commonGitDir, listed),
 				...listed,
@@ -269,6 +285,7 @@ export function createRepositoryReader(
 				baseCounts: baseCounts[index] ?? null,
 				...(review === undefined ? {} : { review }),
 				...(conflict === null ? {} : { conflicts: conflict }),
+				...(rebased === null ? {} : { rebasing: rebased }),
 			};
 		});
 		const fallbackBase = await readFallbackBase(worktrees, { commonGitDir, primaryRoot: primaryWorktreeRoot, setup, timber: status.path, configuredBase, remotes });

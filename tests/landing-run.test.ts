@@ -235,6 +235,23 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		]);
 	});
 
+	test("sets aside a branch whose worktree is stopped mid-rebase, where HEAD is detached", async () => {
+		const made = world();
+		made.branch("busy", { "busy.txt": "x\n" });
+		made.branch("fine", { "fine.txt": "x\n" });
+		const folder = join(made.root, "busy-worktree");
+		git(made.repository, "worktree", "add", "--quiet", folder, "busy");
+		// Paused at an `edit` step, with nothing to commit.
+		git(folder, "-c", "sequence.editor=sed -i.bak s/^pick/edit/", "rebase", "-i", "HEAD~1");
+		const before = folderState(folder);
+		const { start, finished } = harness(made);
+		await start(["busy", "fine"], "true");
+		const landing = await finished();
+		expect(landing.setAside).toEqual([{ branch: "busy", reason: { kind: "uncommitted", worktree: folder } }]);
+		expect(landing.landed.map(entry => entry.branch)).toEqual(["fine"]);
+		expect(folderState(folder)).toBe(before);
+	});
+
 	test("refuses a branch with uncommitted changes and touches nothing in its worktree", async () => {
 		const made = world();
 		made.branch("busy", { "busy.txt": "x\n" });

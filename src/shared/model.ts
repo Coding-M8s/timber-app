@@ -196,6 +196,14 @@ export interface Worktree {
 	 * when Git could not say.
 	 */
 	conflicts?: WorktreeConflicts;
+	/**
+	 * The branch being rebased in the worktree (issue 1544). Git detaches HEAD
+	 * for the length of a rebase, so `branch` is null and `detached` true, and
+	 * the worktree is shown by this name. Read from Git, as Timber does not
+	 * report it. Absent when no branch is being rebased there, and when Git
+	 * could not say.
+	 */
+	rebasing?: string;
 }
 
 /** What stopped on conflicts in a worktree: how many files are in conflict, and the operation in progress, or null when none is, as after a conflicting `git stash pop`. */

@@ -509,6 +509,15 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(rowMarkup(markup, worktreeOf("local"))).not.toContain("merge conflicts");
 	});
 
+	test("a worktree mid-rebase keeps its branch's name, with the desktop's rebasing flag (issue 1544)", () => {
+		const rebasing = { ...worktreeOf("idle"), branch: null, detached: true, sync: null, rebasing: "idle" };
+		const markup = renderToStaticMarkup(<WorkspaceList {...props({ repositories: [{ ...repository, worktrees: repository.worktrees.map(worktree => worktree.path === idle ? rebasing : worktree) }] })} />);
+		const flag = phoneRowLook(rebasing, found(), []).look.shown.find(marker => marker.kind === "rebasing")!;
+		expect(phoneRowLook(rebasing, found(), []).look.name).toBe("idle");
+		expect(rowMarkup(markup, rebasing)).toContain(`<span class="row-flag" title="${flag.tooltip}" aria-hidden="true">rebasing</span>`);
+		expect(rowMarkup(markup, rebasing)).not.toContain("detached");
+	});
+
 	test("a pull request that conflicts with its base shows the same flag on a worktree's row and the primary checkout's, naming the host (issue 1027)", () => {
 		const list: PullRequestList = { ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: { ...pull(447), mergeable: "conflicting" } }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), mergeable: "conflicting" } }] };
 		const markup = renderToStaticMarkup(<WorkspaceList {...props({ pullRequests: { [mine]: list } })} />);

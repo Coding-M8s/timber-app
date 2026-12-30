@@ -1034,14 +1034,30 @@ The sidebar shows exactly the worktrees Timber lists, in Timber's order
   marked resolved or the operation is aborted. The mock engine works it out
   from its pretend files in conflict and its operation; a worktree it is
   given with `conflicts` starts with that many files in conflict.
+- **The branch being rebased.** Git detaches HEAD for the length of a
+  rebase, so Timber lists the worktree with no branch (issue 1544). For each
+  listed worktree with no branch whose folder Timber verified, one read-only
+  `git rev-parse --git-path` names the `head-name` file of each rebase
+  backend, `rebase-merge/head-name` and `rebase-apply/head-name`, and the one
+  there is read (`readRebasingBranch` in `src/bun/git-engine.ts`), at most
+  four worktrees at a time. A rebase of a branch names its full ref, and
+  `Worktree.rebasing` is that branch's name; a rebase of a detached HEAD
+  names none. `branch` stays null and `detached` true, so commit, push, pull,
+  and removal treat the worktree as before, while `worktreeLabel` in
+  `src/shared/worktree-label.ts` names it by the branch. It is absent when Git
+  could not say. A landing reads the same file for itself
+  (`src/bun/landing-plan.ts`), for any folder that is there, since a branch
+  being rebased must be held even where Timber could not read the status. The
+  mock engine's sample stopped rebase has the field, and its Continue and
+  Abort put the worktree back on its branch.
 - **Row markers.** `describeRowMarkers` in `src/mainview/format.ts` is pure
   and turns one worktree into the markers its row shows, each with a kind, a
   short text, and a sentence in plain words. `WorktreeRow` only draws them.
   Beside the branch: a down arrow and an up arrow with counts (for a branch
   never published, the commits no remote has), "local only",
   "upstream gone", or "sync unknown". Below it: how far the worktree is
-  from its saved base, such as "4 ahead, 1 behind base", "detached HEAD", "folder
-  missing" or "status unknown", "locked", "prunable", and "base unknown" for
+  from its saved base, such as "4 ahead, 1 behind base", "rebasing" or else
+  "detached HEAD", "folder missing" or "status unknown", "locked", "prunable", and "base unknown" for
   saved base metadata Timber cannot use. Timber calls the base stale
   whenever it could not verify the worktree, so a row that already says
   "folder missing" or "status unknown" is not marked again for that. At the end: the

@@ -14,7 +14,7 @@ export interface SidebarFilters {
 	hidePrimary: boolean;
 	/** Show only worktrees created with Timber: hide those it marks as not (issue 324). */
 	onlyFromTimber: boolean;
-	/** Show only worktrees on a detached HEAD. */
+	/** Show only worktrees on a detached HEAD, but those a branch is being rebased in (issue 1544). */
 	onlyDetached: boolean;
 }
 
@@ -51,10 +51,10 @@ export function readSidebarFilters(value: unknown): SidebarFilters {
  * that its row does not go as its review is read (issue 1488). The typed
  * filter is applied apart.
  */
-export function passesSidebarFilters(worktree: Pick<Worktree, "primary" | "base" | "detached" | "newReview">, filters: SidebarFilters, snoozed: boolean, selected = false): boolean {
+export function passesSidebarFilters(worktree: Pick<Worktree, "primary" | "base" | "detached" | "rebasing" | "newReview">, filters: SidebarFilters, snoozed: boolean, selected = false): boolean {
 	if (filters.hideSnoozed && snoozed && !selected && worktree.newReview === undefined) return false;
 	if (filters.hidePrimary && worktree.primary) return false;
 	if (filters.onlyFromTimber && notFromTimber(worktree)) return false;
-	if (filters.onlyDetached && !worktree.detached) return false;
+	if (filters.onlyDetached && (!worktree.detached || worktree.rebasing !== undefined)) return false;
 	return true;
 }
