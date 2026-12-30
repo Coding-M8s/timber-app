@@ -585,6 +585,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   memory while the setting is on, and saved to a file to be played again
   when a screen was drawn wrong. src/shared/terminal-recording.ts,
   `recordTerminals` preference. Not the phone's voice recording.
+- **Selected files.** The files of the Changes list picked with Ctrl+click or
+  Shift+click (issue 1606), which its actions then take together. Not the open
+  file, `selected` in the store's `ChangesView`, whose diff shows.
+  `FileSelection` in src/mainview/changes-selection.ts.
 - **Session, chip.** A session is one process in a pseudo terminal in a
   worktree: a terminal, an agent, Timber, an editor, a multiplexer, or an
   agent's own login that Sign in started (a sign-in session, issue 348). Its

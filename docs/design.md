@@ -4460,6 +4460,35 @@ approval. How it works is in
   and the keyboard goes to the file that took the discarded one's place. A
   failure, such as a held `index.lock`, stays in the dialog with Git's
   message.
+- **Several files (issue 1606):** with Uncommitted, files are selected as in
+  VS Code's lists, with no boxes and no bar. Ctrl+click (Cmd on a Mac) adds a
+  file or takes it out, and Shift+click takes the files from the last one
+  clicked to it, across groups; neither opens a diff. Each selected row keeps
+  the fill the open file has, and nothing else changes. The open file is the
+  first of a selection, as it is the marked one until then. A plain click
+  opens its file and ends the selection. By keyboard, Shift with the arrows,
+  Home, or End takes files along, Ctrl+Space adds or takes out the one the
+  keyboard is on, Ctrl+A takes every file shown, and Escape ends it. A screen
+  reader hears "selected" on the row and how many are.
+  - On a selected row, Stage, Unstage, Mark resolved, and Discard take every
+    selected file they can, and say how many: "Stage 3". On another row they
+    take that row's file alone. Space and Delete take the selected files
+    wherever the keyboard is; with none selected they are as above.
+  - Right-click, Shift+F10, or the menu key opens a menu: on a selected row
+    "Stage 2 files", "Unstage 1 file", "Mark 1 file resolved", "Discard 3
+    files…", and "Clear selection", each only when it has a file to take; on
+    another row that file's own Open diff, Stage or Unstage, and Discard….
+    An entry's tooltip is its command. Base has no menu and no selection.
+  - Stage, Discard, and the rest never take a conflict (only Mark resolved
+    does), a nested repository, or a file the filter hides. A hidden file is
+    still selected when the filter goes. A selection stays while the list is
+    read again, less the files that left it or changed groups, and goes with
+    another worktree or Base.
+  - Discard of several groups, also from ⋯ "Discard all…", asks once: what
+    happens to the files of each group and what else is lost, then a list
+    for each group, and every command, one a line, in the order they run: Unstaged, Untracked, Staged.
+    When one fails the later ones do not run; the dialog says what was and
+    was not discarded, and then asks about the rest.
 - Generate, with a spark, sits inside the commit message box at its lower
   right and writes a message from the staged diff, with Stop in its place
   while it runs. Above the box is one more button, "Create pull request",

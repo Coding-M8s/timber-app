@@ -166,7 +166,7 @@ describe("staging and unstaging from the Changes view", () => {
 		expect(markup).toContain(`aria-label="Mark all resolved: 1 file in Merge conflicts"`);
 		expect(markup).toContain(`aria-label="Unstage all: 2 files in Staged"`);
 		expect(markup).toContain(`aria-label="Stage all: 1 file in Untracked"`);
-		expect(markup).toMatch(/class="change-file[^"]*"[^>]*aria-keyshortcuts="Space"/);
+		expect(markup).toMatch(/class="change-file[^"]*"[^>]*aria-keyshortcuts="Space Shift\+F10 ContextMenu"/);
 	});
 
 	test("Base mode is review only: no write buttons and no Space", async () => {
