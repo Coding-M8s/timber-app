@@ -1093,12 +1093,13 @@ export interface AppState {
 	viewed: Readonly<Record<string, Readonly<Record<string, string>>>>;
 	/** What is typed in the Changes view's "Filter files" box, by worktree. Kept in the window only. */
 	changeFilters: Readonly<Record<string, string>>;
-	/** What is typed in the Changes view's commit message box, by worktree, until a commit is made. Kept in the window only, while it is open. */
+	/** What is typed in the Changes view's commit message box, by worktree, until a commit is made or the worktree is gone. Kept in the window only, while it is open. */
 	commitMessages: Readonly<Record<string, string>>;
 	/**
 	 * Each worktree's latest commit from the Changes view, by its identity:
 	 * kept here rather than in `changes`, since hooks may run for minutes
 	 * while another worktree shows, and the outcome must be there on return.
+	 * Forgotten when the worktree is gone and no commit runs.
 	 */
 	commitRuns: Readonly<Record<string, CommitRun>>;
 	/** Each worktree's latest run of an agent for each kind of text, by its identity. In the window only. */

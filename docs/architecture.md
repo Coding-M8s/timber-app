@@ -9362,7 +9362,11 @@ Uncommitted with the box focused.
   then standard error.
 - **In the window.** The message is kept per worktree in
   `commitMessages`, in the window only, while it is open, until a commit
-  is made. The commit's state is kept per worktree too, in `commitRuns`,
+  is made. The message, the commit's state, and a generated text are
+  forgotten when the worktree leaves the list, so one made again at that
+  path starts empty; what is still running is kept until it ends, and a repository
+  that could not be read keeps what its last good list had
+  (`forgetGoneForms`). The commit's state is kept per worktree too, in `commitRuns`,
   not in `changes`, which is rebuilt when another worktree shows: a commit
   whose hooks run for minutes keeps its box read-only and its Commit and
   write buttons waiting (`writesWait`) when the person switches away and

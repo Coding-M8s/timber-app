@@ -3862,6 +3862,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			} else {
 				ran({ running: false, problem: { command: result.outcome === "failed" ? result.command : null, message: result.message }, committed: null });
 			}
+			// The worktree may have left the list while the commit ran.
+			forgetGoneForms();
 		}, () => reloadOne(view.repository));
 	}
 
@@ -3889,6 +3891,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		changeGeneration(worktreeId, kind, started);
 		const result = await askGenerator(started.id, kind, repository, worktree, base);
 		if (state.generations[worktreeId]?.[kind]?.id !== started.id) return;
+		// The worktree left the list while the agent ran: nothing of this run is for one made again at that path.
+		if (!knownWorktrees().has(worktreeId)) {
+			changeGeneration(worktreeId, kind, null);
+			return;
+		}
 		const ended = { ...started, running: false };
 		switch (result.outcome) {
 			case "stopped":
@@ -4769,15 +4776,30 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (form) update({ pullRequestForms: { ...state.pullRequestForms, [id]: { ...form, ...change } } });
 	}
 
-	/** Forget the form of a worktree that left the list, so one made again at that path starts afresh. One that runs is kept until it ends. */
+	/** Each repository's worktrees as its last good read listed them. */
+	const lastListed = new Map<string, readonly string[]>();
+
+	/** The worktrees that may still be there. A repository that could not be read says nothing of which are gone, so its last good list counts too. */
+	function knownWorktrees(): ReadonlySet<string> {
+		return new Set(state.repositories.flatMap(repository => {
+			const ids = repository.worktrees.map(worktree => worktree.id);
+			if (!repository.available || repository.failure !== null) return [...ids, ...lastListed.get(repository.path) ?? []];
+			lastListed.set(repository.path, ids);
+			return ids;
+		}));
+	}
+
+	/** Forget the forms, agent runs, commit messages, and commit outcomes of worktrees that are gone, so one made again at that path starts afresh. What runs is kept until it ends. */
 	function forgetGoneForms(): void {
-		const listed = new Set(state.repositories.flatMap(repository => repository.worktrees.map(worktree => worktree.id)));
-		const forms = Object.entries(state.pullRequestForms);
-		const kept = forms.filter(([id, form]) => listed.has(id) || form.running);
-		if (kept.length !== forms.length) update({ pullRequestForms: Object.fromEntries(kept) });
-		const generations = Object.entries(state.generations);
-		const left = generations.filter(([id, runs]) => listed.has(id) || Object.values(runs).some(run => run.running));
-		if (left.length !== generations.length) update({ generations: Object.fromEntries(left) });
+		const known = knownWorktrees();
+		const pullRequestForms = keepEntries(state.pullRequestForms, (id, form) => known.has(id) || form.running);
+		if (pullRequestForms !== state.pullRequestForms) update({ pullRequestForms });
+		const generations = keepEntries(state.generations, (id, runs) => known.has(id) || Object.values(runs).some(run => run.running));
+		if (generations !== state.generations) update({ generations });
+		const commitRuns = keepEntries(state.commitRuns, (id, run) => known.has(id) || run.running);
+		if (commitRuns !== state.commitRuns) update({ commitRuns });
+		const commitMessages = keepEntries(state.commitMessages, id => known.has(id) || commitRuns[id]?.running === true);
+		if (commitMessages !== state.commitMessages) update({ commitMessages });
 	}
 
 	/**
