@@ -24,6 +24,11 @@ import { createSettingsHolder } from "../../src/bun/settings";
 import { readBranches } from "../../src/bun/git-engine";
 import { createAlignReader } from "../../src/bun/align";
 import { createForcePushReader } from "../../src/bun/force-push";
+import { createFetcher } from "../../src/bun/fetcher";
+import { createHostFolders } from "../../src/bun/host-folders";
+import { createRepositoryUpkeep } from "../../src/bun/repository-upkeep";
+import { createReviewsSeen } from "../../src/bun/reviews-seen";
+import { createSidebarTags } from "../../src/bun/sidebar-tags";
 import { createBaseRefs } from "../../src/bun/base-refs";
 import { createGitRunner } from "../../src/bun/fetch-git";
 import { createRepositoryTurns } from "../../src/bun/repository-turns";
@@ -45,6 +50,7 @@ import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
 import { createPhoneReports, phoneReportsFolder } from "../../src/bun/phone-reports";
 import { LEFTOVER, git, isolatedEnvironment } from "../support/timber";
+import { quietWatcher } from "../support/upkeep";
 import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
 /**
@@ -62,6 +68,7 @@ export type ContractEngine = Pick<Engine,
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot"
+	| "removeRepository" | "listSidebarTags" | "setWorktreeTag"
 >;
 
 /** The round `publishReview` publishes for the linked worktree's branch, as `timber review publish` takes it. */
@@ -96,6 +103,13 @@ export interface RunningEngine {
 	edit(worktree: string, path: string, text: string): Promise<void>;
 	/** What a suite needs to drive a landing that the `Engine` contract does not say. */
 	landings: LandingDriver;
+	/** Have the upstream of the linked worktree's branch rewritten, and a fetch find that. */
+	forcePush(): Promise<void>;
+	/**
+	 * Remove the linked worktree, so no listing names it again. The main process's engine removes it with Git, outside the
+	 * app, so the next listing is what forgets it. The mock goes through Done, which drops its tag itself.
+	 */
+	removeWorktree(): Promise<void>;
 	/** Publish `REVIEW` on the review remote for the linked worktree's branch, as a teammate's machine would. */
 	publishReview(): void;
 	/** What was told of the decisions and syncs that ran (`reviewChanged`), in order. */
@@ -136,6 +150,8 @@ export interface SceneEngine {
 	receiveReport: RunningEngine["receiveReport"];
 	landings(): LandingDriver;
 	publishReview: RunningEngine["publishReview"];
+	forcePush: RunningEngine["forcePush"];
+	removeWorktree: RunningEngine["removeWorktree"];
 	reviewChanges: RunningEngine["reviewChanges"];
 	crewAdd: RunningEngine["crewAdd"];
 	/** Write a file of the scene (see `RunningEngine.edit`). */
@@ -171,6 +187,8 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		speech: () => made(running).speech,
 		landings: () => made(running).landings,
 		publishReview: () => made(running).publishReview(),
+		forcePush: () => made(running).forcePush(),
+		removeWorktree: () => made(running).removeWorktree(),
 		reviewChanges: () => made(running).reviewChanges(),
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
@@ -302,6 +320,15 @@ export const mockEngine: EngineFactory = async scene => {
 			moveMain: () => engine.moveLandingMain(scene.primary),
 		},
 		publishReview: () => engine.publishReviewRound(scene.linked, reviewOfScene(mockHash("Initial commit"))),
+		async forcePush() {
+			if (engine.forcePush(scene.primary, "feat/x") === null) throw new Error("No worktree is on feat/x.");
+		},
+		async removeWorktree() {
+			const preview = await engine.previewDone({ repository: scene.primary, path: scene.linked, options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } });
+			if (preview.outcome !== "previewed") throw new Error(JSON.stringify(preview));
+			const applied = await engine.applyDone({ repository: scene.primary, path: scene.linked, preview: preview.id });
+			if (applied.outcome !== "removed") throw new Error(JSON.stringify(applied));
+		},
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
 		async edit(worktree, path, text) {
 			const saved = await engine.writeWorktreeFile({ repository: scene.primary, worktree, path, text, expected: null });
@@ -365,10 +392,11 @@ export interface HeardTerminalChanges {
  * build and those it may not (`WINDOW_ONLY`, such as
  * `renameTerminal`) from the window's: the suites call `Engine`'s signatures,
  * so a phone's params checks (src/shared/phone/) are tests/phone-bridge.test.ts's.
- * Left out here: the repository watch and the listing pace of the recent
- * listings, so `findKnown` always reads again and the kept-listing path of issue
- * 867 is not run, and what a Git write tells the watch. Parts the suites never
- * reach are the stand-ins of tests/support/engine-parts.ts. Needs the installed
+ * Listing, adding, and removing go through the repository upkeep the app builds
+ * (src/bun/repository-upkeep.ts). Left out here: its watch of the files, which a
+ * stand-in takes the place of, so `findKnown` always reads again and the
+ * kept-listing path of issue 867 is not run, and what a Git write tells the
+ * upkeep. Parts the suites never reach are the stand-ins of tests/support/engine-parts.ts. Needs the installed
  * Timber, and a pseudo terminal for the terminal suite.
  */
 function bunEngineBy(by: By): EngineFactory {
@@ -386,9 +414,26 @@ function bunEngineBy(by: By): EngineFactory {
 			environment,
 			warn: () => {},
 			bots: { tellPhones: () => {}, tellWindow: () => {} },
+			listings: { listing: (path, task) => upkeep.listing(path, task), watching: path => upkeep.watching(path) },
 		});
-		const { repositories, preferences, botOverviews } = listParts;
-		const added = await repositories.add();
+		const { listings, repositories, preferences, botOverviews } = listParts;
+		const sidebarTags = createSidebarTags(settings, environment);
+		const dispatched = createDispatchedWorkers(settings, environment);
+		const fetcher = createFetcher({ runGit: createGitRunner("git", environment), environment, onChanged: path => upkeep.heard(path), onStatus: () => {} });
+		let orchestrationMade: Orchestration | undefined;
+		const upkeep = createRepositoryUpkeep({
+			repositories, listings, fetcher, sidebarTags, botOverviews,
+			hostFolders: createHostFolders({ root: scene.root }),
+			reviewsSeen: createReviewsSeen(settings, {}),
+			workers: dispatched,
+			// No chops file and no Slack bot is in the scene.
+			chopsWatcher: { sync: () => {} },
+			slackBots: { forget: () => {} },
+			orchestration: () => orchestrationMade!,
+			announce: () => {},
+			createWatcher: quietWatcher,
+		});
+		const added = await upkeep.add();
 		if (added.outcome !== "added") throw new Error(`The scene was not added: ${JSON.stringify(added)}`);
 		// A phone is answered where Dispatch stands only while Orchestration is on (issue 1093).
 		await preferences.save({ showOrchestration: true });
@@ -458,7 +503,6 @@ function bunEngineBy(by: By): EngineFactory {
 		};
 		const keyPlaces = createKeyPlaces(dirname(settingsFile), keys);
 		const contractPreferences = { ...preferences, load: async () => ({ ...await preferences.load(), agents: machineAgents }) };
-		const dispatched = createDispatchedWorkers(settings, environment);
 		const arenaCommands = createArenaCommands({ timber: async () => timber, isListed: path => repositories.includes(path), endSessionsIn: async () => [], runningIn: async () => [], environment });
 		// The reads, the refusals, and Pause: the scene has no tracker, so no issue can be dispatched there. What each runner does is
 		// its own tests', and how they are linked tests/orchestration-wiring.test.ts's.
@@ -489,6 +533,7 @@ function bunEngineBy(by: By): EngineFactory {
 			tellStuck: () => {},
 			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {}, crew: () => {} },
 		});
+		orchestrationMade = orchestration;
 		crewHeard = orchestration.crew;
 		// The window reads no plan limits here, so there are none to show a phone yet. The reader is the real one over no saved agent, so nothing is run and no vendor is asked.
 		const planLimits = createShownLimits(() => {});
@@ -526,10 +571,15 @@ function bunEngineBy(by: By): EngineFactory {
 			unlockKeys: createKeyUnlock(Object.values(keys), keyPlaces, () => {}),
 			repositories,
 			backups,
-			shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
+			shown: { list: upkeep.list, reload: upkeep.load },
+			addRepositoryFolder: ({ folder }, whyNot) => upkeep.addFolder(folder, whyNot),
+			removeRepository: upkeep.remove,
+			sidebarTags,
+			// A phone's removal asks it; no file tab is open here.
+			unsavedOnDesktop: () => 0,
 			readBranches,
 			reviews: createReviewArtifacts({ timber: async () => timber, isListed: path => repositories.includes(path), environment, written: change => void reviewChanges.push(change) }),
-			// The scene has no remote until a review is published, so nothing here fetches: the suites check only the refusals of Sync base and the fetch; their runs are tests/base-refs.test.ts's.
+			// Sync base and its fetch fetch nothing here: the suites check only their refusals; their runs are tests/base-refs.test.ts's.
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
 			readForcePush: createForcePushReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
@@ -610,7 +660,22 @@ function bunEngineBy(by: By): EngineFactory {
 				};
 			},
 			edit: async (worktree, path, text) => writeFileSync(join(worktree, path), text),
+			async forcePush() {
+				const remote = join(scene.root, "upstream.git");
+				git(scene.root, "init", "-q", "--bare", remote);
+				git(scene.primary, "remote", "add", "origin", remote);
+				git(scene.primary, "push", "-q", "-u", "origin", "feat/x");
+				// Another history on the remote, as a teammate's rewrite leaves it: pushed aside first, so the remote has the commit.
+				const rewritten = git(scene.primary, "commit-tree", "feat/x^{tree}", "-m", "Rewritten").trim();
+				git(scene.primary, "push", "-q", "origin", `${rewritten}:refs/heads/rewritten`);
+				git(remote, "update-ref", "refs/heads/feat/x", rewritten);
+				const fetched = await fetcher.fetchNow(scene.primary);
+				if (fetched.outcome !== "fetched") throw new Error(JSON.stringify(fetched));
+			},
+			removeWorktree: async () => void git(scene.primary, "worktree", "remove", "--force", scene.linked),
 			async close() {
+				upkeep.stop();
+				fetcher.stop();
 				speech.service.stop();
 				await landings.close();
 				await sessionParts.terminals.closeAll();
@@ -627,6 +692,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 		wakeSession: request => phone.wakeSession(request, () => null),
 		// A phone starts an orchestrator only as it showed it, which the suites' requests do not say: those are the window's.
 		openTerminal: request => request.orchestrator === undefined ? phone.openTerminal(request, () => null) : window.openTerminal(request),
+		removeRepository: path => phone.removeRepository(path, () => null),
 		planWithOrchestrator: request => phone.planWithOrchestrator(request, () => null),
 		decideReview: request => phone.decideReview(request, () => null),
 		syncReview: request => phone.syncReview(request, () => null),

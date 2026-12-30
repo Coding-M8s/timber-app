@@ -16,6 +16,7 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietTable } from "./support/phone-page";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
 import { phonePageFolder } from "./support/phone-page-build";
+import { quietUpkeep } from "./support/upkeep";
 
 /*
  * The + on a repository header (issue 806) end to end: the phone page as it ships, the real bridge on 127.0.0.1, and
@@ -61,19 +62,14 @@ beforeAll(async () => {
 		environment,
 		temporaryRoot: scratch,
 	});
+	const sidebarTags = createSidebarTags(holder, {});
+	const upkeep = quietUpkeep({ repositories, listings, sidebarTags });
 	const handlers = quietTable({
-		shown: {
-			list: () => repositories.list(),
-			// As src/bun/index.ts: a listing read before the change is not reused.
-			reload: path => {
-				listings.forget(path);
-				return repositories.reload(path);
-			},
-		},
+		shown: { list: upkeep.list, reload: upkeep.load },
 		repositories: { includes: path => repositories.includes(path) },
 		reads: { listTags: async () => [...DEFAULT_TAGS] },
 		worktrees,
-		sidebarTags: createSidebarTags(holder, {}),
+		sidebarTags,
 	});
 	mkdirSync(join(root, "store"));
 	bridge = startPhoneBridge({

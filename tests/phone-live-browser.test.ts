@@ -7,10 +7,10 @@ import { createPhonePairing } from "../src/bun/phone-pairing";
 import { type PhoneSwitch, createPhoneSwitch } from "../src/bun/phone-switch";
 import type { PseudoTerminal, StartPseudoTerminal } from "../src/bun/pseudo-terminal";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
-import { type RefreshPolicy, createRefreshPolicy } from "../src/bun/refresh-policy";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
-import { type RepositoryWatcher, createRepositoryWatcher } from "../src/bun/repository-watcher";
+import type { RepositoryUpkeep } from "../src/bun/repository-upkeep";
+import { createRepositoryWatcher } from "../src/bun/repository-watcher";
 import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import type { Attention } from "../src/shared/attention";
 import { createWatching } from "../src/bun/watching";
@@ -21,12 +21,13 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 import { quietSwitch, quietTable } from "./support/phone-page";
 import { phonePageFolder } from "./support/phone-page-build";
+import { quietUpkeep } from "./support/upkeep";
 
 /*
  * Issue 452 end to end: the phone page as it ships, the real bridge on 127.0.0.1, and the main process's own chain
- * for changes, wired as src/bun/index.ts wires it: the repository watcher on a real temporary repository read by the
- * installed Timber, the refresh policy, attended through `watchedAttention` with the window hidden, and the terminal
- * sessions with a stand-in pseudo terminal whose output carries the programs' status reports (OSC 7501). Nothing on
+ * for changes: the repository upkeep the app builds, with its watcher on a real temporary repository read by the
+ * installed Timber, its refresh policy and listing pace, attended through `watchedAttention` with the window
+ * hidden, and the terminal sessions with a stand-in pseudo terminal whose output carries the programs' status reports (OSC 7501). Nothing on
  * the page is refreshed by hand: every change reaches it as the desktop's events.
  */
 
@@ -40,8 +41,7 @@ let detached: string;
 let listings: RecentListings;
 let repositories: RepositoryList;
 let terminals: TerminalSessions;
-let watcher: RepositoryWatcher | null = null;
-let policy: RefreshPolicy | null = null;
+let upkeep: RepositoryUpkeep | null = null;
 /** The desktop's on and off switch, over the bridge of this test. */
 let desktop: PhoneSwitch | null = null;
 let phone: PhonePage | null = null;
@@ -95,8 +95,9 @@ beforeAll(async () => {
 	mkdirSync(join(root, "config"));
 	const settingsFile = join(root, "config", "settings.json");
 	writeFileSync(settingsFile, serializeSettings({ repositories: [{ path: primary, commonDir: join(primary, ".git") }] }));
-	listings = createRecentListings(reader);
+	listings = createRecentListings(reader, { listing: (path, task) => upkeep!.listing(path, task), watching: path => upkeep!.watching(path) });
 	repositories = createRepositoryList({ settingsFile, pickFolder: async () => null, reader: listings, environment, warn: () => {} });
+	upkeep = quietUpkeep({ repositories, listings, createWatcher: createRepositoryWatcher, announce: path => desktop?.bridge()?.send("repositoryChanged", { path }) });
 	terminals = createTerminalSessions({
 		findRepository: path => repositories.find(path),
 		findKnownRepository: path => repositories.findKnown(path),
@@ -112,8 +113,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	await phone?.close();
 	desktop?.stop();
-	policy?.stop();
-	watcher?.stop();
+	upkeep?.stop();
 	terminals?.killAll();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -126,16 +126,14 @@ const sidebarTags = (): SidebarTags => ({ worktrees: { [primary]: { [linked]: "r
 
 /** The desktop as src/bun/index.ts wires it for a phone, with the window hidden. Answers a pairing link, as Settings, Phone shows it. */
 async function startDesktop(): Promise<string> {
-	policy = createRefreshPolicy({ announce: path => desktop?.bridge()?.send("repositoryChanged", { path }), readStamp: async () => null });
-	// As `heard` in src/bun/index.ts: listings read before a change are not reused.
-	watcher = createRepositoryWatcher({ onChange: path => (listings.forget(path), policy!.changed(path)) });
-	watcher.sync(await repositories.watchTargets());
+	const current = upkeep!;
+	await current.watch();
 	// As src/bun/index.ts: the window reports itself hidden, and on each change of the bridge, whether any phone is connected.
-	const watching = createWatching({ attend: next => policy!.attend(next), setVisible: visible => fetcherVisible.push(visible) });
+	const watching = createWatching({ attend: next => current.attend(next), setVisible: visible => fetcherVisible.push(visible) });
 	watching.window(hiddenWindow);
 	onTerminalChange = change => desktop?.bridge()?.send("terminalChanged", change);
 	const handlers = quietTable({
-		shown: { list: () => repositories.list(), reload: path => repositories.reload(path) },
+		shown: { list: current.list, reload: current.load },
 		repositories: { includes: path => repositories.includes(path) },
 		terminals: { list: () => terminals.list() },
 		sidebarTags: { list: async () => sidebarTags() },

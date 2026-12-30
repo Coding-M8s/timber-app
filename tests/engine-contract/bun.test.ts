@@ -16,6 +16,7 @@ import { reportsSuite } from "./suites/reports";
 import { reviewsSuite } from "./suites/reviews";
 import { repositorySuite } from "./suites/repositories";
 import { terminalSuite } from "./suites/terminals";
+import { upkeepSuite } from "./suites/upkeep";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -30,6 +31,7 @@ describe.skipIf(windows)("the main process's engine", () => {
 
 if (realTimber !== null) {
 	repositorySuite("main process's engine", bunEngine);
+	upkeepSuite("main process's engine", bunEngine);
 	backupsSuite("main process's engine", bunEngine);
 	reportsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);

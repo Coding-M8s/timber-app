@@ -15,10 +15,12 @@ import { reportsSuite } from "./suites/reports";
 import { repositorySuite } from "./suites/repositories";
 import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
+import { upkeepSuite } from "./suites/upkeep";
 
 // The engine contract suites over the mock engine. ./bun.test.ts runs the same suites over the main process's engine,
 // and ./desktop.test.ts the events suite over the desktop engine's side of the events.
 repositorySuite("mock engine", mockEngine);
+upkeepSuite("mock engine", mockEngine);
 backupsSuite("mock engine", mockEngine);
 reportsSuite("mock engine", mockEngine);
 changesSuite("mock engine", mockEngine);

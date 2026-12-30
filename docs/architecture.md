@@ -291,12 +291,14 @@ suite makes its own scene, since some cases write.
   stages (`createListParts`, `createSessionParts`) that `index.ts` and
   `tests/engine-contract/engines.ts` both call, as they do
   `createAppOrchestration` there for the runners of Orchestration (see
-  [Orchestration wiring](#orchestration-wiring)). The suites give every other
-  part a stand-in from `tests/support/engine-parts.ts`. Left out of the
-  building: the repository watch and the listing pace, so the kept listing
-  of issue 867 is not used, and what a Git write tells the watch. Left out
-  of the answers: the force-push marks, sidebar tags, and seen reviews that
-  `index.ts` adds to the shown list (`shown`).
+  [Orchestration wiring](#orchestration-wiring)). Listing, adding, and
+  removing repositories go through the repository upkeep both build
+  (`src/bun/repository-upkeep.ts`, see [watching for changes](#watching-for-changes)),
+  so the shown list carries its force-push marks and what a listing forgets
+  is forgotten there too. The suites give every other part a stand-in from
+  `tests/support/engine-parts.ts`. Left out: the upkeep's watch of the files,
+  which a stand-in takes the place of, so the kept listing of issue 867 is
+  not used, and what a Git write tells the upkeep.
 - **The phone's path.** `phone.test.ts` runs the suites over the phone's build
   (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
   stay with `tests/phone-bridge.test.ts`. The requests of the suites a
@@ -2514,6 +2516,17 @@ Refresh. Everything here is in the main process and only reads. What it
 finds becomes a `repositoryChanged` message, so the interface reloads one
 repository through the path described [above](#shared-state-and-live-updates).
 
+- **Repository upkeep (`src/bun/repository-upkeep.ts`, issue 1578).** One
+  module owns what happens to the listed repositories: it lists them with the
+  force-push, tag, and worker marks taken before the read, drops the tags and
+  workers of worktrees the read no longer names, passes heard changes on
+  through the refresh policy and the listing pace, adds and removes
+  repositories (a removal also lets go of what remembers the repository), and
+  syncs the watches, one sync at a time. It builds the pace, the policy, and
+  the repository watcher itself. `src/bun/index.ts` wires it to the other
+  parts, and gives the ones made later as functions. Applying preferences
+  stays in `index.ts`. The engine contract suites and the phone's browser
+  tests build the same module (`tests/support/upkeep.ts`).
 - **What is watched (`src/bun/repository-watcher.ts`).** For each repository
   in the list, its common Git directory: the folder itself (HEAD, the index,
   `packed-refs`, `config`), `refs` and `worktrees` recursively (each linked
@@ -9226,7 +9239,7 @@ time. Base is review only and offers neither.
   command, compares it with the one shown, runs Git once in the worktree as
   an executable plus arguments with `GIT_LITERAL_PATHSPECS=1` and `LC_ALL=C`,
   answers with the command as shown and, when Git fails, Git's own message,
-  and then tells the refresh policy (`heard`), so the sidebar reads the
+  and then tells the repository upkeep (`heard`), so the sidebar reads the
   repository again. One run means a failure, such as `index.lock` held by an
   agent's Git, changes nothing. A stage or unstage runs as `runAs: "index"`,
   the default.
@@ -11751,9 +11764,9 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
   Otherwise, synchronously and in this order: save which sessions run,
   kill every terminal, stop generating text, the sign-in and plan limit
   reads, the alerts, the typed-agent watch, the desktop notices (not
-  waited for), the sounds, the refresh policy, the listing pace, the
-  repository watcher, the chops watcher, close the file explorer's
-  folder watches, close the handoff and status folders, stop a running fetch,
+  waited for), the sounds, the repository upkeep (the refresh policy, the
+  listing pace, and the repository watcher), the chops watcher, close the
+  file explorer's folder watches, close the handoff and status folders, stop a running fetch,
   save the window's size (not waited for), and stop the phone bridge. The
   handoff and status folders are made after start, so `adopt` takes each
   as it is ready, and closes one at once that is ready only after quitting
@@ -16576,7 +16589,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   the file holds the text the edit started from (by its digest,
   `changedSinceOpened` in `src/shared/phone/file-saves.ts`, which the demo's
   `saveIfUnchanged` shares, issue 1080). No event is
-  added for a save: the main process calls `refreshPolicy.changed` for the
+  added for a save: the main process calls the upkeep's `passOn` for the
   repository, as for an edit the window makes, and a desktop tab that shows
   the file hears it through the watch of the shown files (issue 923). The
   page asks for the open file's stamp every `FILE_LOOK_MS` (2.5 s,
@@ -16744,7 +16757,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   phones may connect. Its handlers are the phone's build of the one handler
   set, `phoneHandlers(createEngineCore(engineParts, { by: "phone" }))`, so
   its `listRepositories` and `loadRepository` are the window's own, with
-  `listMarkedRepositories` and `loadMarkedRepository` as the shown list, and
+  the repository upkeep's `list` and `load` as the shown list, and
   so are `listTerminals`, `listSidebarTags`, and `listTags`. A phone's
   `loadRepository` answers null for a path that is not a repository in the
   app's list, without reading it, so a phone never makes Timber or Git read

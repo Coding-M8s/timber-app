@@ -52,9 +52,8 @@ export interface ShutdownDependencies {
 	/** Desktop notices on screen. Not waited for. */
 	stopNotices: () => unknown;
 	stopSounds: () => void;
-	stopRefreshPolicy: () => void;
-	stopPace: () => void;
-	stopWatcher: () => void;
+	/** Passing changes of repositories on, and their watches (./repository-upkeep.ts). */
+	stopUpkeep: () => void;
 	stopChopsWatcher: () => void;
 	closeWorktreeFolders: () => void;
 	/** The watches of the folders of the files the file tabs show (./shown-files.ts). */
@@ -110,9 +109,7 @@ export function createShutdown(dependencies: ShutdownDependencies): Shutdown {
 			dependencies.stopTypedWatch();
 			void dependencies.stopNotices();
 			dependencies.stopSounds();
-			dependencies.stopRefreshPolicy();
-			dependencies.stopPace();
-			dependencies.stopWatcher();
+			dependencies.stopUpkeep();
 			dependencies.stopChopsWatcher();
 			dependencies.closeWorktreeFolders();
 			dependencies.closeShownFiles();

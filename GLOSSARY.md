@@ -676,6 +676,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   learned nothing from it, and keeps what it showed. `unheard` in
   src/mainview/store/store.ts; `unheardRead` in
   src/mainview/store/open-file.ts.
+- **Repository upkeep.** What the main process does as repositories are
+  listed, change, are added, or are removed: the marks taken before a
+  listing, forgetting what is gone, passing changes on, and the watches.
+  `createRepositoryUpkeep` in src/bun/repository-upkeep.ts.
 - **Watched worktree.** The one worktree whose files are watched for edits, so
   a change in them shows at once: the window's selected worktree while the
   window is visible, and a phone's worktree while its Changes tab is open.

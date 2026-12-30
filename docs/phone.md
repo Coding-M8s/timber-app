@@ -3975,7 +3975,7 @@ Next (issue 915) are not there while editing; they are back with the preview.
   banner shows before Save is pressed. So a change on the desktop shows on
   the phone within about 2.5 seconds, not as it happens.
 - **A save on the desktop.** No event of its own. The main process asks for
-  the repository to be read again after a save (`refreshPolicy.changed`, as
+  the repository to be read again after a save (the repository upkeep's `passOn`, as
   for an edit the window makes), so the worktree's row takes its new counts
   at that read. A file tab that shows the file hears the save through the
   watch of the shown files' folders (issue 923; see docs/architecture.md),

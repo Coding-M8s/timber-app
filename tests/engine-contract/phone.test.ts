@@ -10,6 +10,7 @@ import { historySuite } from "./suites/history";
 import { repositorySuite } from "./suites/repositories";
 import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
+import { upkeepSuite } from "./suites/upkeep";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -24,6 +25,7 @@ describe.skipIf(windows)("the phone's engine", () => {
 if (realTimber !== null) {
 	// The phone's build of the same handler set, over the same parts (issue 1036).
 	repositorySuite("phone's engine", phoneEngine);
+	upkeepSuite("phone's engine", phoneEngine);
 	changesSuite("phone's engine", phoneEngine);
 	conflictsSuite("phone's engine", phoneEngine);
 	historySuite("phone's engine", phoneEngine);
