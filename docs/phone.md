@@ -4153,7 +4153,8 @@ edited `text` are refused, as is any other key. The chops themselves refuse a
 repository that is not in the app's list, and the phone's build refuses to run
 while Use chops is off. A
 removed phone is refused all three calls, also one that waited behind the
-removal.
+removal. Nothing runs in a [worktree that is being
+removed](#issue-1623-nothing-starts-in-a-worktree-being-removed).
 
 The tests are `tests/phone-chops-browser.test.ts` (live updates, both kinds, the
 changed chop, the demo, 44px targets, upright and sideways),
@@ -5086,6 +5087,8 @@ restart, can be started again from the phone, by the desktop's own way of doing 
   it starts leaves no session.
 - **While an arena's pick runs** in the repository no phone wakes a session
   there, since the pick may move the folder.
+- **Nor in a worktree on its way out** (see
+  [Issue 1623](#issue-1623-nothing-starts-in-a-worktree-being-removed)).
 - **What the phone learns.** The command line, which can hold words from Settings
   such as `env NAME=value`. A running session's record has always carried its
   command; this shows it before the start.
@@ -5094,6 +5097,30 @@ restart, can be started again from the phone, by the desktop's own way of doing 
 - **Sideways and the demo.** The rows are at least 44px, upright and sideways.
   In the demo, the second worktree of timber has an agent, one whose conversation
   is gone, and a shell asleep.
+
+## Issue 1623: nothing starts in a worktree being removed
+
+While a worktree waits to be removed or is being removed, by the window's Done,
+a phone's Done, or Clean up merged, the window turns off its terminal and chop
+actions. A phone has no such switch, so the desktop refuses:
+
+- `openTerminal`, whatever it starts: a shell, an agent, setup, a workflow, a
+  multiplexer, or a typed command.
+- `wakeSession`.
+- `runChop`, also a prompt sent to an agent that already runs.
+
+The phone says "Timber is removing this worktree already. Nothing was started.",
+or "Nothing was sent." for a prompt to a running agent. The desktop asks its
+record of removals (`src/bun/removals.ts`) before anything else, and again
+right before the program starts, so a removal that begins before then stops it
+too. For a session kept while the app is closed, one that begins while the
+session host starts the program is not seen. A chop refused at once asks for no
+approval and keeps none. The window's own calls are as before. A phone's
+`openTerminal` also asks right before the program starts whether the phone is
+still paired, as `wakeSession` does.
+
+This is about starting a session and sending a chop. A phone's other writes into
+a worktree, such as a commit, Pull or Push, a rebase, or a file save, do not ask.
 
 ## Issue 1093: the Orchestration row and board
 

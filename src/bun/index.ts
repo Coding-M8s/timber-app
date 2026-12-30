@@ -717,7 +717,7 @@ const chops = createChops({
 		// The list says which chops ask before their first run, and this one no longer does.
 		events.tell("chopsChanged", { repository });
 	},
-	openTerminal: (request, chop) => terminals.open(request, chop),
+	openTerminal: (request, chop, gate) => terminals.open(request, chop, undefined, gate),
 	sendPrompt: (id, repository, worktree, text, chop) => terminals.sendPrompt(id, repository, worktree, text, chop),
 	session: id => terminals.list().find(session => session.id === id) ?? null,
 	// A prompt chop's agent comes from the saved Settings only, as any agent's does.
@@ -1281,6 +1281,8 @@ const engineParts: EngineCoreParts = {
 	arenas,
 	addRepositoryFolder: ({ folder }, whyNot) => upkeep.addFolder(folder, whyNot),
 	removeRepository: upkeep.remove,
+	// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
+	chops,
 	reads: {
 		listTags: async () => (await preferences.load()).tags,
 		readPullSetting: async () => (await preferences.load()).pull,
@@ -1316,8 +1318,6 @@ const engineParts: EngineCoreParts = {
 		// Read-only: the worktrees where an agent sleeps, for a phone (issue 920).
 		listSleepingAgents: async () => sessionLayout.sleepingAgents(),
 		listChops: request => chops.list(request),
-		// Starts the person's shell with a chop's text typed in, the text read here, never sent by the window (see ./chops.ts).
-		runChop: request => chops.run(request),
 	},
 	seeSession: id => seeSession(id),
 	afterPreferencesSaved: (before, after) => {
@@ -1337,7 +1337,7 @@ const engineParts: EngineCoreParts = {
 	unsavedOnDesktop: () => unsavedFiles,
 	unsavedWorktrees: () => unsavedWorktrees,
 	changed: upkeep.heard,
-	// Made further down, and asked only once a removal or a review's send does.
+	// Made further down, and asked only once a removal, a review's send, or a phone's start of a session does.
 	removals: {
 		run: (request, by, work) => removals.run(request, by, work),
 		holds: (repository, path) => removals.holds(repository, path),

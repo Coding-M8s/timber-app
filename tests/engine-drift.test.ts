@@ -82,7 +82,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews", "chops"] as const;
 	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
@@ -134,7 +134,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */
-const ASKS_WHY_NOT = new Set(["reviews.decide", "reviews.sync", "done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk", "crewPlans.changeMerge"]);
+const ASKS_WHY_NOT = new Set(["reviews.decide", "reviews.sync", "done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk", "crewPlans.changeMerge", "wakes.open", "chops.run"]);
 
 /**
  * What differs on purpose between a phone's call and the window's (see src/bun/phone-handlers.ts), as a rewrite of

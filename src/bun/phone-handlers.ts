@@ -11,6 +11,7 @@ import { type SessionsToEnd, closeSessionsOf, removeWithSessions } from "../shar
 import type { SessionWakes } from "../shared/session-wakes";
 import type { WorktreeFileRequest, WorktreeFileResult } from "../shared/worktree-files";
 import type { WorktreeFilesResult } from "../shared/worktree-file-list";
+import type { Chops } from "./chops";
 import type { CommitHistory } from "./commit-history";
 import type { Done } from "./done";
 import { type LaunchFinders, findListedWorktree } from "./listed-worktree";
@@ -18,7 +19,7 @@ import { type PhoneAttempts, createPhoneAttempts } from "./phone-attempts";
 import type { ShownLimits } from "./shown-limits";
 import type { PhoneHandlers } from "./phone-bridge";
 import type { CrewPlanRunner } from "../shared/crew-plan-runner";
-import { crewHandlers } from "./phone-crew";
+import { crewHandlers, whyNotWhileRemoved } from "./phone-crew";
 import { ORCHESTRATION_OFF, dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
 import { type PhoneRemovalSources, removalHandlers } from "./phone-removal";
@@ -58,7 +59,9 @@ export interface PhoneRuleParts {
 	files: Pick<WorktreeFiles, "readImage" | "stamp">;
 	/** How a worktree is found for a stamp, which is asked for every few seconds: the last listing is enough (see ./listed-worktree.ts). */
 	find: LaunchFinders;
-	wakes: Pick<SessionWakes, "wake">;
+	wakes: Pick<SessionWakes, "open" | "wake">;
+	/** The app's chops, the window's and a phone's, which a phone's run tells of removals too (./chops.ts). */
+	chops: Pick<Chops, "run">;
 	/** The plan limits the window was last given, which a phone is shown (see ./shown-limits.ts). */
 	planLimits: Pick<ShownLimits, "accounts">;
 	/** Read the limits anew, every account or one, for the phones and the window (`readAnew`). */
@@ -84,7 +87,7 @@ export interface PhoneRuleParts {
 	/** A Review tab showed a round: the row's mark goes. */
 	reviewSeen(seen: ReviewSeen): void;
 	/** Which worktrees are being removed, whoever asked (./removals.ts). */
-	removals: Pick<Removals, "run">;
+	removals: Pick<Removals, "run" | "holds">;
 }
 
 /** The window's sessions, as the shared removal rules end them (src/shared/phone/remove-with-sessions.ts). */
@@ -221,7 +224,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		runChop: async request => {
 			const settings = await shared.readChopOptions(request.repository);
 			if (settings !== null && !settings.use) return { outcome: "unsupported", message: "Use chops is off in Settings, Chops on the desktop. Nothing was started." };
-			return shared.runChop(request);
+			// Issue 1623. Nothing starts or is sent in a worktree that is being removed.
+			return parts.chops.run(request, () => parts.removals.holds(request.repository, request.worktree));
 		},
 		// Issue 1357. Only an account the phone's sheet shows. What it came to may not be heard for long, so the new numbers follow on their own.
 		useUsageReset: async request => {
@@ -259,11 +263,12 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		// Issue 1094. The window's own Dispatch and queue; what a phone's call must pass first is in ./phone-dispatch.ts.
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 1243. The window's own Plan box and plan card; what a phone's call must pass first is in ./phone-crew.ts.
-		...crewHandlers(shared, { repositories: parts.repositories, listed: listedIssues, crewPlans: parts.crewPlans }),
+		...crewHandlers(shared, { repositories: parts.repositories, listed: listedIssues, crewPlans: parts.crewPlans, wakes: parts.wakes, removals: parts.removals }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
 		// Issue 1164. Started as the window starts it; the phone and the permission are asked again right before it runs.
-		wakeSession: (request, whyGone) => parts.wakes.wake(request, whyGone),
+		// Issue 1623: nor is one woken in a worktree that is being removed, which its gate asks about too.
+		wakeSession: (request, whyGone) => parts.wakes.wake(request, () => whyGone() ?? whyNotWhileRemoved(parts.removals, request)),
 		// Issue 917. The switch turns on only a bot approved on the desktop (./bot-overviews.ts).
 		setBotEnabled: (repository, name, on, whyGone) => parts.botSwitch.byPhone(repository, name, on, whyGone),
 		// Issue 914. The bridge checks the phone and the permission again right before the save.

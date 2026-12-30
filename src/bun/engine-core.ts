@@ -28,7 +28,6 @@ import type { ScorecardRunner } from "../shared/scorecard-runner";
 import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { ReviewArtifacts } from "./review-artifacts";
 import { type ReviewSend, createReviewSend } from "../shared/review-send";
-import type { Removals } from "./removals";
 import { createRepositoryTurns } from "./repository-turns";
 import { findListedWorktree } from "./listed-worktree";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
@@ -85,7 +84,7 @@ const PLAIN_REQUESTS = [
 	"listTags", "readPullSetting", "readShowIgnoredFiles", "listStartableAgents", "readSetupWait", "listWorkflows",
 	"readIssueTrackers", "listIssues", "searchIssues", "readMoveSupport", "readIssueStatuses", "updateIssue", "listIssuePeople", "createIssue",
 	"readIssue", "readIssueDetails", "readPullRequests", "readPullRequestComments", "fetchStatuses", "fetchNow",
-	"listHostFolders", "listSleepingAgents", "listChops", "runChop",
+	"listHostFolders", "listSleepingAgents", "listChops",
 ] as const satisfies readonly CoreRequest[];
 type PlainRequest = typeof PLAIN_REQUESTS[number];
 
@@ -96,8 +95,6 @@ type PlainRequest = typeof PLAIN_REQUESTS[number];
  */
 export interface EngineCoreParts extends PhoneRuleParts {
 	repositories: Pick<RepositoryList, "includes" | "agentOf" | "listGroups" | "reorder" | "reorderWorktrees" | "place" | "moveGroup">;
-	/** The record of removals, which a send of a review's decisions asks too (./removals.ts). */
-	removals: Pick<Removals, "run" | "holds">;
 	/**
 	 * The list as the window shows it: in the app, with the force-push marks, the tags of worktrees gone forgotten, and
 	 * the reviews seen marked (see ./index.ts). A phone is answered the same list.
@@ -224,6 +221,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 	const plain = Object.fromEntries(PLAIN_REQUESTS.map(name => [name, (...args: unknown[]) => (reads[name] as (...given: unknown[]) => unknown)(...args)])) as Pick<Engine, PlainRequest>;
 	return {
 		...plain,
+		runChop: request => parts.chops.run(request),
 		listRepositories: () => parts.shown.list(),
 		// Only a repository in the list, so a request cannot read Git, or run Timber, anywhere else.
 		loadRepository: async path => await repositories.includes(path) ? parts.shown.reload(path) : null,

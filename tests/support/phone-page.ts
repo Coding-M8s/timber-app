@@ -202,6 +202,7 @@ export function quietParts(): PartsOverrides {
 		unsavedOnDesktop: () => 0,
 		unsavedWorktrees: noSyncSources.unsavedWorktrees,
 		changed: noSyncSources.changed,
+		chops: { run: asOther("runChop") },
 		reads: {
 			listTags: async () => [...DEFAULT_TAGS],
 			readPullSetting: noSyncSources.readPullSetting,
@@ -226,7 +227,6 @@ export function quietParts(): PartsOverrides {
 			listHostFolders: asOther("listHostFolders"),
 			listSleepingAgents: async () => [],
 			listChops: asOther("listChops"),
-			runChop: asOther("runChop"),
 		},
 	};
 }

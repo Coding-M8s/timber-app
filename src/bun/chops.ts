@@ -12,6 +12,8 @@ import { type AgentLookup, defaultAgent, whyNoDefaultAgent } from "../shared/age
 import { type FileChopSounds, chopSoundToPlay } from "../shared/chop-sounds";
 import type { SoundChoice } from "../shared/sound-setting";
 import { sessionChopOf } from "../shared/session-chop";
+import { removalRefusal } from "../shared/removals";
+import type { StartGate } from "../shared/sleeping-sessions";
 import type { OpenTerminalRequest, OpenTerminalResult, PasteResult, SessionChop, TerminalSession } from "../shared/terminal";
 import type { FindRepository } from "./listed-worktree";
 import type { ChopInput } from "./terminals";
@@ -26,7 +28,7 @@ export interface ChopsDependencies {
 	/** Keep an approval, and say the repository's chops changed, as fewer of them ask now. Throws when it could not be saved. */
 	approve?: (repository: string, digest: string) => Promise<void>;
 	/** Start the person's shell with a command chop typed into it, or an agent with a prompt to send (`TerminalSessions.open`). Without it, nothing runs. */
-	openTerminal?: (request: OpenTerminalRequest, chop: ChopInput) => Promise<OpenTerminalResult>;
+	openTerminal?: (request: OpenTerminalRequest, chop: ChopInput, gate?: StartGate) => Promise<OpenTerminalResult>;
 	/** Send a prompt to a running agent session of a worktree (`TerminalSessions.sendPrompt`). Without it, no prompt goes to a running agent. */
 	sendPrompt?: (id: string, repository: string, worktreePath: string, text: string, chop: SessionChop) => PasteResult;
 	/** The session with this id now, for the answer after a prompt went to it. */
@@ -54,8 +56,12 @@ export interface ChopsDependencies {
 export interface Chops {
 	/** A repository's chops, with the main checkout's file read anew. Read-only: nothing is written or created. */
 	list(request: ChopsRequest): Promise<ChopList>;
-	/** Run a command chop, or send a prompt chop, in a worktree, as `Engine.runChop` says. */
-	run(request: RunChopRequest): Promise<RunChopResult>;
+	/**
+	 * Run a command chop, or send a prompt chop, in a worktree, as `Engine.runChop` says. `removing` is a phone's (issue
+	 * 1623): whether the worktree waits to be removed or is being removed, asked before anything is read and again right
+	 * before the program starts or the prompt is sent.
+	 */
+	run(request: RunChopRequest, removing?: () => boolean): Promise<RunChopResult>;
 }
 
 /** The digest an approval keeps: SHA-256 of the kind, the text, and a prompt's agent (`chopDigestInput`), in hex. */
@@ -75,6 +81,11 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code
 
 /** Whether a failure means there is no file there: the folder or the file is missing, or a part of the path is a file. */
 const isAbsent = (error: unknown) => codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR";
+
+/** A phone's run refused for a worktree that is being removed (issue 1623), or null. */
+function refusedForRemoval({ session }: RunChopRequest, removing: (() => boolean) | undefined): RunChopResult | null {
+	return removing?.() === true ? { outcome: "failed", message: removalRefusal(session === undefined ? "started" : "sent") } : null;
+}
 
 export type ChopsFileRead = { file: ChopsFileState; chops: Chop[] };
 
@@ -228,13 +239,17 @@ export function createChops({
 	}
 
 	/** Start a chop that may run: a command's shell, a new agent with a prompt, or a prompt to a running agent. */
-	async function start(request: RunChopRequest, chop: ListedChop, agent: AgentSetting | null, text: string): Promise<RunChopResult> {
+	async function start(request: RunChopRequest, chop: ListedChop, agent: AgentSetting | null, text: string, removing: (() => boolean) | undefined): Promise<RunChopResult> {
 		const where = { repository: request.repository, worktree: request.worktree, cols: request.cols, rows: request.rows };
 		// The chop's own text, not the one edited for this run, says which chop it is.
 		const recorded = sessionChopOf(chop);
-		if (chop.kind === "command") return openTerminal!(where, { kind: "command", name: chop.name, text, chop: recorded });
-		if (agent !== null) return openTerminal!({ ...where, agent: agent.name }, { kind: "prompt", text, chop: recorded });
+		const gate: StartGate | undefined = removing && (() => removing() ? removalRefusal("started") : null);
+		if (chop.kind === "command") return openTerminal!(where, { kind: "command", name: chop.name, text, chop: recorded }, gate);
+		if (agent !== null) return openTerminal!({ ...where, agent: agent.name }, { kind: "prompt", text, chop: recorded }, gate);
 		if (sendPrompt === undefined) return { outcome: "unsupported", message: "Prompts cannot be sent here. Nothing was sent." };
+		// Nothing is awaited between here and the send.
+		const held = refusedForRemoval(request, removing);
+		if (held !== null) return held;
 		// The session must be in this repository's worktree: an approval for one repository never reaches another's agent.
 		const sent = sendPrompt(request.session!, request.repository, request.worktree, text, recorded);
 		if (sent.outcome !== "pasted") return sent;
@@ -285,7 +300,10 @@ export function createChops({
 			const { list, checkout } = await read(request);
 			return withAsking(list, await savedApprovals(), checkout, chopDigest);
 		},
-		async run(request) {
+		async run(request, removing) {
+			// Also before anything is read, so no approval is asked or kept for a chop that cannot run.
+			const held = refusedForRemoval(request, removing);
+			if (held !== null) return held;
 			if (openTerminal === undefined) return { outcome: "unsupported", message: "Chops cannot run here. Nothing was started." };
 			if (typeof request.chop !== "string") return { outcome: "no-chop", message: "The request names no chop. Nothing was started." };
 			// Read once: the text approved is the text that runs.
@@ -299,7 +317,7 @@ export function createChops({
 			if (!agent.ok) return agent.answer;
 			const unapproved = await approval(request, chop, checkout, listed.path);
 			if (unapproved !== null) return unapproved;
-			const result = await start(request, chop, agent.agent, text);
+			const result = await start(request, chop, agent.agent, text, removing);
 			if (result.outcome === "opened" || result.outcome === "sent") started(chop, checkout, play);
 			return result;
 		},

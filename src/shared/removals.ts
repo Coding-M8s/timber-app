@@ -64,3 +64,6 @@ export const CLEAN_UP_LIMIT = 32;
 
 /** Why a second removal of a worktree is refused. */
 export const BEING_REMOVED_ALREADY = "Timber is removing this worktree already.";
+
+/** Said to a phone whose start or send is refused for a worktree that waits to be removed or is being removed (issue 1623). */
+export const removalRefusal = (nothing: "started" | "sent") => `${BEING_REMOVED_ALREADY} Nothing was ${nothing}.`;

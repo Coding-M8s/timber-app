@@ -4,23 +4,35 @@ import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import type { CrewDecisionAnswer } from "../shared/crew-plan";
 import type { PlanResult } from "../shared/orchestrator";
 import type { OrchestratorOffer } from "../shared/orchestrator-start";
+import { removalRefusal } from "../shared/removals";
+import type { SessionWakes } from "../shared/session-wakes";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal";
 import { ORCHESTRATION_OFF } from "./phone-dispatch";
 import type { ListedIssues } from "./phone-issues";
+import type { Removals } from "./removals";
 import type { WhyNot } from "./repository-list";
 
 /**
  * The orchestrator and its plan as a phone may use them (issue 1243). The work
  * is the window's own; what is here narrows it: nothing while Orchestration is
  * off, only ticked issues that a list answered to a phone holds, and a start
- * only of the agent and command the phone showed.
+ * only of the agent and command the phone showed. Every start of a session a
+ * phone asks for comes through here, so none starts in a worktree that is being
+ * removed (issue 1623).
  */
 
-type Shared = Pick<Engine, "readShowOrchestration" | "readOrchestrator" | "planWithOrchestrator" | "openTerminal" | "readCrewPlan" | "pauseCrew">;
+/** Why a phone starts nothing in this worktree now: it waits to be removed or is being removed (issue 1623). Or null. */
+export const whyNotWhileRemoved = (removals: Pick<Removals, "holds">, { repository, worktree }: { repository: string; worktree: string }): string | null =>
+	removals.holds(repository, worktree) ? removalRefusal("started") : null;
+
+type Shared = Pick<Engine, "readShowOrchestration" | "readOrchestrator" | "planWithOrchestrator" | "readCrewPlan" | "pauseCrew">;
 
 export interface PhoneCrewParts {
 	repositories: { includes(path: string): Promise<boolean> };
 	listed: Pick<ListedIssues, "allowsAll">;
+	/** The one start of a session, the window's and a phone's, with the gate that stops it. */
+	wakes: Pick<SessionWakes, "open">;
+	removals: Pick<Removals, "holds">;
 	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk" | "changeMerge">;
 }
 
@@ -64,13 +76,17 @@ async function orchestratorFromPhone(shared: Shared, parts: PhoneCrewParts, star
 	return why === null ? startShown(start, plan, shown, await shared.readOrchestrator(start.repository)) : { why };
 }
 
-/** A phone's start of a session. The orchestrator's gets the desktop's agent filled in; any other is the window's own. */
+/**
+ * A phone's start of a session. The orchestrator's gets the desktop's agent filled in; any other is the window's own,
+ * but that right before its program starts the phone and the worktree are asked about again.
+ */
 async function openFromPhone(shared: Shared, parts: PhoneCrewParts, request: OpenTerminalRequest, whyGone: WhyNot): Promise<OpenTerminalResult> {
 	const { orchestrator, ...start } = request;
 	const made: Start = orchestrator === undefined ? { request } : await orchestratorFromPhone(shared, parts, start, orchestrator);
 	if ("why" in made) return { outcome: "failed", message: made.why };
-	const gone = whyGone();
-	return gone === null ? shared.openTerminal(made.request) : { outcome: "failed", message: gone };
+	const whyNot = () => whyGone() ?? whyNotWhileRemoved(parts.removals, request);
+	const refusal = whyNot();
+	return refusal === null ? parts.wakes.open(made.request, whyNot) : { outcome: "failed", message: refusal };
 }
 
 export interface PhoneCrewHandlers extends Pick<Engine, "readOrchestrator" | "readCrewPlan" | "pauseCrew"> {

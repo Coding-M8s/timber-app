@@ -367,7 +367,9 @@ built handler set:
   `readIssue`, `readIssueDetails`, `readIssueStatuses`, and `updateIssue`;
   `openWorktree` only for a listed branch; the size caps of
   `listWorktreeFiles` and `readImageFile`; `readFileStamp` only in a listed
-  worktree; `runChop` refused while Use chops is off; the phones' own
+  worktree; `runChop` refused while Use chops is off; `openTerminal`,
+  `wakeSession`, and `runChop` refused for a worktree that is being removed
+  (issue 1623, see [docs/phone.md](phone.md#issue-1623-nothing-starts-in-a-worktree-being-removed)); the phones' own
   history and text search instances; the phone side of a pull request and
   of Pull or Push; the bot switch as a phone presses it; the arena pick run
   through the window (`./window-pick.ts`); the unsaved-text check when
@@ -1350,7 +1352,8 @@ up, since a review Timber kept is news only when the preview named it.
   which it draws beside its own and starts no second removal of. So one window
   removal and one phone removal of different worktrees can run at once. A send
   of a review's decisions asks the record too, and is refused for a worktree
-  anyone removes or has waiting (issue 1603). It is all in memory: quitting the
+  anyone removes or has waiting (issue 1603), as is a phone's start of a
+  session there or its run of a chop (issue 1623). It is all in memory: quitting the
   app ends a run and loses its result.
 
 - **Reviews** (issue 1183). `cleanUpReviewOf`
@@ -4446,7 +4449,8 @@ every machine agrees. The rules are pure, in
   session. The shell stays after the command ends, so its output can be
   read, and the shell's history runs it again. Only the main process can
   pass a chop to `TerminalSessions.open`; the `openTerminal` request
-  cannot.
+  cannot. A phone's run also passes a start gate there, which stops it when
+  the worktree is being removed (issue 1623).
 - **A typed command** (issue 950, `OpenTerminalRequest.command`). The one
   thing an `openTerminal` request may type into a shell: a command the
   person typed, such as `npm run dev`, from the phone's start sheet or the
@@ -4481,7 +4485,9 @@ every machine agrees. The rules are pure, in
     (`not-ready`), since it may be on a first-run screen. The
     answer is `sent` with the session, or why nothing was written, as for
     a paste (`gone`, `not-agent`, `not-ready`, `refused`). A session that
-    ended meanwhile is `gone`; no agent starts in its place.
+    ended meanwhile is `gone`; no agent starts in its place. A phone's is not
+    sent for a worktree that is being removed, asked again right before the
+    send (issue 1623).
   - *To a new agent*: the agent is the one the chop names, or the first
     saved one, from the saved Settings, never from the request. A chop that
     names an agent not saved starts nothing (`not-configured`), never
