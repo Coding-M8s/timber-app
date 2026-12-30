@@ -5,7 +5,7 @@
 Work on many Git branches at once, with a coding agent on each. The Timber
 app shows every repository, worktree, agent, and terminal in one window.
 
-![The Timber app: worktrees on the left, a diff in the middle, and the changed files on the right](tests/screens/diff.png)
+![A tour of the Timber app: pick up an issue, give an agent its own worktree, open a pull request, review a teammate's branch, race agents in an arena, let one agent plan for others, and change the theme](docs/assets/demo.webp)
 
 A worktree is a second folder for the same repository, on its own branch. The
 app makes one for each task, starts your agent in it, and removes it when you
