@@ -1,12 +1,12 @@
 import {
 	type BaseComparison, type ChangedFileTextResult, type Comparison, type FileChange, type FileChangesResult, type FileDiffResult, MAX_DIFF_BYTES, MAX_LISTED_FILES, type FileDiffRequest,
-	addedLineNumbers, parseDiff, readDiffOutput, relativePathProblem, sameFileChange, savedBaseRef, unchangedReadable, unstagedOver,
+	addedLineNumbers, parseDiff, readDiffOutput, sameFileChange, savedBaseRef, unchangedReadable, unstagedOver,
 } from "../../shared/file-changes";
 import { baseName } from "../../shared/base-name";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
-import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite } from "../../shared/change-writes";
+import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, diffTargetProblem } from "../../shared/change-writes";
 import { type FinishOperationRequest, type FinishOperationResult, type ResolveConflictRequest, type ResolveConflictResult, finishArguments, planFinish, planResolve } from "../../shared/conflicts";
 import type { Worktree } from "../../shared/model";
 import { fileContentOf } from "../../shared/worktree-files";
@@ -259,6 +259,8 @@ function galleryUntracked(): MockFileChange[] {
 			"Binary files /dev/null and b/assets/icon.ico differ",
 			"",
 		].join("\n")),
+		// A clone left inside the worktree: Git lists the folder once, with a slash, and shows no diff of it (issue 1586).
+		tracked("untracked", "untracked", "vendor/old-clone/", ""),
 	];
 }
 
@@ -340,10 +342,8 @@ export function listMockFileChanges(all: readonly MockFileChange[], worktree: Wo
 /** The pretend file a diff request names, as its comparison lists it now, with that list, or why the request is refused. */
 function listedMockFile(all: readonly MockFileChange[], worktree: Worktree, request: FileDiffRequest): { ok: true; files: MockFileChange[]; found: MockFileChange | undefined } | { ok: false; message: string } {
 	const { file } = request;
-	for (const path of [file.path, file.previousPath]) {
-		const problem = path === null ? null : relativePathProblem(path);
-		if (problem !== null) return { ok: false, message: `${problem} No changes were read.` };
-	}
+	const problem = diffTargetProblem(file);
+	if (problem !== null) return { ok: false, message: problem };
 	const files = compareMockFiles(all, comparedFor(worktree, request.compare).compared);
 	return { ok: true, files, found: files.find(candidate => candidate.change.area === file.area && candidate.change.path === file.path) };
 }

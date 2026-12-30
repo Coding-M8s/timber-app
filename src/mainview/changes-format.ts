@@ -1,6 +1,7 @@
 import { describeCommandLine } from "../shared/command-line";
 import type { ConflictSheet } from "../shared/conflict-sheets";
-import { type GitCommand, type IndexAction, describeGitCommand, indexActionOf } from "../shared/index-writes";
+import { type GitCommand, type IndexAction, describeGitCommand, fileIndexWritable, indexActionOf } from "../shared/index-writes";
+import { NESTED_REPOSITORY_LABEL, isNestedRepository } from "../shared/nested-repository";
 import {
 	type BaseComparison, type ChangeArea, type ChangeKind, type Comparison, type FileChange, type FileChangeTarget, type FileDiff, isCommitHash, MAX_DIFF_BYTES, MAX_DIFF_LINES, MAX_LISTED_FILES, sameFileChange, shortCommit,
 } from "../shared/file-changes";
@@ -87,7 +88,8 @@ export function describeNoChanges(compared: Comparison, base: BaseComparison | n
 }
 
 /** The words beside the diff's file name: the kind, and the group unless the kind already says it. */
-export function describeFileArea(file: Pick<FileChange, "area" | "kind">): string {
+export function describeFileArea(file: Pick<FileChange, "area" | "kind" | "path">): string {
+	if (isNestedRepository(file)) return NESTED_REPOSITORY_LABEL;
 	if (file.area === "conflicted" || file.area === "untracked") return KIND_LABELS[file.kind];
 	if (file.area === "base") return `${KIND_LABELS[file.kind]} since the base`;
 	return `${KIND_LABELS[file.kind]}, ${AREA_TITLES[file.area].toLowerCase()}`;
@@ -302,29 +304,38 @@ export const INDEX_KEY = " ";
 /** The key as docs/design.md names it, and as a file's `aria-keyshortcuts` says it. */
 export const INDEX_KEY_NAME = "Space";
 
-/** What a file's button does and says: Stage, Unstage, or Mark resolved for a conflict, which is what `git add` does to it. Null where it has none. */
-export function fileIndexAction(file: Pick<FileChange, "area">): { action: IndexAction; label: string } | null {
+/** What a file's button does and says: Stage, Unstage, or Mark resolved for a conflict, which is what `git add` does to it. Null where it has none, as for a nested repository. */
+export function fileIndexAction(file: Pick<FileChange, "area" | "path">): { action: IndexAction; label: string } | null {
 	const action = indexActionOf(file.area);
-	if (action === null) return null;
+	if (action === null || !fileIndexWritable(action, file)) return null;
 	if (file.area === "conflicted") return { action, label: "Mark resolved" };
 	return { action, label: action === "stage" ? "Stage" : "Unstage" };
 }
 
 /** What a group's button does and says: Stage all, Unstage all, or Mark all resolved. Null for Base's Changed group. */
 export function groupIndexAction(area: ChangeArea): { action: IndexAction; label: string } | null {
-	const one = fileIndexAction({ area });
+	const one = fileIndexAction({ area, path: "" });
 	if (one === null) return null;
 	return { action: one.action, label: area === "conflicted" ? "Mark all resolved" : `${one.label} all` };
+}
+
+/** A group's button with the files it takes: every file the group shows but a nested repository. Null when it has no button or no such file. */
+export function groupIndexWrite(area: ChangeArea, shown: readonly FileChange[]): { action: IndexAction; label: string; files: FileChange[] } | null {
+	const all = groupIndexAction(area);
+	if (all === null) return null;
+	const files = shown.filter(file => fileIndexWritable(all.action, file));
+	return files.length === 0 ? null : { ...all, files };
 }
 
 /**
  * The Stage all of the whole Uncommitted list: every file of `shown` (the
  * files through the filter) in Unstaged and Untracked, in the list's order,
  * with its label, which says how many. Never a conflict: marking one resolved
- * stays with its own group's Mark all resolved. Null when there is none.
+ * stays with its own group's Mark all resolved. Never a nested repository,
+ * which is not staged. Null when there is none.
  */
 export function listStageAll(shown: readonly FileChange[]): { files: FileChange[]; label: string } | null {
-	const files = listedOrder(shown).filter(file => file.area === "unstaged" || file.area === "untracked");
+	const files = listedOrder(shown).filter(file => (file.area === "unstaged" || file.area === "untracked") && fileIndexWritable("stage", file));
 	if (files.length === 0) return null;
 	return { files, label: `Stage all: ${files.length} ${files.length === 1 ? "file" : "files"}` };
 }

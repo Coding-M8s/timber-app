@@ -11,6 +11,7 @@
 
 import { describeCommandLine } from "./command-line";
 import type { ChangeArea, FileChangeTarget } from "./file-changes";
+import { isNestedRepository } from "./nested-repository";
 
 export type IndexAction = "stage" | "unstage";
 
@@ -56,6 +57,9 @@ export const UNSTAGEABLE: readonly ChangeArea[] = ["staged"];
 
 /** Whether a file of `area` can take `action`. Only Uncommitted's groups can: Base is review only. */
 export const canWriteIndex = (action: IndexAction, area: ChangeArea) => (action === "stage" ? STAGEABLE : UNSTAGEABLE).includes(area);
+
+/** Whether one listed file can take `action`: its group can, and it is not a nested repository, which `git add` would add as a gitlink. */
+export const fileIndexWritable = (action: IndexAction, file: Pick<FileChangeTarget, "area" | "path">) => canWriteIndex(action, file.area) && !isNestedRepository(file);
 
 /** The action a file of the Uncommitted list takes: Stage, or Unstage for a staged one. Null in Base's "Changed" group. */
 export function indexActionOf(area: ChangeArea): IndexAction | null {

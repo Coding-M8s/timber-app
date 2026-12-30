@@ -83,7 +83,7 @@ describe("discardProblem", () => {
 	});
 
 	test("never deletes an untracked folder", () => {
-		expect(discardProblem(target("untracked", "nested/"), change("untracked", "nested/"), true)).toBe("nested/ is a folder, which is never deleted from here.");
+		expect(discardProblem(target("untracked", "nested/"), change("untracked", "nested/"), true)).toBe("nested is a Git checkout of its own inside this worktree, such as a clone or another worktree. Its folder is never deleted from here.");
 	});
 
 	test("accepts a file that can be discarded", () => {
@@ -139,8 +139,8 @@ describe("planDiscard", () => {
 
 	test("refuses a conflict, a folder, and files of two groups", () => {
 		expect(planDiscard({ files: [target("conflicted", "a.txt")] }, listing([change("conflicted", "a.txt")]))).toMatchObject({ ok: false });
-		// A folder's path, as Git lists a nested repository, is never one a request may name.
-		expect(planDiscard({ files: [target("untracked", "nested/")] }, listing([change("untracked", "nested/")]))).toEqual({ ok: false, message: "nested/ is not a path inside the worktree. Nothing was discarded." });
+		// A folder's path, as Git lists a nested repository, is never deleted, and the refusal says what it is (issue 1586).
+		expect(planDiscard({ files: [target("untracked", "nested/")] }, listing([change("untracked", "nested/")]))).toEqual({ ok: false, message: "nested is a Git checkout of its own inside this worktree, such as a clone or another worktree. Its folder is never deleted from here. Nothing was discarded." });
 		expect(planDiscard({ files: [target("unstaged", "a.txt"), target("untracked", "b.txt")] }, listing([change("unstaged", "a.txt"), change("untracked", "b.txt")])))
 			.toEqual({ ok: false, message: "Files of different groups are discarded apart. Nothing was discarded." });
 	});

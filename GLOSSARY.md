@@ -152,6 +152,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Navigation.** Which screen the phone page is on, what that screen was
   opened from (where Back goes), and the row Workspace scrolls into view.
   `createNavigation` in src/phone/navigation.ts.
+- **Nested repository.** A folder inside a worktree that is a Git checkout of
+  its own, such as a clone or another worktree (issue 1586). Git does not
+  look inside it, so `git status` lists the folder once, as an untracked
+  entry ending in `/`. The Changes list shows it as a folder labelled
+  "Nested repository", with no Stage or Discard and no diff, since `git add`
+  would record it as a gitlink rather than its files. `isNestedRepository`
+  in src/shared/nested-repository.ts.
 - **Deduction.** Points a Timber review took off its score, with the reason
   and, from Timber 0.5.6, the finding it is for. `ReviewDeduction`
   in src/shared/review-artifact.ts.

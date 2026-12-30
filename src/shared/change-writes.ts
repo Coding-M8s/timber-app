@@ -9,6 +9,7 @@
 
 import { type DiscardRequest, canDiscard, discardCommand } from "./discard-files";
 import { type FileChange, type FileChangeTarget, relativePathProblem, sameFileChange } from "./file-changes";
+import { isNestedRepository, nestedRepositoryNoDiff, nestedRepositoryNotDiscarded, nestedRepositoryNotStaged, requestedPathProblem } from "./nested-repository";
 import { type GitCommand, type IndexAction, type IndexWriteRequest, canWriteIndex, indexCommand } from "./index-writes";
 
 /** What ends a refused stage or unstage. */
@@ -52,12 +53,33 @@ export function requestedFilesProblem(files: readonly FileChangeTarget[]): strin
 	if (files.length === 0) return "No file was named.";
 	for (const file of files) {
 		if (typeof file?.path !== "string" || (file.previousPath !== null && typeof file.previousPath !== "string")) return "A file in the request is not complete.";
-		for (const path of [file.path, file.previousPath]) {
-			const problem = path === null ? null : relativePathProblem(path);
-			if (problem !== null) return problem;
-		}
+		const problem = requestedTargetProblem(file);
+		if (problem !== null) return problem;
 	}
 	return null;
+}
+
+/**
+ * Why one requested change's paths cannot name a listed entry, or null when
+ * they can: its path as `requestedPathProblem` checks it, so a nested
+ * repository's trailing `/` is allowed, and a rename's old path strictly.
+ */
+export function requestedTargetProblem(file: FileChangeTarget): string | null {
+	return requestedPathProblem(file) ?? (file.previousPath === null ? null : relativePathProblem(file.previousPath));
+}
+
+/** Said when a diff request is refused before Git runs, after the reason: what the main process and the mock both say. */
+export const NO_CHANGES_READ = "No changes were read.";
+
+/**
+ * Why a diff request's file is answered without running Git, or null when
+ * Git is asked: its paths name no listed entry, or it is a nested
+ * repository, which has no diff (issue 1586).
+ */
+export function diffTargetProblem(file: FileChangeTarget): string | null {
+	const problem = requestedTargetProblem(file);
+	if (problem !== null) return `${problem} ${NO_CHANGES_READ}`;
+	return isNestedRepository(file) ? nestedRepositoryNoDiff(file.path).text : null;
 }
 
 /**
@@ -85,13 +107,14 @@ export function listedChanges(
 /** Why a requested file cannot be staged or unstaged, given its listed change, or null when it can. */
 export function indexWriteProblem(action: IndexAction, file: FileChangeTarget, current: FileChange | undefined): string | null {
 	if (!current || !canWriteIndex(action, current.area)) return `${file.path} is no longer ${action === "stage" ? "a change that can be staged" : "staged"} in this worktree.`;
+	if (isNestedRepository(current)) return nestedRepositoryNotStaged(current.path);
 	return null;
 }
 
 /** Why a requested file cannot be discarded, given its listed change, or null when it can. */
 export function discardProblem(file: FileChangeTarget, current: FileChange | undefined, hasCommit: boolean): string | null {
 	if (!current || !canDiscard(current.area, hasCommit)) return `${file.path} is no longer a change that can be discarded in this worktree.`;
-	if (current.area === "untracked" && current.path.endsWith("/")) return `${current.path} is a folder, which is never deleted from here.`;
+	if (isNestedRepository(current)) return nestedRepositoryNotDiscarded(current.path);
 	return null;
 }
 

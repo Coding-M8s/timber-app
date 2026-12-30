@@ -1,5 +1,6 @@
 import { type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { fileDiscardable } from "../../shared/discard-files";
+import { NESTED_REPOSITORY_LABEL, isNestedRepository, nestedRepositoryFolder, nestedRepositoryNotStaged } from "../../shared/nested-repository";
 import type { Worktree } from "../../shared/model";
 import { chosenComparison } from "../../shared/layout";
 import {
@@ -16,10 +17,17 @@ export function filesIn(count: number, area: FileChange["area"]): string {
 
 /** What one row of the list says: its path, its kind, where it came from, its group when the kind does not say it, its counts, and whether it was viewed. */
 export function changeFileLabel(file: FileChange, viewed: boolean): string {
+	if (isNestedRepository(file)) return `${nestedRepositoryFolder(file.path)}, ${NESTED_REPOSITORY_LABEL}, ${AREA_TITLES[file.area]}${viewed ? ", viewed" : ""}`;
 	const counts = speakLineCounts(file);
 	const from = file.previousPath === null ? "" : ` from ${file.previousPath}`;
 	const area = AREA_TITLES[file.area] === KIND_LABELS[file.kind] ? "" : `, ${AREA_TITLES[file.area]}`;
 	return `${file.path}, ${KIND_LABELS[file.kind]}${from}${area}${counts === "" ? "" : `, ${counts}`}${viewed ? ", viewed" : ""}`;
+}
+
+/** A row's tooltip: its path, a rename as where it came from and went, and for a nested repository why it has no Stage. */
+function changeRowTitle(file: FileChange): string {
+	if (isNestedRepository(file)) return nestedRepositoryNotStaged(file.path);
+	return file.previousPath === null ? file.path : `${file.previousPath} → ${file.path}`;
 }
 
 /** Where a row stands in the list: whether it can be written, is the tab stop, shows its diff, and was viewed. */
@@ -36,6 +44,7 @@ export function describeChangeRow(file: FileChange, { writable, hasCommit, tabSt
 	const own = writable ? fileIndexAction(file) : null;
 	const discards = writable && fileDiscardable(file, hasCommit);
 	const isSelected = selected !== null && sameFileChange(selected, file);
+	const nested = isNestedRepository(file);
 	return {
 		key: fileKey(file),
 		own,
@@ -43,13 +52,16 @@ export function describeChangeRow(file: FileChange, { writable, hasCommit, tabSt
 		/** Only the file that takes the tab stop is one, with its buttons. */
 		tabIndex: tabStop !== null && sameFileChange(tabStop, file) ? 0 : -1,
 		viewed,
-		...splitPath(file.path),
+		// A nested repository is a folder: its name is the last part of the path without Git's trailing slash.
+		...splitPath(nested ? nestedRepositoryFolder(file.path) : file.path),
+		/** Drawn with the folder icon the Files view gives it, as it is no file. */
+		folderIcon: nested,
 		rowClass: `change-row${own === null && !discards ? "" : " writable"}`,
 		fileClass: `change-file${isSelected ? " selected" : ""}${viewed ? " viewed" : ""}`,
 		current: isSelected ? ("true" as const) : undefined,
 		label: changeFileLabel(file, viewed),
 		keyShortcuts: [own === null ? null : INDEX_KEY_NAME, discards ? DISCARD_KEY_NAME : null].filter(Boolean).join(" ") || undefined,
-		title: file.previousPath === null ? file.path : `${file.previousPath} → ${file.path}`,
+		title: changeRowTitle(file),
 	};
 }
 

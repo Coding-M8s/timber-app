@@ -5,7 +5,7 @@ import { type FileChange, sameFileChange } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import {
 	AREA_TITLES, COMPARISONS, COMPARISON_LABELS, INDEX_WRITE_FAILED, MORE_FILES_NOTE, NO_REFRESH, type RefreshSpan, describeIndexCommand, describeNoChanges, fileAfterKey,
-	groupFileChanges, groupIndexAction, listedOrder, nextRefreshSpan, speakLineCounts,
+	groupFileChanges, groupIndexWrite, listedOrder, nextRefreshSpan, speakLineCounts,
 } from "../changes-format";
 import type { IndexAction } from "../../shared/index-writes";
 import { fileDiscardable } from "../../shared/discard-files";
@@ -179,7 +179,7 @@ function fileButton(parts: FileListParts, row: ChangeRow, file: FileChange, comm
 			onDoubleClick={() => void store.selectChangedFile(file, true)}
 			onKeyDown={event => onRowKey(parts, row, file, event)}
 		>
-			<FileIcon className="change-file-icon" icon={iconFor(row.name, "file", false, appearance)} />
+			<FileIcon className="change-file-icon" icon={iconFor(row.name, row.folderIcon ? "folder" : "file", false, appearance)} />
 			<span className="change-file-name">{row.name}</span>
 			{row.folder !== "" && <span className="change-file-folder">{row.folder}</span>}
 			{row.viewed && <ViewedMark />}
@@ -270,15 +270,15 @@ function discardAllButton({ state, view, actions }: FileListParts, group: FileGr
 	);
 }
 
-function groupIndexButton({ state, view, actions }: FileListParts, group: FileGroup, all: ReturnType<typeof groupIndexAction>) {
+function groupIndexButton({ state, view, actions }: FileListParts, group: FileGroup, all: ReturnType<typeof groupIndexWrite>) {
 	return all !== null && (
 		<button
 			type="button"
 			className="change-group-action"
-			title={describeIndexCommand(shownIndexCommand(view, all.action, group.files))}
-			aria-label={`${all.label}: ${filesIn(group.files.length, group.area)}`}
+			title={describeIndexCommand(shownIndexCommand(view, all.action, all.files))}
+			aria-label={`${all.label}: ${filesIn(all.files.length, group.area)}`}
 			aria-disabled={writesWait(state, view) || undefined}
-			onClick={() => actions.write(all.action, group.files)}
+			onClick={() => actions.write(all.action, all.files)}
 		>
 			{all.label}
 		</button>
@@ -287,7 +287,7 @@ function groupIndexButton({ state, view, actions }: FileListParts, group: FileGr
 
 function changeGroup(parts: FileListParts, group: FileGroup) {
 	const { view, writable } = parts;
-	const all = writable ? groupIndexAction(group.area) : null;
+	const all = writable ? groupIndexWrite(group.area, group.files) : null;
 	const discardable = writable ? group.files.filter(file => fileDiscardable(file, view.hasCommit)) : [];
 	return (
 		<section key={group.area} className="change-group" aria-label={AREA_TITLES[group.area]}>

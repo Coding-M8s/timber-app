@@ -8,6 +8,7 @@ import { type CommentThread, type PlacedThreads, fileThreads, placeThreads, plac
 import { type DraggedRange, describeDraggedRange, dragNoteEnd, rowAtY } from "../review-drag";
 import type { Worktree } from "../../shared/model";
 import { describeDiffNotice, describeFileArea, diffCounts } from "../changes-format";
+import { isNestedRepository, nestedRepositoryNoDiff } from "../../shared/nested-repository";
 import { OPEN_IN_EDITOR } from "../editor-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, type ChangesView, type DiffTab, sidePanelShown, sidePanelView } from "../store/state";
@@ -315,7 +316,12 @@ function useShownSections(result: FileDiffResult | null, unchanged: readonly str
 
 const NOTHING_OPENED: readonly number[] = [];
 
-function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, sections, found, editor }: {
+/** The diff's lines, or why it has none. A nested repository has no diff at all: it says what it is, whatever the engine answered. */
+function DiffBody(props: ComponentProps<typeof ReadDiffBody>) {
+	return isNestedRepository(props.file) ? <DiffNotice notice={nestedRepositoryNoDiff(props.file.path)} /> : <ReadDiffBody {...props} />;
+}
+
+function ReadDiffBody({ file, result, commit, noting, elsewhere, layout, cramped, sections, found, editor }: {
 	file: FileChange;
 	/** The pull request's review threads on this file that are on no line of its diff, shown at its top. */
 	elsewhere: readonly CommentThread[];
@@ -348,15 +354,20 @@ function DiffBody({ file, result, commit, noting, elsewhere, layout, cramped, se
 	const withStop = { ...noting, tabStop: firstTabStop(sections, layout) };
 	return (
 		<>
-			{notice !== null && (
-				<div className="diff-notice">
-					<p className="empty-title">{notice.title}</p>
-					<p className="empty-text">{notice.text}</p>
-				</div>
-			)}
+			{notice !== null && <DiffNotice notice={notice} />}
 			<ElsewhereThreads threads={elsewhere} />
 			{editor !== null ? editor(marks) : sections.map((section, index) => <Section key={index} section={section} index={index} noting={withStop} marks={marks} layout={layout} cramped={cramped} found={found} />)}
 		</>
+	);
+}
+
+/** Why a diff has no lines to draw, in place of them. */
+function DiffNotice({ notice }: { notice: { title: string; text: string } }) {
+	return (
+		<div className="diff-notice">
+			<p className="empty-title">{notice.title}</p>
+			<p className="empty-text">{notice.text}</p>
+		</div>
 	);
 }
 

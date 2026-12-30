@@ -4,10 +4,10 @@ import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitR
 import {
 	type BaseComparison, type ChangedFileTextResult, type FileChange, type FileChangesRequest, type FileChangesResult, type FileDiffRequest, type FileDiffResult, type LineCounts,
 	MAX_DIFF_BYTES, MAX_LISTED_FILES, MAX_STATUS_BYTES, addedLineNumbers, baseContentArguments, baseNamesArguments, commitArguments, committedNamesArguments, countAddedLines, diffArguments, isCommitHash, parseNameStatus, parseNumstat,
-	parseStatus, readDiffOutput, relativePathProblem, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, unstagedOver, withChangedContent, withLineCounts, withUnstagedArguments, withoutUnchangedBinaries,
+	parseStatus, readDiffOutput, savedBaseRef, sinceBase, statusArguments, uncommittedContentArguments, unchangedBinaryCandidate, unstagedOver, withChangedContent, withLineCounts, withUnstagedArguments, withoutUnchangedBinaries,
 } from "../shared/file-changes";
 import type { IndexAction, IndexWriteRequest, IndexWriteResult } from "../shared/index-writes";
-import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, writeRequestReadable } from "../shared/change-writes";
+import { type ChangeListing, INCOMPLETE_REQUEST, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, NO_CHANGES_READ, diffTargetProblem, writeRequestReadable } from "../shared/change-writes";
 import { type GenerateKind, MAX_GENERATE_LOG_BYTES, type WorktreePart, NO_COMMITS_AHEAD, commitGenerateBlocker, cutDiff } from "../shared/generate-text";
 import { type FinishOperationRequest, type FinishOperationResult, NO_EDITOR, NOT_FINISHED, NOT_RESOLVED, type OperationState, type ResolveConflictRequest, type ResolveConflictResult, planFinish, planResolve, resolveRequestReadable, settleFinish } from "../shared/conflicts";
 import { type DiscardRequest, type DiscardResult, discardPaths, filesPutBack } from "../shared/discard-files";
@@ -28,8 +28,6 @@ const GIT_MILLISECONDS = 20_000;
 
 /** Standard error is kept up to this many bytes, for the message when Git fails. */
 const STDERR_BYTES = 4096;
-
-const NOT_READ = "No changes were read.";
 
 /** A commit runs the person's hooks, which may run a whole test suite: Git is stopped only after this long. */
 export const COMMIT_MILLISECONDS = 10 * 60_000;
@@ -615,11 +613,9 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 	/** The file of a request as the status lists it now, with the listing it was found in. */
 	async function listedFile(request: FileDiffRequest): Promise<ListedFile> {
 		const { file } = request;
-		for (const path of [file.path, file.previousPath]) {
-			const problem = path === null ? null : relativePathProblem(path);
-			if (problem !== null) return { outcome: "failed", message: `${problem} ${NOT_READ}` };
-		}
-		const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NOT_READ);
+		const problem = diffTargetProblem(file);
+		if (problem !== null) return { outcome: "failed", message: problem };
+		const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NO_CHANGES_READ);
 		if (!listed.ok) return { outcome: "not-listed", message: listed.message };
 
 		// Both paths, so that a rename is still found as one.
@@ -639,7 +635,7 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		worktreeState,
 
 		async read(request) {
-			const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NOT_READ);
+			const listed = await findListedWorktree(findRepository, request.repository, request.worktree, NO_CHANGES_READ);
 			if (!listed.ok) return { outcome: "not-listed", message: listed.message };
 			const [base, head, operation, detached] = await Promise.all([baseOf(request.repository, listed.worktree), commitOf(request.worktree, "HEAD"), operationNow(request.worktree), detachedNow(request.worktree)]);
 			const compared = request.compare === "base" && base.usable ? "base" : "uncommitted";

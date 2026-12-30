@@ -287,10 +287,15 @@ describe("marks and rows", () => {
 	});
 
 	test("a file row has its name, and a detail only for a folder or a rename", () => {
-		expect(fileRowText({ path: "a.txt", previousPath: null })).toEqual({ name: "a.txt", detail: null });
-		expect(fileRowText({ path: "src/a.txt", previousPath: null })).toEqual({ name: "a.txt", detail: "src" });
-		expect(fileRowText({ path: "a.txt", previousPath: "b.txt" })).toEqual({ name: "a.txt", detail: "from b.txt" });
-		expect(fileRowText({ path: "src/a.txt", previousPath: "b.txt" })).toEqual({ name: "a.txt", detail: "src · from b.txt" });
+		expect(fileRowText({ area: "unstaged", path: "a.txt", previousPath: null })).toEqual({ name: "a.txt", detail: null });
+		expect(fileRowText({ area: "unstaged", path: "src/a.txt", previousPath: null })).toEqual({ name: "a.txt", detail: "src" });
+		expect(fileRowText({ area: "staged", path: "a.txt", previousPath: "b.txt" })).toEqual({ name: "a.txt", detail: "from b.txt" });
+		expect(fileRowText({ area: "staged", path: "src/a.txt", previousPath: "b.txt" })).toEqual({ name: "a.txt", detail: "src · from b.txt" });
+	});
+
+	test("a nested repository's row is its folder, named without the slash, and says what it is (issue 1586)", () => {
+		expect(fileRowText({ area: "untracked", path: "old-clone/", previousPath: null })).toEqual({ name: "old-clone", detail: "Nested repository" });
+		expect(fileRowText({ area: "untracked", path: "vendor/old-clone/", previousPath: null })).toEqual({ name: "old-clone", detail: "vendor · Nested repository" });
 	});
 });
 
@@ -319,6 +324,14 @@ describe("what the screens show from a read", () => {
 		expect(diffView({ outcome: "read", file, diff: { kind: "binary" } }, null, target)).toMatchObject({ showing: false, notice: "Binary file, not shown", sections: [], role: undefined });
 		expect(diffView({ outcome: "failed", message: "git broke" }, null, target)).toMatchObject({ failed: true, role: "alert", notice: "git broke" });
 		expect(diffView(null, "offline", target)).toMatchObject({ loading: false, failed: true, notice: "offline" });
+	});
+
+	test("a nested repository's diff screen says what it is, not that the read failed (issue 1586)", () => {
+		const nested = { area: "untracked" as const, path: "clone/", previousPath: null };
+		const says = "clone is a Git checkout of its own inside this worktree, such as a clone or another worktree. It has no diff here: open it on its own to see its changes.";
+		for (const answer of [null, { outcome: "failed" as const, message: says }]) {
+			expect(diffView(answer, null, nested)).toEqual({ gone: false, counts: [], notice: says, failed: false, loading: false, showing: false, kept: null, role: "status", sections: [] });
+		}
 	});
 });
 
