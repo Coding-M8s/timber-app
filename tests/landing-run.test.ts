@@ -53,6 +53,20 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		expect(made.originals()).toBe(originals);
 	});
 
+	test("says how long each step took, and how long it ran", async () => {
+		const made = world();
+		made.branch("one", { "one.txt": "x\n" });
+		let calls = 0;
+		const { start, finished } = harness(made, { now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, calls++)) });
+		await start(["one"], "true");
+		const { steps, ran, phase } = await finished();
+		expect(phase).toBe("ready");
+		expect(steps.at(-1)!.took).toBe(0);
+		expect(steps.slice(0, -1).every(step => step.took! >= 1000)).toBe(true);
+		expect(ran).toBe(steps.reduce((sum, step) => sum + step.took!, 0));
+		expect(ran).toBe(Date.parse(steps.at(-1)!.at) - Date.parse(steps[0]!.at));
+	});
+
 	test("names both branches of a pair that merges cleanly and fails together", async () => {
 		const made = world();
 		made.branch("one", { "one.flag": "x\n" });
@@ -82,6 +96,20 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		const landing = await finished();
 		expect(landing).toMatchObject({ phase: "ready", setAside: [], output: null });
 		expect(landing.steps.map(step => step.text)).toContain("It passed the second time: the failure was not the branches'.");
+	});
+
+	test("runs a failing check twice only on the combinations that decide", async () => {
+		const made = world();
+		for (const name of ["one", "two", "three", "bad", "five", "six", "seven", "eight"]) made.branch(name, { [`${name}.flag`]: "x\n" });
+		const runs = join(made.root, "runs");
+		const { start, finished } = harness(made);
+		// Each run writes whether the breaking branch was there.
+		await start(["one", "two", "three", "bad", "five", "six", "seven", "eight"], `if [ -f bad.flag ]; then echo with >> '${runs}'; exit 1; else echo without >> '${runs}'; fi`);
+		const landing = await finished();
+		expect(landing.phase).toBe("ready");
+		expect(landing.setAside).toEqual([{ branch: "bad", reason: { kind: "breaks-alone" } }]);
+		// All eight twice, main, the first four once and then for certain, two and three, the branch alone twice, the seven left.
+		expect(readFileSync(runs, "utf8").trim().split("\n")).toEqual(["with", "with", "without", "with", "without", "without", "with", "with", "with", "without"]);
 	});
 
 	test("blames nobody when main itself fails the check", async () => {

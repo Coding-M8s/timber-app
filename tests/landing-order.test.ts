@@ -105,6 +105,42 @@ describe("the search for the breaking branch", () => {
 	});
 });
 
+describe("how often the search asks", () => {
+	const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+
+	test("asks for certain only about the combination that decides, and about the branch alone", async () => {
+		const asked: string[] = [];
+		const blame = await findBreaker({
+			branches: names,
+			probe: async (chosen, sure) => {
+				asked.push(`${chosen.join("")}${sure ? " for certain" : ""}`);
+				return !chosen.includes("c");
+			},
+		});
+		expect(blame).toEqual({ branch: "c", with: [] });
+		expect(asked).toEqual(["abcd", "ab", "abc", "abc for certain", "c for certain"]);
+	});
+
+	test("does not blame a branch for a failure that is gone when asked for certain", async () => {
+		// Once, a combination without the breaking branch fails by chance.
+		let chance = true;
+		const asked: string[] = [];
+		const blame = await findBreaker({
+			branches: names,
+			probe: async (chosen, sure) => {
+				asked.push(`${chosen.join("")}${sure ? " for certain" : ""}`);
+				if (chosen.join("") === "abcd" && chance) {
+					chance = false;
+					return false;
+				}
+				return !chosen.includes("g");
+			},
+		});
+		expect(blame).toEqual({ branch: "g", with: [] });
+		expect(asked).toEqual(["abcd", "ab", "abc", "abcd for certain", "abcdef", "abcdefg", "abcdefg for certain", "g for certain"]);
+	});
+});
+
 describe("the one commit of a branch", () => {
 	const commit = (name: string, email: string) => ({ name, email, date: "2026-01-01T00:00:00Z", message: `By ${name}` });
 	const owner = commit("Owner", "owner@example.invalid");

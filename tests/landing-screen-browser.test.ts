@@ -169,6 +169,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Mass-
 		await page.until(`${button("Stop")} !== undefined`, "the run");
 		await page.evaluate(`(async () => { for (let stage = 0; stage < 4; stage++) await ${ENGINE}.stepLanding("${REPOSITORY}"); })()`);
 		await keepsHeight();
+		// Each step says how long it took, and the header how long the landing has run (issue 1551).
+		expect(await page.evaluate<unknown>(`({
+			steps: [...document.querySelectorAll("${SCREEN} .landing-steps li")].every(step => step.querySelector(".landing-took").textContent !== ""),
+			ran: [...document.querySelectorAll("${SCREEN} .orchestration-limit")].some(line => line.textContent.startsWith("Running for ")),
+		})`)).toEqual({ steps: true, ran: true });
 		await statesDiffer();
 		await page.resize(1440, 900);
 		await page.evaluate(`${STORE}.savePreferences({ landingView: "cards" })`);

@@ -278,9 +278,9 @@ describe("the landing runner's rules", () => {
 	const saved = {
 		landing: {
 			id: "saved", repository: REPOSITORY, branch: "landing/2026-01-01", worktree: "/work/landing", main: MAIN, check: "test", phase: "checking", message: "Checking the combination",
-			order: ["a"], now: null, landed: [landedA], setAside: [], commit: null, output: null, pullRequest: null, steps: [],
+			order: ["a"], now: null, landed: [landedA], setAside: [], commit: null, output: null, pullRequest: null, steps: [], ran: 0,
 		},
-		memory: { branches: [{ name: "a", head: "head-a" }], deps: { a: [] }, forNow: [], commits: { "main a": landedA }, results: { "main+a": true }, setUp: true },
+		memory: { branches: [{ name: "a", head: "head-a" }], deps: { a: [] }, forNow: [], commits: { "main a": landedA }, results: { "main+a": true }, failedOnce: {}, setUp: true },
 	};
 	// As a version before the merge's texts and `now` were kept left it.
 	const { now: _now, ...before } = saved.landing;

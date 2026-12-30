@@ -7397,7 +7397,8 @@ interface calls it Mass-merge.
   base says what a branch is built on. The window asks with `planLanding`,
   `readLanding`, `startLanding`, `changeLanding`, and `approveLanding`, and
   hears `onLandingChanged` with the whole state. A phone may ask none of
-  these. `scripts/land.ts` does a whole landing from a terminal.
+  these. `scripts/land.ts` does a whole landing from a terminal, and ends
+  with how long it ran and each step of a second or more.
 - **The plan is read-only.** `git merge-tree --write-tree` predicts the
   conflicts of each branch with main, and of each pair on top of main. The
   objects this makes go to a temporary folder
@@ -7443,7 +7444,11 @@ interface calls it Mass-merge.
   worktree. A failure runs once more, so only two failures in a row count.
   Then main alone is checked, the first branch that breaks the stack is found
   by halving, and it is told apart: it breaks alone, or together with named
-  earlier ones. It is set aside for good, the stack is rebuilt without it, and
+  earlier ones. While halving, one failed run answers, as most combinations
+  decide nothing by themselves (issue 1551): only the one the search ends at
+  runs again, and when it passes then, the search goes on above it. The tree
+  is kept as failed once (`failedOnce`), so asking for certain later costs one
+  run. It is set aside for good, the stack is rebuilt without it, and
   checked again. What combining set aside (a refused file, nothing to land, a
   branch built on such a one) held only for the stack before, so each rebuild
   decides it anew (`forNow` in `src/shared/landing-runner.ts`).
@@ -7452,6 +7457,9 @@ interface calls it Mass-merge.
   keep what was done; `continue` goes on from there. `landed` grows branch by
   branch, and `now` says which branch is being combined or which branches a
   check looks at, and whether it passed; it is null when neither happens.
+  Each step has `took` once the next begins, and `ran` adds them up, without
+  waits for the person or the time the app was closed; the runner adds steps
+  with `addLandingStep` (src/shared/landing.ts).
 - **What the merge decided.** `landed[].merged` names each file, its rules, and
   the Git objects of its base, both sides, and result. The texts are not
   stored: `readLandingMerge` reads them from Git when Review asks

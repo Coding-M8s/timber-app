@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { type Landing, type LandingAnswer, type LandingChangeRequest, landingPullRequestCommand } from "../../shared/landing";
 import type { Repository } from "../../shared/model";
 import { LANDING_VIEWS, type LandingView } from "../../shared/preferences";
-import { LANDING_LABEL, LANDING_TEXT, describeApproveButton, describeBase, describePickSummary } from "../landing-format";
+import { LANDING_LABEL, LANDING_TEXT, describeApproveButton, describeBase, describePickSummary, describeRan } from "../landing-format";
 import { describeLimit, describeSummary, isRunning, phaseMarks } from "../landing-states";
 import type { LandingPage as Page } from "../store/landing-reads";
 import { useAppState, useStore } from "../store/react";
@@ -12,6 +12,7 @@ import { LandingReview } from "./LandingReview";
 import { LandingRun } from "./LandingRun";
 import { StatusGlyph } from "./StatusGlyph";
 import { type LandingPick as LandingPickState, useLandingPick } from "./use-landing-pick";
+import { useNow } from "./use-now";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 
 const VIEW_LABELS: Record<LandingView, string> = { list: LANDING_TEXT.list, cards: LANDING_TEXT.cards };
@@ -123,6 +124,12 @@ function Phases({ landing, view }: { landing: Landing; view: LandingView }) {
 	);
 }
 
+/** How long the landing has run, counting up while it runs. */
+export function Ran({ landing }: { landing: Landing }) {
+	const now = useNow(landing.steps.at(-1)?.took === undefined && landing.steps.length > 0);
+	return landing.steps.length === 0 ? null : <p className="orchestration-limit">{describeRan(landing, now)}</p>;
+}
+
 /** Why a request was refused, shown until another is made. */
 function useProblem() {
 	const [problem, setProblem] = useState<string | null>(null);
@@ -164,7 +171,7 @@ function headerWords(landing: Landing | null | undefined, page: ReturnType<typeo
 		summary: describeSummary(landing, page),
 		line: (
 			<>
-				{page === "run" ? <Phases landing={landing} view={view} /> : <p className="orchestration-limit">{describeLimit(landing, page)}</p>}
+				{page === "run" ? <><Phases landing={landing} view={view} /><Ran landing={landing} /></> : <p className="orchestration-limit">{describeLimit(landing, page)}</p>}
 				{page === "review" && landing.check === "" && <p className="orchestration-limit">{LANDING_TEXT.notApprovable}</p>}
 				{keeps && <p className="orchestration-limit">{LANDING_TEXT.keeps}</p>}
 			</>

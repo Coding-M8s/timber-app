@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { Landing, LandingConflict, LandingStep } from "../../shared/landing";
 import type { LandingView } from "../../shared/preferences";
-import { LANDING_TEXT } from "../landing-format";
+import { LANDING_TEXT, describeTook, stepTook } from "../landing-format";
 import { branchStates, describeHeading, describeRun, stepCards, toneOf } from "../landing-states";
 import { BranchName, KindWord, LandingColumn, LandingGroup, type Selection } from "./LandingBits";
 import { LandingCards } from "./LandingCards";
 import { toneStyle, useLandingPalette } from "./use-landing-palette";
+import { useNow } from "./use-now";
 
 const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
@@ -52,6 +53,10 @@ function follow(element: Element, scroller: Element, following: { current: boole
 export function LandingSteps({ steps, short = false }: { steps: readonly LandingStep[]; short?: boolean }) {
 	const list = useRef<HTMLOListElement>(null);
 	const following = useRef<boolean | null>(null);
+	// Only the last step can be running; an older record's earlier steps have no time to show.
+	const last = steps.at(-1);
+	const running = last !== undefined && last.took === undefined;
+	const now = useNow(running);
 	useEffect(() => {
 		const element = list.current;
 		const scroller = element === null || short ? null : scrollerOf(element);
@@ -63,6 +68,7 @@ export function LandingSteps({ steps, short = false }: { steps: readonly Landing
 				<li key={at}>
 					<time dateTime={step.at}>{time(step.at)}</time>
 					<span>{step.text}</span>
+					<span className="landing-took">{step.took === undefined && at !== steps.length - 1 ? "" : describeTook(stepTook(step, now))}</span>
 					{step.command !== undefined && <code className="crew-plan-command">{short ? firstLine(step.command) : step.command}</code>}
 				</li>
 			))}

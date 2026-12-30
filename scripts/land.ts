@@ -65,7 +65,15 @@ export function endLines(landing: Landing): string[] {
 			`Worktree: ${landing.worktree}`,
 		]
 		: [`Not merged. ${landing.message}`, ...(landing.output === null ? [] : [`The check printed:\n${landing.output.trimEnd()}`]), ...(landing.worktree === null ? [] : [`Branch: ${landing.branch}`, `Worktree: ${landing.worktree}`])];
-	return [...lines, ...landing.setAside.map(entry => `Set aside ${entry.branch}: ${describeSetAside(entry.reason)}`), "Not pushed."];
+	return [...timeLines(landing), ...lines, ...landing.setAside.map(entry => `Set aside ${entry.branch}: ${describeSetAside(entry.reason)}`), "Not pushed."];
+}
+
+const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
+
+/** How long the landing ran, and each step that took a second or more, in the order they ran. */
+export function timeLines({ steps, ran }: Pick<Landing, "steps" | "ran">): string[] {
+	const long = steps.filter(step => (step.took ?? 0) >= 1000);
+	return [`Ran ${seconds(ran)}.`, ...long.map(step => `  ${seconds(step.took!).padStart(8)}  ${step.text}`)];
 }
 
 async function loadMerge(module: string): Promise<MergeFile> {

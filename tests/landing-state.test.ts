@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Landing } from "../src/shared/landing";
+import { type Landing, addLandingStep } from "../src/shared/landing";
 import { type World, approval, harness, makeWorld } from "./support/landing";
 import { until, windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, git, realTimber } from "./support/timber";
@@ -257,5 +257,36 @@ describe.skipIf(realTimber === null || windows)("a landing's state", () => {
 		expect(await landings.change({ repository: made.repository, id: landing.id, action: "forget" })).toEqual({ outcome: "done", landing: null });
 		expect(await landings.read(made.repository)).toBeNull();
 		expect(existsSync(landing.worktree!)).toBe(true);
+	});
+});
+
+describe("the steps of a landing", () => {
+	const step = (seconds: number) => ({ at: new Date(seconds * 1000).toISOString(), text: `${seconds}` });
+	const empty = (): Pick<Landing, "steps" | "ran"> => ({ steps: [], ran: 0 });
+
+	test("each step ends when the next begins, and a resting one at once", () => {
+		const landing = empty();
+		addLandingStep(landing, step(1));
+		addLandingStep(landing, step(4));
+		addLandingStep(landing, step(9), { rests: true });
+		addLandingStep(landing, step(100));
+		expect(landing.steps.map(entry => entry.took)).toEqual([3000, 5000, 0, undefined]);
+		expect(landing.ran).toBe(8000);
+	});
+
+	test("does not count the time the app was closed", () => {
+		const landing = empty();
+		addLandingStep(landing, step(1));
+		addLandingStep(landing, step(500), { rests: true, counted: false });
+		expect(landing.steps.map(entry => entry.took)).toEqual([0, 0]);
+		expect(landing.ran).toBe(0);
+	});
+
+	test("keeps the newest 500 steps, and the time of those it dropped", () => {
+		const landing = empty();
+		for (let second = 0; second <= 500; second++) addLandingStep(landing, step(second));
+		expect(landing.steps).toHaveLength(500);
+		expect(landing.steps[0]!.text).toBe("1");
+		expect(landing.ran).toBe(500_000);
 	});
 });

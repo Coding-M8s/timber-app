@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describePickSummary, pickChoices, tickedBranches } from "../src/mainview/landing-format";
+import { describePickSummary, describeRan, describeTook, landingRan, pickChoices, stepTook, tickedBranches } from "../src/mainview/landing-format";
 import { TONES, type BranchState, approvalCard, branchStates, describeEnded, describeHeading, describeRun, describeSquare, describeSummary, endedStates, inWords, legendOf, phaseMarks, planSquares, pullCard, stepCards, toneOf } from "../src/mainview/landing-states";
 import { LANDING_TONES } from "../src/shared/landing-colors";
 import type { Landing, LandedBranch, SetAsideReason } from "../src/shared/landing";
@@ -66,7 +66,7 @@ const landed = (branch: string, merged = false): LandedBranch => ({
 });
 const landing = (fields: Partial<Landing> = {}): Landing => ({
 	id: "l", repository: "/w", branch: "landing/x", worktree: "/w/landing", main: { ref: "refs/remotes/origin/main", commit: "abc" }, check: "bun test",
-	phase: "combining", message: "Combining the branches", order: ["a", "b", "c"], now: null, landed: [], setAside: [], commit: null, output: null, pullRequest: null, steps: [], ...fields,
+	phase: "combining", message: "Combining the branches", order: ["a", "b", "c"], now: null, landed: [], setAside: [], commit: null, output: null, pullRequest: null, steps: [], ran: 0, ...fields,
 });
 const kinds = (states: BranchState[]) => states.map(state => `${state.branch}:${state.kind}`);
 const reached = (of: Landing) => phaseMarks(of).filter(mark => mark.glyph === "done").map(mark => mark.phase);
@@ -272,5 +272,30 @@ describe("a landing that ended", () => {
 	test("the legend has the states shown, each once, and no other", () => {
 		expect(legendOf(endedStates(ended)).map(entry => entry.words)).toEqual(["1 merged", "1 conflict solved", "1 set aside: breaks the check"]);
 		expect(legendOf(endedStates({ ...ended, landed: [landed("a"), landed("b"), landed("c")], setAside: [] })).map(entry => entry.words)).toEqual(["3 merged"]);
+	});
+});
+
+describe("how long a landing ran", () => {
+	const at = "2026-01-01T10:00:00.000Z";
+	const now = Date.parse(at) + 7_000;
+
+	test("words a time by its size", () => {
+		expect([0, 999, 1_000, 59_999, 60_000, 185_000, 3_599_000, 3_840_000].map(describeTook))
+			.toEqual(["under 1 s", "under 1 s", "1 s", "59 s", "1 min 0 s", "3 min 5 s", "59 min 59 s", "1 h 4 min"]);
+	});
+
+	test("a step that ended keeps its time, and the running one counts to now", () => {
+		expect(stepTook({ at, text: "a", took: 2_000 }, now)).toBe(2_000);
+		expect(stepTook({ at, text: "a" }, now)).toBe(7_000);
+		expect(stepTook({ at, text: "a" }, Date.parse(at) - 1)).toBe(0);
+	});
+
+	test("the landing adds the running step, and not the wait for the person", () => {
+		const running = landing({ ran: 545_000, steps: [{ at, text: "a" }] });
+		expect(landingRan(running, now)).toBe(552_000);
+		expect(describeRan(running, now)).toBe("Running for 9 min 12 s");
+		const rests = landing({ ran: 552_000, steps: [{ at, text: "a", took: 0 }] });
+		expect(landingRan(rests, now + 100_000)).toBe(552_000);
+		expect(describeRan(rests, now)).toBe("Ran 9 min 12 s");
 	});
 });
