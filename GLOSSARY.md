@@ -395,7 +395,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Opened, ready, stuck, finished.** What the orchestrator hears of a
   worker (issue 1376): its pull request is open; its checks and review passed;
   nothing moves it on by itself; or its agent ended without a pull request.
-  src/shared/crew-pull.ts.
+  src/shared/crew-pull.ts judges a pull request; what is told, and once, is
+  **crew news**.
+- **Crew news.** What the orchestrator hears of its workers: the events of
+  `timber crew wait` (**opened, ready, stuck, finished**, a failed start, a
+  question), each told once, also after a restart. src/shared/crew-news.ts.
 - **Report.** What a delegated worker writes to `report.md` in its crew folder
   before it stops (issue 1242): what it did and what is left. Its card shows
   it, and `timber crew wait` gives it to the orchestrator with the worker's

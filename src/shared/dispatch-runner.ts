@@ -1,6 +1,7 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { choiceOf } from "./agent-model";
-import { PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
+import { PAUSED, rowAgentProblem, delegatedBrief, namesWorker, noCrewPlan } from "./crew-plan";
+import { withWorkerAgain, withWorkerEnded } from "./crew-news";
 import { type ArenaList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type OfferedArenaTool, offeredArenaTools } from "./arenas";
 import type { IssueUpdate, IssueUpdateResult } from "./bots";
 import { type RaceHere, judgeRace, raceCommands } from "./race";
@@ -151,7 +152,7 @@ function removed(saved: SavedDispatches, task: QueuedTask, current: boolean): Sa
 	const next = { ...saved, queue: without(saved.queue, task) };
 	const { delegated: worker } = task;
 	if (worker === undefined || saved.crewPlan === undefined) return next;
-	return { ...next, crewPlan: withCrewEvent(saved.crewPlan, { type: "failed", worker, text: "The person removed it from the queue." }) };
+	return { ...next, crewPlan: withWorkerEnded(saved.crewPlan, { type: "failed", worker, text: "The person removed it from the queue." }) };
 }
 
 /** How often a held plan is read again, at most: as often as its client may be asked. */
@@ -1036,8 +1037,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 		const line = lineOf(repository);
 		for (const worker of read.kept) line.seen.add(worker.worktree);
 		// A racer that did not start is nothing to say once the person picked.
-		const picked = new Set(read.kept.flatMap(worker => worker.delegated ?? []));
-		line.failures = line.failures.filter(failure => !CREW_FAILED_KINDS.includes(failure.kind) || failure.delegated === undefined || !picked.has(failure.delegated));
+		const picked = read.kept.flatMap(worker => worker.delegated ?? []);
+		line.failures = line.failures.filter(failure => !CREW_FAILED_KINDS.includes(failure.kind) || failure.delegated === undefined || !namesWorker(picked, failure.delegated));
 		const branchOf = (path: string) => now?.worktrees.find(tree => tree.path === path)?.branch ?? null;
 		// One whose agent ended with the pick gives its place up.
 		const placed = (worker: DispatchedWorker) => worker.attempt?.kept === true && !live.has(worker.worktree) ? withoutPlace(worker) : worker;

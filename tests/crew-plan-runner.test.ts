@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { type CrewCommandRequest, type CrewQuestion, CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR } from "../src/shared/crew";
 import { ADD_REQUEST_TEXT, type AddAnswer } from "../src/shared/crew-add";
-import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText, readCrewPlanSaved, withWorkerHandedOut } from "../src/shared/crew-plan";
+import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText, readCrewPlanSaved } from "../src/shared/crew-plan";
+import { withWorkerHandedOut } from "../src/shared/crew-news";
 import { type CrewPlanParts, FINISHED_WAIT_MILLISECONDS, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import type { Role } from "../src/shared/crews";
 import { dispatchWorktreeRequest, readDispatchTask, readDispatchedWorkers, readSavedTask } from "../src/shared/dispatch";

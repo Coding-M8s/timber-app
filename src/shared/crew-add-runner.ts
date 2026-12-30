@@ -3,8 +3,9 @@ import { ADD_REQUEST_TEXT, type AddAnswer, addChanges, requestRow } from "./crew
 import { type AddJudgment, NOT_ADDED } from "./crew-added";
 import {
 	CREW_ASK_LIMIT, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, type CrewAddRequest, type CrewDecisionAnswer, type CrewPlanSaved, type CrewRow, type RowRules,
-	approvedPlanText, crewBranchProblem, issueWorker, noCrewPlan, parseWorker, readRows, rowProblem, rowTask, rowWorker, sameWorker, withCrewReply, withWorkerHandedOut,
+	approvedPlanText, crewBranchProblem, issueWorker, noCrewPlan, parseWorker, readRows, rowProblem, rowTask, rowWorker, sameWorker, withCrewReply,
 } from "./crew-plan";
+import { withWorkerHandedOut } from "./crew-news";
 import { workerOfTask } from "./crew-outside-plan";
 import { worktreeOfIssue } from "./dispatch";
 import type { SavedDispatches } from "./dispatch-queue";

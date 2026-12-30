@@ -1,6 +1,7 @@
 import type { Arena, ArenaAttempt, ArenaList } from "./arenas";
 import { arenaOf } from "./arenas";
-import { type CrewPlanSaved, withCrewEvent, withWorkerAgain } from "./crew-plan";
+import { withWorkerAgain, withWorkerEnded } from "./crew-news";
+import type { CrewPlanSaved } from "./crew-plan";
 import { type DispatchedWorker, isFix } from "./dispatch";
 import { isRacing, stoppedAttempt } from "./race-attempt";
 
@@ -87,10 +88,10 @@ export function settledRaces(workers: readonly DispatchedWorker[], list: ArenaLi
  * has `failed`.
  */
 export function withSettledRaces(plan: CrewPlanSaved, { kept, gone }: SettledRaces, branchOf: (worktree: string) => string | null): CrewPlanSaved {
-	const told = kept.reduce((next, { delegated: worker, attempt, report, worktree }) => worker === undefined ? next : withCrewEvent(withWorkerAgain(next, worker), {
+	const told = kept.reduce((next, { delegated: worker, attempt, report, worktree }) => worker === undefined ? next : withWorkerEnded(withWorkerAgain(next, worker), {
 		type: "finished", worker, text: `The person kept ${attempt!.label}.`, report: report ?? null, branch: branchOf(worktree),
 	}), plan);
-	return gone.reduce((next, { delegated: worker }) => worker === undefined ? next : withCrewEvent(withWorkerAgain(next, worker), {
+	return gone.reduce((next, { delegated: worker }) => worker === undefined ? next : withWorkerEnded(withWorkerAgain(next, worker), {
 		type: "failed", worker, text: "Its race was removed with nothing kept.",
 	}), told);
 }

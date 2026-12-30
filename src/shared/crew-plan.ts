@@ -256,6 +256,12 @@ export function sameWorker(one: string, other: string): boolean {
 	return first.key.toUpperCase() === second.key.toUpperCase() && (first.tracker === null || second.tracker === null || first.tracker === second.tracker);
 }
 
+/** Whether one of the names is the worker's. */
+export const namesWorker = (workers: readonly string[], worker: string) => workers.some(each => sameWorker(each, worker));
+
+/** Each worker among the names once, under the name it first has. */
+export const eachWorkerOnce = (workers: readonly string[]) => workers.filter((worker, at) => !namesWorker(workers.slice(0, at), worker));
+
 /** Whether two briefs say the same, whatever their line breaks and spaces. */
 export const sameBrief = (one: string, other: string) => one.split(/\s+/).filter(Boolean).join(" ") === other.split(/\s+/).filter(Boolean).join(" ");
 
@@ -754,22 +760,3 @@ export const keptLast = <Value>(list: readonly Value[], ...added: Value[]) => [.
 /** A plan with the reply to a request, the last word for it. */
 export const withCrewReply = (plan: CrewPlanSaved, { id, session }: { id: string; session: string }, text: string, add = false): CrewPlanSaved =>
 	({ ...plan, replies: keptLast(plan.replies.filter(each => each.id !== id), { id, session, text, ...(add ? { add: true as const } : {}) }) });
-
-/** A plan whose worker was handed work again, so how it goes is told of again. */
-export const withWorkerAgain = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>
-	({ ...plan, reported: plan.reported.filter(each => each !== worker), running: plan.running.filter(each => each !== worker) });
-
-/** A plan whose worker was handed out anew, or left it, so its next pull request is told of afresh. */
-export const withoutPulls = (plan: CrewPlanSaved, worker: string): CrewPlanSaved =>
-	({ ...plan, pulls: plan.pulls.filter(each => !sameWorker(each.worker, worker)) });
-
-/** A plan whose worker is given a new task: what nobody read of its last pull request goes, but the event on its way to a `wait`. */
-export function withWorkerHandedOut(plan: CrewPlanSaved, worker: string): CrewPlanSaved {
-	const events = plan.events.filter((event, at) => (at === 0 && plan.sent !== undefined) || !["opened", "ready", "stuck"].includes(event.type) || !sameWorker(event.worker, worker));
-	return { ...withoutPulls(withWorkerAgain(plan, worker), worker), events };
-}
-
-/** A plan with one more event of a worker's end for `wait`, and the worker told of. */
-export const withCrewEvent = (plan: CrewPlanSaved, event: Exclude<CrewEvent, { type: "question" }>): CrewPlanSaved => ({
-	...plan, events: keptLast(plan.events, event), reported: keptLast(plan.reported, event.worker), running: plan.running.filter(worker => worker !== event.worker),
-});
