@@ -3758,8 +3758,12 @@ cancels the event it used and is left alone.
   module, as the focus return is, so it survives the panel being hidden.
   A row's menu is the worktree menu (`WorktreeMenu`), opened by right
   click, its actions button, or Shift+F10 and the menu key, handled as a
-  key as the worktree row does. Saves are blocked while
-  `preferencesProblem` is set, since the window then holds the defaults.
+  key as the worktree row does. Saves are blocked until the saved
+  preferences are first read (`preferencesAtStart` is null) and while
+  `preferencesProblem` is set (`chopEditBlockedReason`), since the window
+  then holds the defaults and every chop save writes a whole list. Settings,
+  Chops is off with the same words until the first read, and takes changes
+  after a failed one, which is how a person recovers.
   Favorites and order: the pure rules are in `src/shared/chop-order.ts`.
   A repository's `ChopArrangement` is two lists of names, `favorites` and
   `rest`, each top to bottom, matched ignoring case, since a merged list

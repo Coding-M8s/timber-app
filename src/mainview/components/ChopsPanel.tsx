@@ -208,7 +208,7 @@ function listingOf({ state, kind, query }: Pick<PanelHooks, "state" | "kind" | "
 	const model = chopsPanelModel(state, kind, query);
 	const repositoryName = state.repositories.find(repository => repository.path === model.repository)?.name ?? "the repository";
 	const listedRepository: PanelRepository | null = model.repository === null ? null : { path: model.repository, name: repositoryName };
-	const editBlocked = chopEditBlockedReason(state.preferencesProblem);
+	const editBlocked = chopEditBlockedReason(state);
 	const newBlocked = chopsNewBlockedReason(model, editBlocked);
 	return { model, repositoryName, listedRepository, editBlocked, newBlocked, listed: model.failure === null && model.empty === null };
 }
@@ -765,7 +765,7 @@ async function saveFileChopSound(p: Panel, repository: string, name: string, sou
 
 /** Whether a file chop's sound waits for its save, or saves are blocked. From the store, not the render: a file dialog may answer after saves became blocked. */
 function soundSaveBlocked(store: AppStore): boolean {
-	return panelEdit.soundSaving || chopEditBlockedReason(store.getState().preferencesProblem) !== null;
+	return panelEdit.soundSaving || chopEditBlockedReason(store.getState()) !== null;
 }
 
 function formEditor(p: Panel, editing: FormEditing): ReactNode {

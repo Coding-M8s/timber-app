@@ -166,4 +166,23 @@ describe("deleting from the panel, over the mock engine", () => {
 		expect(store.getState().preferences.chops).toHaveLength(3);
 		expect(toast()!.text).toStartWith("B was not deleted: The saved settings could not be read");
 	});
+
+	test("before the saved settings are read nothing is deleted or brought back, and the toast says why", async () => {
+		const { store, remove, rows, toast } = await started();
+		// Each change of the store is a new object, so it is asked for every time.
+		const state = () => store.getState() as { preferencesAtStart: unknown };
+		const read = state().preferencesAtStart;
+		state().preferencesAtStart = null;
+		await remove("B");
+		expect(rows()).toBe("A* B* C*");
+		expect(toast()!.text).toStartWith("B was not deleted: The saved settings have not been read yet");
+		state().preferencesAtStart = read;
+		await remove("B");
+		await settle();
+		state().preferencesAtStart = null;
+		toast()!.action!.run();
+		await settle();
+		expect(rows()).toBe("A* C*");
+		expect(toast()!.text).toStartWith("B was not brought back: The saved settings have not been read yet");
+	});
 });

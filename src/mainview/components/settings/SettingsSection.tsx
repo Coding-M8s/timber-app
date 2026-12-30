@@ -109,6 +109,8 @@ interface SettingsSectionProps {
 	 * here, so none is offered after a save that would otherwise offer one.
 	 */
 	offerRestart?: boolean;
+	/** True while nothing of the section can be edited, so its fields are off. The section says why. */
+	locked?: boolean;
 	/** What this Save saves, said beside it, for a section with settings its Save does not cover. */
 	covers?: string | undefined;
 	/** Groups that each save on their own, drawn under the form and its Save, outside the form, so they can be forms themselves. */
@@ -273,7 +275,7 @@ function SectionFoot({ save, blocked, covers, secondary, saveButton }: Pick<Sett
  * the design asks. With `after`, the Save stays with the form it saves, and
  * the groups that save on their own follow it in the same layout.
  */
-export function SettingsSection({ title, description, related, save, canSave, onSave, secondary, offerRestart = true, covers, after, children }: SettingsSectionProps) {
+export function SettingsSection({ title, description, related, save, canSave, onSave, secondary, offerRestart = true, locked = false, covers, after, children }: SettingsSectionProps) {
 	const titleId = useId();
 	const saving = save.state === "saving";
 	const blocked = saving || !canSave;
@@ -287,7 +289,7 @@ export function SettingsSection({ title, description, related, save, canSave, on
 	const head = <SettingsSectionHead titleId={titleId} title={title} description={description} related={related} />;
 	const fields = (
 		<>
-			<fieldset className="dialog-fields" disabled={saving}>{children}</fieldset>
+			<fieldset className="dialog-fields" disabled={saving || locked}>{children}</fieldset>
 			<SaveFailure save={save} />
 			<SectionFoot save={save} blocked={blocked} covers={covers} secondary={secondary} saveButton={saveButton} />
 			{save.state === "saved" && save.restart && offerRestart && <RestartPrompt />}

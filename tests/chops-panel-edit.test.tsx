@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createChops } from "../src/bun/chops";
 import { createSavedPreferences } from "../src/bun/preferences";
+import { defaultPreferences } from "../src/shared/preferences";
 import { createSettingsHolder } from "../src/bun/settings";
 import { App } from "../src/mainview/App";
 import {
@@ -107,10 +108,11 @@ describe("making, changing, and deleting chops from the panel", () => {
 		expect(chopFormNotes(form({ name: "Other" }), list, REPO, null)).toEqual([]);
 	});
 
-	test("changes are blocked while the saved settings could not be read, and New chop needs a listed repository", () => {
-		const blocked = chopEditBlockedReason("Unexpected token");
+	test("changes are blocked before the saved settings are read and when they could not be, and New chop needs a listed repository", () => {
+		const blocked = chopEditBlockedReason({ preferencesAtStart: defaultPreferences(), preferencesProblem: "Unexpected token" });
 		expect(blocked).toContain("could not be read");
-		expect(chopEditBlockedReason(null)).toBeNull();
+		expect(chopEditBlockedReason({ preferencesAtStart: defaultPreferences(), preferencesProblem: null })).toBeNull();
+		expect(chopEditBlockedReason({ preferencesAtStart: null, preferencesProblem: null })).toContain("have not been read yet");
 		expect(chopRowMenuItems(arranged("personal-every"), blocked).filter(item => !item.disabled).map(item => item.id)).toEqual(["copy"]);
 		expect(chopsNewBlockedReason({ repository: REPO, failure: null, reading: false }, blocked)).toBe(blocked);
 		expect(chopsNewBlockedReason({ repository: REPO, failure: null, reading: false }, null)).toBeNull();
