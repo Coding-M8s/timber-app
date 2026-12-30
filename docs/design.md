@@ -259,7 +259,7 @@ change them here first when they change.
   key or the palette, a view takes the keyboard: Files its selected row,
   Changes its selected file, Chops its search box, or its first chop when it has none, Bots its first item,
   Workflows its first row's New worktree, or Retry or the empty view's
-  button. Hidden by its key, the keyboard goes
+  button, Containers its list, which the arrow keys then scroll. Hidden by its key, the keyboard goes
   back where it was, or to the view's rail button when that is gone; Close
   does the same. Hidden while the keyboard is elsewhere, the keyboard
   stays where it is. The command palette has "Show chops", "Show files",

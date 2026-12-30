@@ -22,6 +22,13 @@ the mock engine, the kept screens on Chrome for Testing 159.0.8154.112.
   `bunx --no-install fallow audit --base origin/main`: exit 0, with advisory
   notes on the new stylesheet.
 
+After the list took the keyboard and the browser test joined the WebKit list:
+
+- `bun run test tests/containers-browser.test.ts tests/webkit-tests.test.ts tests/containers-view.test.tsx tests/wheel-routing*.test.ts`:
+  64 pass, 0 fail.
+- `bun run test:webkit tests/containers-browser.test.ts`: 5 pass, 0 fail.
+- `bunx tsc --noEmit`: no errors. `bun run check:fallow:quick`: no issues.
+
 ## Kept screens
 
 30 images were made again. In 28 of them the only change is the rail's new
@@ -40,7 +47,8 @@ ones it had before, so this machine's check mark is not kept.
 - `tests/containers-view.test.tsx`: the words, the groups and their order, the
   strays, Docker's problem as one line, the rail's count, and the palette.
 - `tests/containers-browser.test.ts`: the button and Ctrl+Shift+H, only the
-  list scrolling while the page keeps the window's height, the port buttons,
+  list scrolling while the page keeps the window's height, the arrow keys
+  scrolling it when the key showed it, the port buttons,
   and the repeated read ending with the view.
 - `tests/engine-contract/suites/containers.ts`: both engines give the same
   answer for the same containers.

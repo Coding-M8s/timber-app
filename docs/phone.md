@@ -4098,7 +4098,8 @@ assert).
 
 ## Issue 916: chops and the other views
 
-The desktop's side panel opens Files, Changes, Chops, Bots, and Workflows. On
+The desktop's side panel opens Files, Changes, Chops, Bots, Workflows, and
+Containers, which the phone does not have yet (issue 1621). On
 the phone one button opens them all: **More**, at the end of the Worktree
 screen's tabs. It opens the Views sheet, with a row for each view the phone has,
 in the order and words of the desktop's side panel. Today these are Files,
