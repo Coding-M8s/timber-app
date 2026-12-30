@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { windows } from "../support/runtime";
 import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
 import { createChops } from "../../src/bun/chops";
+import { createRemovals } from "../../src/bun/removals";
 import { createBackupCommands } from "../../src/bun/backups";
 import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/bun/secret-store";
@@ -110,6 +111,8 @@ export interface RunningEngine {
 	 * app, so the next listing is what forgets it. The mock goes through Done, which drops its tag itself.
 	 */
 	removeWorktree(): Promise<void>;
+	/** Say that the window waits to remove the linked worktree, or no longer does. */
+	awaitRemoval(waits: boolean): void;
 	/** Publish `REVIEW` on the review remote for the linked worktree's branch, as a teammate's machine would. */
 	publishReview(): void;
 	/** What was told of the decisions and syncs that ran (`reviewChanged`), in order. */
@@ -152,6 +155,7 @@ export interface SceneEngine {
 	publishReview: RunningEngine["publishReview"];
 	forcePush: RunningEngine["forcePush"];
 	removeWorktree: RunningEngine["removeWorktree"];
+	awaitRemoval: RunningEngine["awaitRemoval"];
 	reviewChanges: RunningEngine["reviewChanges"];
 	crewAdd: RunningEngine["crewAdd"];
 	/** Write a file of the scene (see `RunningEngine.edit`). */
@@ -189,6 +193,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		publishReview: () => made(running).publishReview(),
 		forcePush: () => made(running).forcePush(),
 		removeWorktree: () => made(running).removeWorktree(),
+		awaitRemoval: waits => made(running).awaitRemoval(waits),
 		reviewChanges: () => made(running).reviewChanges(),
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
@@ -323,6 +328,7 @@ export const mockEngine: EngineFactory = async scene => {
 		async forcePush() {
 			if (engine.forcePush(scene.primary, "feat/x") === null) throw new Error("No worktree is on feat/x.");
 		},
+		awaitRemoval: waits => engine.reportRemovals(waits ? [{ repository: scene.primary, path: scene.linked, status: "waiting" }] : []),
 		async removeWorktree() {
 			const preview = await engine.previewDone({ repository: scene.primary, path: scene.linked, options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } });
 			if (preview.outcome !== "previewed") throw new Error(JSON.stringify(preview));
@@ -549,7 +555,19 @@ function bunEngineBy(by: By): EngineFactory {
 			agents: async () => machineAgents,
 			locate: agent => sessionParts.terminals.locateAgent(agent),
 		});
+		// The app's record of removals. No phone's queue runs here, so what only it asks answers nothing.
+		const removals = createRemovals({
+			apply: async () => ({ outcome: "removed", review: null }),
+			mayDeleteReview: () => false,
+			paired: () => true,
+			whyStopped: () => null,
+			describe: async () => null,
+			settled: () => {},
+			tellWindow: () => {},
+			tellPhones: () => {},
+		});
 		const parts = fakeEngineParts({
+			removals,
 			reads: { listChops: request => chops.list(request), runChop: request => chops.run(request) },
 			...sessionParts,
 			phoneReports,
@@ -673,6 +691,7 @@ function bunEngineBy(by: By): EngineFactory {
 				if (fetched.outcome !== "fetched") throw new Error(JSON.stringify(fetched));
 			},
 			removeWorktree: async () => void git(scene.primary, "worktree", "remove", "--force", scene.linked),
+			awaitRemoval: waits => removals.windowRemoving(waits ? [{ repository: scene.primary, path: scene.linked, status: "waiting" }] : []),
 			async close() {
 				upkeep.stop();
 				fetcher.stop();

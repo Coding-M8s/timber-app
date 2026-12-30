@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createEngineCore } from "../src/bun/engine-core";
 import type { Attention } from "../src/shared/attention";
+import type { Repository } from "../src/shared/model";
 import { type Preferences, defaultPreferences } from "../src/shared/preferences";
+import { BEING_REMOVED_ALREADY } from "../src/shared/removals";
+import { readReviewRecord } from "../src/shared/review-artifact";
+import type { SessionWakes } from "../src/shared/session-wakes";
+import type { StartGate, StartPreview } from "../src/shared/sleeping-sessions";
 import type { TerminalChange, TerminalSession } from "../src/shared/terminal";
 import { fakeEngineParts } from "./support/engine-parts";
 
@@ -113,5 +120,35 @@ describe("what starting an orchestrator would start (issue 1243)", () => {
 		expect(await offered(["w-main"]).readOrchestrator("/r")).toMatchObject({ asleep: true });
 		expect(await offered(["w-other"]).readOrchestrator("/r")).toMatchObject({ asleep: false });
 		expect(await offered(["w-main"]).readOrchestrator("/not-listed")).toBeNull();
+	});
+});
+
+describe("a send of a review's decisions through the core (issue 1603)", () => {
+	test("its new agent's start asks, right before the program, whether the worktree is being removed", async () => {
+		const answer = readReviewRecord(readFileSync(join(import.meta.dir, "fixtures", "timber-app-review", "app-review-read.json"), "utf8"), "", 0, "/home/me/code/machine a", "read");
+		if (!answer.ok) throw new Error(answer.message);
+		const record = { ...answer.record, me: { login: "bob", name: null } };
+		// A folder that is there, as the listed worktree's must be.
+		const request = { repository: "/r", worktree: import.meta.dir };
+		const listed = async () => ({ path: "/r", available: true, failure: null, worktrees: [{ id: "w1", path: request.worktree }] }) as unknown as Repository;
+		let removing = false;
+		const core = createEngineCore(fakeEngineParts({
+			find: { known: listed, fresh: listed },
+			reviews: { read: async () => ({ ok: true, record }) },
+			preferences: { load: async () => ({ ...defaultPreferences(), agents: [{ name: "Plain", command: "/bin/sh" }] }) },
+			repositories: { agentOf: async () => null },
+			terminals: { list: () => [], locateAgents: async () => [{ name: "Plain", command: "/bin/sh", lookup: { state: "found", path: "/bin/sh" } }] },
+			removals: { run: (_request, _by, work) => work(), holds: () => removing },
+			wakes: {
+				open: async (_: unknown, gate?: StartGate) => {
+					removing = true;
+					return { outcome: "failed", message: gate?.({} as StartPreview) ?? "No gate was passed on." };
+				},
+			} as unknown as SessionWakes,
+		}), { by: "window" });
+		const offer = await core.readReviewSend(request);
+		if (!offer.ok || offer.newAgent.name === null) throw new Error(JSON.stringify(offer));
+		const { name, command } = offer.newAgent;
+		expect(await core.sendReviewDecisions({ ...request, session: null, digest: offer.digest, agent: { name, command } })).toEqual({ outcome: "refused", message: `${BEING_REMOVED_ALREADY} Nothing was sent.` });
 	});
 });

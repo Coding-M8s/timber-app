@@ -28,6 +28,7 @@ import type { ScorecardRunner } from "../shared/scorecard-runner";
 import type { ReviewLoopRunner } from "../shared/review-loop-runner";
 import type { ReviewArtifacts } from "./review-artifacts";
 import { type ReviewSend, createReviewSend } from "../shared/review-send";
+import type { Removals } from "./removals";
 import { createRepositoryTurns } from "./repository-turns";
 import { findListedWorktree } from "./listed-worktree";
 import type { WorkerLimitRunner } from "../shared/worker-limit-runner";
@@ -95,6 +96,8 @@ type PlainRequest = typeof PLAIN_REQUESTS[number];
  */
 export interface EngineCoreParts extends PhoneRuleParts {
 	repositories: Pick<RepositoryList, "includes" | "agentOf" | "listGroups" | "reorder" | "reorderWorktrees" | "place" | "moveGroup">;
+	/** The record of removals, which a send of a review's decisions asks too (./removals.ts). */
+	removals: Pick<Removals, "run" | "holds">;
 	/**
 	 * The list as the window shows it: in the app, with the force-push marks, the tags of worktrees gone forgotten, and
 	 * the reviews seen marked (see ./index.ts). A phone is answered the same list.
@@ -204,7 +207,8 @@ function reviewSendOf(parts: EngineCoreParts): ReviewSend {
 		},
 		sessions: () => parts.terminals.list(),
 		paste: (id, text) => parts.terminals.paste(id, text),
-		open: request => parts.wakes.open(request),
+		open: (request, gate) => parts.wakes.open(request, gate),
+		removing: ({ repository, worktree }) => parts.removals.holds(repository, worktree),
 		inTurn: createRepositoryTurns().inTurn,
 	});
 }

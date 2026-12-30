@@ -19,6 +19,8 @@ import type { WhyNot } from "./repository-list";
  * - The queue removes one worktree at a time, across repositories and phones.
  * - What the window has running or waiting is only as it last said
  *   (`windowRemoving`). It refuses phones, never the window itself.
+ * - A send of a review's decisions is refused for a worktree anyone removes or
+ *   has waiting (`holds`, issue 1603).
  * - Everything is in memory: quitting the app ends a run and loses its result.
  */
 
@@ -54,6 +56,8 @@ export interface Removals {
 	start(deviceId: string, request: StartRemovals): StartRemovalsResult;
 	/** What the window runs or has waiting, all of it, each time it changes. */
 	windowRemoving(rows: readonly RemovalRow[]): void;
+	/** Whether the worktree waits to be removed or is being removed, the window's own included, whoever asks. */
+	holds(repository: string, path: string): boolean;
 	/** The phones' removals that wait or run, which the window draws beside its own. */
 	phoneRows(): RemovalRow[];
 	read(deviceId: string): PhoneRemovals;
@@ -200,6 +204,7 @@ export function createRemovals(sources: RemovalSources): Removals {
 			windowRows = rows;
 			tellPhones();
 		},
+		holds: (repository, path) => held(repository, path, "phone"),
 		phoneRows: () => [...queue.map(rowOf), ...[...claims.values()].filter(claim => claim.by === "phone").map(claim => claim.row)],
 		read(deviceId) {
 			const rows = new Map<string, RemovalRow>();

@@ -14,7 +14,9 @@ import { type AgentSetting, describeAgentCommand } from "./agent";
 import { type AgentLocation, type NoDefaultAgent, type RepositoryPick, defaultAgent, whyNoDefaultAgent } from "./agent-lookup";
 import { PHONE_COLS, PHONE_ROWS } from "./phone/action-params";
 import { digestOf } from "./phone/dispatch-shown";
+import { BEING_REMOVED_ALREADY } from "./removals";
 import type { ReviewLookup, ReviewRequest } from "./review-artifact";
+import type { StartGate } from "./sleeping-sessions";
 import { type OpenTerminalRequest, type OpenTerminalResult, PASTE_TEXT_LIMIT, type PasteResult, type TerminalSession, pasteProblem } from "./terminal";
 
 /** The default agent as it would start now, with the command that starts it, or why there is none. */
@@ -57,7 +59,10 @@ export interface ReviewSendDependencies {
 	sessions(): readonly TerminalSession[];
 	/** `Engine.pasteTerminal`: no Enter, and nothing while the program asks something. */
 	paste(id: string, text: string): PasteResult | Promise<PasteResult>;
-	open(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
+	/** Start a session. `gate` is asked right before its program starts, and its reason not to is answered as a failure. */
+	open(request: OpenTerminalRequest, gate: StartGate): Promise<OpenTerminalResult>;
+	/** Whether the worktree waits to be removed or is being removed, whoever asked (src/bun/removals.ts). */
+	removing(request: ReviewRequest): boolean;
 	/** Sends of one worktree take turns, so two never start two agents. */
 	inTurn<Result>(worktree: string, task: () => Promise<Result>): Promise<Result>;
 }
@@ -113,30 +118,37 @@ export function createReviewSend(deps: ReviewSendDependencies): ReviewSend {
 		return result.outcome === "pasted" ? { outcome: "sent", session } : refused(result.message);
 	}
 
-	async function startWith(request: SendReviewDecisionsRequest, newAgent: NewAgentOffer, message: string): Promise<SendReviewDecisionsResult> {
+	async function startWith(request: SendReviewDecisionsRequest, newAgent: NewAgentOffer, message: string, whyNot: () => string | null): Promise<SendReviewDecisionsResult> {
 		if (newAgent.name === null) return refused(noNewReviewAgent(newAgent.why));
 		if (request.agent?.name !== newAgent.name || request.agent.command !== newAgent.command) return changed(NEW_AGENT_CHANGED);
 		const sessions = here(request);
 		const waiting = sessions[0] === undefined ? null : reviewWaiting(sessions, sessions[0].worktree);
 		if (waiting !== null) return refused(reviewAlreadyWaiting(waiting.name));
 		const { repository, worktree } = request;
-		const result = await deps.open({ repository, worktree, cols: PHONE_COLS, rows: PHONE_ROWS, agent: newAgent.name, review: message });
+		const result = await deps.open({ repository, worktree, cols: PHONE_COLS, rows: PHONE_ROWS, agent: newAgent.name, review: message }, whyNot);
 		return result.outcome === "opened" ? { outcome: "sent", session: result.session } : refused(result.message);
 	}
 
 	return {
 		read,
 		send: (request, whyGone = () => null) => deps.inTurn(request.worktree, async () => {
+			const whyNot = () => {
+				const reason = whyGone() ?? (deps.removing(request) ? BEING_REMOVED_ALREADY : null);
+				return reason === null ? null : `${reason} Nothing was sent.`;
+			};
+			// Asked before anything is read too, so a removal that ends while the review is read cannot slip through.
+			const before = whyNot();
+			if (before !== null) return refused(before);
 			const offer = await read(request);
-			// Nothing is awaited between here and a paste, or the call that starts a new agent, so what is checked is what is written to.
-			const gone = whyGone();
-			if (gone !== null) return refused(`${gone} Nothing was sent.`);
+			// Nothing is awaited between here and a paste. A new agent's start waits, so it asks once more right before its program starts.
+			const after = whyNot();
+			if (after !== null) return refused(after);
 			if (!offer.ok) return refused(offer.message);
 			if (offer.digest !== request.digest) return changed(DECISIONS_CHANGED);
 			if (offer.message === null) return refused(actSummary(0, true));
 			const problem = unpastable(offer.message);
 			if (problem !== null) return refused(problem);
-			return request.session === null ? startWith(request, offer.newAgent, offer.message) : pasteInto(request, request.session, offer.message);
+			return request.session === null ? startWith(request, offer.newAgent, offer.message, whyNot) : pasteInto(request, request.session, offer.message);
 		}),
 	};
 }

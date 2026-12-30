@@ -499,6 +499,13 @@ Copy and "Send to agent…", as the desktop's tab does.
   to: the sheet says so, and the desktop checks again right before it pastes,
   as it does that the phone is still paired and the session still runs its
   agent. A new agent is pasted into only once it is ready.
+- **Never into a worktree on its way out** (issue 1603). While a worktree
+  waits to be removed or is being removed, by the window's Done, a phone's
+  Done, or Clean up merged, nothing is pasted and no agent is started: the
+  sheet says "Timber is removing this worktree already. Nothing was sent." The
+  desktop asks its record of removals (`src/bun/removals.ts`) before it reads
+  the review, again before it writes, and for a new agent once more right
+  before its program starts.
 - **Lost answer.** The sheet says the review may have been sent, and has no
   Send button any more. The page never sends it again by itself. A second new
   agent is refused while one still waits to paste.

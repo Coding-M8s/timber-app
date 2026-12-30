@@ -1348,8 +1348,10 @@ up, since a review Timber kept is news only when the preview named it.
   main process what it runs and has waiting (`reportRemovals`), which keeps
   phones off those, and hears what the phones have (`onPhoneRemovalsChanged`),
   which it draws beside its own and starts no second removal of. So one window
-  removal and one phone removal of different worktrees can run at once. It is
-  all in memory: quitting the app ends a run and loses its result.
+  removal and one phone removal of different worktrees can run at once. A send
+  of a review's decisions asks the record too, and is refused for a worktree
+  anyone removes or has waiting (issue 1603). It is all in memory: quitting the
+  app ends a run and loses its result.
 
 - **Reviews** (issue 1183). `cleanUpReviewOf`
   (`src/mainview/components/done-dialog-parts.ts`) gives each worktree the
@@ -5263,7 +5265,9 @@ its Bitbucket pull requests.
   1521): `createReviewSend` in `src/shared/review-send.ts`, which the main
   process and the mock engine both run, reads the review, builds the message
   with the window's `buildDecisionsMessage`, and pastes or starts only while
-  it is still what the phone showed. The window's own dialog does not use
+  it is still what the phone showed and the worktree is not being removed
+  (issue 1603). A new agent's start asks that once more right before its
+  program starts. The window's own dialog does not use
   it, since it also holds decisions still being saved and settles its own
   new agent.
   A note for Other or an answer is typed into `useTypedText`

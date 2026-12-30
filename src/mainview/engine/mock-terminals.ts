@@ -66,6 +66,8 @@ export interface ChopTerminals {
 	/** Start the saved terminal editor in a session, as "Open in editor" does in the main process. */
 	openEditorTerminal(request: OpenTerminalRequest, editor: AgentLaunch): Promise<OpenTerminalResult>;
 	sendPrompt(id: string, repository: string, worktreePath: string, text: string, chop?: SessionChop): PasteResult;
+	/** `openTerminal`, with `gate` asked right before the program starts, as a send of a review's decisions does. */
+	openGatedTerminal(request: OpenTerminalRequest, gate: StartGate): Promise<OpenTerminalResult>;
 	/** The person's chops were saved (`TerminalSessions.chopsSaved`). */
 	chopsSaved(before: readonly PersonalChop[], after: readonly PersonalChop[]): void;
 	sessionById(id: string): TerminalSession | null;
@@ -1124,6 +1126,22 @@ export function createMockTerminals(
 	/** The worktrees with a saved agent not started again yet, as the main process answers (issue 920). */
 	const sleepingAgents = (): string[] => [...carry.pending()].flatMap(([worktree, entries]) => entries.some(({ session }) => isSavedAgent(session)) ? [worktree] : []).sort();
 
+	/** `openTerminal`. `gate` is asked right before the program starts. */
+	function openRequest(request: OpenTerminalRequest, gate?: StartGate): Promise<OpenTerminalResult> {
+		// Straight through when nothing is held back or counted, so a session starts as soon as it would without saved sessions.
+		if (!options.terminalMilliseconds && !isRestoreTag(request.restore)) return open(request, undefined, undefined, gate);
+		return (async () => {
+			opening += 1;
+			mostOpening = Math.max(mostOpening, opening);
+			try {
+				if (options.terminalMilliseconds) await new Promise(resolve => setTimeout(resolve, options.terminalMilliseconds));
+				return await wakes.open(request, gate);
+			} finally {
+				opening -= 1;
+			}
+		})();
+	}
+
 	return {
 		openSessions,
 		sleepingAgents,
@@ -1216,20 +1234,8 @@ export function createMockTerminals(
 			const acted = sessions.get(id);
 			if (acted) sendWaiting(acted);
 		},
-		openTerminal(request) {
-			// Straight through when nothing is held back or counted, so a session starts as soon as it would without saved sessions.
-			if (!options.terminalMilliseconds && !isRestoreTag(request.restore)) return open(request);
-			return (async () => {
-				opening += 1;
-				mostOpening = Math.max(mostOpening, opening);
-				try {
-					if (options.terminalMilliseconds) await new Promise(resolve => setTimeout(resolve, options.terminalMilliseconds));
-					return await wakes.open(request);
-				} finally {
-					opening -= 1;
-				}
-			})();
-		},
+		openTerminal: request => openRequest(request),
+		openGatedTerminal: openRequest,
 		openChopTerminal: (request, chop) => open(request, chop),
 		openEditorTerminal: (request, editor) => open(request, undefined, editor),
 		sendPrompt(id, repository, worktreePath, text, chop) {
