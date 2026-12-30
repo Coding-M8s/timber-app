@@ -1223,6 +1223,7 @@ const landings = createLandingParts({
 	worktrees,
 	timber: () => timber.current(),
 	turns,
+	pullRequests: repository => pullRequests.read(repository),
 	changed: (landing, repository) => {
 		events.tell("landingChanged", { repository, landing });
 		// What waits for a landing goes on (issue 1554).

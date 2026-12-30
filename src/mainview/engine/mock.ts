@@ -1740,6 +1740,8 @@ export function createMockEngine(
 		branches: repository => (listedBranches(repository) ?? []).filter(branch => branch.kind === "local").map(branch => branch.selector),
 		create: request => engine.newWorktree(request),
 		pullRequest: request => engine.createPullRequest(request),
+		pullRequests: repository => pullRequests.readPullRequests(repository),
+		setPullRequestState: (repository, number, state) => pullRequests.setPullRequestState(repository, number, state),
 		emit,
 		// What waits for a landing goes on (issue 1554).
 		moved: repository => orchestration.landingChanged(repository),

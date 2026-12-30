@@ -315,6 +315,25 @@ describe("the Clean up merged session, against the mock engine", () => {
 	});
 });
 
+describe("a session with its own loss rule (issue 1552)", () => {
+	test("its rule decides what is skipped, in place of Clean up merged's", async () => {
+		const { store } = await startedStore();
+		const session = createCleanUpSession({
+			repository: STOREFRONT,
+			candidates: [listed(store, COUPONS)!, listed(store, CI_CACHE)!],
+			preview: store.previewDone,
+			current: path => listed(store, path),
+			beingRemoved: () => false,
+			apply: () => {},
+			lossOf: (_preview, worktree) => (worktree.path === COUPONS ? { kind: "unknown", reason: "Its own reason." } : null),
+		});
+		session.start();
+		for (let turn = 0; turn < 10; turn++) await settle();
+		expect(session.getState().rows.map(row => [row.worktree.path, row.kind, row.kind === "skipped" ? row.reason : null])).toEqual([[COUPONS, "skipped", "Its own reason."], [CI_CACHE, "ready", null]]);
+		session.stop();
+	});
+});
+
 describe("removing the Ready worktrees", () => {
 	test("one at a time, each with its own preview; a refusal stays on its own row, and the others are removed", async () => {
 		const { store, engine, applied, most } = await startedStore();

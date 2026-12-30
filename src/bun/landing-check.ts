@@ -6,7 +6,7 @@ import { agentRunEnvironment, runOnce } from "./run-agent";
 /** The longest a timer can wait. A check is stopped by the person, not by a clock. */
 const NO_LIMIT = 2 ** 31 - 1;
 
-export interface CheckRun {
+interface CheckRun {
 	passed: boolean;
 	/** The end of what it printed. */
 	output: string;

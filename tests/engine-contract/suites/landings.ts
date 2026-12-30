@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type LandingPlan, type LandingStartRequest, landingPullRequestCommand, landingWorktreeCommand } from "../../../src/shared/landing";
+import { FINISH_CHANGED, FINISH_LEFT, FINISH_REFUSED, landedCloseCommand } from "../../../src/shared/landing-finish";
 import { type EngineFactory, onScene } from "../engines";
 import { LANDING, LANDING_LIST, type Scene, sceneFingerprint } from "../scene";
 
@@ -12,7 +13,8 @@ const contents = (scene: Scene) => sceneFingerprint(scene).replace(/^(.*[\\/]obj
 /**
  * Landing finished branches (issue 1537): the plan, the refusals, and one landing to `ready`, on a scene where
  * `LANDING.one` and `LANDING.other` write the same file. The window's alone. Opening the pull request needs a
- * remote and a GitHub login, so only the refusals before it are checked here.
+ * remote and a GitHub login, so the refusals before it are checked here, and finishing (issue 1552) over a
+ * pretend host (`openAndMerge`).
  */
 export function landingsSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: landings`, () => {
@@ -140,6 +142,32 @@ export function landingsSuite(engineName: string, factory: EngineFactory): void 
 		test("a check command is suggested from the repository's files, and none outside the list", async () => {
 			expect(await scene.readOnly(() => scene.engine().suggestLandingCheck(repository()))).toBe("bun run test");
 			expect(await scene.engine().suggestLandingCheck(scene.scene().unlisted)).toBeNull();
+		});
+
+		test("finishing is refused while the landing's pull request is not merged, and changes nothing", async () => {
+			const { id, phase } = await read();
+			expect(phase).toBe("ready");
+			const request = { repository: repository(), id };
+			const refused = { outcome: "refused" as const, message: FINISH_REFUSED.notOpened };
+			expect(await scene.readOnly(() => scene.engine().planLandingFinish(request))).toEqual(refused);
+			expect(await scene.readOnly(() => scene.engine().closeLandedPullRequests({ ...request, close: [] }))).toEqual(refused);
+		});
+
+		test("a merged landing says what finishing would do, and closes only what it showed", async () => {
+			await scene.landings().openAndMerge(repository());
+			const landing = await read();
+			const request = { repository: repository(), id: landing.id };
+			const planned = await scene.readOnly(() => scene.engine().planLandingFinish(request));
+			if (planned.outcome !== "planned") throw new Error(planned.message);
+			expect(planned.pullRequest).toEqual(landing.pullRequest!);
+			// The scene's landing branches are checked out nowhere, so only the landing's own has something to finish.
+			expect(planned.branches.map(({ branch, kind, worktree, pullRequest, left }) => ({ branch, kind, worktree, pullRequest, left }))).toEqual([
+				...[LANDING.list, LANDING.more].map(branch => ({ branch, kind: "landed" as const, worktree: null, pullRequest: null, left: FINISH_LEFT.nothing })),
+				{ branch: landing.branch, kind: "landing", worktree: landing.worktree, pullRequest: null, left: null },
+			]);
+			const close = [{ branch: LANDING.list, number: 1, command: landedCloseCommand(1, planned.pullRequest) }];
+			expect(await scene.readOnly(() => scene.engine().closeLandedPullRequests({ ...request, close })))
+				.toEqual({ outcome: "done", closed: [], failed: [{ branch: LANDING.list, message: FINISH_CHANGED }] });
 		});
 	});
 }

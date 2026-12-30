@@ -7,6 +7,7 @@ import { createLandingSetUp } from "../../src/bun/landing-setup";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { createWorktreeCommands } from "../../src/bun/worktree-commands";
 import { type Landing, type LandingPlan, type MergeFileAside, landingPullRequestCommand } from "../../src/shared/landing";
+import type { PullRequest, PullRequestState } from "../../src/shared/pull-requests";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../../src/shared/timber-pr";
 import { git, gitIdentity, isolatedEnvironment, makeRepository, ready, realTimber } from "./timber";
 
@@ -94,6 +95,9 @@ export interface HarnessOptions {
 	beforeCreate?: () => Promise<void>;
 	/** Runs the repository's real setup scripts; otherwise there are none to run. */
 	setUp?: boolean;
+	/** What the host says of the worktrees' pull requests, and what closing one answers. No host is ever asked. */
+	pullRequests?: LandingRunnerOptions["pullRequests"];
+	closePullRequest?: LandingRunnerOptions["closePullRequest"];
 }
 
 export function harness(world: World, options: HarnessOptions = {}): Harness {
@@ -124,6 +128,8 @@ export function harness(world: World, options: HarnessOptions = {}): Harness {
 			if (landing) options.watch?.(landing, landings);
 		},
 		environment,
+		...(options.pullRequests && { pullRequests: options.pullRequests }),
+		...(options.closePullRequest && { closePullRequest: options.closePullRequest }),
 	});
 	const finished = async () => {
 		await landings.settled(repository);
@@ -144,6 +150,13 @@ export function harness(world: World, options: HarnessOptions = {}): Harness {
 		},
 	};
 }
+
+/** A pull request as the host would tell of it, with only what finishing a landing reads filled in. */
+export const hostPullRequest = (number: number, state: PullRequestState, headCommit?: string): PullRequest => ({
+	number, url: `https://github.com/a/b/pull/${number}`, title: "Work", state, baseBranch: "main",
+	checks: { summary: "none", passing: 0, failing: 0, pending: 0, runs: [] }, review: "none", reviewers: [], reviewersComplete: true,
+	description: "", viewerIsAuthor: true, ...(headCommit === undefined ? {} : { headCommit }),
+});
 
 /** The approval of a ready landing, as the screen would send it. */
 export function approval(landing: Landing) {

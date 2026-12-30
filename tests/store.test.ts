@@ -126,6 +126,8 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		approveLanding: async () => ({ outcome: "refused", message: "" }),
 		readLandingMerge: async () => ({ outcome: "failed", message: "" }),
 		suggestLandingCheck: async () => null,
+		planLandingFinish: async () => ({ outcome: "refused", message: "" }),
+		closeLandedPullRequests: async () => ({ outcome: "refused", message: "" }),
 		// Theme files as the mock acts them out. Their own tests are in theme-files.test.ts.
 		...createMockThemeFiles(),
 		// Slack as the mock acts it out. Its own tests are in slack-setup.test.ts.

@@ -38,6 +38,7 @@ export const DIALOG_KINDS = [
 	"dispatch-issues",
 	"done-worktree",
 	"feedback-demo",
+	"finish-landing",
 	"generate-pull-request",
 	"header-color",
 	"new-bot",

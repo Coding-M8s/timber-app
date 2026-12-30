@@ -10,8 +10,13 @@ import {
 	type LandedBranch, type Landing, type LandingAnswer, type LandingApproveRequest, type LandingBranch, type LandingChangeRequest, type LandingConflict,
 	type LandingMergeAnswer, type LandingMergeRequest, type LandingPlanAnswer, type LandingPlanRequest, type LandingStartRequest, type MergedFile, type SetAside,
 } from "./landing";
+import {
+	type FinishFacts, type LandedCloseAnswer, type LandedCloseRequest, type LandingFinishPlanAnswer, type LandingFinishRequest,
+	FINISH_REFUSED, createLandedClose, finishBranches, whyNotMerged, whyNotOpened,
+} from "./landing-finish";
 import { landingOrder } from "./landing-order";
 import { findBreaker } from "./landing-search";
+import type { PullRequestList } from "./pull-requests";
 import type { NewWorktreeRequest, Repository, WorktreeCommandResult } from "./model";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "./timber-pr";
 import { describeTimberCommand } from "./timber-result";
@@ -111,6 +116,12 @@ export interface LandingSteps {
 	setUp(repository: string, worktree: string, signal: AbortSignal): Promise<string | null>;
 	/** Both sides and the result of a file the merge decided. */
 	readMerge(landing: Landing, landed: LandedBranch, file: MergedFile): Promise<LandingMergeAnswer>;
+	/** Each worktree's pull request (issue 1552). */
+	pullRequests(repository: string): Promise<PullRequestList>;
+	/** What became of the branches of a merged landing since it took them. Read-only. */
+	finishFacts(stored: StoredLanding, repository: Repository): Promise<Omit<FinishFacts, "taken">>;
+	/** Closes a landed branch's pull request with these arguments of `gh`; answers why it failed, or null. */
+	closePullRequest(repository: string, branch: string, number: number, args: string[]): Promise<string | null>;
 }
 
 export interface LandingCoreOptions {
@@ -131,6 +142,10 @@ export interface LandingCore {
 	approve(request: LandingApproveRequest): Promise<LandingAnswer>;
 	/** Both sides and the result of a file the merge decided, read now. */
 	readMerge(request: LandingMergeRequest): Promise<LandingMergeAnswer>;
+	/** What finishing the merged landing would do (issue 1552). Read-only. */
+	planFinish(request: LandingFinishRequest): Promise<LandingFinishPlanAnswer>;
+	/** Closes the pull requests of landed branches, as planned now. */
+	closeLanded(request: LandedCloseRequest): Promise<LandedCloseAnswer>;
 	/** The app is closing: stop what runs, save. */
 	close(): Promise<void>;
 	/** Resolves when nothing runs for the repository (for scripts and tests). */
@@ -701,6 +716,34 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		return steps.readMerge(found.landing, found.landed, found.file);
 	}
 
+	async function finishPlanOf({ stored }: Live): Promise<LandingFinishPlanAnswer> {
+		const { landing, memory } = stored;
+		const unopened = whyNotOpened(landing);
+		if (unopened !== null) return { outcome: "refused", message: unopened };
+		const list = await steps.pullRequests(landing.repository);
+		const repository = await listed(landing.repository);
+		const unmerged = whyNotMerged(landing, repository.worktrees, list);
+		if (unmerged !== null) return { outcome: "refused", message: unmerged };
+		const heads = new Map(memory.branches.map(branch => [branch.name, branch.head]));
+		const facts: FinishFacts = { ...await steps.finishFacts(stored, repository), taken: branch => heads.get(branch) ?? null };
+		return structuredClone({ outcome: "planned", pullRequest: landing.pullRequest!, branches: finishBranches(landing, list, facts) });
+	}
+
+	async function planFinish(request: LandingFinishRequest): Promise<LandingFinishPlanAnswer> {
+		const live = seen(request?.repository, request?.id);
+		if (live === undefined) return { outcome: "refused", message: FINISH_REFUSED.gone };
+		return finishPlanOf(live).catch((error: unknown) => ({ outcome: "refused" as const, message: messageOf(error) }));
+	}
+
+	const closeLanded = createLandedClose(planFinish, ({ repository, id }) => {
+		const live = seen(repository, id)!;
+		return {
+			// A landing forgotten meanwhile is not told of again.
+			step: (text, command) => { if (records.get(repository) === live) step(live, text, command); },
+			close: ({ branch, number }, args) => steps.closePullRequest(repository, branch, number, args),
+		};
+	});
+
 	/** A failure to look is an answer, not an exception across the bridge. */
 	const answered = <Request>(task: (request: Request) => Promise<LandingAnswer>) => (request: Request) =>
 		task(request).catch((error: unknown) => refused(messageOf(error)));
@@ -715,6 +758,8 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		change: answered(change),
 		approve: answered(approve),
 		readMerge,
+		planFinish,
+		closeLanded,
 		async close() {
 			for (const live of records.values()) live.abort?.abort("close");
 			await Promise.all([...records.values()].map(live => live.running));

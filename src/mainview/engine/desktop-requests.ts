@@ -23,6 +23,8 @@ export const REQUEST_TIME_LIMITS = {
 	changeLanding: Infinity,
 	// It asks the remote where main is, then Timber publishes the branch and opens the pull request.
 	approveLanding: Infinity,
+	planLandingFinish: Infinity,
+	closeLandedPullRequests: Infinity,
 	// The system's prompt to unlock the keyring stays open for as long as the person likes.
 	unlockKeys: Infinity,
 	// It asks Timber for what the scorecard still misses, up to 30 seconds a pull request, and starts no more after 10.

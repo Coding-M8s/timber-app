@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { type Landing, landingPullRequestBase, landingPullRequestCommand, landingPullRequestText } from "../../shared/landing";
 import type { LandingView } from "../../shared/preferences";
+import { FINISH_LABEL, FINISH_MERGED_NOTE, describeMerged } from "../landing-finish";
 import { LANDING_TEXT, describeApproveButton, describeBranches, describePullRequestOpen } from "../landing-format";
 import { describeEnded, endedStates } from "../landing-states";
 import { LandingColumn, type Selection } from "./LandingBits";
@@ -50,11 +51,12 @@ function Form({ landing, text, onType, onApprove }: FormProps) {
 	);
 }
 
-function Opened({ landing, title, onOpenLink }: { landing: Landing; title: string; onOpenLink: (url: string) => void }) {
+/** The pull request once open, and once merged the way to finish the branches it landed (issue 1552). `onFinish` is null until then. */
+function Opened({ landing, title, onOpenLink, onFinish }: { landing: Landing; title: string; onOpenLink: (url: string) => void; onFinish: (() => void) | null }) {
 	const { number, url } = landing.pullRequest!;
 	return (
 		<section className="orchestration-group crew-plan" aria-label={LANDING_TEXT.pullRequest}>
-			<h3 className="orchestration-group-title">{describePullRequestOpen(number)}</h3>
+			<h3 className="orchestration-group-title">{onFinish ? describeMerged(number) : describePullRequestOpen(number)}</h3>
 			<div className="crew-plan-row">
 				<div className="crew-plan-row-head">
 					<span className="crew-plan-title">{title}</span>
@@ -62,8 +64,13 @@ function Opened({ landing, title, onOpenLink }: { landing: Landing; title: strin
 				</div>
 				<p className="crew-plan-note">#{number} {"\u00b7"} {landing.branch} into {landingPullRequestBase(landing.main.ref).replace(/^origin\//, "")} {"\u00b7"} {describeBranches(landing.landed.length)}, one commit each</p>
 			</div>
-			<p className="crew-plan-note">{LANDING_TEXT.mainUnchanged}</p>
+			<p className="crew-plan-note">{onFinish ? FINISH_MERGED_NOTE : LANDING_TEXT.mainUnchanged}</p>
 			<LandingSteps short steps={landing.steps.slice(-3)} />
+			{onFinish && (
+				<div className="dialog-buttons">
+					<button type="button" className="button primary" aria-haspopup="dialog" onClick={onFinish}>{FINISH_LABEL}{"\u2026"}</button>
+				</div>
+			)}
 		</section>
 	);
 }
@@ -75,11 +82,13 @@ export function pullRequestText(landing: Landing, typed: Partial<PullRequestText
 }
 
 /** Approve (issue 1538): the tested stack and what was set aside, and the one approval. */
-export function LandingApprove({ view, selection, onOpen, onOpenLink, ...form }: FormProps & {
+export function LandingApprove({ view, selection, onOpen, onOpenLink, onFinish, ...form }: FormProps & {
 	view: LandingView;
 	selection: Selection;
 	onOpen: (branch: string) => void;
 	onOpenLink: (url: string) => void;
+	/** Opens Finish merged branches; null while the pull request is not merged. */
+	onFinish: (() => void) | null;
 }) {
 	const { landing, text } = form;
 	return (
@@ -92,7 +101,7 @@ export function LandingApprove({ view, selection, onOpen, onOpenLink, ...form }:
 			</LandingColumn>
 			<LandingColumn label={LANDING_TEXT.pullRequest}>
 				{landing.phase === "opened" && landing.pullRequest !== null
-					? <Opened landing={landing} title={text.title} onOpenLink={onOpenLink} />
+					? <Opened landing={landing} title={text.title} onOpenLink={onOpenLink} onFinish={onFinish} />
 					: <Form {...form} />}
 			</LandingColumn>
 		</div>

@@ -19,6 +19,7 @@ import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from ".
 import { ConflictDialog } from "./ConflictDialog";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { DoneDialog } from "./DoneDialog";
+import { LandingFinishDialog } from "./LandingFinishDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
 import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { PortAddressDialog } from "./PortAddressDialog";
@@ -172,6 +173,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 /** The dialogs about neither one worktree nor a repository that has to be there. */
 export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest | { kind: "picked-worktrees" | "connect-phone" }>) {
 	switch (dialog.kind) {
+		case "finish-landing":
+			// A key per landing, so another one starts from nothing. It closes itself when the repository or the landing is gone.
+			return <LandingFinishDialog key={`${dialog.repository}\n${dialog.id}`} request={dialog} />;
 		case "clean-up-merged":
 			// It closes itself when the repository is not listed or not there, so the request never lingers unseen.
 			return <CleanUpMergedDialog key={dialog.repository} request={dialog} />;

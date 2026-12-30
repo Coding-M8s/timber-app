@@ -3326,6 +3326,23 @@ approval. How it works is in
   the `timber pr` command as it will run, and one button that says how many
   branches it approves. With no check command there is no approval. When main or
   a branch moved, or Timber refuses, the reason shows and Again is offered.
+- **Finish (issue 1552).** While the pull request is open, nothing more is
+  offered. Once it is merged, the header and the pull request's group say
+  "Pull request #7 is merged", and the group has the button "Finish landed
+  branches". It opens a dialog and does nothing else. The dialog asks what
+  finishing would do, which removes and closes nothing, and lists every
+  branch. "To finish" has a checkbox for each branch, ticked at first, with
+  what happens to it: its worktree is removed with Timber's Done, and its own
+  open pull request is closed with a comment that links the landing's. The
+  landing's own worktree is the last row. "Left alone" has each branch that
+  was set aside, got commits or uncommitted changes the mass-merge did not have,
+  or whose preview Timber refused, with the reason and no checkbox. Every
+  command of the ticked rows is shown above the button, the closing ones
+  first, and changes as rows are unticked. The press closes the pull
+  requests, then removes the worktrees one at a time in the background, as
+  Clean up merged does. A pull request that could not be closed is named in
+  a toast with its reason and keeps its worktree, a removal that failed
+  shows on its row in the sidebar, and neither stops the others.
 - **List and Cards** show one state, and give a branch the same number and
   color. In Cards every branch is drawn once, as a tile in a solid color with
   its number, its name, its state in words, and a short detail: the file of a
