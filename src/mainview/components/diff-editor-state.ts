@@ -1,9 +1,10 @@
-import { EditorState, type Extension, Prec, type Range, StateEffect, StateField, type Text, type Transaction } from "@codemirror/state";
+import { Annotation, EditorState, type Extension, Prec, type Range, StateEffect, StateField, type Text, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { DiffSide } from "../../shared/diff-split";
 import type { DiffLine } from "../../shared/file-changes";
 import { type ClosedLines, type DiffPlan, type FoundPlace, type PlanInput, type PlanItem, type PlanPlace, planDiff } from "../diff-plan";
 import { lineMatches } from "../diff-search";
+import { withinScope } from "../text-editor-search";
 import { describeUnchangedLines } from "../diff-unchanged";
 import { type LineMarks, lineTone } from "./DiffNoting";
 import type { DiffMarks } from "./DiffText";
@@ -26,7 +27,8 @@ export interface DiffEditorModel {
 	/** How notes mark a line of the diff. */
 	toneOf(place: PlanPlace, line: DiffLine, side: DiffSide | null): Omit<LineMarks, "notable">;
 	tabStop: TabStop | null;
-	find: { query: string; caseSensitive: boolean } | null;
+	/** What the diff's search marks, with its switches, and the part Find in selection keeps to. */
+	find: { query: string; caseSensitive: boolean; wholeWord?: boolean; regex?: boolean; scope?: { from: number; to: number } | null } | null;
 	/** Where the match stepped to is. */
 	current: FoundPlace | null;
 }
@@ -106,7 +108,7 @@ function textMarks({ model, plan }: Drawn, at: number, from: number, text: strin
 	const word = line.same && line.index !== null ? model.marks.words[line.section]?.[line.hunk]?.[line.index] ?? null : null;
 	if (word !== null) marks.push(Decoration.mark({ class: "diff-word" }).range(from + word.from, from + word.to));
 	const { find, current } = model;
-	for (const match of find === null ? [] : lineMatches(text, find.query, find.caseSensitive)) {
+	for (const match of find === null ? [] : lineMatches(text, find.query, find.caseSensitive, find).filter(range => withinScope(find.scope, from + range.from, from + range.to))) {
 		const here = current?.kind === "text" && current.line === at && current.from === match.from;
 		marks.push(Decoration.mark({ tagName: "mark", class: here ? "diff-match current" : "diff-match" }).range(from + match.from, from + match.to));
 	}
@@ -128,6 +130,9 @@ export function drawnLines(value: Drawn, doc: Text, first: number, last: number)
 	}
 	return { lines: Decoration.set(lines, true), marks: Decoration.set(marks, true) };
 }
+
+/** Marks an edit asked of the whole file, such as Replace all: it goes through though it reaches lines not shown, which then show as edited ones do. */
+export const wholeFile = Annotation.define<boolean>();
 
 /** What draws the diff around the text, and keeps the lines not shown as they are. */
 export interface DiffDrawing {
@@ -176,7 +181,7 @@ export function diffDrawing({ places, onOpen }: {
 
 	// An edit that reaches lines not shown changes nothing: they show instead.
 	const guard = EditorState.transactionFilter.of(transaction => {
-		if (!transaction.docChanged || transaction.annotation(fromDisk)) return transaction;
+		if (!transaction.docChanged || transaction.annotation(fromDisk) || transaction.annotation(wholeFile)) return transaction;
 		const reached = reachedGaps(transaction, transaction.startState.field(drawn).plan.closed);
 		if (reached.length === 0) return transaction;
 		queueMicrotask(() => onOpen(reached));

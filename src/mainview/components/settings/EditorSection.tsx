@@ -5,6 +5,7 @@ import {
 } from "../../editor-format";
 import { isWindows } from "../../platform";
 import { useAppState } from "../../store/react";
+import { FindAndReplaceGroup } from "./FindAndReplaceGroup";
 import { FileOpensGroup } from "./FileOpensGroup";
 import { LineBlameGroup } from "./LineBlameGroup";
 import { SettingsLinks } from "./SettingsLinks";
@@ -31,7 +32,8 @@ export interface EditorSectionViewProps {
  * its hint; and Preview, the exact command for an example worktree. With
  * None chosen, Command and Preview are left out, and Preview is too while
  * the command is empty or cannot be read. `fileTabs`, the Opening a file
- * (issue 910) and File tabs (issue 856) groups, comes last.
+ * (issue 910), File tabs (issue 856), and Find and replace (issue 1661)
+ * groups, comes last.
  */
 export function EditorSectionView({ draft, saved, save, onChoose, onEdit, onSave, fileTabs, windows = false }: EditorSectionViewProps) {
 	const commandId = useId();
@@ -130,7 +132,7 @@ export function EditorSection() {
 			onChoose={choice => change(chooseEditor(draft, choice))}
 			onEdit={edit => change(editEditor(draft, edit))}
 			onSave={() => void onSave()}
-			fileTabs={<><FileOpensGroup /><LineBlameGroup /></>}
+			fileTabs={<><FileOpensGroup /><LineBlameGroup /><FindAndReplaceGroup /></>}
 			windows={isWindows()}
 		/>
 	);

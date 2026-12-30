@@ -151,7 +151,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await orderIs(["bots", "files", "changes", "chops", "workflows", "containers"], "Bots went to the top");
 		expect(await page.evaluate<boolean>(PANEL_HIDDEN)).toBe(true);
 		expect(await page.evaluate<boolean>(`document.querySelector(".side-panel-rail .dragging, .side-panel-rail .drop-before, .side-panel-rail .drop-after") === null`)).toBe(true);
-		await page.until(`${STORE}.getState().preferences.sidePanelOrder.join() === "bots,files,changes,chops,workflows,containers"`, "the order was saved");
+		// Search, off here, keeps its place in the saved order.
+		await page.until(`${STORE}.getState().preferences.sidePanelOrder.join() === "bots,search,files,changes,chops,workflows,containers"`, "the order was saved");
 		// Below every button it goes to the end.
 		const files = await middle("files");
 		await page.dragTo(files, { x: files.x, y: 600 });

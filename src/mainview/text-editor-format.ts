@@ -96,6 +96,10 @@ export interface FileEditMemory {
 	state: EditorState | null;
 	scrollTop: number;
 	scrollLeft: number;
+	/** Whether the find bar showed its replace row. */
+	replaceShown: boolean;
+	/** Whether its Preserve case was on. */
+	preserveCase: boolean;
 	/** What the file's diff was last laid out against, for editing it there (../diff-draft.ts). */
 	diffBasis: DiffBasis | null;
 }
@@ -103,5 +107,5 @@ export interface FileEditMemory {
 let memories = 0;
 
 export function createFileEditMemory(path: string): FileEditMemory {
-	return { id: ++memories, path, forgotten: false, state: null, scrollTop: 0, scrollLeft: 0, diffBasis: null };
+	return { id: ++memories, path, forgotten: false, state: null, scrollTop: 0, scrollLeft: 0, replaceShown: false, preserveCase: false, diffBasis: null };
 }

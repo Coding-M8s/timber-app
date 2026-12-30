@@ -1,5 +1,5 @@
 import { type RemovalRow, removalOf } from "../../shared/removals";
-import { NOT_SAVED, base64Of } from "../../shared/worktree-files";
+import { NOT_SAVED, type WorktreeFileResult, type WorktreeFileWriteResult, base64Of } from "../../shared/worktree-files";
 import { dispatchAgentsOf } from "../../shared/dispatch";
 import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
 import type { WorktreeHandoff } from "../../shared/handoff";
@@ -123,7 +123,8 @@ import { chopOptionsOf } from "../../shared/chop-options";
 import { type ChopList, samePersonalChops } from "../../shared/chops";
 import type { WorktreeFolderWatch } from "../../shared/worktree-folders";
 import type { ShownFileNews, ShownFileWatch } from "../../shared/shown-files";
-import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
+import { type WorktreeTextSearchRequest, type WorktreeTextSearchResult, eachMatch, ignoresCase, matchingRecords, searchTexts, textQueryProblem } from "../../shared/worktree-text-search";
+import { CHANGED_SINCE, NOT_REPLACED, type Replacement, type ReplaceFile, replaceRequestProblem, replacedText } from "../../shared/worktree-text-replace";
 import { type ChopsControls, createMockChops } from "./mock-chops";
 import { type PortControls, createMockPorts } from "./mock-ports";
 import { type SpeechControls, createMockSpeech } from "./mock-speech";
@@ -1122,6 +1123,14 @@ function mockProgramOf(agent: AgentSetting): { name: string; agent: AgentId | nu
 	return { name: agent.name, agent: built.ok ? programByName(built.executable, built.arguments, agent.agent ?? null) : agent.agent ?? null };
 }
 
+/** What one file of a replace comes to here: how many matches were written, or null when it was left alone. A file's version in the mock is its text. */
+async function replaceMockFile(before: WorktreeFileResult, how: Replacement, { version, matches }: ReplaceFile, write: (text: string) => Promise<WorktreeFileWriteResult>): Promise<number | null> {
+	if (before.outcome !== "read" || before.content.kind !== "text" || before.content.text !== version) return null;
+	const next = replacedText(version, how, matches);
+	if (next === null) return null;
+	return (await write(next.text)).outcome === "saved" ? next.count : null;
+}
+
 export function createMockEngine(
 	repositories: Repository[] = sampleRepositories,
 	timber?: TimberStatus | (() => TimberStatus),
@@ -1638,7 +1647,15 @@ export function createMockEngine(
 		if (problem !== null) return { outcome: "failed", message: `${problem} The files were not searched.` };
 		const listed = listedForChanges(request.repository, request.worktree, "The files were not searched.");
 		if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
-		return { outcome: "found", ...searchTexts(worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree)), request.query, undefined, request.wholeWord === true) };
+		const files = worktreeFiles.texts(listed.worktree.path, filesOf(listed.worktree));
+		const { query, matchCase = !ignoresCase(query) } = request;
+		const wholeWord = request.wholeWord === true;
+		if (request.each !== true) return { outcome: "found", ...searchTexts(files, query, undefined, wholeWord, matchCase) };
+		const { records, more } = matchingRecords(files, query, undefined, wholeWord, matchCase);
+		const each = eachMatch(records, query, wholeWord, matchCase);
+		// The pretend disk's version of a file is its own text.
+		const versions = Object.fromEntries(each.matches.map(({ path }) => [path, { version: files.find(file => file.path === path)!.text }]));
+		return { outcome: "found", matches: each.matches, cut: each.cut ? "rows" : more ? "matches" : null, files: versions };
 	};
 	let watchedFolders: WorktreeFolderWatch | null = null;
 	let watchedShown: ShownFileWatch | null = null;
@@ -2790,6 +2807,23 @@ export function createMockEngine(
 		},
 		...mockLineBlame.controls,
 		...mockHistory,
+		async replaceWorktreeText(request) {
+			const problem = replaceRequestProblem(request);
+			if (problem !== null) return { outcome: "failed", message: `${problem} ${NOT_REPLACED}` };
+			const listed = listedForChanges(request.repository, request.worktree, NOT_REPLACED);
+			if (!listed.ok) return { outcome: listed.outcome, message: listed.message };
+			const { repository, worktree } = request;
+			const written: { path: string; count: number }[] = [];
+			const skipped: { path: string; reason: string }[] = [];
+			for (const { path, version, matches } of request.files) {
+				const before = worktreeFiles.read(listed.worktree.path, path, filesOf(listed.worktree));
+				// Saved as a file tab saves, so the rows and the Changes list follow.
+				const count = await replaceMockFile(before, request, { path, version, matches }, text => engine.writeWorktreeFile({ repository, worktree, path, text, expected: version }));
+				if (count === null) skipped.push({ path, reason: CHANGED_SINCE });
+				else written.push({ path, count });
+			}
+			return { outcome: "replaced", files: written, skipped };
+		},
 		stopWorktreeTextSearch() {
 			textSearchStops++;
 		},

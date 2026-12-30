@@ -156,6 +156,8 @@ describe.skipIf(browserPath === null)("renaming a session on the phone", () => {
 	test("sideways, the search field and its x stay clear of the notch", async () => {
 		await pairToWorkspace(bridged());
 		await phone!.turn("sideways");
+		// The field shows once the sessions have arrived, which pairing does not wait for.
+		await phone!.until(`document.querySelector("#session-search-field")`, "the search field showed");
 		await phone!.tap("#session-search-field");
 		await phone!.type("x");
 		expect(await phone!.evaluate(`(() => {

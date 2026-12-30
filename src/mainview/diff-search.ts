@@ -1,6 +1,11 @@
 import { type DiffSide, splitRows } from "../shared/diff-split";
 import type { DiffLayout } from "../shared/layout";
 import type { Comparison, DiffLine } from "../shared/file-changes";
+import { EditorState, Text } from "@codemirror/state";
+import type { FoundPlace } from "./diff-plan";
+import { matchesIn } from "../shared/worktree-text-search";
+import { type SearchOptions, insertFor, queryMatches, searchFor, withinScope } from "./text-editor-search";
+import { isReplaceKey } from "./components/text-editor-parts";
 import type { ShownSection } from "./diff-unchanged";
 import type { OnScreen } from "./on-screen";
 import type { AppState } from "./store/state";
@@ -27,14 +32,17 @@ export interface DiffMatch {
 	to: number;
 }
 
-const SPECIAL = /[.*+?^${}()|[\]\\]/g;
+/** The matches in one line, with a regular expression's groups. */
+function foundInLine(text: string, query: string, caseSensitive: boolean, { wholeWord = false, regex = false }: SearchOptions): { from: number; to: number; match?: RegExpExecArray }[] {
+	if (!wholeWord && !regex) return matchesIn(text, query, false, caseSensitive).map(from => ({ from, to: from + query.length }));
+	// The file editor's own matching, so a diff finds what its file does, but for empty matches, which there is nothing to mark for.
+	const state = EditorState.create({ doc: Text.of([text]) });
+	return queryMatches(state, searchFor(query, caseSensitive, "", { wholeWord, regex })).filter(found => found.from < found.to);
+}
 
-/** Where `query` is in `text`, as typed (no patterns), without overlapping, matching case only when asked. None for an empty query. */
-export function lineMatches(text: string, query: string, caseSensitive: boolean): { from: number; to: number }[] {
-	if (query === "") return [];
-	// A pattern of the text as typed, so the places found are in `text` itself, whatever lowercasing would do to its length.
-	const pattern = new RegExp(query.replace(SPECIAL, "\\$&"), caseSensitive ? "gu" : "giu");
-	return [...text.matchAll(pattern)].map(found => ({ from: found.index, to: found.index + found[0].length }));
+/** Where `query` is in `text`, as typed (no patterns) unless `regex`, without overlapping, matching case only when asked. None for an empty query. */
+export function lineMatches(text: string, query: string, caseSensitive: boolean, options: SearchOptions = {}): { from: number; to: number }[] {
+	return foundInLine(text, query, caseSensitive, options).map(({ from, to }) => ({ from, to }));
 }
 
 /** The lines of a hunk in the order the diff draws them: each line in Unified; row by row, left then right, in Split. */
@@ -50,18 +58,18 @@ function drawnLines(lines: readonly DiffLine[], layout: DiffLayout): { line: num
  * browser's find leaves out what is not shown. In Split a kept line shows on
  * both sides, and each side is searched.
  */
-export function diffMatches(sections: readonly ShownSection[], layout: DiffLayout, query: string, caseSensitive: boolean): DiffMatch[] {
+export function diffMatches(sections: readonly ShownSection[], layout: DiffLayout, query: string, caseSensitive: boolean, options: SearchOptions = {}, limit = MAX_MATCHES): DiffMatch[] {
 	const found: DiffMatch[] = [];
 	if (query === "") return found;
 	sections.forEach((section, sectionIndex) => section.hunks.forEach((hunk, hunkIndex) => {
 		for (const place of drawnLines(hunk.lines, layout)) {
-			if (found.length >= MAX_MATCHES) return;
-			for (const range of lineMatches(hunk.lines[place.line]!.text, query, caseSensitive)) {
+			if (found.length >= limit) return;
+			for (const range of lineMatches(hunk.lines[place.line]!.text, query, caseSensitive, options)) {
 				found.push({ section: sectionIndex, hunk: hunkIndex, ...place, ...range });
 			}
 		}
 	}));
-	return found.slice(0, MAX_MATCHES);
+	return found.slice(0, limit);
 }
 
 /** The match after `current`, or before it going `backwards`, wrapping around at the ends. With none chosen yet (-1), the first or the last. -1 when there are none. */
@@ -123,6 +131,63 @@ type Keys = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "al
  */
 export function diffFindKey(event: Keys, state: Pick<AppState, "dialog" | "quitRequest">, on: OnScreen, place: { inFindBar: boolean; inTextField: boolean }): DiffFindKey {
 	if (event.key.toLowerCase() !== "f" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return null;
+	return diffBarKey(state, on, place);
+}
+
+/**
+ * What a key does for the diff's search bar, with Find and replace on or off
+ * (issue 1661). On, Ctrl+H (Cmd+Option+F on macOS) opens or focuses the bar
+ * where Ctrl+F does, with the replace row, and Ctrl+F does without it.
+ * `replaceShown` is null where the row is not to change.
+ */
+export function diffBarPress(
+	event: Parameters<typeof isReplaceKey>[0] & Parameters<typeof diffFindKey>[0],
+	{ mac, findAndReplace }: { mac: boolean; findAndReplace: boolean },
+	state: Pick<AppState, "dialog" | "quitRequest">,
+	on: OnScreen,
+	place: { inFindBar: boolean; inTextField: boolean },
+): { open: boolean; replaceShown: boolean | null } | null {
+	const replacing = findAndReplace && isReplaceKey(event, mac);
+	const action = replacing ? diffBarKey(state, on, place) : diffFindKey(event, state, on, place);
+	if (action === null) return null;
+	return { open: action === "open", replaceShown: findAndReplace ? replacing : null };
+}
+
+/** What replaces the matches of one line of a text, which starts at `at`. */
+function lineChanges(line: { from: number; text: string }, { query, caseSensitive, wholeWord, regex = false, preserveCase = false, replacement }: DiffReplace): TextChange[] {
+	const how = { regex, preserveCase, replacement };
+	return foundInLine(line.text, query, caseSensitive, { wholeWord, regex })
+		.map(({ from, to, match }) => ({ from: line.from + from, to: line.from + to, insert: insertFor(line.text.slice(from, to), match, how) }));
+}
+
+/**
+ * What replaces the match drawn at `place`, or null when it is not in the
+ * text: it is not there now, or it is on a removed line.
+ */
+export function matchChange(doc: Text, place: FoundPlace | null, search: DiffReplace): TextChange | null {
+	if (place?.kind !== "text") return null;
+	const at = doc.line(place.line + 1);
+	return lineChanges(at, search).find(change => change.from === at.from + place.from) ?? null;
+}
+
+/** What replaces every match in a text, or in `scope`, the part Find in selection keeps to. */
+export function everyChange(doc: Text, search: DiffReplace, scope: { from: number; to: number } | null = null): TextChange[] {
+	const changes: TextChange[] = [];
+	for (let number = 1; number <= doc.lines; number++) changes.push(...lineChanges(doc.line(number), search));
+	return changes.filter(change => withinScope(scope, change.from, change.to));
+}
+
+/** What the diff's bar replaces, and with what. */
+export interface DiffReplace extends SearchOptions {
+	query: string;
+	caseSensitive: boolean;
+	preserveCase?: boolean;
+	replacement: string;
+}
+
+interface TextChange { from: number; to: number; insert: string }
+
+function diffBarKey(state: Pick<AppState, "dialog" | "quitRequest">, on: OnScreen, place: { inFindBar: boolean; inTextField: boolean }): DiffFindKey {
 	if (state.dialog !== null || state.quitRequest !== null) return null;
 	if (on.kind !== "diff") return null;
 	if (place.inFindBar) return "field";
@@ -180,6 +245,8 @@ export interface FindSession<Focus extends Placed = Placed> {
 	open: boolean;
 	query: string;
 	caseSensitive: boolean;
+	wholeWord: boolean;
+	regex: boolean;
 	/** The match stepped to last, kept by its place so it stays put when the matches change. Null until the first step. */
 	stepped: DiffMatch | null;
 	/** Where the keyboard goes back to when the bar closes, kept from when it opened; null for the diff's lines. */
@@ -191,8 +258,12 @@ export interface FindSession<Focus extends Placed = Placed> {
 export type FindEvent<Focus extends Placed = Placed> =
 	| { type: "typed"; query: string }
 	| { type: "caseChanged"; caseSensitive: boolean }
+	/** Whole word or Use regular expression turned on or off. */
+	| { type: "optionChanged"; option: "wholeWord" | "regex"; on: boolean }
 	/** Enter, Shift+Enter, F3, or Previous and Next, over the matches as they are now. */
 	| { type: "step"; backwards: boolean; matches: readonly DiffMatch[] }
+	/** The match was replaced by `inserted`: the next one is the first after it. */
+	| { type: "replaced"; match: DiffMatch; inserted: string }
 	/** The same file and comparison show other lines: the diff was read again, or unchanged lines opened or were listed. */
 	| { type: "contentReread"; shown: ShownDiff }
 	| { type: "fileChanged"; shown: ShownDiff }
@@ -203,7 +274,7 @@ export type FindEvent<Focus extends Placed = Placed> =
 
 /** A find session not opened yet, over the diff shown. */
 export function initialFind<Focus extends Placed>(shown: ShownDiff): FindSession<Focus> {
-	return { open: false, query: "", caseSensitive: false, stepped: null, returnTo: null, shown };
+	return { open: false, query: "", caseSensitive: false, wholeWord: false, regex: false, stepped: null, returnTo: null, shown };
 }
 
 /** The text a search opens with, here and in a terminal: the selection, when it is on one line, else what was searched last. */
@@ -224,6 +295,14 @@ function stepped<Focus extends Placed>(session: FindSession<Focus>, backwards: b
 	return next < 0 ? session : { ...session, stepped: matches[next]! };
 }
 
+/** Where the text goes on after `inserted` went in the match's place, on a later line when it breaks lines. */
+function afterInserted(match: DiffMatch, inserted: string): DiffMatch {
+	const lines = inserted.split("\n");
+	const broken = lines.length - 1;
+	const at = lines[broken]!.length + (broken === 0 ? match.from : 0);
+	return { ...match, line: match.line + broken, row: match.row + broken, from: at, to: at };
+}
+
 /**
  * The find session after `event`. Another file or comparison starts with no
  * match stepped to; the same diff with other lines keeps the one stepped to
@@ -234,7 +313,9 @@ export function reduceFind<Focus extends Placed>(session: FindSession<Focus>, ev
 	switch (event.type) {
 		case "typed": return { ...session, query: event.query, stepped: null };
 		case "caseChanged": return { ...session, caseSensitive: event.caseSensitive };
+		case "optionChanged": return { ...session, [event.option]: event.on, stepped: null };
 		case "step": return stepped(session, event.backwards, event.matches);
+		case "replaced": return { ...session, stepped: afterInserted(event.match, event.inserted) };
 		case "contentReread": return { ...session, shown: event.shown };
 		case "fileChanged":
 		case "comparisonChanged": return { ...session, shown: event.shown, stepped: null };

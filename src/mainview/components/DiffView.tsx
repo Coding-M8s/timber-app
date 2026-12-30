@@ -888,11 +888,11 @@ function titledFile(file: FileChange, { staged, result }: DiffFile): { file: Fil
 }
 
 /** What the search bar searches for, or null while it is closed or empty. */
-const searchedFor = ({ open, query, caseSensitive }: DiffFind) => open && query !== "" ? { query, caseSensitive } : null;
+const searchedFor = ({ open, query, caseSensitive, wholeWord, regex, scope }: DiffFind) => open && query !== "" ? { query, caseSensitive, wholeWord, regex, scope: scope?.range ?? null } : null;
 
 /** Draws the diff of the file `of` names in its text editor. */
 function editorOf(of: string, { memory, view, text, basis }: EditedDiffText, live: LiveText | null, find: DiffFind, rest: Pick<ComponentProps<typeof DiffEditor>, "store" | "sections" | "layout" | "cramped" | "noting" | "openGaps" | "body" | "handle">) {
-	const search = { find: searchedFor(find), current: live?.place(find.found.current) ?? null };
+	const search = { find: searchedFor(find), current: live?.place(find.found.current) ?? null, onSelection: find.onSelection };
 	// Made anew with the other layout, another diff of the file, or a new memory, as after Discard: the text and its undo history are kept in the memory.
 	const key = `${memory.id} ${rest.layout} ${view.id} ${of}`;
 	return (marks: DiffMarks) => <DiffEditor key={key} {...rest} {...search} view={view} memory={memory} text={text} notStaged={basis?.result.notStaged ?? NOTHING_OPENED} marks={marks} />;
@@ -929,7 +929,7 @@ function useShownDiff({ worktree, view, file, tab, layout }: DiffViewProps) {
 	const noting = notingFor({ worktree, comparison, file, fileNotes, comments: comments.placed, inViewNote, shownRange, draft, setDraft, drag, kit, layout: shown.layout, openGap: from => openGaps([from]) });
 	const sections = useShownSections(result, shownFile.lines, gapShown);
 	const live = useLiveText(edited?.text ?? null, sections, shown.layout);
-	const find = useDiffFind({ store, shown: { file: fileKey(file), comparison: view.compared, sections: live?.live.sections ?? sections }, layout: shown.layout, section, body, editor });
+	const find = useDiffFind({ store, shown: { file: fileKey(file), comparison: view.compared, sections: live?.live.sections ?? sections }, layout: shown.layout, section, body, editor, replaceable: edited !== null && state.preferences.findAndReplace });
 	const titled = titledFile(file, shownFile);
 	const editorFor = edited === null ? null : editorOf(fileKey(file), edited, live, find, { store, sections, layout: shown.layout, cramped: shown.cramped, noting, openGaps, body, handle: editor });
 	return { store, state, body, section, editor, kit, shownFile, shown, layoutNote, setForced, noting, elsewhere: comments.elsewhere, sections, find, titled, editorFor };

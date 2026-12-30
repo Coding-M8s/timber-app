@@ -25,6 +25,17 @@ export function findFieldKey(
 }
 
 /**
+ * Whether a key opens the find bar with its replace row (issue 1661): Ctrl+H,
+ * or Cmd+Option+F on macOS, where Cmd+H hides the app. Option types a
+ * character there, so the F is read by the key's place.
+ */
+export function isReplaceKey(event: { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }, mac: boolean): boolean {
+	if (event.shiftKey) return false;
+	if (mac) return event.metaKey && event.altKey && !event.ctrlKey && event.code === "KeyF";
+	return event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "h";
+}
+
+/**
  * What an editor update shows again: the caret line when the text or the
  * selection changed, and the match count then too, or when the search
  * changed.

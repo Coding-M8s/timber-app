@@ -64,6 +64,8 @@ export type PaletteAction =
 	| { kind: "chop"; repository: string; worktree: string; chop: string }
 	/** Show, switch to, or hide this view of the side panel, as its title bar button does. */
 	| { kind: "side-panel"; view: SidePanelView }
+	/** Open the side panel's Search view with the keyboard in it. */
+	| { kind: "search-view" }
 	| { kind: "side-panel-side"; side: SidePanelSide }
 	/** Close every folder in the file explorer of a worktree, by its identity. */
 	| { kind: "collapse-folders"; worktree: string }
@@ -422,6 +424,15 @@ export function editorBlockedReason(editor: Pick<EditorAction, "available" | "re
 	return editor.available ? null : editor.reason ?? OPENING_IN_EDITOR;
 }
 
+/** Search in files, or with Find and replace on the Search view, which its key opens then. */
+function searchFilesEntry(state: AppState, { repository, worktree }: Selection, mac: boolean): PaletteEntry {
+	const name = worktreeLabel(worktree);
+	const [hint, action]: [string, PaletteAction] = state.preferences.findAndReplace
+		? [`Opens the Search view, to find and replace text in the files of ${name}.`, { kind: "search-view" }]
+		: [`Opens search in files, to find text in the files of ${name} and open the file at that line.`, { kind: "dialog", request: { kind: "search-files", worktree: worktree.id } }];
+	return actionEntry(inWorktree("files", repository), "search-files", SEARCH_FILES_LABEL, hint, quickOpenBlockedReason(state), action, SEARCH_FILES_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "search-files", mac));
+}
+
 /** Set up with Timber for a worktree not created with Timber, Open in editor, Set tag, Run setup, Done, and Collapse folders while the Files view shows. */
 function worktreeToolEntries(state: AppState, { repository, worktree }: Selection, mac: boolean): PaletteEntry[] {
 	const name = worktreeLabel(worktree);
@@ -430,8 +441,7 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 	const entries = [
 		actionEntry(inWorktree("files", repository), "quick-open", QUICK_OPEN_PALETTE_LABEL, `Opens quick open, to find a file of ${name} by name and open it in a file tab.`, quickOpenBlockedReason(state),
 			{ kind: "dialog", request: { kind: "quick-open", worktree: worktree.id } }, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)),
-		actionEntry(inWorktree("files", repository), "search-files", SEARCH_FILES_LABEL, `Opens search in files, to find text in the files of ${name} and open the file at that line.`, quickOpenBlockedReason(state),
-			{ kind: "dialog", request: { kind: "search-files", worktree: worktree.id } }, SEARCH_FILES_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "search-files", mac)),
+		searchFilesEntry(state, { repository, worktree }, mac),
 		actionEntry(inWorktree("editor", repository), "editor", OPEN_IN_EDITOR, editorHint(editor, name), editorBlockedReason(editor),
 			{ kind: "editor", repository: repository.path, worktree: worktree.path }, ["code"]),
 		actionEntry(inWorktree("tag", repository), "set-tag", SET_TAG_LABEL, `Chooses the tag of ${name}. It is ${tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository.path, worktree.path)).name} now.`, null,

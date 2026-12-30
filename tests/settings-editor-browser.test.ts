@@ -43,13 +43,13 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${choice("zed")} != null`, "Editor showed");
 		await page.evaluate(`${choice("zed")}.click()`);
 		await page.until(`${COMMAND}?.value === "zed"`, "Zed was chosen");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Command", "Preview", "Opening a file", "File tabs"]);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Command", "Preview", "Opening a file", "File tabs", "Find and replace"]);
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 
 		await page.evaluate(`${choice("none")}.focus()`);
 		await page.press(" ");
 		await page.until(`${COMMAND} == null`, "Command went away");
-		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Opening a file", "File tabs"]);
+		expect(await page.evaluate<string[]>(TITLES)).toEqual(["Editor", "Opening a file", "File tabs", "Find and replace"]);
 		// The keyboard moves on to Other, which brings Command back, still on the choice.
 		await page.press("ArrowUp");
 		await page.until(`${COMMAND} != null`, "Command came back");

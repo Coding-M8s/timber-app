@@ -44,6 +44,7 @@ interface FileViewerParts {
 	save: () => void;
 	/** The commit the worktree is at, for who last changed the cursor's line, or null when that is not shown. */
 	blame: { head: string | null } | null;
+	findAndReplace: boolean;
 	/** How the picture drew, for the picture that shows now, or null before it has. */
 	drawn: Drawn | null;
 	setDrawn: (drawn: Drawn) => void;
@@ -208,7 +209,7 @@ function imageBody({ view, look, drawn, setDrawn }: FileViewerParts) {
 	);
 }
 
-function fileBody({ store, id, view, look, font, save, blame }: FileViewerParts, memory: FileEditMemory | null) {
+function fileBody({ store, id, view, look, font, save, blame, findAndReplace }: FileViewerParts, memory: FileEditMemory | null) {
 	const { text, mode } = look;
 	if (text === null) return null;
 	if (mode === "rendered") {
@@ -237,6 +238,7 @@ function fileBody({ store, id, view, look, font, save, blame }: FileViewerParts,
 			saving={view.saving}
 			font={font}
 			goTo={view.goTo}
+			findAndReplace={findAndReplace}
 			blame={blame}
 			onSave={save}
 		/>
@@ -279,7 +281,7 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 	const entry = fileDiffEntry(changes, view);
 	const diff = entry === null ? null : { entry, compared: changes?.compared ?? null };
 	const { pane, stepped } = useSteppedTo(store, view, steps);
-	const parts: FileViewerParts = { store, id, view, look, editor, font, save, blame, drawn, setDrawn, steps, diff };
+	const parts: FileViewerParts = { store, id, view, look, editor, font, save, blame, findAndReplace: preferences.findAndReplace, drawn, setDrawn, steps, diff };
 
 	return (
 		<section ref={pane} className="file-viewer" aria-label={`File ${view.path}`}>

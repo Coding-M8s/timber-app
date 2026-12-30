@@ -26,7 +26,11 @@ export interface SearchFilesAnswer {
 	query: string;
 	/** Whether only whole words were searched for, so only those are marked. */
 	wholeWord?: boolean;
+	/** Whether case counted; left out, by the query's own letters (`ignoresCase`). */
+	matchCase?: boolean;
 	result: WorktreeTextSearchResult;
+	/** To be searched again, as after a replace; the rows stay until then. */
+	stale?: boolean;
 	/** What the rows are, when they are not every match, as for a name's definitions; shown under the list. */
 	about?: string;
 }
@@ -81,6 +85,11 @@ export function searchFilesStart({ selection, word, multiLine }: SearchFilesSele
 /** The line under the list for the highlighted line: what Enter does. */
 export function describeSearchFilesRow(row: SearchFilesRow | undefined): string {
 	return row === undefined ? "" : `Enter opens ${row.path} at line ${row.line}.`;
+}
+
+/** What names a search: the same words and switches find the same matches. */
+export function searchFilesKey({ query, wholeWord, matchCase }: { query: string; wholeWord?: boolean | undefined; matchCase?: boolean | undefined }): string {
+	return JSON.stringify([query, wholeWord === true, matchCase ?? null]);
 }
 
 /** The keys the footer names. */

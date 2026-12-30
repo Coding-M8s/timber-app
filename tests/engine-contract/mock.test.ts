@@ -17,6 +17,7 @@ import { repositorySuite } from "./suites/repositories";
 import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
 import { upkeepSuite } from "./suites/upkeep";
+import { searchSuite } from "./suites/search";
 
 // The engine contract suites over the mock engine. ./bun.test.ts runs the same suites over the main process's engine,
 // and ./desktop.test.ts the events suite over the desktop engine's side of the events.
@@ -34,6 +35,7 @@ speechSuite("mock engine", mockEngine);
 historySuite("mock engine", mockEngine);
 remoteBranchesSuite("mock engine", mockEngine);
 reviewsSuite("mock engine", mockEngine);
+searchSuite("mock engine", mockEngine);
 terminalSuite("mock engine", mockEngine);
 listedWorktreeSuite("mock engine", mockEngine);
 landingsSuite("mock engine", mockEngine);

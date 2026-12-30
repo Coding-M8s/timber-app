@@ -214,6 +214,13 @@ export interface Preferences {
 	 * and so is a file saved before it. Off, Git is not asked.
 	 */
 	showLineBlame: boolean;
+	/**
+	 * Find and replace (issue 1661): replace in the editor's find bar (Ctrl+H),
+	 * and the side panel's Search view, which takes Ctrl+Shift+F and Shift+F12
+	 * in place of the search in files box. Off by default, and so is a file
+	 * saved before it.
+	 */
+	findAndReplace: boolean;
 	/** Whether a file opened by a single click replaces the preview tab (the default, and so is a file saved before it) or keeps a tab of its own (issue 910). */
 	fileOpensIn: FileOpensIn;
 	/**
@@ -714,6 +721,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	},
 	showLineBlame: {
 		fallback: () => true,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	findAndReplace: {
+		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
 		same: (one, other) => one === other,
 		write: value => value,

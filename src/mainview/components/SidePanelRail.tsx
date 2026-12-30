@@ -6,10 +6,7 @@ import { CHOPS_PANEL_ID } from "../chops-panel-format";
 import { isMac } from "../platform";
 import { orderMoves } from "../own-order-format";
 import { describeRailMove, railButtonClass } from "../rail-order";
-import {
-	HIDE_SIDE_PANEL_LABEL, RAIL_LABEL, SIDE_PANEL_SETTINGS_LABEL, SIDE_PANEL_SHORTCUTS,
-	ariaKeys, describeRailCount, moveSidePanelLabel, otherSide, railBadge, railButtonId, railButtonName, railCount, railKey, railTabStop, sidePanelAction, sidePanelButtonHint, sidePanelShortcut,
-} from "../side-panel-format";
+import { HIDE_SIDE_PANEL_LABEL, RAIL_LABEL, SIDE_PANEL_SETTINGS_LABEL, SIDE_PANEL_SHORTCUTS, ariaKeys, describeRailCount, moveSidePanelLabel, otherSide, railBadge, railButtonId, railButtonName, railCount, railKey, railTabStop, sidePanelAction, sidePanelButtonHint, sidePanelShortcut, sidePanelTooltipKey } from "../side-panel-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, offeredSidePanelViews, sidePanelShown, sidePanelView } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -33,6 +30,12 @@ export const RAIL_ICONS: Readonly<Record<SidePanelView, ReactNode>> = {
 	files: (
 		<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
 			<path d="M2 4.6c0-.6.4-1.1 1-1.1h3.2l1.5 1.6H13c.6 0 1 .4 1 1v5.8c0 .6-.4 1.1-1 1.1H3c-.6 0-1-.5-1-1.1z" />
+		</svg>
+	),
+	search: (
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+			<circle cx="7" cy="7" r="4.5" />
+			<path d="M10.5 10.5 14 14" />
 		</svg>
 	),
 	changes: (
@@ -81,11 +84,12 @@ const TOOLTIP_DELAY = 350;
 function RailTooltip({ state, view, side, top }: { state: AppState; view: SidePanelView; side: SidePanelSide; top: number }) {
 	const shown = sidePanelShown(state) && sidePanelView(state) === view;
 	const count = describeRailCount(view, railCount(state, view));
+	const key = sidePanelTooltipKey(view, shown, sidePanelShortcut(state, view, isMac()));
 	return (
 		<div className={`side-panel-rail-tooltip at-${side}`} role="tooltip" aria-hidden="true" style={{ top }}>
 			<span>{sidePanelAction(view, shown)}</span>
 			<span className="side-panel-rail-tooltip-keys">
-				<kbd>{sidePanelShortcut(state, view, isMac())}</kbd>
+				{key !== null && <kbd>{key}</kbd>}
 				{count !== "" && <span>{count}</span>}
 			</span>
 		</div>

@@ -21,6 +21,7 @@
 @import "./components/SidePanel.css" layer(components);
 @import "./components/SidePanelRail.css" layer(components);
 @import "./components/SidePanelStates.css" layer(components);
+@import "./components/SearchPanel.css" layer(components);
 @import "./components/ChopsPanel.css" layer(components);
 @import "./components/ChopRow.css" layer(components);
 @import "./components/ChopRunningDot.css" layer(components);
@@ -130,6 +131,7 @@
 @import "./components/Picture.css" layer(components);
 @import "./components/DiffImages.css" layer(components);
 @import "./components/TextEditor.css" layer(components);
+@import "./components/FindWidget.css" layer(components);
 @import "./components/LineBlame.css" layer(components);
 @import "./components/MarkdownView.css" layer(components);
 @import "./components/OpenReviewLinkDialog.css" layer(components);

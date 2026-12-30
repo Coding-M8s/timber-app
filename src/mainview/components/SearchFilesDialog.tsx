@@ -1,10 +1,9 @@
 import { type RefObject, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { textOrder } from "../file-order";
-import { textQueryProblem } from "../../shared/worktree-text-search";
 import type { PointerAt } from "../palette";
 import { isMac } from "../platform";
 import {
-	SEARCH_FILES_LABEL, SEARCH_FILES_PAUSE_MILLISECONDS, SEARCH_FILES_PLACEHOLDER, type SearchFilesAnswer, type SearchFilesModel, type SearchFilesRow,
+	SEARCH_FILES_LABEL, SEARCH_FILES_PLACEHOLDER, type SearchFilesAnswer, type SearchFilesModel, type SearchFilesRow,
 	describeSearchFilesRow, searchFilesKeys, searchFilesModel, takesSearchFilesKey,
 } from "../search-files-format";
 import { searchFilesStartFrom } from "../search-files-start";
@@ -15,6 +14,7 @@ import type { JumpPlace } from "../jump-history";
 import { useDialogDismiss } from "./dialog-dismiss";
 import { type SearchBoxStep, searchBoxStep } from "./search-files-parts";
 import { FooterKeys, onRowPointer, useModalSearch, useWorktreeBoxUpkeep, useWorktreeName } from "./search-box-parts";
+import { useTextSearchRun } from "./use-text-search-run";
 
 /** The answer a box opened with lines found already starts with, as a name's definitions; null for none. */
 function presetAnswer(start: SearchFilesStart): SearchFilesAnswer | null {
@@ -23,50 +23,13 @@ function presetAnswer(start: SearchFilesStart): SearchFilesAnswer | null {
 }
 
 /**
- * The latest answer for the query as typed, whole words only or not. Each
- * change stops the search still running at once, and starts a new one after
- * a pause in typing. Only the newest search's answer is kept: an older one
- * that comes late is dropped, so it never replaces newer results. Closing
- * the box stops the search still running. Lines the box opened with are
- * shown, unsearched, until the query or whole words first change.
+ * The latest answer for the query as typed, whole words only or not
+ * (`useTextSearchRun`). Lines the box opened with are shown, unsearched,
+ * until the query or whole words first change.
  */
 function useSearch(store: AppStore, worktree: string, query: string, wholeWord: boolean, start: SearchFilesStart): { answer: SearchFilesAnswer | null; searching: boolean } {
 	const [answer, setAnswer] = useState<SearchFilesAnswer | null>(() => presetAnswer(start));
-	const [searching, setSearching] = useState(false);
-	const latest = useRef(0);
-	const running = useRef(false);
-	// The query and whole words the lines opened with are for, until either first changes.
-	const preset = useRef(start.preset === undefined ? null : `${start.wholeWord === true}:${start.query ?? ""}`);
-	useEffect(() => {
-		const mine = ++latest.current;
-		if (running.current) {
-			store.stopWorktreeTextSearch();
-			running.current = false;
-		}
-		if (preset.current === `${wholeWord}:${query}`) return;
-		preset.current = null;
-		if (textQueryProblem(query) !== null) {
-			setAnswer(null);
-			setSearching(false);
-			return;
-		}
-		setSearching(true);
-		const timer = setTimeout(() => {
-			running.current = true;
-			void store.searchWorktreeText(worktree, query, wholeWord).then(result => {
-				if (mine !== latest.current) return;
-				running.current = false;
-				// Stopped by something other than this box: the rows stay as they were.
-				if (result.outcome !== "stopped") setAnswer({ query, wholeWord, result });
-				setSearching(false);
-			});
-		}, SEARCH_FILES_PAUSE_MILLISECONDS);
-		return () => clearTimeout(timer);
-	}, [store, worktree, query, wholeWord]);
-	useEffect(() => () => {
-		latest.current++;
-		if (running.current) store.stopWorktreeTextSearch();
-	}, [store]);
+	const { searching } = useTextSearchRun({ store, worktree, query, wholeWord, shown: answer, answered: setAnswer });
 	return { answer, searching };
 }
 

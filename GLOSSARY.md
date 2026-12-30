@@ -204,8 +204,18 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   diff tab shows, open or closed. It changes only through named events (`typed`,
   `step`, `contentReread`, `fileChanged`, `comparisonChanged`, `opened`,
   `closed`, and `caseChanged`) in `reduceFind`, src/mainview/diff-search.ts.
-  Not search in files (Ctrl+Shift+F), the editor's own search, nor find in a
-  terminal (src/mainview/terminal-find.ts).
+  Not search in files (Ctrl+Shift+F), the Search view, the editor's own
+  search, nor find in a terminal (src/mainview/terminal-find.ts). The bar's
+  replace row (issue 1661) is not part of it.
+- **Find and replace.** The setting (issue 1661), off by default, that gives
+  the text editor and the Uncommitted diff the find widget, and the side
+  panel the Search view.
+- **Find widget.** With Find and replace on, the box over the top right of a
+  file or its diff that finds and replaces in it, as VS Code's. With it off,
+  the find bar above the text.
+- **Search view.** The side panel's view that lists the selected worktree's
+  matches by file and replaces them (issue 1661). Not search in files, the
+  box that Ctrl+Shift+F opens while Find and replace is off.
 - **Focused pane.** Of a worktree's Workspace panes, the one that last had
   the keyboard (`layout.focus` in src/mainview/tiling/layout-state.ts),
   whose active tab is the worktree's shown chip. It stays focused while the

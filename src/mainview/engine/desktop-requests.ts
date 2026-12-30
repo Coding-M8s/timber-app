@@ -203,6 +203,8 @@ export const REQUEST_TIME_LIMITS = {
 	listWorktreeFiles: 60_000,
 	// Past the main process's own time limit for a search (TEXT_SEARCH_MILLISECONDS) and the reading of the list before it.
 	searchWorktreeText: 60_000,
+	// Up to every file of a search's matches, read and written in turn.
+	replaceWorktreeText: 60_000,
 	// Past the main process's own time limit (LINE_BLAME_MILLISECONDS) and the reading of the list before it.
 	blameLine: 60_000,
 
