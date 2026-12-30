@@ -117,6 +117,11 @@ function ReadyReview({ row }: { row: Extract<CleanUpRow, { kind: "ready" }> }) {
 	return effect && <span className={row.preview.review === null ? "clean-up-reason" : "done-warning"}>{effect}</span>;
 }
 
+/** How many sessions Remove ends, above the rows so a long list cannot push it out of view. */
+export function CleanUpSessionsNote({ total }: { total: string | null }) {
+	return total && <p className="done-warning" role="note">{total}</p>;
+}
+
 /** The Ready title with its count, and Select all and Select none while there is a Ready row. `label` names the buttons' group. */
 export function CleanUpReadyHead({ count, label, onTickAll }: { count: number; label: string; onTickAll: (ticked: boolean) => void }) {
 	return (
@@ -176,8 +181,8 @@ export function CleanUpSkippedList({ session, label, beingRemoved, onOpenDone }:
 	);
 }
 
-/** What the dialog says under the rows: what Remove does and ends, for the `ticked` rows, how long the previews hold, and every preview command. */
-export function CleanUpFoot({ sessionsTotal, ticked, previewed, loading, onRefresh }: { sessionsTotal: string | null; ticked: ReturnType<typeof tickedRows>; previewed: readonly CleanUpRow[]; loading: boolean; onRefresh: () => void }) {
+/** What the dialog says under the rows: what Remove does, for the `ticked` rows, how long the previews hold, and every preview command. */
+export function CleanUpFoot({ ticked, previewed, loading, onRefresh }: { ticked: ReturnType<typeof tickedRows>; previewed: readonly CleanUpRow[]; loading: boolean; onRefresh: () => void }) {
 	return (
 		<>
 			<p className="done-line">{CLEAN_UP_IGNORED_NOTE}</p>
@@ -185,7 +190,6 @@ export function CleanUpFoot({ sessionsTotal, ticked, previewed, loading, onRefre
 				? <p className="done-line">{CLEAN_UP_DELETES_REVIEWS_NOTE}</p>
 				: <><p className="done-line">{DONE_REMOTE_NOTE}</p><p className="done-line">{CLEAN_UP_REVIEWS_NOTE}</p></>}
 			<p className="done-line">Remove starts the removals in the background, one at a time, and closes this dialog. Each row in the sidebar shows how its removal ends.</p>
-			{sessionsTotal && <p className="done-warning" role="note">{sessionsTotal}</p>}
 			<p className="done-hint">{CLEAN_UP_EXPIRY_NOTE}</p>
 			<div className="done-preview-foot">
 				<pre className="dialog-command" aria-label="Preview commands">{previewed.map(row => describeDonePreview(row.worktree.path, cleanUpOptions(row.review))).join("\n")}</pre>
@@ -217,10 +221,11 @@ export function CleanUpMergedDialogView(props: CleanUpMergedDialogViewProps) {
 		<CleanUpFrame kind="clean-up-merged" title={describeCleanUpTitle(repository)} ticked={ticked.map(row => row.worktree.path)} ready={ready.length} loading={loading} onRemove={onRemove} onClose={onClose}>
 			<CleanUpLoading count={loading} />
 			<CleanUpReviewSwitch on={session.deletesReviews} onChange={onDeletesReviews} />
+			<CleanUpSessionsNote total={sessionsTotal} />
 			<CleanUpReadyHead count={ready.length} label="Ready worktrees" onTickAll={onTickAll} />
 			<CleanUpReadyList session={session} label="Ready" loading={loading > 0} runningSessions={runningSessions} onTick={onTick} />
 			<CleanUpSkippedList session={session} label="Skipped" beingRemoved={beingRemoved} onOpenDone={onOpenDone} />
-			<CleanUpFoot sessionsTotal={sessionsTotal} ticked={ticked} previewed={previewedRows(session)} loading={loading > 0} onRefresh={onRefresh} />
+			<CleanUpFoot ticked={ticked} previewed={previewedRows(session)} loading={loading > 0} onRefresh={onRefresh} />
 		</CleanUpFrame>
 	);
 }

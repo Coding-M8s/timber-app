@@ -98,6 +98,27 @@
 	padding: 18px 18px 0;
 }
 
+/*
+ * The title stays over a dialog that scrolls as a whole, as its buttons stay under it (issue 1485). Not in a very short
+ * window, where the footer leaves no room for both. A field the keyboard moves to scrolls clear of it.
+ */
+@media (min-height: 401px) {
+	.dialog {
+		scroll-padding-top: 56px;
+	}
+
+	.dialog-form > .dialog-head {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		margin-bottom: -6px;
+		padding-bottom: 6px;
+		/* Inside the dialog's own corners, which its square ones would paint over. */
+		border-radius: 11px 11px 0 0;
+		background: var(--bg-main);
+	}
+}
+
 .dialog-head .dialog-title {
 	min-width: 0;
 	overflow-wrap: anywhere;
@@ -125,7 +146,7 @@
 
 /*
  * A dialog a person has moved or resized (issue 837, dialog-window.ts) is placed by inline style. Its form fills the
- * height it was given and its footer sits at the bottom, and the lists that stop at a height of their own use the room.
+ * height it was given and its footer sits at the bottom, and a list that stops at a height of its own uses the room.
  */
 .dialog[data-sized] > .dialog-form {
 	min-height: 100%;
@@ -135,7 +156,7 @@
 	margin-top: auto;
 }
 
-.dialog[data-sized] :is(.clean-up-list, .discard-files, .done-files-list, .rebase-conflicts, .review-preview, .slack-callers-list) {
+.dialog[data-sized] .rebase-conflicts {
 	max-height: none;
 }
 

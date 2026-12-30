@@ -1522,7 +1522,7 @@ change them here first when they change.
 - Align always opens its dialog, whatever Settings, Pull and push says. The dialog
   shows `git fetch <remote>` and `git reset --keep <upstream>`, and, when the
   branch has commits that were never on the upstream, lists them (up to 50,
-  then "and N more", in a list that scrolls by itself) with `git branch
+  then "and N more") with `git branch
   --no-track backup/<branch>-<YYYYMMDD-HHMMSS> refs/heads/<branch>` between
   the two. While it reads the branch, and while files Git tracks have
   uncommitted changes, the button is off and the dialog says why. Untracked
@@ -5049,18 +5049,17 @@ approval. How it works is in
     hang below the window, and the point it is moved by stays 20 pixels or
     more above the window's bottom, so it can always be taken there again.
     While it hangs, its top edge only goes up. A dialog never grows past the window's size.
-  - It has a least size: 448 by 272 pixels, 493 high for a dialog whose
-    fields scroll on their own (the wizard, New worktree, Start work,
-    Dispatch), and 689 wide
+  - It has a least size: 448 by 272 pixels, 493 high for the wizard, New
+    worktree, Start work, Dispatch, and Plan, and 689 wide
     for Settings, each cut to the size the dialog opened at and to the
     window. The smallest app window, 480 by 320, always has room for the
     least size. A dialog is not shrunk to nothing.
   - What is in it reflows. Dialogs that fill the dialog's height give the
-    footer the bottom, and the lists that stop at a height of their own, as
-    Clean up merged's and Done's, use the room. When it is too small for
-    everything, it scrolls, under a footer that stays at the bottom, and
-    never cuts content off. Settings still scrolls its section alone, and the
-    theme maker's two columns follow the section's own width, not the window's,
+    footer the bottom, and what is between the header and the footer uses
+    the room. When it is too small for everything, it scrolls, under a
+    footer that stays at the bottom, and never cuts content off. Settings
+    still scrolls its section alone, and the theme maker's two columns follow
+    the section's own width, not the window's,
     so one column shows from a window of about 960 pixels or less at Settings'
     default size.
   - It opens at its default size, centered, every time, and nothing is saved.
@@ -5094,20 +5093,30 @@ approval. How it works is in
     remember nothing.
 - The submit button of a dialog that runs Timber keeps room for "Running",
   so the buttons beside it do not move while the command runs.
-- The setup wizard keeps its footer buttons in place across steps, a run,
-  and a failure. It keeps one height, as Settings does, and Dispatch does
-  too: only the fields between the header and the footer scroll when taller,
-  and a failure or progress shows under them, always in view. In a window
-  too short for that, the whole dialog scrolls under a footer that stays at
-  the bottom.
-- New worktree and Start work are as tall as what they show, up to the
-  window's height less a margin (issue 1202), so a picked workflow's fields
-  show without a scroll bar where the window has room. Their buttons move up
-  or down when the mode or the workflow changes, and when a run's progress
-  or a failure shows. Past that height only the fields scroll, as above,
-  with the failure or progress under them. A size a person dragged the
-  dialog to is kept. The submit button is as wide as the widest label it
-  can show, so the buttons beside it never move sideways.
+- A dialog fits its content (issues 1202 and 1485): it is as tall as what
+  it shows, up to the window's height less a margin, so it shows no scroll
+  bar where the window has room. Its buttons move up or down when what it
+  shows changes, such as with New worktree's mode or workflow, a list that
+  was just read, or a run's progress or failure. This holds for every dialog
+  but the two below and the pickers. A size a person dragged it to is kept.
+  - Past that height, what is between the header and the footer scrolls, and
+    the title and the buttons stay in view. A failure or progress shows under
+    the fields, and a long command over the buttons scrolls on its own; where
+    all of them are long, they share the height. A long list, such as
+    hundreds of files, scrolls with the fields, so what it puts at stake, as
+    the branch a Done deletes or the sessions a Clean up ends, is said above
+    it. A rebase's conflicted files scroll by themselves, so Resolve and
+    "Open a terminal here" stay near them.
+  - In a window of 540 pixels or less, the whole dialog scrolls instead,
+    under buttons that stay at the bottom. Its title stays at the top too in
+    a window over 400 pixels high; in a shorter one the footer can leave no
+    room for both, so the title scrolls away.
+- The setup wizard and Settings keep one height. People click Next through
+  the wizard, so its footer buttons stay in place across steps, a run, and a
+  failure, and only its fields scroll when taller. Settings changes what it
+  shows with each section.
+- The submit button is as wide as the widest label it can show, so the
+  buttons beside it never move sideways.
 - While the command runs, the dialog shows progress, its controls are
   disabled, and it cannot be submitted again. It cannot be closed either.
   Done and Clean up merged are the exceptions: their removals go on in the
@@ -5658,7 +5667,7 @@ approval. How it works is in
   upstream, make a row Skipped, with Open Done for its own dialog. Running
   sessions do not: a Ready row with sessions says "A session is running in
   it. Removing it ends the session and everything running in it first." (or "2
-  sessions are running in it. ..."), and above Remove the dialog says
+  sessions are running in it. ..."), and above the rows the dialog says
   "Remove ends 3 running sessions in the ticked worktrees, and everything
   running in them, before each worktree is removed. They stay ended if a
   removal fails." The sessions end, and their processes exit, before Timber

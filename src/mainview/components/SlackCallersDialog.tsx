@@ -19,7 +19,7 @@ function PeoplePicker({ members, listed, chosen, onToggle }: { members: SlackMem
 	const people = filterSlackPeople(members.people, filter);
 	return (
 		<>
-			<label className="field">
+			<label className="field slack-callers-filter">
 				<span className="field-label">{WORDS.filter}</span>
 				<input className="field-input" type="search" value={filter} spellCheck={false} autoComplete="off" autoFocus onChange={event => setFilter(event.target.value)} />
 			</label>
@@ -101,7 +101,7 @@ export function SlackCallersDialog({ repository, bot }: { repository: string; bo
 	};
 
 	return (
-		<dialog ref={dialog} className="dialog slack-callers-dialog" aria-labelledby={titleId} {...dismiss}>
+		<dialog ref={dialog} className="dialog fit slack-callers-dialog" aria-labelledby={titleId} {...dismiss}>
 			<form
 				className="dialog-form"
 				onSubmit={event => {
@@ -112,11 +112,17 @@ export function SlackCallersDialog({ repository, bot }: { repository: string; bo
 				<header className="dialog-head">
 					<h2 id={titleId} className="dialog-title">{WORDS.title(bot)}</h2>
 				</header>
-				<p className="dialog-note">{WORDS.intro(bot)}</p>
-				<fieldset className="dialog-fields" disabled={running}>
-					<PeoplePicker members={members} listed={listed} chosen={chosen} onToggle={toggle} />
-				</fieldset>
-				{failure !== null && <p className="dialog-note slack-connect-failure" role="alert">{failure}</p>}
+				<div className="dialog-body">
+					<p className="dialog-note">{WORDS.intro(bot)}</p>
+					<fieldset className="dialog-fields" disabled={running}>
+						<PeoplePicker members={members} listed={listed} chosen={chosen} onToggle={toggle} />
+					</fieldset>
+				</div>
+				{failure !== null && (
+					<div className="dialog-status">
+						<p className="dialog-note slack-connect-failure" role="alert">{failure}</p>
+					</div>
+				)}
 				<footer className="dialog-foot">
 					<div className="dialog-buttons">
 						<button type="button" className="button quiet" disabled={running} onClick={close}>Cancel</button>

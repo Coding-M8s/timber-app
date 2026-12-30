@@ -8,7 +8,7 @@ import { nestingOf } from "../agent-worktree-rows";
 import { useAppState, useStore } from "../store/react";
 import { type CleanUpSessionState, createCleanUpSession, previewedRows, readyRows, tickedRows } from "../store/clean-up-session";
 import { type AppState, type DialogRequest, chipsOf, isBeingRemoved, isSnoozed, runningSessionCount, sessionsOf } from "../store/state";
-import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpReviewSwitch, CleanUpSkippedList, runningSessionsIn, storeRemovalParts } from "./CleanUpMergedDialog";
+import { CleanUpFoot, CleanUpFrame, CleanUpLoading, CleanUpReadyHead, CleanUpReadyList, CleanUpReviewSwitch, CleanUpSessionsNote, CleanUpSkippedList, runningSessionsIn, storeRemovalParts } from "./CleanUpMergedDialog";
 import { OperationDialog } from "./OperationDialog";
 
 type PickedRequest = Extract<DialogRequest, { kind: "picked-worktrees" }>;
@@ -75,11 +75,12 @@ export function PickedDoneView(props: PickedDoneViewProps) {
 			<CleanUpLoading count={loading} />
 			<NestedChoice count={nested.length} checked={included} onChange={props.onNested} />
 			<CleanUpReviewSwitch on={session.deletesReviews} onChange={props.onDeletesReviews} />
+			<CleanUpSessionsNote total={sessionsTotal} />
 			<CleanUpReadyHead count={ready.length} label="Worktrees to remove" onTickAll={props.onTickAll} />
 			<CleanUpReadyList session={session} label="To remove" loading={loading > 0} runningSessions={runningSessions} onTick={props.onTick} />
 			<CleanUpSkippedList session={session} label="Skipped" beingRemoved={beingRemoved} onOpenDone={row => props.onOpenDone(row.worktree)} />
 			<p className="done-line">Each is removed with Timber's default options. A worktree's own Done dialog has the others, such as keeping its branch.</p>
-			<CleanUpFoot sessionsTotal={sessionsTotal} ticked={ticked} previewed={previewedRows(session)} loading={loading > 0} onRefresh={props.onRefresh} />
+			<CleanUpFoot ticked={ticked} previewed={previewedRows(session)} loading={loading > 0} onRefresh={props.onRefresh} />
 		</CleanUpFrame>
 	);
 }

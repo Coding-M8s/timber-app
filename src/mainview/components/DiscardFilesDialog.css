@@ -1,9 +1,7 @@
-/* The files a Discard dialog names, scrolling when there are many. */
+/* The files a Discard dialog names. */
 .discard-files {
-	max-height: 160px;
 	margin: 0;
 	padding: 6px 10px;
-	overflow-y: auto;
 	border: 1px solid var(--line);
 	border-radius: 6px;
 	list-style: none;

@@ -1,15 +1,10 @@
 /*
- * The Plan box (PlanDialog.tsx, issue 1229): one height, and only its body scrolls (`.dialog.steady`), so the command
- * and the buttons stay in view however many issues the tracker lists.
+ * The Plan box (PlanDialog.tsx, issue 1229): as tall as what it shows, and past the window's height only its body
+ * scrolls (`.dialog.fit`), so the command and the buttons stay in view however many issues the tracker lists.
  */
 .plan-dialog {
-	--steady-height: 720px;
 	width: min(720px, calc(100% - 48px));
 	max-width: none;
-}
-
-.plan-dialog .dialog-body {
-	position: relative;
 }
 
 /* `.field-input` is one line high. */

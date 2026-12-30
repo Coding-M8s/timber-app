@@ -33,8 +33,8 @@ function ChoiceBody({ action, choice }: Pick<ContainerActionViewProps, "action" 
 	if (!choice.ok) return <p className="dialog-note" role="status">{choice.message}</p>;
 	return (
 		<>
-			<ul className="discard-files" aria-label="Containers">{choice.containers.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
 			{action === "remove" && <p className="dialog-note">{VOLUMES_KEPT}</p>}
+			<ul className="discard-files" aria-label="Containers" tabIndex={0}>{choice.containers.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
 		</>
 	);
 }

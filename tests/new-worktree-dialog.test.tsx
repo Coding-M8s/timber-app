@@ -82,7 +82,7 @@ describe("the + on a repository", () => {
 	test("opens the dialog for that repository, named in the title", async () => {
 		const { store } = await openedDialog();
 		const markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).toMatch(/<dialog class="dialog steady worktree-dialog"[^>]*>.*?<h2[^>]*class="dialog-title">New worktree in timber<\/h2>/);
+		expect(markup).toMatch(/<dialog class="dialog fit steady worktree-dialog"[^>]*>.*?<h2[^>]*class="dialog-title">New worktree in timber<\/h2>/);
 		expect(markup).toContain(">Create worktree</button>");
 	});
 

@@ -667,8 +667,9 @@ function useConflictsBackup(): ConflictsBackup {
 
 /** Why the last Send did not go, and for rebase conflicts what Timber printed when the backup was not made. */
 function sendProblem(title: string, problem: string | null, failure: TimberFailure | null) {
+	if (problem === null && failure === null) return null;
 	return (
-		<>
+		<div className="dialog-status">
 			{problem !== null && (
 				<div className="sidebar-error" role="alert">
 					<p className="sidebar-error-title">{title}</p>
@@ -676,7 +677,7 @@ function sendProblem(title: string, problem: string | null, failure: TimberFailu
 				</div>
 			)}
 			{failure !== null && <TimberFailureDetails title="What Timber said" failure={failure} />}
-		</>
+		</div>
 	);
 }
 
@@ -701,7 +702,7 @@ export function SendReviewDialog({ worktree, source = "notes", rebase }: { workt
 	return (
 		<dialog
 			ref={dialog}
-			className="dialog review-dialog"
+			className="dialog fit review-dialog"
 			aria-labelledby={titleId}
 			{...dismiss}
 		>
@@ -709,7 +710,7 @@ export function SendReviewDialog({ worktree, source = "notes", rebase }: { workt
 				<header className="dialog-head">
 					<h2 id={titleId} className="dialog-title">{words.title}</h2>
 				</header>
-				{reviewFields(parts)}
+				<div className="dialog-body">{reviewFields(parts)}</div>
 				{sendProblem(words.problem, problem, parts.backup?.failure ?? null)}
 				<footer className="dialog-foot">
 					{reviewButtons(parts)}

@@ -53,13 +53,16 @@
 	outline: none;
 }
 
-/* Rebase dialog (issue 18): the files a rebase stopped on, as Git names them. */
+/*
+ * Rebase dialog (issue 18): the files a rebase stopped on, as Git names them. It scrolls by itself, so the ways on stay
+ * near: it takes the height the window has beyond the rest of the view, about 770px (Chrome and WebKit differ by some), and at least a few files.
+ */
 .rebase-conflicts {
 	position: relative;
 	margin: 0;
 	padding: 8px 10px;
 	list-style: none;
-	max-height: 140px;
+	max-height: max(140px, calc(100vh - 816px));
 	border: 1px solid var(--line);
 	border-radius: 7px;
 	background: var(--bg-pane);
