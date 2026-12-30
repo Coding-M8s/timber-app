@@ -2,6 +2,8 @@ import { readdir, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { messageOf } from "../shared/error-message";
 import { parseBranchSync } from "../shared/git-parse";
+import { type RemoteBranchesResult, parseRemoteBranches, remoteBranchArguments } from "../shared/remote-branches";
+import { parseRemoteList, remoteListArguments } from "../shared/remotes";
 import {
 	type FactsProblem, type LocalBranchesResult, type RepositoryCountsResult, type RepositoryFactsRequest, type StashesResult,
 	branchSyncArguments, localBranches, parseObjectSize, parseRefDates, parseStashes, refDatesArguments, sizeArguments, stashArguments,
@@ -10,6 +12,8 @@ import { type FindRepository, type LaunchFinders, findListedWorktree } from "./l
 import { type ReadGitRun, readGit } from "./read-git";
 
 const ANSWER_BYTES = 4 * 1024 * 1024;
+/** Every branch with its upstream and worktree: room for tens of thousands. */
+const BRANCHES_BYTES = 16 * 1024 * 1024;
 const TIME_LIMIT_MS = 15_000;
 
 export interface RepositoryFactsDependencies {
@@ -49,23 +53,25 @@ async function fetchedAt(worktree: string, commonDir: string): Promise<number | 
 	return known.length === 0 ? null : Math.max(...known);
 }
 
-/** The reads of Branches, Stashes, and Repository in the main process, each by itself. */
+/** The reads of Branches, Stashes, Remotes, and Repository in the main process, each by itself. */
 export interface RepositoryFacts {
 	branches(request: RepositoryFactsRequest): Promise<LocalBranchesResult>;
 	stashes(request: RepositoryFactsRequest): Promise<StashesResult>;
 	counts(request: RepositoryFactsRequest): Promise<RepositoryCountsResult>;
+	remoteBranches(request: RepositoryFactsRequest): Promise<RemoteBranchesResult>;
 }
 
 /**
- * Reads what the Changes view's Branches, Stashes, and Repository sections
- * show (issues 836 and 1215): every local branch with its sync and commit
- * time, the stashes, and the repository's counts. Each read runs only the Git
+ * Reads what the Changes view's Branches, Stashes, Remotes, and Repository
+ * sections show (issues 836, 1215, and 1618): every local branch with its
+ * sync and commit time, the stashes, each remote's branches, and the
+ * repository's counts. Each read runs only the Git
  * its section needs, so a folded or hidden one costs nothing. Only a worktree
  * Timber lists. Read-only: Git runs as an executable with argument arrays,
  * without optional locks, with time and byte limits.
  */
 export function createRepositoryFacts({ findRepository, git = "git" }: RepositoryFactsDependencies): RepositoryFacts {
-	type Run = (args: string[]) => Promise<ReadGitRun>;
+	type Run = (args: string[], limitBytes?: number) => Promise<ReadGitRun>;
 
 	/** One section's read, in a listed worktree. Never throws. */
 	const reading = <Read>(notRead: string, read: (run: Run, cwd: string) => Promise<Read | FactsProblem>) => async (request: RepositoryFactsRequest): Promise<Read | FactsProblem> => {
@@ -73,13 +79,27 @@ export function createRepositoryFacts({ findRepository, git = "git" }: Repositor
 			const found = await findListedWorktree(findRepository, request.repository, request.worktree, notRead);
 			if (!found.ok) return { outcome: "not-listed", message: found.message };
 			const cwd = request.worktree;
-			return await read(args => readGit(args, { git, cwd, timeoutMs: TIME_LIMIT_MS, limitBytes: ANSWER_BYTES, stderrBytes: 2000 }), cwd);
+			return await read((args, limitBytes = ANSWER_BYTES) => readGit(args, { git, cwd, timeoutMs: TIME_LIMIT_MS, limitBytes, stderrBytes: 2000 }), cwd);
 		} catch (error) {
 			return { outcome: "failed", message: messageOf(error) };
 		}
 	};
 
+	/** When anything was last fetched, from the common folder `rev-parse --git-common-dir` printed. */
+	const lastFetch = (cwd: string, common: ReadGitRun) => {
+		const commonDir = output(common).trim();
+		return commonDir === "" ? null : fetchedAt(cwd, commonDir);
+	};
+
 	return {
+		remoteBranches: reading("The remote branches were not read.", async (run, cwd) => {
+			const [refs, remotes, common] = await Promise.all([run(remoteBranchArguments(), BRANCHES_BYTES), run(remoteListArguments(cwd)), run(["rev-parse", "--git-common-dir"])]);
+			// A list cut short would pass for the whole one.
+			if (refs.started && refs.truncated) return { outcome: "failed", message: "There are too many branches to list." };
+			const problem = runProblem(refs) ?? runProblem(remotes);
+			if (problem !== null) return { outcome: "failed", message: problem };
+			return { outcome: "read" as const, remotes: parseRemoteBranches(output(refs), parseRemoteList(output(remotes))), fetchedAt: await lastFetch(cwd, common) };
+		}),
 		branches: reading("The branches were not read.", async run => {
 			const [syncs, dates] = await Promise.all([run(branchSyncArguments()), run(refDatesArguments())]);
 			const problem = runProblem(syncs) ?? runProblem(dates);
@@ -97,7 +117,6 @@ export function createRepositoryFacts({ findRepository, git = "git" }: Repositor
 			const problem = runProblem(dates);
 			if (problem !== null) return { outcome: "failed", message: problem };
 			const { localBranches: local, remoteBranches, tags } = parseRefDates(output(dates));
-			const commonDir = output(common).trim();
 			return {
 				outcome: "read" as const,
 				counts: {
@@ -105,7 +124,7 @@ export function createRepositoryFacts({ findRepository, git = "git" }: Repositor
 					remoteBranches,
 					tags,
 					sizeKib: runProblem(size) === null ? parseObjectSize(output(size)) : null,
-					fetchedAt: commonDir === "" ? null : await fetchedAt(cwd, commonDir),
+					fetchedAt: await lastFetch(cwd, common),
 				},
 			};
 		}),

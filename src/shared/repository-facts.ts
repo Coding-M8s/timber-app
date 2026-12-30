@@ -1,8 +1,8 @@
 /**
  * What the Changes view's Branches, Stashes, and Repository sections show
  * (issues 836 and 1215): the local branches, the stashes, and a few counts of
- * the repository. Each is read by itself. The remotes come from
- * `Engine.listRemotes`. Pure: the main process asks Git (see
+ * the repository. Each is read by itself. The remotes and their branches
+ * are in ./remote-branches.ts. Pure: the main process asks Git (see
  * src/bun/repository-facts.ts), and the mock engine and the tests use these too.
  */
 
@@ -57,7 +57,7 @@ export type RepositoryCountsResult = { outcome: "read"; counts: RepositoryCounts
 export const MAX_LISTED_ROWS = 500;
 
 // `git stash list` is a log: no signatures checked, so gpg never runs nor adds lines.
-const QUIET = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"];
+export const QUIET = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"];
 
 /** The arguments that print each local branch's sync, as `parseBranchSync` reads it. */
 export const branchSyncArguments = (): string[] => [...QUIET, "for-each-ref", `--format=${BRANCH_SYNC_FORMAT}`, "refs/heads"];

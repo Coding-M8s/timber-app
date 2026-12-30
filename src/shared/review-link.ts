@@ -190,6 +190,26 @@ function decodePath(path: string): string {
 	}
 }
 
+/** Hosts whose ssh remotes have a web page at the same path. */
+const WEB_HOSTS = new Set(["github.com", "gitlab.com", "bitbucket.org"]);
+
+/**
+ * The web page of a remote's repository, without credentials, a query, a part
+ * after `#`, or `.git`, or null when its address has none. An http or https
+ * address is its own page. An ssh one has a page only on a host known to show
+ * it at the same path (github.com, gitlab.com, bitbucket.org), so a wrong
+ * page is never guessed.
+ */
+export function remoteWebPage(remote: string): string | null {
+	const bare = (path: string) => path.replace(/\/+$/, "").replace(/\.git$/i, "");
+	const scp = remote.includes("://") ? null : SCP_LIKE.exec(remote);
+	const url = scp === null ? urlOf(remote) : null;
+	if (url !== null && isWeb(url)) return url.pathname === "/" ? url.origin : `${url.origin}${bare(url.pathname)}`;
+	const [host, path] = scp !== null ? [scp[1]!, scp[2]!] : url !== null && REMOTE_PROTOCOLS.has(url.protocol) ? [url.hostname, url.pathname] : ["", ""];
+	const trimmed = bare(path.replace(/^\/+/, ""));
+	return trimmed === "" || !WEB_HOSTS.has(host.toLowerCase()) ? null : `https://${host.toLowerCase()}/${trimmed}`;
+}
+
 /** Whether two remote URLs name the same repository: ssh and https forms of one host and path match. */
 export function sameRemote(a: string, b: string): boolean {
 	const key = remoteKey(a);

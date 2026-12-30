@@ -45,7 +45,7 @@ import { mockPatch } from "../../src/mainview/engine/mock-patch";
 import { mockHash } from "../../src/mainview/engine/mock-history";
 import type { AgentSetting } from "../../src/shared/agent";
 import type { Engine } from "../../src/shared/engine";
-import type { Repository, Worktree } from "../../src/shared/model";
+import type { BranchSuggestion, Repository, Worktree } from "../../src/shared/model";
 import type { MultiplexerSetting } from "../../src/shared/multiplexer";
 import { PORTS_GAP_MILLISECONDS } from "../../src/shared/ports";
 import { SPEECH_MODEL } from "../../src/shared/speech";
@@ -57,7 +57,7 @@ import { createPhoneReports, phoneReportsFolder } from "../../src/bun/phone-repo
 import { LEFTOVER, bunStandIn, git, isolatedEnvironment } from "../support/timber";
 import { DOCKER_SCRIPT, containerId } from "../support/docker";
 import { quietWatcher } from "../support/upkeep";
-import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
+import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint, REMOTE } from "./scene";
 
 /**
  * The requests the contract suites ask. A new request of the `Engine`
@@ -67,7 +67,7 @@ import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeSce
 export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileImage" | "readCommitImage" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
-	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
+	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
@@ -299,12 +299,15 @@ export const mockEngine: EngineFactory = async scene => {
 		path: scene.primary, name: SCENE.name, available: true, failure: null, setup: "none", fallbackBase: null, nothingToFetch: true, remotes: [],
 		worktrees: SCENE.worktrees.map(worktree => mockWorktree(scene, worktree)),
 	};
+	if (scene.remote) repository.worktrees[0]!.sync = { kind: "tracking", upstream: `${REMOTE.name}/main`, ahead: 0, behind: 0 };
 	const worktreeBranches = new Set<string>(SCENE.worktrees.map(worktree => worktree.branch));
-	const spare: { selector: string; kind: "local" }[] = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
+	const spare: BranchSuggestion[] = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
 	const savedSessions = memorySessionStorage();
 	savedSessions.write(JSON.stringify({ version: 1, worktrees: { [`contract:${scene.linked}`]: { shown: 0, sessions: [{ kind: "terminal", name: ASLEEP }] } } }));
 	if (scene.landing) spare.push(...Object.values(LANDING).map(selector => ({ selector, kind: "local" as const })));
+	if (scene.remote) spare.push(...REMOTE.branches.map(branch => ({ selector: `${REMOTE.name}/${branch}`, kind: "remote" as const })));
 	const engine = createMockEngine([repository], undefined, { spareBranches: { [scene.primary]: spare }, savedSessions });
+	if (scene.remote) engine.setRemotes(scene.primary, [{ name: REMOTE.name, url: REMOTE.url }]);
 	if (scene.landing) engine.setLandingConflicts(scene.primary, [
 		{ branch: LANDING.other, with: LANDING.one, files: ["tracked.txt"] },
 		{ branch: LANDING.more, with: LANDING.list, files: [LANDING_LIST.path], texts: [LANDING_LIST] },
@@ -325,6 +328,7 @@ export const mockEngine: EngineFactory = async scene => {
 	engine.setHistory(scene.primary, {
 		commits: [{
 			hash: mockHash("Initial commit"), parents: [], author: "Timber Test", at: 0, subject: "Initial commit", branches: [...SCENE.branches],
+			...(scene.remote ? { remotes: REMOTE.branches.map(branch => `${REMOTE.name}/${branch}`) } : {}),
 			files: [{ kind: "added", path: "tracked.txt", previousPath: null, added: 1, removed: 0 }],
 			patches: { "tracked.txt": "diff --git a/tracked.txt b/tracked.txt\nnew file mode 100644\n--- /dev/null\n+++ b/tracked.txt\n@@ -0,0 +1 @@\n+one\n" },
 		}],
@@ -806,7 +810,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

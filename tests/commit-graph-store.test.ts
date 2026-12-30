@@ -95,7 +95,7 @@ describe("the commit graph in the store (issue 836)", () => {
 		const asked = engine.historyRequests().length;
 		expect(await store.readHistory("gone", BRANCH_GRAPH, null, 0)).toMatchObject({ outcome: "not-listed" });
 		expect(await store.readCommitFiles("gone", "a".repeat(40))).toMatchObject({ outcome: "not-listed" });
-		for (const read of [store.readLocalBranches("gone"), store.readStashes("gone"), store.readRemotes("gone"), store.readRepositoryCounts("gone")]) expect(await read).toMatchObject({ outcome: "not-listed" });
+		for (const read of [store.readLocalBranches("gone"), store.readStashes("gone"), store.readRemoteBranches("gone"), store.readRepositoryCounts("gone")]) expect(await read).toMatchObject({ outcome: "not-listed" });
 		expect(engine.factsRequests()).toEqual([]);
 		expect(engine.historyRequests()).toHaveLength(asked);
 	});
@@ -177,8 +177,8 @@ describe("the commit graph in the store (issue 836)", () => {
 		const stashes = await store.readStashes(FEATURE.id);
 		expect(stashes.outcome === "read" && stashes.stashes.length).toBeGreaterThan(0);
 		expect(await store.readRepositoryCounts(FEATURE.id)).toMatchObject({ outcome: "read", counts: { localBranches: branches.branches.length } });
-		expect(await store.readRemotes(FEATURE.id)).toMatchObject({ outcome: "read", remotes: expect.any(Array) });
-		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRepositoryCounts"]);
+		expect(await store.readRemoteBranches(FEATURE.id)).toMatchObject({ outcome: "read", remotes: [{ name: "origin" }] });
+		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRepositoryCounts", "readRemoteBranches"]);
 	});
 
 	test("branches with no commit of their own keep their order from one read to the next", async () => {
@@ -188,6 +188,7 @@ describe("the commit graph in the store (issue 836)", () => {
 			listed: () => ({ ok: true, worktree: FEATURE }),
 			repository: () => sampleRepositories[0],
 			branches: () => spare,
+			remotes: async () => [],
 			now: () => (time += 1000),
 		});
 		const read = async () => {
@@ -200,7 +201,7 @@ describe("the commit graph in the store (issue 836)", () => {
 
 	test("remotes that could not be read say why, not that there are none", async () => {
 		const { engine, store } = await started();
-		engine.listRemotes = async () => { throw new Error("Git is missing"); };
-		expect(await store.readRemotes(FEATURE.id)).toEqual({ outcome: "failed", message: expect.stringContaining("Git is missing") });
+		engine.readRemoteBranches = async () => { throw new Error("Git is missing"); };
+		expect(await store.readRemoteBranches(FEATURE.id)).toEqual({ outcome: "failed", message: expect.stringContaining("Git is missing") });
 	});
 });

@@ -63,7 +63,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -269,6 +269,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		readLocalBranches: request => parts.repositoryFacts.branches(request),
 		readStashes: request => parts.repositoryFacts.stashes(request),
 		readRepositoryCounts: request => parts.repositoryFacts.counts(request),
+		readRemoteBranches: request => parts.repositoryFacts.remoteBranches(request),
 		listTerminals: async () => terminals.list(),
 		// A saved session opened again, by whoever asks, starts once, and the quit save hears what came of it (see ../shared/session-wakes.ts).
 		openTerminal: request => parts.wakes.open(request),

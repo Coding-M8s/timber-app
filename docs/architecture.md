@@ -9689,7 +9689,8 @@ they were.
     pages pass them back with `skip`, so a commit or a fetch between pages
     never shifts the rows. `scope` is "branch" (the worktree's `HEAD`),
     "all" (`HEAD`, every worktree's `HEAD`, and every branch, remote branch,
-    and tag, from `for-each-ref`), or "ref" (one local branch, by name,
+    and tag, from `for-each-ref`), "remote" (one remote branch, such as
+    `origin/foo`, resolved as `refs/remotes/<ref>^{commit}`), or "ref" (one local branch, by name,
     resolved as `refs/heads/<ref>^{commit}`). A newer read of the same
     worktree stops the one before it (`stopped`). The graph stops at
     `HISTORY_LIMIT` (1,000) commits, and says so.
@@ -9705,7 +9706,14 @@ they were.
   - `readRepositoryCounts({ repository, worktree })`: counts of branches,
     remote branches, and tags, the size of the objects (`count-objects -v`),
     and the newest `FETCH_HEAD` of the repository and its worktrees.
-    The remotes come from `listRemotes`, which already takes credentials out.
+  - `readRemoteBranches({ repository, worktree })`: each remote with its
+    address without credentials (`git remote -v`, `parseRemoteList`), its
+    branches newest first, and the local branches that follow each with the
+    worktree that has them, from one `for-each-ref` over `refs/heads` and
+    `refs/remotes` (`%(upstream)` and `%(worktreepath)`; `parseRemoteBranches`
+    in `src/shared/remote-branches.ts`). `origin/HEAD` is left out. Git names
+    no worktree for a branch being rebased, so the window also matches
+    `Worktree.rebasing`.
 - **Lanes.** `layOutPage` in `src/mainview/commit-graph-lanes.ts` lays out
   each page after the lanes the page before left open, so a later page goes
   on where the last one ended. A parent already laid out opens no lane, as
@@ -9770,6 +9778,20 @@ they were.
   branch as `selector`, Copy name writes the clipboard (`copyAndSay`), and
   Show in graph calls `showBranchInGraph`, which reads the branch into the
   graph (scope "ref").
+- **Remotes' menus** (issue 1618). `RemotesSection.tsx` draws the section,
+  and its rows use the same `useRowMenu` (`row-menu.tsx`) as Branches. The
+  entries and what each does are in `src/mainview/remote-menu-format.ts`.
+  `openRemoteBranch` reads `readRemoteBranches` again, so a worktree made
+  since is found. It reloads the repository first when Git names a worktree
+  the list does not have, or a local branch follows the remote one and no
+  listed worktree has it, as one mid-rebase may not be listed yet. It never
+  opens the dialog for a worktree Git names. Worktrees
+  are matched by the branches that follow the remote one (`worktreesOfBranch`
+  in `src/shared/remote-branches.ts`), by `branch` or `rebasing`, as Git may
+  spell a folder another way than Timber does. A late answer does nothing
+  once the person chose again, left the worktree, or opened a dialog. No
+  entry runs Timber. The web page of a remote is `remoteWebPage` in
+  `src/shared/review-link.ts`.
 - **The six sections, shown and hidden** (issues 1110 and 1215).
   `CHANGES_SECTION_ORDER` in `src/shared/changes-sections.ts` is the one list
   of them, in the default order. `CHANGES_SECTIONS` in

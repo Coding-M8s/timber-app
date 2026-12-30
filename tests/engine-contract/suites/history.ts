@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CommitHistoryRequest, CommitHistoryResult, CommitRef } from "../../../src/shared/commit-history";
 import type { CommitFileDiffResult } from "../../../src/shared/commit-history";
 import { type EngineFactory, onScene } from "../engines";
-import { SCENE } from "../scene";
+import { REMOTE, SCENE } from "../scene";
 
 const refName = (ref: CommitRef) => ref.kind === "head" ? "HEAD" : `${ref.kind} ${ref.name}${ref.kind === "branch" && ref.current ? " (current)" : ""}`;
 
@@ -18,7 +18,7 @@ function diffPart(result: CommitFileDiffResult) {
 	return { outcome: result.outcome, lines: result.diff.kind === "text" ? result.diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.map(line => `${line.kind} ${line.text}`))) : result.diff.kind };
 }
 
-/** The Changes view's commit graph and the sections under it (issue 836): `readCommitHistory`, `readCommitFiles`, `readCommitFileDiff`, `readLocalBranches`, `readStashes`, and `readRepositoryCounts`. */
+/** The Changes view's commit graph and the sections under it (issue 836): `readCommitHistory`, `readCommitFiles`, `readCommitFileDiff`, `readLocalBranches`, `readStashes`, `readRepositoryCounts`, and `readRemoteBranches` (issue 1618). */
 export function historySuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: history`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
@@ -64,6 +64,31 @@ export function historySuite(engineName: string, factory: EngineFactory): void {
 			expect(await readOnly(() => engine().readStashes(place))).toEqual({ outcome: "read", stashes: [] });
 			// The size and the last fetch depend on the disk and the clock.
 			expect(await readOnly(() => engine().readRepositoryCounts(place))).toMatchObject({ outcome: "read", counts: { localBranches: 3, remoteBranches: 0, tags: 0 } });
+		});
+	});
+}
+
+/** The Remotes section (issue 1618), over a scene with a remote. */
+export function remoteBranchesSuite(engineName: string, factory: EngineFactory): void {
+	describe(`${engineName}: remote branches`, () => {
+		const { scene, engine, readOnly } = onScene(factory, { remote: true });
+
+		test("readRemoteBranches gives each remote's branches, without its HEAD, with what follows each and where", async () => {
+			const read = await readOnly(() => engine().readRemoteBranches({ repository: scene().primary, worktree: scene().linked }));
+			// Each engine stamps the times itself.
+			const remotes = read.outcome === "read" && read.remotes.map(remote => ({ ...remote, branches: remote.branches.map(({ at: _at, ...branch }) => branch).sort((one, other) => one.name < other.name ? -1 : 1) }));
+			expect(remotes).toEqual([{
+				name: REMOTE.name, url: REMOTE.url, followed: true,
+				branches: [
+					{ name: "main", followers: [{ branch: "main", worktree: scene().primary }], local: "main", follows: null },
+					{ name: "topic", followers: [], local: null, follows: null },
+				],
+			}]);
+		});
+
+		test("readCommitHistory of a remote branch is its commit", async () => {
+			const page = await readOnly(() => engine().readCommitHistory({ repository: scene().primary, worktree: scene().linked, scope: "remote", ref: `${REMOTE.name}/topic`, tips: null, skip: 0 }));
+			expect(historyPart(page)).toMatchObject({ outcome: "read", commits: [{ subject: "Initial commit" }] });
 		});
 	});
 }

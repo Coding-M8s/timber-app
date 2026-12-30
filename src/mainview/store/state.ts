@@ -358,7 +358,7 @@ export interface CommitDiffTab {
 /** Where the Changes view's graph reads from, for one worktree (issue 836). */
 export interface GraphChoice {
 	scope: HistoryScope;
-	/** The local branch, for "ref". */
+	/** The local branch, for "ref", or the remote branch with its remote, for "remote". */
 	ref: string | null;
 }
 
@@ -532,8 +532,9 @@ export type DialogRequest =
 	 * otherwise. `selector` fills in Existing branch's field, as for a review
 	 * link's branch that has no worktree here (issue 676). `workflow` is picked
 	 * in the Workflow field, as from a row of the Workflows view (issue 831).
+	 * `note` is said in Existing branch while its field still holds `selector`.
 	 */
-	| { kind: "new-worktree"; repository: string; mode?: NewWorktreeMode; selector?: string; workflow?: string }
+	| { kind: "new-worktree"; repository: string; mode?: NewWorktreeMode; selector?: string; workflow?: string; note?: string }
 	/** Remove a worktree. `repository` is the path of the primary checkout, `worktree` is `Worktree.id`. */
 	| { kind: "done-worktree"; repository: string; worktree: string }
 	/** Rebase a worktree with Timber, in a new session. Named as for Done. */

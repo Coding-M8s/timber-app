@@ -1,73 +1,33 @@
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { ChangesSection } from "../../shared/changes-sections";
-import type { RepositoryRemote } from "../../shared/engine";
 import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
 import type { LocalBranch, RepositoryCounts, Stash } from "../../shared/repository-facts";
-import { BRANCH_MENU_ENTRIES, chooseFromBranchMenu, describeBranchMenu } from "../branch-menu-format";
+import { BRANCH_MENU_ENTRIES, type BranchMenuId, chooseFromBranchMenu, describeBranchMenu } from "../branch-menu-format";
 import { CHANGES_SECTIONS } from "../changes-sections-format";
 import { commitDate, describeSize, graphReadKey, shortAgo, shortSync } from "../commit-graph-format";
 import { describeSync } from "../format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { type OpenRowMenu, WORKTREE_MENU_SHORTCUTS, openRowMenu, opensWorktreeMenu } from "../worktree-menu-format";
+import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
-import { underBox } from "./ChopsPanel";
 import { FoldIcon } from "./FoldIcon";
-import { WorktreeMenu } from "./WorktreeMenu";
+import { RemotesBody } from "./RemotesSection";
+import { useRowMenu } from "./row-menu";
 
 /** The sections about the repository, between Graph and Review. */
 export type FactsSectionId = Exclude<ChangesSection, "graph" | "review">;
 
 type FactsPlace = { repository: Repository; worktree: Worktree };
 
-/** A branch whose menu is open, and its row, which gets the keyboard back. */
-type BranchRow = { name: string; button: HTMLElement };
-
-/**
- * The menu of a branch's row (issue 1613): a click, a right-click, Shift+F10,
- * or the menu key opens it. Answers what each row takes, and the menu while it
- * is open. It is drawn in the section's body, so scrolling the section, or
- * the foot, puts it away.
- */
+/** A branch's menu (issue 1613): a click, a right-click, Shift+F10, or the menu key opens it. */
 function useBranchMenu(listed: readonly LocalBranch[], { repository, worktree }: FactsPlace) {
 	const store = useStore();
-	const [open, setOpen] = useState<OpenRowMenu<BranchRow> | null>(null);
-	// A branch that leaves the list takes its menu with it, so the menu does not come back when the branch does.
-	// Set while rendering, as React allows for state that follows props.
-	if (open !== null && !listed.some(branch => branch.name === open.row.name)) setOpen(null);
-	const show = (name: string, button: HTMLElement, at: OpenRowMenu<BranchRow>["at"] | null) =>
-		setOpen(now => openRowMenu(now, { name, button }, at, underBox(button.getBoundingClientRect())));
-	const row = (name: string) => ({
-		"aria-haspopup": "menu" as const,
-		"aria-expanded": open?.row.name === name,
-		"aria-keyshortcuts": WORKTREE_MENU_SHORTCUTS,
-		onClick: (event: MouseEvent<HTMLButtonElement>) => show(name, event.currentTarget, null),
-		onContextMenu: (event: MouseEvent<HTMLButtonElement>) => {
-			event.preventDefault();
-			show(name, event.currentTarget, { left: event.clientX, top: event.clientY });
-		},
-		onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-			if (!opensWorktreeMenu(event)) return;
-			event.preventDefault();
-			show(name, event.currentTarget, null);
-		},
+	return useRowMenu(name => !listed.some(branch => branch.name === name) ? null : {
+		label: describeBranchMenu(name),
+		items: BRANCH_MENU_ENTRIES,
+		onChoose: id => void chooseFromBranchMenu(store, { repository: repository.path, worktree: worktree.id }, name, id as BranchMenuId),
 	});
-	const menu = open !== null && (
-		<WorktreeMenu
-			key={open.row.name}
-			label={describeBranchMenu(open.row.name)}
-			items={BRANCH_MENU_ENTRIES}
-			at={open.at}
-			onClose={backToRow => {
-				setOpen(null);
-				// A scroll closes it too: giving the row the keyboard must not scroll back to the row.
-				if (backToRow) open.row.button.focus({ preventScroll: true });
-			}}
-			onChoose={id => void chooseFromBranchMenu(store, { repository: repository.path, worktree: worktree.id }, open.row.name, id)}
-		/>
-	);
-	return { row, menu };
 }
 
 function BranchesBody({ branches: every, repository, worktree }: { branches: readonly LocalBranch[] } & FactsPlace) {
@@ -111,20 +71,6 @@ function StashesBody({ stashes }: { stashes: readonly Stash[] }) {
 	);
 }
 
-function RemotesBody({ remotes }: { remotes: readonly RepositoryRemote[] }) {
-	if (remotes.length === 0) return <p className="facts-note">No remotes.</p>;
-	return (
-		<ul className="facts-rows" aria-label="Remotes">
-			{remotes.map(remote => (
-				<li key={`${remote.name} ${remote.url}`} className="facts-row" title={remote.url}>
-					<span className="facts-name">{remote.name}</span>
-					<span className="facts-meta facts-url">{remote.url}</span>
-				</li>
-			))}
-		</ul>
-	);
-}
-
 function RepositoryBody({ counts }: { counts: RepositoryCounts }) {
 	const rows: [string, string][] = [
 		["Local branches", String(counts.localBranches)],
@@ -159,8 +105,8 @@ const SECTION_READS: Record<FactsSectionId, (store: AppStore, worktree: string) 
 		return read.outcome === "read" ? { rows: () => <StashesBody stashes={read.stashes} /> } : { problem: read.message };
 	},
 	remotes: async (store, worktree) => {
-		const read = await store.readRemotes(worktree);
-		return read.outcome === "read" ? { rows: () => <RemotesBody remotes={read.remotes} /> } : { problem: read.message };
+		const read = await store.readRemoteBranches(worktree);
+		return read.outcome === "read" ? { rows: place => <RemotesBody remotes={read.remotes} fetchedAt={read.fetchedAt} {...place} /> } : { problem: read.message };
 	},
 	repository: async (store, worktree) => {
 		const read = await store.readRepositoryCounts(worktree);

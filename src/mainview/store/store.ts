@@ -394,6 +394,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	dismissNotice(): void;
 	/** Select a worktree by its identity (`Worktree.id`). One that no repository has is ignored. */
 	select(worktreeId: string): void;
+	/** Select a worktree and bring its row into sight, unfolding the groups around it. One that no repository has is ignored. */
+	revealWorktree(worktreeId: string): void;
 	/**
 	 * Select a worktree and show its Workspace tab, as choosing its row in the
 	 * sidebar does (issue 1145). In one update, so a worktree chosen from
@@ -5619,6 +5621,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.notice) update({ notice: null });
 		},
 		select: worktreeId => select(worktreeId),
+		revealWorktree,
 		showWorktree: worktreeId => select(worktreeId, "workspace"),
 		showReview,
 		showArena: (repository, arena) => arenaSessions.showArena(repository, arena),

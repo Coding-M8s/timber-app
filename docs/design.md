@@ -4382,9 +4382,33 @@ approval. How it works is in
   × to go back to This branch. The arrows move, Enter chooses, and Escape
   closes it and gives the row the keyboard. Scrolling puts it away.
   Stashes lists each stash's line and age. Remotes lists
-  each remote and its address, without any credentials. Repository counts
+  each remote and its address, without any credentials (below). Repository counts
   local branches, remote branches, and tags, the size on disk, and the
   last fetch.
+- Remotes (issue 1618) says when the repository was last fetched and has
+  Fetch now; opening it fetches nothing. Each remote folds, starting folded,
+  and lists its remote-tracking branches, newest commit first, with their
+  age; `origin/HEAD` is left out. A branch with a worktree, the primary
+  checkout included, says "worktree". A branch has a worktree when a local
+  branch that follows it is checked out, or being rebased, in one; its name
+  alone never counts. A filter narrows the branches by name, and while it
+  holds text, each remote with a match is open. A remote draws at most 500
+  branches and says so; the filter searches all of them. A remote that no
+  local branch follows says Fetch now skips it, as Fetch now fetches only
+  followed remotes.
+  - A branch opens the same menu as a row of Branches. Open in worktree
+    reads Git again first. With one worktree it switches to it, with no
+    dialog. With several, a second menu asks which. With none, it opens New
+    worktree on Existing branch with the local branch's name filled in (one
+    that follows it, or else one of the same name, as Timber refuses the
+    remote name beside it), or `origin/foo` when there is no local branch.
+    When that local branch follows another remote branch, the dialog says
+    so. Copy name copies the name without the remote. Show in graph shows
+    the remote branch.
+  - A remote's row opens its own menu by a right-click, Shift+F10, or the
+    menu key: Copy address, and Open in browser when the address has a web
+    page (an http or https address, or an ssh one on github.com, gitlab.com,
+    or bitbucket.org). Its click only folds.
 - With Uncommitted the groups are Merge conflicts, Staged, Unstaged, and
   Untracked; with Base, Merge conflicts, Changed, and Untracked. A group
   shows only when it has files. A new file is never listed under Unstaged,

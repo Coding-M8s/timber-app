@@ -47,6 +47,7 @@ import type { ShownFileWatch } from "./shown-files";
 import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-list";
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "./commit-history";
+import type { RemoteBranchesResult } from "./remote-branches";
 import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { Layout } from "./layout";
@@ -276,6 +277,13 @@ export interface Engine extends EngineEventSubscriptions {
 	 * review link finds its repository by it (issue 676).
 	 */
 	listRemotes(path: string): Promise<RepositoryRemote[]>;
+	/**
+	 * Every remote of a worktree's repository, with its address without
+	 * credentials, its remote-tracking branches, and the local branches that
+	 * follow each, with their worktrees (issue 1618). Read-only Git queries;
+	 * nothing is fetched.
+	 */
+	readRemoteBranches(request: RepositoryFactsRequest): Promise<RemoteBranchesResult>;
 	/**
 	 * Set the icon of a repository or a group, or with null remove it. A
 	 * bundled icon is set at once. `file` opens the native file picker and
@@ -1675,7 +1683,7 @@ export interface Engine extends EngineEventSubscriptions {
 	/**
 	 * What the Changes view's Repository section shows: the branch, tag, and
 	 * size counts, and the time of the last fetch. The remotes come from
-	 * `listRemotes`. Writes nothing. Safe to call again.
+	 * `readRemoteBranches`. Writes nothing. Safe to call again.
 	 */
 	readRepositoryCounts(request: RepositoryFactsRequest): Promise<RepositoryCountsResult>;
 	/**

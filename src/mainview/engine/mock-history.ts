@@ -3,16 +3,17 @@ import {
 	HISTORY_PAGE, commitFileProblem, historyRequestProblem,
 } from "../../shared/commit-history";
 import { diffImageSides } from "../../shared/diff-images";
-import type { Engine } from "../../shared/engine";
+import type { Engine, RepositoryRemote } from "../../shared/engine";
 import { isCommitHash, readDiffOutput } from "../../shared/file-changes";
 import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
 import type { MockImages } from "./mock-file-changes";
 import { mockImage } from "./mock-images";
+import { parseRemoteBranches } from "../../shared/remote-branches";
 import type { LocalBranch, RepositoryFactsRequest, Stash } from "../../shared/repository-facts";
 
 /**
- * The commit graph's history and what Branches, Stashes, and Repository
- * show (issue 836), acted out over pretend commits. Each repository gets a sample history made from its
+ * The commit graph's history and what Branches, Stashes, Remotes, and
+ * Repository show (issues 836 and 1618), acted out over pretend commits. Each repository gets a sample history made from its
  * worktrees unless a test gives one with `setHistory`: a long line of
  * commits on the default branch, a branch from it for each linked worktree,
  * a merged branch, a tag, and an incoming commit on the first worktree's
@@ -48,11 +49,11 @@ export interface MockHistoryControls {
 	setHistory(repository: string, history: MockHistory): void;
 	/** The history requests so far, oldest first. */
 	historyRequests(): CommitHistoryRequest[];
-	/** The reads of Branches, Stashes, and Repository so far, oldest first. */
+	/** The reads of Branches, Stashes, Remotes, and Repository so far, oldest first. */
 	factsRequests(): FactsRequest[];
 }
 
-type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts";
+type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches";
 
 export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readCommitImage" | FactsRequest>;
 
@@ -65,6 +66,8 @@ export interface MockHistoryDependencies {
 	repository(path: string): Repository | undefined;
 	/** The branches the pretend Git knows, worktrees' and spare ones. */
 	branches(repository: Repository): BranchSuggestion[];
+	/** The repository's remotes, without credentials. */
+	remotes(path: string): Promise<RepositoryRemote[]>;
 	/** Now, for the sample's times. */
 	now?: () => number;
 }
@@ -145,6 +148,25 @@ export function sampleHistory(repository: Repository, spare: readonly BranchSugg
 	};
 }
 
+/**
+ * The pretend branches as `remoteBranchArguments` prints them. A worktree's
+ * branch follows its sync's upstream; another local branch follows the remote
+ * branch of its own name, when there is one.
+ */
+function refLines({ history, worktrees, known }: { history: MockHistory; worktrees: readonly Worktree[]; known: readonly BranchSuggestion[] }, read: number): string {
+	const remote = known.filter(branch => branch.kind === "remote").map(branch => branch.selector);
+	const seconds = (name: string) => Math.floor((history.commits.find(commit => commit.remotes?.includes(name))?.at ?? read) / 1000);
+	const lines = remote.map(name => [`refs/remotes/${name}`, seconds(name), "", "", ""]);
+	for (const { selector: name } of known.filter(branch => branch.kind === "local")) {
+		const worktree = worktrees.find(candidate => candidate.branch === name);
+		const sync = worktree?.sync;
+		const namesake = remote.find(candidate => candidate.slice(candidate.indexOf("/") + 1) === name);
+		const upstream = sync?.kind === "tracking" ? sync.upstream : worktree ? undefined : namesake;
+		lines.push([`refs/heads/${name}`, 0, upstream === undefined ? "" : `refs/remotes/${upstream}`, worktree?.path ?? "", ""]);
+	}
+	return lines.map(line => line.join("\0")).join("\n");
+}
+
 /** A commit's refs as the worktree on `branch` sees them. */
 function refsOf(commit: MockCommit, branch: string | null, detachedHere: boolean): CommitRef[] {
 	return [
@@ -189,7 +211,7 @@ function patchOf(file: Pick<CommitFile, "kind" | "path">, subject: string): stri
 	return `${header}--- a/${file.path}\n+++ b/${file.path}\n@@ -1,3 +1,4 @@\n // ${file.path}\n-export const ready = false;\n+// ${subject}\n+export const ready = true;\n export default ready;\n`;
 }
 
-export function createMockHistory({ listed, repository, branches, now = Date.now }: MockHistoryDependencies): MockHistoryCapabilities & MockHistoryControls {
+export function createMockHistory({ listed, repository, branches, remotes, now = Date.now }: MockHistoryDependencies): MockHistoryCapabilities & MockHistoryControls {
 	const histories = new Map<string, MockHistory>();
 	const asked: CommitHistoryRequest[] = [];
 	const factsAsked: FactsRequest[] = [];
@@ -218,6 +240,7 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 
 	function firstTips(history: MockHistory, request: CommitHistoryRequest, worktree: Worktree): string[] {
 		if (request.scope === "ref") return history.commits.filter(commit => commit.branches?.includes(request.ref ?? "")).map(commit => commit.hash).slice(0, 1);
+		if (request.scope === "remote") return history.commits.filter(commit => commit.remotes?.includes(request.ref ?? "")).map(commit => commit.hash).slice(0, 1);
 		const head = headOf(history, worktree);
 		if (request.scope === "branch") return head ? [head.hash] : [];
 		const refs = history.commits.filter(commit => (commit.branches?.length ?? 0) + (commit.remotes?.length ?? 0) + (commit.tags?.length ?? 0) > 0);
@@ -292,6 +315,12 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 		async readStashes(request) {
 			const found = facts("readStashes", request, "The stashes were not read.");
 			return found.ok ? { outcome: "read", stashes: structuredClone(found.history.stashes ?? []) } : found.refusal;
+		},
+		async readRemoteBranches(request) {
+			const found = facts("readRemoteBranches", request, "The remote branches were not read.");
+			if (!found.ok) return found.refusal;
+			const listedRemotes = await remotes(request.repository);
+			return { outcome: "read", remotes: parseRemoteBranches(refLines(found, now()), listedRemotes), fetchedAt: now() - 6 * 60_000 };
 		},
 		async readRepositoryCounts(request) {
 			const found = facts("readRepositoryCounts", request, "The repository's counts were not read.");

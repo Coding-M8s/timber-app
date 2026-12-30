@@ -56,6 +56,8 @@ export interface Scene {
 	merging: boolean;
 	/** Whether the primary checkout has `OVERLAPPING` modified, as the linked worktree does. */
 	overlapping: boolean;
+	/** Whether the primary checkout has the remote of `REMOTE`. */
+	remote: boolean;
 	/** The temporary folder that holds everything below. Removed by `removeScene`. */
 	root: string;
 	/** The primary checkout, as Git reports it (links resolved). */
@@ -69,7 +71,7 @@ export interface Scene {
 }
 
 /** Make the scene in a new temporary folder. Each suite makes its own, so a write in one never reaches another. */
-export function makeScene({ merging = false, overlapping = false, landing = false } = {}): Scene {
+export function makeScene({ merging = false, overlapping = false, landing = false, remote = false } = {}): Scene {
 	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-contract-")));
 	const primary = makeRepository(root, SCENE.name);
@@ -83,10 +85,22 @@ export function makeScene({ merging = false, overlapping = false, landing = fals
 	}
 	if (overlapping) writeFileSync(join(primary, OVERLAPPING), "three\n");
 	if (landing) makeLandingBranches(primary);
+	if (remote) addRemote(primary);
 	const unlisted = makeRepository(root, "unlisted");
 	const app = join(root, "app");
 	mkdirSync(app);
-	return { landing, merging, overlapping, root, primary, linked, app, unlisted };
+	return { landing, merging, overlapping, remote, root, primary, linked, app, unlisted };
+}
+
+/** The remote of a scene with `remote`: nothing is ever fetched from it. `main` follows its branch of that name; no branch follows `topic`. */
+export const REMOTE = { name: "origin", url: "https://example.invalid/sample.git", branches: ["main", "topic"] } as const;
+
+function addRemote(primary: string): void {
+	git(primary, "remote", "add", REMOTE.name, REMOTE.url);
+	for (const branch of REMOTE.branches) git(primary, "update-ref", `refs/remotes/${REMOTE.name}/${branch}`, "HEAD");
+	git(primary, "symbolic-ref", `refs/remotes/${REMOTE.name}/HEAD`, `refs/remotes/${REMOTE.name}/main`);
+	git(primary, "config", "branch.main.remote", REMOTE.name);
+	git(primary, "config", "branch.main.merge", "refs/heads/main");
 }
 
 /** Say who commits in the repository, as a landing's commits need, and sign nothing. */
