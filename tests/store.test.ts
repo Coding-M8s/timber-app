@@ -2112,8 +2112,8 @@ describe("pinned worktrees and the sidebar's filters (issue 848)", () => {
 
 	test("the filters are set and cleared in the layout, and the shortcut's toggle flips Hide snoozed", async () => {
 		const { store } = await loadedStore();
-		store.setSidebarFilters({ hideSnoozed: false, hidePrimary: true, onlyFromTimber: false, onlyDetached: true });
-		expect(store.getState().layout.sidebarFilters).toEqual({ hideSnoozed: false, hidePrimary: true, onlyFromTimber: false, onlyDetached: true });
+		store.setSidebarFilters({ hideSnoozed: false, hidePrimary: true, onlyFromTimber: false, onlyDetached: true, tags: [] });
+		expect(store.getState().layout.sidebarFilters).toEqual({ hideSnoozed: false, hidePrimary: true, onlyFromTimber: false, onlyDetached: true, tags: [] });
 		store.toggleSnoozedFilter();
 		expect(store.getState().layout.sidebarFilters.hideSnoozed).toBe(true);
 		store.toggleSnoozedFilter();

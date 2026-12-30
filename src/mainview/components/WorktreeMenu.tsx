@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, type UIEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MenuCount } from "../changes-sections-format";
 import { tagColorVariable } from "../../shared/worktree-tags";
 import { type WorktreeMenuItem, type WorktreeMenuItemId, type WorktreeMenuKeyAction, placeMenu, worktreeMenuKeyAction } from "../worktree-menu-format";
@@ -25,6 +25,8 @@ export interface WorktreeMenuViewProps<Id extends string = WorktreeMenuItemId> {
 	idBase: string;
 	onChoose?: (id: Id) => void;
 	onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+	/** The menu scrolled its own entries, as one too tall for the window does. */
+	onScroll?: (event: UIEvent<HTMLDivElement>) => void;
 	/** The position of the entry whose menu is open beside it, and that menu, drawn inside this one's entry. */
 	open?: { index: number; menu: ReactNode } | null;
 	/** Open the menu of the entry at this position, as a click or the pointer resting on it does. */
@@ -51,7 +53,7 @@ function Swatch({ swatch }: { swatch: NonNullable<MenuEntry["swatch"]> }) {
  * says so, and draws that menu beside it while it is open; an entry of a
  * choice of one, such as a tag, is a radio item that says whether it is chosen.
  */
-export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label, items, at, menuRef, idBase, onChoose, onKeyDown, open = null, onOpen, onPoint, inner = false }: WorktreeMenuViewProps<Id>) {
+export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label, items, at, menuRef, idBase, onChoose, onKeyDown, onScroll, open = null, onOpen, onPoint, inner = false }: WorktreeMenuViewProps<Id>) {
 	return (
 		<div
 			ref={menuRef}
@@ -60,6 +62,7 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 			aria-label={label}
 			style={{ left: at.left, top: at.top }}
 			onKeyDown={onKeyDown}
+			onScroll={onScroll}
 			// The webview's own menu never shows over this one.
 			onContextMenu={event => {
 				event.preventDefault();
@@ -163,6 +166,15 @@ interface WorktreeMenuProps<Id extends string> {
 /** The entry whose menu is open beside it, and whether the keyboard went in with it. */
 type OpenEntry = { index: number; keyboard: boolean } | null;
 
+/**
+ * A menu opened beside an entry stays where it was placed, so it goes when the
+ * entries scroll under it. The keyboard, when it was in there, goes back to
+ * the entry, without scrolling the menu back to it.
+ */
+function leaveSubmenu(submenu: HTMLElement | null, entry: string): void {
+	if (submenu?.contains(document.activeElement)) document.getElementById(entry)?.focus({ preventScroll: true });
+}
+
 /** Whether the entry with this id, in the menu or in a menu beside one of its entries, does something when chosen: it is enabled and opens no menu. */
 export function isChoosable<Id extends string>(items: readonly MenuEntry<Id>[], id: Id): boolean {
 	const all = items.flatMap(item => [item, ...(item.submenu?.items ?? [])]);
@@ -262,9 +274,10 @@ function useMenuDismissal(menu: RefObject<HTMLDivElement | null>, close: RefObje
 		};
 		// Anything else that puts the menu away gives the keyboard back to the row, if the menu had it.
 		const leave = () => close.current(inside(document.activeElement));
-		// Only a scroll that moves the row, of the sidebar, its list, or the page, would leave the menu behind.
+		// Only a scroll that moves the row, of the sidebar, its list, or the page, would leave the menu behind,
+		// not the menu's own, of entries too many for the window.
 		const scrolled = (event: Event) => {
-			if (scrollMoves(event.target, menu.current)) leave();
+			if (event.target !== menu.current && scrollMoves(event.target, menu.current)) leave();
 		};
 		document.addEventListener("pointerdown", away, true);
 		window.addEventListener("scroll", scrolled, true);
@@ -418,6 +431,12 @@ export function WorktreeMenu<Id extends string = WorktreeMenuItemId>({ label, it
 			idBase={idBase}
 			onChoose={choose}
 			onKeyDown={onKeyDown}
+			onScroll={event => {
+				// A scroll of the menu opened beside an entry comes here too.
+				if (open === null || event.target !== event.currentTarget) return;
+				leaveSubmenu(inner.current, worktreeMenuItemId(idBase, open.index));
+				setOpen(null);
+			}}
 			onOpen={index => openAt(index, true)}
 			// Resting on an entry with a menu opens it, without taking the keyboard; resting on another closes it.
 			onPoint={index => (items[index]?.submenu !== undefined ? openAt(index, false) : setOpen(null))}

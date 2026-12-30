@@ -57,7 +57,8 @@ export function cleanTagName(name: string): string | null {
 	return clean;
 }
 
-const isTagId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9-]{1,40}$/.test(value);
+/** Whether a value can be a tag's id. */
+export const isTagId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9-]{1,40}$/.test(value);
 
 /**
  * Why a name cannot be a tag's, or null when it can. `except` is the tag

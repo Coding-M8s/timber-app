@@ -9,7 +9,7 @@ import { opensWorktreeMenu, cleanUpMenuItems, groupCleanUpMenuItem } from "../wo
 import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, isRunning, isSnoozed } from "../store/state";
-import { passesSidebarFilters, sidebarFiltersOn } from "../../shared/sidebar-filters";
+import { knownTagFilters, passesSidebarFilters, sidebarFiltersOn } from "../../shared/sidebar-filters";
 import { SIDEBAR_FILTERS_MENU, chooseSidebarFilter, describeFiltersButton, describeNothingMatches, sidebarFilterItems } from "../sidebar-filter-format";
 import { onScreen, worktreeShown } from "../on-screen";
 import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
@@ -22,7 +22,7 @@ import { RepositoryMenu } from "./RepositoryMenu";
 import { RepositoryGroupName } from "./RepositoryGroupName";
 import { SidebarIconView } from "./SidebarIcon";
 import { groupIcon } from "../../shared/sidebar-icons";
-import { type HeaderTarget, headerColor } from "../../shared/worktree-tags";
+import { type HeaderTarget, headerColor, tagOf, worktreeTagId } from "../../shared/worktree-tags";
 import { arenaTitle } from "../arena-format";
 import { tagStyle, useShownTheme } from "../tag-style";
 import { type Naming, type NamingOpener, groupSectionClass, namingOpenerOf, repositoryMarks } from "./sidebar-parts";
@@ -93,6 +93,12 @@ function useSidebarHooks() {
 	return { store, state, clashMarks, filter, setFilter, picks, setPicks, idBase, theme, ...useSidebarDrags(), ...useSidebarControls() };
 }
 
+/** The filters of the Filters menu as they hold now: a ticked tag that was removed in Settings does not count (issue 1636). */
+const shownFilters = (state: AppState) => knownTagFilters(state.layout.sidebarFilters, state.preferences.tags);
+
+/** The id of the tag a worktree's row shows: Work's for one with no tag, or with a removed one. */
+const rowTag = (state: AppState, repository: string, worktree: string) => tagOf(state.preferences.tags, worktreeTagId(state.sidebarTags, repository, worktree)).id;
+
 /** What the sidebar draws from: what it keeps, and what is worked out from that anew on each draw. */
 function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
 	const { state, drag, groupDrag } = hooks;
@@ -101,11 +107,11 @@ function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
 	const { collapsed, collapsedGroups } = state.layout;
 	const query = hooks.filter.trim().toLowerCase();
 	// The filter menu (issue 848) narrows the rows as the typed filter does, but opens nothing.
-	const filters = state.layout.sidebarFilters;
+	const filters = shownFilters(state);
 	const filtering = query !== "" || sidebarFiltersOn(filters) > 0;
 	const rows: Row[] = repositories.map(repository => ({
 		repository,
-		matches: repository.worktrees.filter(worktree => (!query || worktreeLabel(worktree).toLowerCase().includes(query)) && passesSidebarFilters(worktree, filters, isSnoozed(state, worktree.id), worktree.id === state.selection?.worktree)),
+		matches: repository.worktrees.filter(worktree => (!query || worktreeLabel(worktree).toLowerCase().includes(query)) && passesSidebarFilters(worktree, filters, rowTag(state, repository.path, worktree.path), isSnoozed(state, worktree.id), worktree.id === state.selection?.worktree)),
 	}));
 	const arranged = arrangeSidebar(rows, repositoryGroups, collapsedGroups, query, filtering);
 	return {
@@ -655,7 +661,7 @@ function groupSection(view: SidebarView, shown: ShownGroup<Row>): ReactNode {
  */
 function filtersControl(view: SidebarView) {
 	const { menu, store } = view;
-	const filters = view.state.layout.sidebarFilters;
+	const filters = shownFilters(view.state);
 	const label = describeFiltersButton(filters);
 	const on = sidebarFiltersOn(filters);
 	const open = menu?.kind === "filters";
@@ -682,7 +688,7 @@ function filtersControl(view: SidebarView) {
 			{open && (
 				<RepositoryMenu
 					label={SIDEBAR_FILTERS_MENU}
-					items={sidebarFilterItems(filters)}
+					items={sidebarFilterItems(filters, view.state.preferences.tags)}
 					at={menu.at}
 					onClose={backToOpener => closeMenu(view, backToOpener)}
 					onChoose={choice => store.setSidebarFilters(chooseSidebarFilter(filters, choice))}
@@ -837,7 +843,7 @@ export function Sidebar() {
 				{arranged.loose.map(row => section(view, row))}
 			</div>
 
-			{view.nothingMatches && <p className="sidebar-note">{describeNothingMatches(view.query !== "", view.state.layout.sidebarFilters)}</p>}
+			{view.nothingMatches && <p className="sidebar-note">{describeNothingMatches(view.query !== "", shownFilters(view.state))}</p>}
 
 			{sidebarFoot(view)}
 

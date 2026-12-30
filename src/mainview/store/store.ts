@@ -68,7 +68,7 @@ import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShown } from "../../shared/own-order";
 import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseExpectedContainer, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
-import type { SidebarFilters } from "../../shared/sidebar-filters";
+import { type SidebarFilters, knownTagFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
 import { type DialogKind, type Frame, sameFrame, withDialogFrame } from "../../shared/dialog-frames";
@@ -2882,6 +2882,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const before = state.preferences.agents;
 			if (result.repositoryAgents !== undefined) picks.answered();
 			update({ preferences: result.preferences, preferencesProblem: null, ...(result.repositoryAgents === undefined ? {} : { repositoryAgents: result.repositoryAgents }) });
+			// A removed tag is unticked in the Filters menu, before a new tag can take its id (issue 1636). Every shown save
+			// does this, since the answer of the save that removed it may be the older one that is dropped.
+			showLayout(chooseSidebarFilters(state.layout, knownTagFilters(state.layout.sidebarFilters, result.preferences.tags)));
 			if (change.showLanding !== undefined) landing.catchUp();
 			followSavedAgents(before, result.preferences.agents);
 			// A tag removed moved its worktrees back to Work in the same save.

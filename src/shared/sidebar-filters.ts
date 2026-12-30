@@ -1,5 +1,6 @@
 import type { Worktree } from "./model";
 import { notFromTimber } from "./worktree-origin";
+import { MAX_TAGS, type Tag, isTagId } from "./worktree-tags";
 
 /**
  * The sidebar's filter menu (issue 848): kinds of worktree the person hides
@@ -16,23 +17,41 @@ export interface SidebarFilters {
 	onlyFromTimber: boolean;
 	/** Show only worktrees on a detached HEAD, but those a branch is being rebased in (issue 1544). */
 	onlyDetached: boolean;
+	/** The ids of the ticked tags (issue 1636): show only worktrees with one of them. None shows every tag. */
+	tags: string[];
 }
 
-export type SidebarFilterId = keyof SidebarFilters;
+/** A filter that is only on or off. The tags are a list beside these. */
+export type SidebarFilterId = Exclude<keyof SidebarFilters, "tags">;
 
 /** The filters in the order the menu lists them. */
 export const SIDEBAR_FILTER_IDS: readonly SidebarFilterId[] = ["hideSnoozed", "hidePrimary", "onlyFromTimber", "onlyDetached"];
 
 export function noSidebarFilters(): SidebarFilters {
-	return { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false };
+	return { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false, tags: [] };
 }
 
-/** How many filters are on. */
+/** How many filters are on, each ticked tag counting as one. */
 export function sidebarFiltersOn(filters: SidebarFilters): number {
-	return SIDEBAR_FILTER_IDS.filter(id => filters[id]).length;
+	return SIDEBAR_FILTER_IDS.filter(id => filters[id]).length + filters.tags.length;
 }
 
-export const sameSidebarFilters = (one: SidebarFilters, other: SidebarFilters) => SIDEBAR_FILTER_IDS.every(id => one[id] === other[id]);
+export const sameSidebarFilters = (one: SidebarFilters, other: SidebarFilters) => SIDEBAR_FILTER_IDS.every(id => one[id] === other[id])
+	&& one.tags.length === other.tags.length && one.tags.every((tag, index) => tag === other.tags[index]);
+
+/**
+ * The filters without the ticked tags that are not among the saved tags, as
+ * after one is removed in Settings; the same filters when all are.
+ */
+export function knownTagFilters(filters: SidebarFilters, saved: readonly Pick<Tag, "id">[]): SidebarFilters {
+	const tags = filters.tags.filter(id => saved.some(tag => tag.id === id));
+	return tags.length === filters.tags.length ? filters : { ...filters, tags };
+}
+
+/** The ticked tags read from a settings file: each tag id once, at most as many as there can be tags. */
+function readTagFilters(value: unknown): string[] {
+	return Array.isArray(value) ? [...new Set(value.filter(isTagId))].slice(0, MAX_TAGS) : [];
+}
 
 /** Filters read from a settings file: each one that is not a boolean is off. */
 export function readSidebarFilters(value: unknown): SidebarFilters {
@@ -41,17 +60,20 @@ export function readSidebarFilters(value: unknown): SidebarFilters {
 	for (const id of SIDEBAR_FILTER_IDS) {
 		if ((value as Record<string, unknown>)[id] === true) filters[id] = true;
 	}
+	filters.tags = readTagFilters((value as Record<string, unknown>).tags);
 	return filters;
 }
 
 /**
- * Whether a worktree's row passes the filters that are on. `snoozed` says
+ * Whether a worktree's row passes the filters that are on. `tag` is the id of
+ * the worktree's tag as the sidebar shows it, and `snoozed` says
  * whether the worktree shows as snoozed. A snoozed one with a review round
  * not seen yet still passes Hide snoozed, and so does the `selected` one, so
  * that its row does not go as its review is read (issue 1488). The typed
  * filter is applied apart.
  */
-export function passesSidebarFilters(worktree: Pick<Worktree, "primary" | "base" | "detached" | "rebasing" | "newReview">, filters: SidebarFilters, snoozed: boolean, selected = false): boolean {
+export function passesSidebarFilters(worktree: Pick<Worktree, "primary" | "base" | "detached" | "rebasing" | "newReview">, filters: SidebarFilters, tag: string, snoozed: boolean, selected = false): boolean {
+	if (filters.tags.length > 0 && !filters.tags.includes(tag)) return false;
 	if (filters.hideSnoozed && snoozed && !selected && worktree.newReview === undefined) return false;
 	if (filters.hidePrimary && worktree.primary) return false;
 	if (filters.onlyFromTimber && notFromTimber(worktree)) return false;
