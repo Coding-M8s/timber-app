@@ -6822,24 +6822,50 @@ and Dispatch and the plan an event each.
 
 - **The preference.** `showOrchestration` in `Preferences`
   (`src/shared/preferences.ts`), false by default and for a file saved
-  before it, and `orchestrationPlace`, `"below"` by default or `"beside"`
-  (`ORCHESTRATION_PLACES`). `boardRows` in `RepositorySection.tsx` draws the
-  Issues and Orchestration rows as two list items, or as one
-  `li.board-rows` holding both buttons on one line. Settings, Orchestration
-  (`components/settings/OrchestrationSection.tsx`, after Agents in
-  `SETTINGS_SECTIONS` and the Workflow group of `SETTINGS_NAV_GROUPS`) saves
-  both with the section's Save; its words are `ORCHESTRATION_SETTINGS_TEXT` in
-  `src/mainview/orchestration-format.ts`, which the Settings search lists.
+  before it. A file that still has `orchestrationPlace`, which once placed a
+  row in each repository, loads and saves without it (issue 1654). Settings,
+  Orchestration (`components/settings/OrchestrationSection.tsx`, after Agents
+  in `SETTINGS_SECTIONS` and the Workflow group of `SETTINGS_NAV_GROUPS`)
+  saves it with the section's Save; its words are
+  `ORCHESTRATION_SETTINGS_TEXT` in `src/mainview/orchestration-format.ts`,
+  which the Settings search lists.
 - **Showing it.** `state.main` is `{ kind: "orchestration", repository }`,
-  set by `store.openOrchestration` from the Orchestration row
-  (`OrchestrationRow`), which does nothing while the preference is off or
-  for a repository not in the list. `onScreen` gives it only while the
-  preference is on (`mainShown` in `src/mainview/on-screen.ts`), so turning
-  it off shows the selected worktree at once with no store step, as a gone
-  arena does; `state.main` keeps it until something else is chosen, so
-  turning it on again before then shows the board again. The row sits in
-  `RepositorySection`'s first slot after the Issues row, in its own `<li>`,
-  and `focusFirstWorktree` skips both rows.
+  where a null repository is the dashboard, set by `store.openOrchestration`,
+  which does nothing while the preference is off or for a repository not in
+  the list. `onScreen` gives it only while the preference is on (`mainShown`
+  in `src/mainview/on-screen.ts`), so turning it off shows the selected
+  worktree at once with no store step, as a gone arena does; `state.main`
+  keeps it until something else is chosen, so turning it on again before then
+  shows it again. `orchestrationShown` answers only for a board, so the
+  dashboard holds back no repository's crew notices or Dispatch failures;
+  `coverOf` covers the worktree for both.
+- **Every repository** (issue 1654). `OrchestrationScreen.tsx` has the
+  sidebar's row (`OrchestrationRow`, in a `nav` above the filter) and the
+  screen: a header with a tab for the dashboard and each repository, which
+  stays mounted over the dashboard's cards or one `OrchestrationBoard`, keyed
+  by repository. The row, header, tabs, and card are `GlobalView.tsx`, which
+  knows nothing of Orchestration, so another view of every repository can use
+  them. What they show comes from `src/mainview/orchestration-state.ts`
+  (pure): `workersIn`, `orchestratorIn`, and `repositoryOrchestration`, which
+  decides for one repository its rows, whether it has a card, and its
+  `waiting` count. The board reads the same tiles, and `orchestratorWaits` is
+  also the tile's amber edge.
+- **What waits.** A `WorkerTile` carries `waits`, set exactly where its group
+  becomes Needs you (`waitOf` in `orchestration-format.ts`), so a row and its
+  card's group cannot differ. Besides a question and the agent's status it
+  reads the review loops, the follow-ups marked `asks` (the same
+  `waitsForPerson` as the notification, `src/shared/follow-up.ts`), and the
+  plan's merge lines.
+- **Read at launch.** The reads are kept by repository and each was asked
+  when its board showed. `catchUp` (`store/orchestration-reads.ts`) reads
+  where Dispatch stands, the plan, the follow-ups, and the review loops of
+  every repository that has none, after the list and the preferences load,
+  and reads all of them again when the preference is turned on. A plan read
+  before the sessions were taken over says no decision reaches it, so the
+  wiring's `launched` has each plan told again.
+- **The way back.** `wayBack` (`on-screen.ts`), which the store's `update`
+  applies to every change, keeps `orchestrationReturn` when `main` goes from
+  Orchestration to null, and drops it when `main` shows something else.
 - **Workers and groups.** `workersOf` in `src/mainview/orchestration-format.ts`
   (pure) takes a repository's worktrees with `issue.kind === "linked"`, the
   primary checkout too, and Dispatch's quick fixes (see Dispatch), from `groupArenaRows(...).plain`, so an arena's
@@ -6858,9 +6884,7 @@ and Dispatch and the plan an event each.
   are `describeBaseCounts(...).flag` and `describeChanges`. The group is
   `workerGroup` in `src/shared/worker-groups.ts`, shared so the phone (issue
   1093) and a Queued group (issue 1092) use the same rule, with
-  `WORKER_GROUP_ORDER` and `describeWorkerSummary`. The row's count is
-  `needsYouCount` of the same tiles, so it is the number of tiles in Needs
-  you.
+  `WORKER_GROUP_ORDER`; the phone's summary is `describeWorkerSummary`.
 - **The tile.** `ScreenTile` and `SessionScreen` in
   `components/ScreenTile.tsx` (rules in `ScreenTile.css`, classes
   `.screen-tile*`) are the arena dashboard's tile, taken out of
@@ -7681,7 +7705,8 @@ run from `src/bun/arenas.ts`.
 - **The dashboard** (issue 782). `state.main` names what the main pane
   shows in place of the selected worktree: null for the worktree, `{ kind:
   "board", repository }`, `{ kind: "orchestration", repository }` (issue
-  1090, see Orchestration board), or `{ kind: "arena", repository, arena }`,
+  1090, see Orchestration board; a null repository is the dashboard), or
+  `{ kind: "arena", repository, arena }`,
   set by `store.showArena` from the arena's header. Every choice of a worktree,
   session, tab, or file writes `main: null`, so the board and the dashboard
   never show together, and the compiler finds every place that must. Read

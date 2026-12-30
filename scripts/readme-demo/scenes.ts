@@ -370,7 +370,8 @@ const orchestration: Scene = {
 		const { page, hold, press, scroll } = recorder;
 		const board = find(".orchestration-groups");
 		await hold(500);
-		await press(find(".orchestration-row"), `${find(".orchestration-board")} !== null`, "Orchestration");
+		await press(find(".global-row"), `${find(".orchestration-board")} !== null`, "Orchestration");
+		await press(withText(".global-tab", "acme-shop"), `${find(".orchestration-groups > .group-orchestrator")} !== null`, "The repository's board");
 		await call(page, "fit");
 		await Bun.sleep(300);
 		await hold(900);

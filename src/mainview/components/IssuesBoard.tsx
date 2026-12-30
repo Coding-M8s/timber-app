@@ -44,10 +44,10 @@ function useBoard(repository: string): BoardView {
 	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]);
 }
 
-/** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
-/** What the Issues row says on hover, its sprint after it, which shows there alone when the row sits beside Orchestration's. */
+/** What the Issues row says on hover, its sprint after it. */
 const ISSUES_ROW_TITLE = "The repository's issues: its open issues, the current sprint, those assigned to you, or yours in the sprint";
 
+/** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
 export function IssuesRow({ repository }: { repository: string }) {
 	const store = useStore();
 	const state = useAppState();

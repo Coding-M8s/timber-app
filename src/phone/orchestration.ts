@@ -21,7 +21,9 @@ import { lastLinesRow } from "./terminal-place";
 /**
  * The phone's Orchestration row and board (issue 1093), as plain decisions so they are tested without a page. Who is
  * a worker, its group, and its words are the desktop's own (src/mainview/orchestration-format.ts and
- * src/shared/worker-groups.ts), from what the phone reads, so the two boards show the same groups and counts.
+ * src/shared/worker-groups.ts), from what the phone reads, so the two boards group the same way. The desktop also puts
+ * a worker in Needs you for a review, a message, or a merge that waits, which the phone does not read into its board
+ * yet (issue 1657).
  */
 
 /** The switch on the Settings screen. It is this phone's own: nothing is sent to the desktop. */

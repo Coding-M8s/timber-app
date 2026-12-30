@@ -2,74 +2,24 @@ import { type ReactNode, useState } from "react";
 import { PAUSED } from "../../shared/crew-plan";
 import { type DispatchFailure, isFix, taskKey, taskRef } from "../../shared/dispatch";
 import type { DispatchFix } from "../../shared/quick-fix";
-import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup, describeWorkerSummary } from "../../shared/worker-groups";
-import { describeWaiting } from "../waiting";
+import { WORKER_GROUP_NAMES, WORKER_GROUP_ORDER, type BoardGroup, type WorkerGroup } from "../../shared/worker-groups";
 import {
-	BRIEF_COPIED, COPY_BRIEF, NO_WORKERS_TEXT, ORCHESTRATION_LABEL, RACE_CARD_TEXT, type RaceCard, type WorkerTile,
-	describeWorkerDetail, describeWorkerIssue, needsYouCount, openPullRequestLabel, workersOf,
+	BRIEF_COPIED, COPY_BRIEF, NO_WORKERS_TEXT, RACE_CARD_TEXT, type RaceCard, type WorkerTile,
+	describeWorkerDetail, describeWorkerIssue, openPullRequestLabel,
 } from "../orchestration-format";
 import { GIVE_AGENT, LIMIT_CHOICES, LIMIT_LABEL, NO_OTHER_AGENT, PICK_AGENT, type QueuedRow, REMOVE_FROM_QUEUE, limitOf, limitWords, queuedRows, startLabel } from "../dispatch-queue-format";
-import { DISPATCH_AGAIN, DISPATCH_LABEL, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
-import { onScreen, orchestrationShown } from "../on-screen";
-import { SCORECARD_TEXT } from "../scorecard-format";
-import { orchestratorHolds } from "../orchestrator-format";
+import { DISPATCH_AGAIN, describeDispatchFailure, describeStarting, standingFailures } from "../dispatch-format";
+import { workersIn } from "../orchestration-state";
 import { useAppState, useStore } from "../store/react";
-import { type AppState, sessionsOf, sleepsAnAgent } from "../store/state";
+import type { AppState } from "../store/state";
 import type { AppStore } from "../store/store";
 import { CardAddOns } from "./card-addons";
 import { CrewPlanCard } from "./CrewPlanCard";
 import type { CardScreen } from "./card-addons/card-addon";
-import { OrchestrationIcon } from "./OrchestrationIcon";
 import { OrchestratorSection } from "./Orchestrator";
-import { Scorecard } from "./Scorecard";
 import { agentOptionLabel } from "./worktree-modes/agent-choice";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 import { StatusGlyph } from "./StatusGlyph";
-
-/** The workers of one repository, as the store holds them now. */
-export function workersIn(state: AppState, repository: string): WorkerTile[] {
-	const listed = state.repositories.find(candidate => candidate.path === repository);
-	if (listed === undefined) return [];
-	return workersOf(listed, {
-		held: orchestratorHolds(state, repository),
-		arenas: state.arenas[repository],
-		pullRequests: state.pullRequests[repository],
-		issues: state.issues,
-		dispatches: state.dispatches[repository],
-		sessionsOf: worktree => sessionsOf(state, worktree.id),
-		asleep: worktree => sleepsAnAgent(state, worktree.id),
-		seen: state.seenStatuses,
-		questions: state.crewQuestions,
-		reviews: state.reviewLoops[repository],
-	});
-}
-
-/**
- * The Orchestration row in the sidebar (issue 1090), under the Issues row of
- * each repository while Settings shows Orchestration. It says how many
- * workers need you, and nothing when none does.
- */
-export function OrchestrationRow({ repository }: { repository: string }) {
-	const store = useStore();
-	const state = useAppState();
-	const selected = orchestrationShown(onScreen(state)) === repository;
-	const waiting = needsYouCount(workersIn(state, repository));
-	return (
-		<button
-			type="button"
-			className={selected ? "row orchestration-row selected" : "row orchestration-row"}
-			aria-current={selected}
-			title="The repository's workers, the worktrees linked to an issue and Dispatch's quick fixes, with every agent's live screen"
-			onClick={() => store.openOrchestration(repository)}
-		>
-			<span className="row-line">
-				<OrchestrationIcon className="orchestration-row-icon" />
-				<span className="row-name">{ORCHESTRATION_LABEL}</span>
-				{waiting > 0 && <span className="orchestration-row-count" title={describeWaiting(waiting)} aria-label={describeWaiting(waiting)}>{waiting}</span>}
-			</span>
-		</button>
-	);
-}
 
 /** A saved agent in a held issue's list: its name, and the words the Dispatch dialog shows for it. */
 export interface OfferedAgent {
@@ -78,8 +28,6 @@ export interface OfferedAgent {
 }
 
 export interface OrchestrationBoardViewProps {
-	/** The repository's name. */
-	name: string;
 	workers: readonly WorkerTile[];
 	/** That worktrees are being made, or null. */
 	starting?: string | null;
@@ -96,9 +44,6 @@ export interface OrchestrationBoardViewProps {
 	/** The saved agents Dispatch offers, for an issue that is held. */
 	agents?: readonly OfferedAgent[];
 	onAgent: (row: QueuedRow, agent: string) => void;
-	onDispatch: () => void;
-	/** Show the scorecard in place of the groups (issue 1248). */
-	onScorecard: () => void;
 	onOpen: (worker: WorkerTile) => void;
 	onOpenPullRequest: (url: string) => void;
 	/** Put a quick fix's whole brief on the clipboard (issue 1233). */
@@ -247,7 +192,7 @@ function queuedLine({ onStart, onRemove, onAgent, agents = [] }: OrchestrationBo
 	);
 }
 
-/** The header's second line: how many workers run at once, which can be changed there. */
+/** How many workers run at once, which can be changed there. */
 function limitLine({ limit, limitText: { workflow, before }, onLimit }: OrchestrationBoardViewProps) {
 	return (
 		<p className="orchestration-limit">
@@ -287,55 +232,44 @@ function groupSection(group: BoardGroup, count: number, children: ReactNode) {
 }
 
 /**
- * A repository's Orchestration board (issue 1090), in place of the selected
- * worktree: a header with a summary, then every worker in its group, the ones
- * that need you first. Only the groups scroll; the window never does.
- * `OrchestrationBoard` gives it what the store has.
+ * A repository's Orchestration board (issue 1090), under the header of every
+ * repository (OrchestrationScreen.tsx): the workers at once, then every
+ * worker in its group, the ones that need you first. Only this part scrolls;
+ * the window never does. `OrchestrationBoard` gives it what the store has.
  */
 export function OrchestrationBoardView(props: OrchestrationBoardViewProps) {
-	const { name, workers, starting = null, failures = [], queued = [] } = props;
+	const { workers, starting = null, failures = [], queued = [] } = props;
 	return (
-		<main className="workspace orchestration-board" aria-label={`${ORCHESTRATION_LABEL} of ${name}`}>
-			<header className="orchestration-header">
-				<div className="orchestration-heading">
-					<h2>{ORCHESTRATION_LABEL}</h2>
-					<span className="orchestration-repository">{name}</span>
-					<button type="button" className="button orchestration-scorecard" onClick={props.onScorecard}>{SCORECARD_TEXT.button}</button>
-					<button type="button" className="button primary orchestration-dispatch" onClick={props.onDispatch}>{DISPATCH_LABEL}</button>
-				</div>
-				<p className="orchestration-summary" role="status">{describeWorkerSummary([...workers.map(worker => worker.group), ...queued.map(() => "queued" as const)])}</p>
-				{limitLine(props)}
-			</header>
-			<div className="orchestration-groups">
-				{props.orchestrator}
-				{props.plan}
-				{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
-				{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss, again }) => (
-					<li key={text}>
-						<span>{text}</span>
-						{again !== undefined && <button type="button" className="button quiet" onClick={again}>{DISPATCH_AGAIN}</button>}
-						<button type="button" className="button quiet" onClick={dismiss}>Dismiss</button>
-					</li>
-				))}</ul>}
-				{workers.length + queued.length === 0
-					? (
-						<div className="board-quiet" role="status">
-							<p className="board-quiet-title">{NO_WORKERS_TEXT.title}</p>
-							<p className="board-quiet-text">{NO_WORKERS_TEXT.text}</p>
-						</div>
-					)
-					: WORKER_GROUP_ORDER.flatMap(group => {
-						if (group === "queued") return [queuedGroup(props)];
-						const inGroup = workers.filter(worker => worker.group === group);
-						return inGroup.length === 0 ? [] : [groupOf(props, group, inGroup)];
-					})}
-			</div>
-		</main>
+		<div className="orchestration-groups">
+			{limitLine(props)}
+			{props.orchestrator}
+			{props.plan}
+			{starting !== null && <p className="orchestration-starting" role="status">{starting}</p>}
+			{failures.length > 0 && <ul className="orchestration-failures" role="alert">{failures.map(({ text, dismiss, again }) => (
+				<li key={text}>
+					<span>{text}</span>
+					{again !== undefined && <button type="button" className="button quiet" onClick={again}>{DISPATCH_AGAIN}</button>}
+					<button type="button" className="button quiet" onClick={dismiss}>Dismiss</button>
+				</li>
+			))}</ul>}
+			{workers.length + queued.length === 0
+				? (
+					<div className="board-quiet" role="status">
+						<p className="board-quiet-title">{NO_WORKERS_TEXT.title}</p>
+						<p className="board-quiet-text">{NO_WORKERS_TEXT.text}</p>
+					</div>
+				)
+				: WORKER_GROUP_ORDER.flatMap(group => {
+					if (group === "queued") return [queuedGroup(props)];
+					const inGroup = workers.filter(worker => worker.group === group);
+					return inGroup.length === 0 ? [] : [groupOf(props, group, inGroup)];
+				})}
+		</div>
 	);
 }
 
 /** Open lands in the worker's newest agent session with the keyboard in it, or in its Workspace tab when it has none. */
-function openWorker(store: AppStore, worker: WorkerTile): void {
+export function openWorker(store: AppStore, worker: WorkerTile): void {
 	if (worker.session !== null) {
 		store.revealSession(worker.session.id, true);
 		return;
@@ -372,16 +306,11 @@ function copyBrief(store: AppStore, brief: string): void {
 export function OrchestrationBoard({ repository }: { repository: string }) {
 	const store = useStore();
 	const state = useAppState();
-	const listed = state.repositories.find(candidate => candidate.path === repository);
 	const barred = new Set(state.dispatches[repository]?.notOffered.map(agent => agent.name));
-	// The board is keyed by repository, so another one opens on its groups.
-	const [scorecard, setScorecard] = useState(false);
-	if (scorecard) return <Scorecard repository={repository} name={listed?.name ?? repository} onBack={() => setScorecard(false)} />;
 	return (
 		<OrchestrationBoardView
 			agents={state.preferences.agents.filter(({ name }) => !barred.has(name)).map(agent => ({ name: agent.name, label: agentOptionLabel(agent, state.agentLocations, state.agentSignIns) }))}
 			onAgent={({ line }, agent) => void store.changeDispatchQueue(repository, { kind: "agent", issue: taskRef(line), agent })}
-			name={listed?.name ?? repository}
 			workers={workersIn(state, repository)}
 			starting={describeStarting(state.dispatches[repository])}
 			failures={failureLines(store, state, repository)}
@@ -391,8 +320,6 @@ export function OrchestrationBoard({ repository }: { repository: string }) {
 			onLimit={limit => void store.changeDispatchQueue(repository, { kind: "limit", limit })}
 			onStart={({ line }) => void store.changeDispatchQueue(repository, { kind: "start", issue: taskRef(line) })}
 			onRemove={({ line }) => void store.changeDispatchQueue(repository, { kind: "remove", issue: taskRef(line) })}
-			onDispatch={() => store.openDialog({ kind: "dispatch-issues", repository })}
-			onScorecard={() => setScorecard(true)}
 			onOpen={worker => openWorker(store, worker)}
 			onOpenPullRequest={url => void store.openLink(url)}
 			onCopyBrief={brief => copyBrief(store, brief)}

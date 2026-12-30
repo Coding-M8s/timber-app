@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CrewPlanBoard, CrewPlanCard, type CrewPlanViewProps } from "../src/mainview/components/CrewPlanCard";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { orchestratorIn } from "../src/mainview/components/Orchestrator";
+import { orchestratorIn } from "../src/mainview/orchestration-state";
 import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
 import { PLAN_TEXT, approvedHeading, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";

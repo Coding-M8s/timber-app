@@ -1,11 +1,12 @@
 import { isRunningOrchestrator } from "../shared/orchestrator";
 import { agentById } from "../shared/agent-registry";
 import type { CrewQuestion } from "../shared/crew";
+import type { MergeCard } from "../shared/crew-merge";
+import type { FollowUpView } from "../shared/follow-up";
 import type { ArenaList } from "../shared/arenas";
 import { type RaceAttempt, type Recommendation, isRacing } from "../shared/race-attempt";
 import { type DispatchState, type TaskRef, isFix } from "../shared/dispatch";
 import { briefTitle } from "../shared/quick-fix";
-import type { OrchestrationPlace } from "../shared/preferences";
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, type PullRequestState, pullRequestOf } from "../shared/pull-requests";
 import { type ShownStatus, alertStatus, describeShownStatus } from "../shared/session-status";
@@ -37,6 +38,29 @@ import type { IssueEntry } from "./store/state";
 
 /** The sidebar row's name, and the board's title. */
 export const ORCHESTRATION_LABEL = "Orchestration";
+
+/** The dashboard, its tabs, and the way back to them (issue 1654). */
+export const DASHBOARD_TEXT = {
+	allRepositories: "All repositories",
+	rowTitle: "What waits for you in every repository, and each one's orchestrator and workers",
+	tab: "Dashboard",
+	tabs: "Which repository",
+	openBoard: "Open board",
+	openBoardOf: (name: string) => `Open the Orchestration board of ${name}`,
+	quiet: "No agents running:",
+	nothing: "No agents running in any repository.",
+	back: "Back to Orchestration",
+} as const;
+
+export const describeWaitingForYou = (count: number) => `${count} waiting for you`;
+
+export const describeWorkerCount = (count: number) => count === 1 ? "1 worker" : `${count} workers`;
+
+/** The line beside the title: "2 waiting for you \u00b7 6 workers in 3 repositories", with no repositories on one's own board. */
+export function describeOrchestrationSummary(waiting: number, workers: number, repositories: number | null): string {
+	const among = repositories === null ? "" : ` in ${repositories === 1 ? "1 repository" : `${repositories} repositories`}`;
+	return `${describeWaitingForYou(waiting)} \u00b7 ${describeWorkerCount(workers)}${among}`;
+}
 
 /** Settings, Orchestration: what is kept of a plan (issue 1230). */
 export const PLAN_HOLD_TEXT = {
@@ -70,9 +94,7 @@ export const ORCHESTRATION_SETTINGS_TEXT = {
 	group: "Orchestration board",
 	groupDescription: "Turning it off hides the row and the board, agents can then use no timber crew command, and nothing that waits in the queue starts; it stops no agent and removes no worktree.",
 	label: "Show Orchestration",
-	hint: "Adds an Orchestration row next to Issues in each repository.",
-	place: "Orchestration row",
-	placeHint: "Beside Issues puts the two rows on one line, each as wide as its name. Off while Show Orchestration is off.",
+	hint: "Adds an Orchestration row at the top of the sidebar, for every repository.",
 } as const;
 
 /** Settings, Orchestration: who answers workers' questions (issue 1242). */
@@ -84,12 +106,6 @@ export const CREW_ANSWERERS_TEXT = {
 	person: "You",
 	hint: "With both, the first answer wins. With the orchestrator only, a question still comes to you when no orchestrator is running, when it is outside the approved plan, and when the orchestrator leaves it to you.",
 } as const;
-
-/** The choices of where the Orchestration row sits. */
-export const ORCHESTRATION_PLACE_LABELS: Readonly<Record<OrchestrationPlace, string>> = {
-	below: "Under Issues",
-	beside: "Beside Issues",
-};
 
 /** What the board says with no workers. */
 export const NO_WORKERS_TEXT = {
@@ -111,6 +127,15 @@ export interface WorkerPullRequest {
 
 /** A tile's words while its agent waits for an answer on the card (issue 1235). */
 export const ASKS_WORDS = "Asks a question";
+
+/** Why a worker waits for the person (issue 1654): the words its dashboard row shows, and what it waits about. */
+export interface WorkerWait {
+	word: string;
+	text: string | null;
+}
+
+/** The words of a wait that no agent's status says. */
+export const WAIT_WORDS = { review: "Review waits", message: "Message waits", merge: "Merge waits" } as const;
 
 export interface WorkerTile {
 	worktree: Worktree;
@@ -143,6 +168,10 @@ export interface WorkerTile {
 	/** Its pull request, or null when it has none or it could not be read. */
 	pull: WorkerPullRequest | null;
 	group: WorkerGroup;
+	/** Why it waits for the person: set exactly while the group is Needs you (`waitOf`). */
+	waits: WorkerWait | null;
+	/** What its agent last reported about itself, or null. */
+	said: string | null;
 	/**
 	 * Set on a race's one card (issue 1244), which stands for all its agents
 	 * until the person picks. Its `worktree` is the first one's.
@@ -180,6 +209,10 @@ export interface WorkerSources {
 	questions?: readonly CrewQuestion[] | undefined;
 	/** The review loops as told (issue 1245): one that waits for the person needs you. */
 	reviews?: readonly ReviewLoopCard[] | undefined;
+	/** The messages that wait (issue 1654): an orchestrator's that asks for Send or Remove needs you. */
+	followUps?: readonly FollowUpView[] | undefined;
+	/** The plan's merge lines (issue 1654): one that waits for the person needs you. */
+	merges?: readonly MergeCard[] | undefined;
 }
 
 /** The questions asked from a worktree, oldest first. */
@@ -218,19 +251,20 @@ function agentName(session: TerminalSession): string {
 	return session.program === undefined ? session.name : agentById(session.program).label;
 }
 
-/** The agent part of a tile: its session, status, words, and why it shows no screen. */
-function agentPart(worktree: Worktree, sources: WorkerSources): Pick<WorkerTile, "session" | "status" | "seen" | "words" | "agent" | "note"> {
+/** The agent part of a tile: its session, status, words, what it last said, and why it shows no screen. */
+function agentPart(worktree: Worktree, sources: WorkerSources): Pick<WorkerTile, "session" | "status" | "seen" | "words" | "agent" | "note" | "said"> {
 	// An orchestrator that ended and went on as a shell (issue 1229) is no worker's agent either.
 	const session = newestAgent(sources.sessionsOf(worktree).filter(candidate => !candidate.orchestrator && !candidate.reviewer));
 	if (session !== null) {
 		// As the sidebar and the title bar count it: a subagent that needs you makes the session need you.
-		const { status } = alertStatus(session);
-		return { session, status, seen: isSeen(sources.seen, session), words: describeShownStatus(status), agent: agentName(session), note: null };
+		const { status, child } = alertStatus(session);
+		const reported = child ?? session.status;
+		return { session, status, seen: isSeen(sources.seen, session), words: describeShownStatus(status), agent: agentName(session), note: null, said: reported?.message ?? reported?.title ?? null };
 	}
 	if (sources.asleep(worktree)) {
-		return { session: null, status: null, seen: false, words: "Asleep", agent: null, note: "Its agent is asleep. Open the worktree and Start brings it back in its conversation." };
+		return { session: null, status: null, seen: false, words: "Asleep", agent: null, note: "Its agent is asleep. Open the worktree and Start brings it back in its conversation.", said: null };
 	}
-	return { session: null, status: null, seen: false, words: "Not started", agent: null, note: "No agent runs in this worktree." };
+	return { session: null, status: null, seen: false, words: "Not started", agent: null, note: "No agent runs in this worktree.", said: null };
 }
 
 export const COPY_BRIEF = "Copy brief";
@@ -250,16 +284,34 @@ function workerName(worktree: Worktree, sources: WorkerSources, task: TaskRef & 
 const asking = (part: ReturnType<typeof agentPart>): ReturnType<typeof agentPart> =>
 	({ ...part, status: { kind: "needs-you", reason: null }, seen: false, words: ASKS_WORDS });
 
-/** One worker's tile: of a worker, or of a worktree whose agent asks a question, named by itself when it is none. */
+/** What the app keeps of a worktree that waits for the person, whatever its agent does: a review, a message, or a merge, in that order. */
+function keptWait(worktree: Worktree, sources: WorkerSources): WorkerWait | null {
+	const review = sources.reviews?.find(card => card.worktree === worktree.path && card.needsYou === true);
+	if (review !== undefined) return { word: WAIT_WORDS.review, text: review.words };
+	const message = sources.followUps?.find(entry => entry.worktree === worktree.path && entry.asks === true);
+	if (message !== undefined) return { word: WAIT_WORDS.message, text: message.text };
+	const merge = sources.merges?.find(card => card.worktree === worktree.path && card.asks === true);
+	return merge === undefined ? null : { word: WAIT_WORDS.merge, text: merge.words };
+}
+
+/** Why a worker waits for the person, or null: its question, then its agent, then what the app keeps. */
+function waitOf(questions: readonly CrewQuestion[], agent: ReturnType<typeof agentPart>, kept: WorkerWait | null): WorkerWait | null {
+	// One only the orchestrator answers (issue 1242) does not need you.
+	const question = questions.find(candidate => !candidate.held);
+	if (question !== undefined) return { word: ASKS_WORDS, text: question.text };
+	return agent.status?.kind === "needs-you" ? { word: agent.words, text: agent.said } : kept;
+}
+
+/** One worker's tile: of a worker, or of a worktree that waits for the person, named by itself when it is none. */
 export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?: readonly string[]): WorkerTile | null {
 	const dispatched = dispatchedWorkerOf(sources.dispatches, worktree);
 	const questions = questionsIn(worktree, sources.questions);
-	const named = workerName(worktree, sources, dispatched) ?? (questions.length > 0 ? { key: worktreeLabel(worktree), title: null, brief: null } : null);
+	const kept = keptWait(worktree, sources);
+	const named = workerName(worktree, sources, dispatched) ?? (questions.length > 0 || kept !== null ? { key: worktreeLabel(worktree), title: null, brief: null } : null);
 	if (named === null) return null;
 	const own = agentPart(worktree, sources);
-	// One only the orchestrator answers (issue 1242) does not need you.
-	const asks = questions.some(question => !question.held);
-	const agent = asks ? asking(own) : own;
+	const agent = questions.some(question => !question.held) ? asking(own) : own;
+	const waits = waitOf(questions, own, kept);
 	const found = workerPullRequest(worktree, sources.pullRequests);
 	return {
 		worktree,
@@ -271,7 +323,8 @@ export function workerTile(worktree: Worktree, sources: WorkerSources, remotes?:
 		name: worktreeLabel(worktree),
 		changes: describeWorkerChanges(worktree, remotes),
 		pull: found?.pull ?? null,
-		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks: asks || sources.reviews?.some(card => card.worktree === worktree.path && card.needsYou === true) === true }),
+		group: workerGroup({ agent: agent.status?.kind ?? null, pullRequest: found?.state ?? null, asks: waits !== null }),
+		waits,
 	};
 }
 
@@ -291,7 +344,8 @@ function raceTile(racing: readonly Racing[], sources: WorkerSources, remotes?: r
 	if (first === undefined) return null;
 	const { arena } = racing[0]!.attempt;
 	const stopped = racing.every(({ attempt }) => attempt.stopped === true);
-	const needs = stopped || members.some(({ worker }) => worker.group === "needs-you");
+	const waits = stopped ? { word: RACE_CARD_TEXT.pick, text: null } : members.find(({ worker }) => worker.waits !== null)?.worker.waits ?? null;
+	const needs = waits !== null;
 	return {
 		worktree: first.worktree,
 		questions: members.flatMap(({ worker }) => worker.questions),
@@ -309,6 +363,8 @@ function raceTile(racing: readonly Racing[], sources: WorkerSources, remotes?: r
 		changes: [],
 		pull: null,
 		group: needs ? "needs-you" : "working",
+		waits,
+		said: null,
 		race: { arena, members, recommended: racing.find(({ attempt }) => attempt.recommended !== undefined)?.attempt.recommended ?? null },
 	};
 }
@@ -328,7 +384,7 @@ function racesIn(repository: Pick<Repository, "worktrees">, dispatches: Dispatch
  * The workers of one repository, in the sidebar's order: its worktrees
  * linked to an issue, the primary checkout too, and Dispatch's quick fixes,
  * less the attempts of an arena, matched as the sidebar matches them
- * (`groupArenaRows`). A worktree with a question is there either way. A race
+ * (`groupArenaRows`). A worktree that asks a question or waits for the person is there either way. A race
  * (issue 1244) is one card where its first agent is, and the attempt the
  * person kept is a worker as any other.
  */
@@ -340,7 +396,7 @@ export function workersOf(repository: Pick<Repository, "worktrees" | "remotes">,
 		cards.set(members[0]!.worktree, members);
 		for (const { worktree } of members) racing.add(worktree);
 	}
-	const shown = (worktree: Worktree) => plain.has(worktree) || questionsIn(worktree, sources.questions).length > 0 || dispatchedWorkerOf(sources.dispatches, worktree)?.attempt?.kept === true;
+	const shown = (worktree: Worktree) => plain.has(worktree) || questionsIn(worktree, sources.questions).length > 0 || keptWait(worktree, sources) !== null || dispatchedWorkerOf(sources.dispatches, worktree)?.attempt?.kept === true;
 	return repository.worktrees.flatMap(worktree => {
 		const race = cards.get(worktree);
 		if (race !== undefined) return raceTile(race, sources, repository.remotes) ?? [];
@@ -367,7 +423,7 @@ export function comparedWorktrees(repository: Pick<Repository, "worktrees">, are
 		(worktree.issue?.kind === "linked" || dispatchedWorkerOf(dispatches, worktree) !== null) && worktree.pathExists && workerPullRequest(worktree, pullRequests)?.state !== "merged" && !held(worktree));
 }
 
-/** How many workers need you: the count on the Orchestration row, and the tiles in Needs you. */
+/** How many workers need you: the tiles in Needs you, and the count on the phone's Orchestration row. */
 export function needsYouCount(workers: readonly Pick<WorkerTile, "group">[]): number {
 	return workers.filter(worker => worker.group === "needs-you").length;
 }

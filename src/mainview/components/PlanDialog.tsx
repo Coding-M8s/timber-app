@@ -16,8 +16,7 @@ import { type AppState, sessionsOf } from "../store/state";
 import type { SubmissionOutcome } from "../store/submission";
 import { dispatchBody, noIssuesPart, trackerField } from "./DispatchDialog";
 import { OperationDialog } from "./OperationDialog";
-import { workersIn } from "./OrchestrationBoard";
-import { orchestratorIn } from "./Orchestrator";
+import { orchestratorIn, workersIn } from "../orchestration-state";
 
 export { PLAN_BOX_TEXT as PLAN_TEXT };
 

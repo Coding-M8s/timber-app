@@ -84,6 +84,10 @@ export function withConflictSent(saved: SavedDispatches, message: string): Saved
 /** Whether the approved plan says to merge. */
 export const mergesPlan = (saved: Pick<SavedDispatches, "crewPlan">): boolean => saved.crewPlan?.approved?.merge === true;
 
+/** Whether a worker's merge waits on the person: what its notification says, and what puts it in Needs you (issue 1654). */
+export const mergeWaitsForPerson = ({ crewPlan }: Pick<SavedDispatches, "crewPlan">, record: MergeRecord | undefined): boolean =>
+	crewPlan?.paused !== true && record?.merged !== true && record?.waits?.person === true;
+
 /** The plan's workers that hold a worktree, each with its task's row. */
 export const plannedWorkers = (saved: SavedDispatches) => saved.workers.flatMap(task => {
 	const row = handedOutRow(saved, task.worktree);
@@ -175,6 +179,8 @@ export interface MergeCard {
 	worktree: string;
 	words: string;
 	needsYou: boolean;
+	/** Whether it waits on the person (`mergeWaitsForPerson`). `needsYou` also marks a line that only says why the app never merges it. */
+	asks?: true;
 	/** "Do not merge this one" is on. */
 	held: boolean;
 	/** It was merged, so there is nothing to hold back. */
@@ -298,7 +304,8 @@ export function mergeView(saved: SavedDispatches, pull: (worktree: string) => Pu
 		const merged = state === "merged" || record?.merged === true;
 		if (state === "closed") return [];
 		const held = row.noMerge === true;
-		return [{ worker, worktree, held, merged, ...cardWords(task, held, record, merged) }];
+		const asks = !held && !merged && mergeWaitsForPerson(saved, record) ? { asks: true as const } : {};
+		return [{ worker, worktree, held, merged, ...asks, ...cardWords(task, held, record, merged) }];
 	});
 	return { on: true, cards };
 }

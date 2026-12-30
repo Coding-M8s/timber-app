@@ -11,6 +11,7 @@ import { messageOf } from "./error-message";
 import {
 	FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, hasResetWait, type FollowUp, type FollowUpAnswer, type FollowUpChange, type FollowUpList, type FollowUpProblem, type FollowUpSend, type FollowUpSession,
 	type FollowUpSettled, type FollowUpTarget, type FollowUpTyped, type FollowUpView, followUpPaste, followUpTextProblem, pressOverrides, readFollowUpRequest,
+	waitsForPerson,
 } from "./follow-up";
 import { followUpsOf, isBeforeReset, queueFollowUp, removeOneFirst, withHold, withNotSent, withoutFollowUps, withoutResetWaits, withReleased, withSending, withWords } from "./follow-up-queue";
 import type { Repository } from "./model";
@@ -371,7 +372,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 			const sending = inFlight.has(id);
 			const waits = "type" in at ? { reason: cycle.kept(repository).noPlace.has(worktree) ? FOLLOW_UP_WAITS.place : FOLLOW_UP_WAITS.sending, send: null } : at;
 			const reason = stopped !== null && !sending ? stopped : waits.reason;
-			return { id, worktree, from, text, reason, send: stopped === null ? waits.send : null, held: held === true, sending, ...(early(entry) ? { notBefore: entry.notBefore } : {}) };
+			return { id, worktree, from, text, reason, send: stopped === null ? waits.send : null, held: held === true, sending, ...(early(entry) ? { notBefore: entry.notBefore } : {}), ...(waitsForPerson(entry) ? { asks: true as const } : {}) };
 		});
 		const cards = stopped === null ? await sources(repository).then(from => checks.views(repository, from.saved, from.choices)) : [];
 		return { repository, followUps, checks: cards };

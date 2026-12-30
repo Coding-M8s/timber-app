@@ -196,7 +196,7 @@ import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
 import type { DispatchQueueChange } from "../../shared/dispatch-queue";
-import { boardShown, coverOf, landingShown, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
+import { boardShown, coverOf, landingShown, onScreen, orchestrationShown, reviewShown, sessionShown, wayBack, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -410,12 +410,15 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	openBoard(repository: string): void;
 	/**
-	 * Show a repository's Orchestration board (issue 1090) in place of the
-	 * selected worktree, whose sessions keep running. It reads only where
-	 * Dispatch stands. Nothing happens while Settings does not show Orchestration, or for
-	 * a repository not in the list.
+	 * Show a repository's Orchestration board (issue 1090), or with null the
+	 * dashboard of every repository (issue 1654), in place of the selected
+	 * worktree, whose sessions keep running. For a board it reads only where
+	 * Dispatch stands. Nothing happens while Settings does not show Orchestration,
+	 * or for a repository not in the list.
 	 */
-	openOrchestration(repository: string): void;
+	openOrchestration(repository: string | null): void;
+	/** Go back to the dashboard or board the shown worktree was opened from (issue 1654). */
+	returnToOrchestration(): void;
 	/**
 	 * Show a repository's Landing screen (issue 1538) in place of the selected
 	 * worktree, and read its landing. Nothing happens while Settings does not
@@ -1926,13 +1929,21 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree,
 	} = terminalSessions;
 
-	/** The repository's Orchestration board, from its sidebar row or a click on a crew notification. */
-	function openOrchestration(repository: string): void {
-		if (!state.preferences.showOrchestration || !state.repositories.some(candidate => candidate.path === repository)) return;
+	const isListed = (repository: string) => state.repositories.some(candidate => candidate.path === repository);
+
+	/** The dashboard, from the sidebar row, or a repository's Orchestration board, from its tab, its card, or a click on a crew notification. */
+	function openOrchestration(repository: string | null): void {
+		if (!state.preferences.showOrchestration || (repository !== null && !isListed(repository))) return;
 		if (state.main?.kind !== "orchestration" || state.main.repository !== repository) update({ main: { kind: "orchestration", repository } });
+		if (repository === null) return;
 		void orchestration.readDispatches(repository);
 		// What the waiting issues wait for may have changed since. Nobody asked for it, so a failure says nothing.
 		void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
+	}
+
+	function returnToOrchestration(): void {
+		const back = state.orchestrationReturn;
+		if (back !== null) openOrchestration(back.repository !== null && isListed(back.repository) ? back.repository : null);
 	}
 
 	/** The repository's Landing screen, from its sidebar row. */
@@ -2319,10 +2330,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const shareBots = createBotOverviewShares((repository, overview) => engine.shareBotOverview(repository, overview));
 
 	function update(change: Partial<AppState>): void {
-		const shownBefore = sessionShown(onScreen(state))?.id ?? null;
+		const onScreenBefore = onScreen(state);
+		const shownBefore = sessionShown(onScreenBefore)?.id ?? null;
 		const reviewBefore = reviewShown(state);
 		const terminalsBefore = state.terminals;
-		state = { ...state, ...change };
+		state = { ...state, ...change, ...wayBack(onScreenBefore, state, change) };
 		botsHear(change);
 		suggestionsHear(change);
 		settleUnsaved(change);
@@ -2524,7 +2536,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			forgetGoneReviews();
 			catchUpPullRequests();
 			catchUpBackups();
-			orchestration.catchUpDispatches();
+			orchestration.catchUp();
 			landing.catchUp();
 			arenaSessions.catchUp();
 			catchUpAgentParents();
@@ -2864,7 +2876,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		try {
 			const preferences = await engine.loadPreferences();
 			update(preferencesSaved ? { preferencesAtStart: preferences } : { preferences, preferencesAtStart: preferences });
-			orchestration.catchUpDispatches();
+			orchestration.catchUp();
 			landing.catchUp();
 		} catch (error) {
 			update(preferencesSaved ? { preferencesAtStart: defaultPreferences() } : { preferencesProblem: messageOf(error), preferencesAtStart: defaultPreferences() });
@@ -2882,12 +2894,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "saved" && save.show()) {
 			preferencesSaved = true;
 			const before = state.preferences.agents;
+			const orchestrated = state.preferences.showOrchestration;
 			if (result.repositoryAgents !== undefined) picks.answered();
 			update({ preferences: result.preferences, preferencesProblem: null, ...(result.repositoryAgents === undefined ? {} : { repositoryAgents: result.repositoryAgents }) });
 			// A removed tag is unticked in the Filters menu, before a new tag can take its id (issue 1636). Every shown save
 			// does this, since the answer of the save that removed it may be the older one that is dropped.
 			showLayout(chooseSidebarFilters(state.layout, knownTagFilters(state.layout.sidebarFilters, result.preferences.tags)));
 			if (change.showLanding !== undefined) landing.catchUp();
+			// Turned on again, what was read before it was turned off may be old.
+			if (!orchestrated && result.preferences.showOrchestration) orchestration.catchUp(true);
 			followSavedAgents(before, result.preferences.agents);
 			// A tag removed moved its worktrees back to Work in the same save.
 			if (change.tags !== undefined) void readSidebarTags();
@@ -5631,6 +5646,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void issueBoard.refreshBoard(repository);
 		},
 		openOrchestration,
+		returnToOrchestration,
 		openLanding,
 		...orchestration.actions,
 		...landing.actions,

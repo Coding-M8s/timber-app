@@ -478,6 +478,8 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		launched() {
 			// The follow-ups are not looked at here: each queue's look tells them.
 			void watch.look();
+			// A plan read before its session was taken over says no decision reaches it.
+			void repositories().then(paths => paths.forEach(path => crewPlans.retell(path))).catch(() => {});
 			dispatches.resume(true);
 			workerLimits.lookAll();
 			orchestratorSwitches.lookAll();

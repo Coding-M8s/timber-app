@@ -327,13 +327,14 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   you: a plan, a request outside it or to add to it, a message that waits for
   Send, a question that is yours, a race to pick, or a worker that stopped
   with no pull request. One per thing, taken back once it is answered or
-  gone. A click opens the Orchestration board. src/shared/crew-notices.ts.
+  gone. A click opens its repository's Orchestration board.
+  src/shared/crew-notices.ts.
 - **Open documents.** The file, diff, and commits' diff tabs of the
   worktrees, the files open in them, the tab each worktree shows, and the
   question about unsaved edits with the step it holds back. One module of the
   store owns them (`src/mainview/store/open-documents.ts`).
 - **On screen.** What the main pane shows now: a repository's issues board,
-  its Orchestration board, an arena's dashboard, or the selected worktree in its chosen tab, and in
+  its Orchestration board, the Orchestration dashboard, an arena's dashboard, or the selected worktree in its chosen tab, and in
   its Workspace tab the shown file tab, diff tab, or chip's session. A board
   or a dashboard covers every tab of the worktree. It is about the main pane
   only: not the side panel, the other panes of the Workspace tab, dialogs,
@@ -342,8 +343,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   For notifications, a covered worktree is not on screen, and a repository's
   orchestrator is while its Orchestration board is.
 - **Orchestration board.** A repository's workers on one screen (issue 1090),
-  opened from the Orchestration row under its Issues row while Settings,
-  Orchestration shows it (off at first). Each worker is in one group: Needs
+  opened from its tab or card while Settings, Orchestration shows
+  Orchestration (off at first). Each worker is in one group: Needs
   you, Merged, Pull request open (open or draft), Working, or Idle, the first
   rule that fits deciding (`workerGroup` in src/shared/worker-groups.ts), and
   drawn in the order Needs you, Pull request open, Working, Queued (the queue's
@@ -352,8 +353,17 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   does. src/mainview/components/OrchestrationBoard.tsx. A phone has it too, as
   square cards, while its own switch is also on (issue 1093). Not the issues board,
   which lists a tracker's issues, linked or not.
-- **Orchestration reads.** What the window shows on the Orchestration board
-  and its cards that the main process keeps: crew questions, the crew plan,
+- **Orchestration dashboard.** Every repository's agents on one screen
+  (issue 1654), opened from the one Orchestration row at the top of the
+  sidebar: a card per repository that has agents, its orchestrator first,
+  then its workers. Its tabs open each repository's Orchestration board.
+  src/mainview/components/OrchestrationScreen.tsx.
+- **Waiting for you.** What Orchestration counts (issue 1654): each worker
+  in Needs you, the orchestrator's own question or approval, and each
+  decision on its plan. The row, the tabs, the cards, the header, and the
+  board count it the same way (src/mainview/orchestration-state.ts).
+- **Orchestration reads.** What the window shows on the Orchestration board,
+  the dashboard, and their cards that the main process keeps: crew questions, the crew plan,
   follow-ups, worker limits, the orchestrator switch, review loops, and
   dispatches. Each is read, or told: a change told is newer than any read of
   the same repository asked for before it. Not the phone's
@@ -507,7 +517,7 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   pull request, its agent's session ended, or its worktree is gone. One that
   needs you, is done, or sleeps keeps it. One sent back with a follow-up
   holds one until that turn ends. src/shared/dispatch-runner.ts. Not
-  where the Orchestration row sits, which Settings also calls its place.
+  a place in the sidebar.
 - **Provider rules.** What each agent's provider allows Timber to do with it
   by itself (issue 1227): the registry's `terms`, the person's choices in
   Settings, Orchestration (which follow-ups are off, how OpenCode signs in),

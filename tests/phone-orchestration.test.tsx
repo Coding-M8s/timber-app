@@ -86,13 +86,11 @@ describe("the board", () => {
 			const workers = workersOf(repository, { ...sources, sessionsOf: worktree => sessionsIn(sources.sessions, worktree), asleep: () => false, seen: {}, dispatches: sources.dispatches ?? undefined });
 			const queued = queuedRows(sources.dispatches ?? undefined);
 			const nothing = () => undefined;
-			const desktop = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} queued={queued} limit={limitOf(sources.dispatches!)} limitText={limitWords(sources.dispatches!)} onLimit={nothing} onStart={nothing} onRemove={nothing} onAgent={nothing} onScorecard={nothing} onDispatch={nothing} onOpen={nothing} onOpenPullRequest={nothing} onCopyBrief={nothing} onOpenArena={nothing} />);
+			const desktop = renderToStaticMarkup(<OrchestrationBoardView workers={workers} queued={queued} limit={limitOf(sources.dispatches!)} limitText={limitWords(sources.dispatches!)} onLimit={nothing} onStart={nothing} onRemove={nothing} onAgent={nothing} onOpen={nothing} onOpenPullRequest={nothing} onCopyBrief={nothing} onOpenArena={nothing} />);
 			const phone = render(engine, repository, sources);
 			const groups = groupsIn(phone, /class="worker-group-name">([^<]+)<span class="worker-group-count">(\d+)/g);
 			expect(groups).toEqual(groupsIn(desktop, /class="orchestration-group-title">([^<]+)<span class="orchestration-group-count">(\d+)/g));
 			expect(groups.map(([name]) => name)).toEqual(sources === read ? ["Needs you", "Pull request open", "Working", "Queued"] : ["Needs you", "Working", "Queued", "Merged"]);
-			const summary = /class="orchestration-summary" role="status">([^<]+)/.exec(desktop)![1]!;
-			expect(phone).toContain(`data-worker-summary="true">${summary}<`);
 		}
 	});
 

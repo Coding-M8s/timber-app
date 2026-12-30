@@ -37,11 +37,10 @@ export interface Attention {
 	busy?: readonly AttendedWorktree[];
 }
 
-/** A board or dashboard in the main pane, by its repository. */
-export interface Cover {
-	kind: "board" | "orchestration" | "arena" | "landing";
-	repository: string;
-}
+/** A board or dashboard in the main pane, by its repository. The Orchestration dashboard (issue 1654) covers as one of no repository. */
+export type Cover =
+	| { kind: "board" | "arena" | "landing"; repository: string }
+	| { kind: "orchestration"; repository: string | null };
 
 export interface AttendedWorktree {
 	/** The path of the repository's primary checkout, as in the app's list. */

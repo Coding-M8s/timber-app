@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * The Orchestration board (issue 1090) in a real browser, over the mock
- * engine: the Settings switch shows its row under Issues, the row opens the
+ * Orchestration (issues 1090 and 1654) in a real browser, over the mock
+ * engine: the Settings switch shows one row above the sidebar's filter, the
+ * row opens the dashboard of every repository, a tab or a card opens a
  * board, twelve workers each draw their agent's screen only while their
- * tile is in view, only the groups scroll, Open lands in the worker's
- * session with the keyboard in it, and turning the switch off hides the row
- * and shows the selected worktree again. Skipped where no browser is
- * installed.
+ * tile is in view, only the panel scrolls, Open lands in the worker's
+ * session with the keyboard in it and Back to Orchestration returns, all of
+ * it by keyboard too, and turning the switch off hides the row and shows the
+ * selected worktree again. Skipped where no browser is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -16,7 +17,9 @@ const ENGINE = "window.timberTestEngine";
 const REPOSITORY = "/work/timber";
 const WORKERS = 12;
 const BOARD = ".orchestration-board";
-const ROW = `[data-repository="${REPOSITORY}"] .orchestration-row`;
+const ROW = ".sidebar-global .global-row";
+const tabNamed = (name: string) => `[...document.querySelectorAll(".global-tab")].find(tab => tab.querySelector(".global-tab-name").textContent === ${JSON.stringify(name)})`;
+const FOCUSED_TAB = `(document.activeElement?.querySelector(".global-tab-name")?.textContent ?? "")`;
 const tileOf = (branch: string) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-detail")?.textContent.endsWith(${JSON.stringify(branch)}))`;
 const screenText = (branch: string) => `(${tileOf(branch)}?.querySelector(".screen-tile-terminal .xterm-rows")?.textContent ?? "")`;
 const branchOf = (index: number) => `issue-${index + 100}`;
@@ -49,20 +52,81 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		await page?.close();
 	});
 
-	test("off at first: no row under Issues", async () => {
+	/** Timber's board, from wherever the page is: the sidebar row, then its tab. */
+	const openTimber = async () => {
+		await page.click(ROW);
+		await page.until(`${tabNamed("timber")} !== undefined`, "the tabs");
+		await page.evaluate(`${tabNamed("timber")}.click()`);
+		await page.until(`document.querySelector(".group-orchestrator") !== null`, "timber's board");
+	};
+
+	test("off at first: no Orchestration row", async () => {
 		expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(ROW)}) === null`)).toBe(true);
 	});
 
-	test("turned on, the row sits under Issues and opens the board", async () => {
+	test("turned on, one row sits above the filter and opens the dashboard, where only the cards scroll (issue 1654)", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ showOrchestration: true })`);
 		await page.until(`document.querySelector(${JSON.stringify(ROW)}) !== null`, "the Orchestration row");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-repository="${REPOSITORY}"] .row')].slice(0, 2).map(row => row.className.split(" ")[1])`))
-			.toEqual(["issues-row", "orchestration-row"]);
+		expect(await page.evaluate<boolean>(`document.querySelectorAll(".global-row").length === 1 && document.querySelector(".global-row").getBoundingClientRect().bottom <= document.querySelector(".sidebar-tools").getBoundingClientRect().top`)).toBe(true);
 		await page.click(ROW);
-		await page.until(`document.querySelector("${BOARD}") !== null`, "the board");
+		await page.until(`document.querySelectorAll(".repository-card .dashboard-row").length >= ${WORKERS}`, "a row for every worker");
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(ROW)}).getAttribute("aria-current")`)).toBe("true");
+		expect(await page.evaluate<{ page: number; window: number; scrolls: boolean; position: string }>(`(() => {
+			const body = document.querySelector(".orchestration-groups");
+			return { page: document.documentElement.scrollHeight, window: innerHeight, scrolls: body.scrollHeight > body.clientHeight, position: getComputedStyle(body).position };
+		})()`)).toEqual({ page: 640, window: 640, scrolls: true, position: "relative" });
+		await openTimber();
 		await page.until(`document.querySelectorAll("${BOARD} .screen-tile").length >= ${WORKERS}`, "a tile for every worker");
 	});
+
+	test("by keyboard: the row, a tab, a card's Open board, and the way back from a worktree each leave the keyboard where it was going", async () => {
+		await page.evaluate(`document.querySelector(${JSON.stringify(ROW)}).focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelector(".repository-card") !== null`, "the dashboard");
+		await page.evaluate(`${tabNamed("timber")}.focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelector(".group-orchestrator") !== null`, "timber's board");
+		// The header stays as the part under it changes.
+		expect(await page.evaluate<string>(FOCUSED_TAB)).toBe("timber");
+		await page.evaluate(`${tabNamed("Dashboard")}.click()`);
+		await page.until(`document.querySelector(".repository-card-head") !== null`, "the dashboard again");
+		await page.evaluate(`document.querySelector('.repository-card-head[aria-label^="Open the Orchestration board of timber"]').focus()`);
+		await page.press("Enter");
+		await page.until(`${FOCUSED_TAB} === "timber"`, "the keyboard on the board's tab");
+		await page.evaluate(`${tabNamed("Dashboard")}.click()`);
+		await page.until(`document.querySelector(".dashboard-row") !== null`, "the cards");
+		await page.evaluate(`[...document.querySelectorAll(".dashboard-row")].find(row => row.textContent.includes("#100")).focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelector(".orchestration-back") !== null && document.querySelector("${BOARD}") === null`, "the worker's workspace");
+		await page.evaluate(`document.querySelector(".orchestration-back").focus()`);
+		await page.press("Enter");
+		await page.until(`document.querySelector(".repository-card") !== null && ${FOCUSED_TAB} === "Dashboard"`, "the dashboard, with the keyboard on its tab");
+		await openTimber();
+	});
+
+	test("with many repositories the tabs wrap and the window keeps its size", async () => {
+		const listed = await page.evaluate<number>(`(async () => {
+			const before = ${STORE}.getState().repositories;
+			window.timberKept = before;
+			const timber = before.find(repository => repository.path === ${JSON.stringify(REPOSITORY)});
+			const more = Array.from({ length: 8 }, (_, index) => {
+				const path = "/work/service-" + index;
+				return { ...timber, path, name: "a-repository-with-a-long-name-" + index, worktrees: [{ ...timber.worktrees[1], id: path + "/.git", path, canonicalPath: path }] };
+			});
+			${ENGINE}.setRepositories([...before, ...more]);
+			await ${STORE}.refresh();
+			return ${STORE}.getState().repositories.length;
+		})()`);
+		expect(listed).toBeGreaterThan(9);
+		await page.click(ROW);
+		await page.until(`document.querySelectorAll(".global-tab").length > 8`, "a tab for each");
+		expect(await page.evaluate<{ width: number; height: number; wraps: boolean }>(`({
+			width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
+			wraps: document.querySelector(".global-tabs").getBoundingClientRect().height > 40,
+		})`)).toEqual({ width: 1100, height: 640, wraps: true });
+		await page.evaluate(`(async () => { ${ENGINE}.setRepositories(window.timberKept); await ${STORE}.refresh(); })()`);
+		await openTimber();
+	}, 30_000);
 
 	test("only the groups scroll: the page stays the window's height", async () => {
 		const sizes = await page.evaluate<{ page: number; window: number; scrolls: boolean; position: string }>(`({
@@ -98,8 +162,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 	});
 
 	test("two workers that change the same file both say so, naming the other, until one no longer does (issue 1234)", async () => {
-		await page.click(ROW);
-		await page.until(`document.querySelector("${BOARD}") !== null`, "the board again");
+		await openTimber();
 		const [one, two] = [branchOf(0), branchOf(1)];
 		const changes = (branch: string, files: string[]) => `${ENGINE}.setFileChanges("/work/timber-worktrees/${branch}", ${JSON.stringify(files.map(path => ({ change: { area: "unstaged", kind: "modified", path, previousPath: null, added: null, removed: null, version: "" }, patch: "" })))})`;
 		const warning = (branch: string, other: string) => `(${tileOf(branch)}?.querySelector('.card-overlaps [aria-label="Also changed by ${other}"]')?.textContent ?? "")`;
@@ -111,29 +174,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		await page.until(`${warning(one, two)} === "" && ${warning(two, one)} === ""`, "the warning gone");
 	}, 30_000);
 
-	test("beside Issues, the two rows share one line, each name whole, in the sidebar's width", async () => {
-		await page.evaluate(`${STORE}.savePreferences({ orchestrationPlace: "beside" })`);
-		await Bun.sleep(100);
-		const rows = await page.evaluate<{ sameLine: boolean; whole: boolean; inside: boolean }>(`(() => {
-			const pair = document.querySelector('[data-repository="${REPOSITORY}"] .board-rows');
-			const [issues, orchestration] = [pair.querySelector(".issues-row"), pair.querySelector(".orchestration-row")];
-			const names = [...pair.querySelectorAll(".row-name")];
-			const one = issues.getBoundingClientRect(), other = orchestration.getBoundingClientRect(), box = pair.getBoundingClientRect();
-			return {
-				sameLine: Math.abs(one.top - other.top) < 1,
-				whole: names.every(name => name.scrollWidth <= name.clientWidth),
-				inside: other.right <= box.right + 0.5,
-			};
-		})()`);
-		expect(rows).toEqual({ sameLine: true, whole: true, inside: true });
-		await page.evaluate(`${STORE}.savePreferences({ orchestrationPlace: "below" })`);
-	});
-
 	test("the orchestrator is the first tile, and Plan sends ticked issues and a goal to it (issue 1229)", async () => {
-		await page.click(ROW);
+		await openTimber();
 		const TILE = `document.querySelector(".group-orchestrator")`;
 		await page.until(`${TILE}?.querySelector('[aria-label="Command that Start runs"]') != null`, "the command shown before anything starts");
-		expect(await page.evaluate<boolean>(`document.querySelector(".orchestration-groups").firstElementChild.classList.contains("group-orchestrator")`)).toBe(true);
+		expect(await page.evaluate<boolean>(`document.querySelector(".orchestration-groups > section").classList.contains("group-orchestrator")`)).toBe(true);
 		await page.evaluate(`${TILE}.querySelector('button[aria-label="Plan orchestrator"]').click()`);
 		const DIALOG = `document.querySelector(".plan-dialog")`;
 		await page.until(`${DIALOG}?.querySelector("textarea") != null`, "the Plan box");
@@ -159,8 +204,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 	}, 30_000);
 
 	test("turning the switch off while the board shows hides the row and shows the selected worktree again", async () => {
-		await page.click(ROW);
-		await page.until(`document.querySelector("${BOARD}") !== null`, "the board again");
+		await openTimber();
 		await page.evaluate(`${STORE}.savePreferences({ showOrchestration: false })`);
 		await page.until(`document.querySelector("${BOARD}") === null && document.querySelector(${JSON.stringify(ROW)}) === null`, "the board and the row gone");
 		expect(await page.evaluate<number>(`${STORE}.getState().terminals.filter(session => session.state.kind === "running").length`)).toBeGreaterThanOrEqual(WORKERS);

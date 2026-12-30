@@ -212,10 +212,14 @@ describe("who hears each outside event, in order", () => {
 		expect(asked).toEqual(["dispatch.resume", ...looked]);
 	});
 
-	test("the launch, places let go, a fetch, a listing, and a removed repository", () => {
-		const { orchestration, asked } = noted();
+	test("the launch, places let go, a fetch, a listing, and a removed repository", async () => {
+		const { orchestration, asked, given } = noted();
 		orchestration.launched();
 		expect(asked.splice(0)).toEqual(["dispatch.resume", "limits.lookAll", "switches.lookAll", "reviews.lookAll"]);
+		// Each repository's plan is told again, now that the sessions are known (issue 1654).
+		await settle();
+		expect(asked.splice(0)).toEqual(["plans.retell"]);
+		expect(given["plans.retell"]).toEqual([REPOSITORY]);
 		orchestration.placesFreed();
 		orchestration.fetched(REPOSITORY);
 		orchestration.listed([], [WORKTREE]);

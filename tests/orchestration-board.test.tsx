@@ -306,15 +306,14 @@ describe("a worktree whose agent asks (issue 1235)", () => {
 describe("the board's view", () => {
 	const tile = (fields: Partial<WorkerTile>): WorkerTile => ({
 		worktree: worktree("/w/a"), questions: [], key: "#1", title: "Fix the thing", session: null, status: null, seen: false, words: "Not started", agent: null, workflow: null, brief: null, name: "a",
-		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", ...fields,
+		note: "No agent runs in this worktree.", changes: ["Clean"], pull: null, group: "idle", waits: null, said: null, ...fields,
 	});
-	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} {...more} onScorecard={() => {}} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+	const view = (workers: WorkerTile[], more: Partial<OrchestrationBoardViewProps> = {}) => renderToStaticMarkup(<OrchestrationBoardView workers={workers} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} {...more} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 
 	test("with no workers, says so and names Start work on the Issues board", () => {
 		const markup = view([]);
 		expect(markup).toContain("No workers yet");
 		expect(markup).toContain("Use Dispatch to start several, or Start work on an issue on the Issues board to start one.");
-		expect(markup).toContain("No workers</p>");
 	});
 
 	test("draws the groups in order with their counts, leaves out empty ones, and a merged worker on one line", () => {
@@ -331,7 +330,6 @@ describe("the board's view", () => {
 		expect(markup).toContain(">Open pull request</button>");
 		expect(markup).toContain('aria-label="Open n"');
 		expect(markup).toContain(">Open pull request #57</button>");
-		expect(markup).toContain("1 needs you, 1 merged");
 	});
 
 	test("a queued issue is one line between Working and Idle, with its command, Start now, and Remove", () => {
@@ -343,7 +341,6 @@ describe("the board's view", () => {
 		};
 		const markup = view([tile({ worktree: worktree("/w/w"), group: "working" }), tile({ worktree: worktree("/w/i") })], { queued: queuedRows(state), limitText: { workflow: "implement", before: "at most" } });
 		expect([...markup.matchAll(/<h3[^>]*>([^<]*)<span class="orchestration-group-count">(\d+)/g)].map(match => `${match[1]} ${match[2]}`)).toEqual(["Working 1", "Queued 2", "Idle 1"]);
-		expect(markup).toContain("1 working, 2 queued, 1 idle");
 		expect(markup).toContain("Workers run <code>implement</code>, at most ");
 		expect(markup).toContain("Codex, implement, when a place is free");
 		expect(markup).toMatch(/<code[^>]*>timber new[^<]*github:51<\/code>/);
@@ -375,26 +372,20 @@ describe("the board's view", () => {
 });
 
 describe("Settings, Orchestration", () => {
-	const below: OrchestrationDraft = { landing: { shown: false, view: "list", checks: {} }, shown: false, place: "below", answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, rounds: 3, mergeUnreviewed: false, crews: { crews: [], default: "", repositories: {} } };
+	const below: OrchestrationDraft = { landing: { shown: false, view: "list", checks: {} }, shown: false, answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, rounds: 3, mergeUnreviewed: false, crews: { crews: [], default: "", repositories: {} } };
 	const section = (change: Partial<OrchestrationDraft> = {}, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={{ ...below, ...change }} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} onOpenLink={() => {}} />);
 	/** One agent's card. */
 	const card = (markup: string, name: string) => markup.split('<li class="settings-card">').slice(1).find(one => one.includes(`>${name}</h5>`))!;
 	const switchOf = (markup: string, name: string) => card(markup, name).match(/<input type="checkbox" role="switch"[^>]*>/)![0];
 
-	test("has the board's group with the switch, where the row sits, their hints, and what turning it off does not do", () => {
+	test("has the board's group with the switch, its hint, and what turning it off does not do, and places no row (issue 1654)", () => {
 		const markup = section();
-		expect(markup.match(/type="radio"/g)).toHaveLength(2);
+		expect(markup).not.toContain('type="radio"');
+		expect(markup).not.toContain("Beside Issues");
 		expect(markup).toContain("Orchestration board");
 		expect(markup).toContain("Show Orchestration");
-		expect(markup).toContain("Adds an Orchestration row next to Issues in each repository.");
-		expect(markup).toContain(">Under Issues<");
-		expect(markup).toContain(">Beside Issues<");
+		expect(markup).toContain("Adds an Orchestration row at the top of the sidebar, for every repository.");
 		expect(markup).toContain("it stops no agent and removes no worktree.");
-	});
-
-	test("where the row sits is off while the switch is off", () => {
-		expect(section()).toMatch(/<fieldset[^>]*disabled/);
-		expect(section({ shown: true })).not.toMatch(/<fieldset[^>]*disabled/);
 	});
 
 	test("says who answers workers' questions, and keeps the only ticked box", () => {
@@ -409,7 +400,7 @@ describe("Settings, Orchestration", () => {
 
 	test("Save waits for a change from what is saved, of any choice", () => {
 		expect(section()).toContain('aria-disabled="true"');
-		for (const change of [{ shown: true }, { place: "beside" }, { floor: 0 }, { reserve: 30 }, { agentFollowUpsOff: ["codex"] }, { agentSignInKinds: { opencode: "own" } }] as const) {
+		for (const change of [{ shown: true }, { floor: 0 }, { reserve: 30 }, { agentFollowUpsOff: ["codex"] }, { agentSignInKinds: { opencode: "own" } }] as const) {
 			expect(section(change)).toContain('aria-disabled="false"');
 		}
 	});
@@ -481,40 +472,45 @@ describe("showing the Orchestration board", () => {
 	}
 	const sampleWorktree = (branch: string) => (sampleRepositories[0] as Repository).worktrees.find(candidate => candidate.branch === branch)!;
 
-	test("off at first: no row in the sidebar, and opening the board does nothing", async () => {
+	/** The sidebar's one Orchestration row, or nothing. */
+	const rows = (markup: string) => markup.match(/<button[^>]*class="row global-row[^"]*"[\s\S]*?<\/button>/g) ?? [];
+
+	test("off at first: no row in the sidebar, and neither a board nor the dashboard opens", async () => {
 		const { store } = await started(false);
-		expect(renderToStaticMarkup(<App store={store} />)).not.toContain("orchestration-row");
+		expect(rows(renderToStaticMarkup(<App store={store} />))).toEqual([]);
+		store.openOrchestration(null);
 		store.openOrchestration(TIMBER);
-		expect(orchestrationShown(onScreen(store.getState()))).toBeNull();
+		expect(store.getState().main).toBeNull();
 	});
 
-	test("the row sits under Issues at first, and beside it, on one line, once Settings places it there", async () => {
+	test("one row sits above the filter, and none under a repository (issue 1654)", async () => {
 		const { store } = await started();
-		let markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).not.toContain("board-rows");
-		expect(markup).toMatch(/<li><button[^>]*class="row issues-row[^"]*"[\s\S]*?<\/li><li><button[^>]*class="row orchestration-row/);
-		await store.savePreferences({ orchestrationPlace: "beside" });
-		markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup.match(/<li class="board-rows"><button[^>]*class="row issues-row[^"]*"[\s\S]*?<\/button><button[^>]*class="row orchestration-row/g)).toHaveLength(sampleRepositories.length);
-		await store.savePreferences({ showOrchestration: false });
-		markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).not.toContain("board-rows");
-		expect(markup).not.toContain("orchestration-row");
+		const markup = renderToStaticMarkup(<App store={store} />);
+		expect(rows(markup)).toHaveLength(1);
+		expect(markup.indexOf('class="row global-row')).toBeLessThan(markup.indexOf('class="sidebar-tools"'));
+		expect(markup).toContain('<nav class="sidebar-global" aria-label="All repositories">');
 	});
 
-	test("the row opens the board in place of the selected worktree, and the title names it", async () => {
+	test("the row opens the dashboard in place of the selected worktree, and a board has the title and tab of its repository", async () => {
 		const { store } = await started();
 		const selected = store.getState().selection;
-		let markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup.match(/class="row orchestration-row"/g)).toHaveLength(sampleRepositories.length);
-		store.openOrchestration(TIMBER);
-		const state = store.getState();
-		expect(onScreen(state)).toEqual({ kind: "orchestration", repository: TIMBER });
+		store.openOrchestration(null);
+		let state = store.getState();
+		expect(onScreen(state)).toEqual({ kind: "orchestration", repository: null });
+		expect(orchestrationShown(onScreen(state))).toBeNull();
 		expect(state.selection).toEqual(selected);
 		expect(sessionShown(onScreen(state))).toBeNull();
-		expect(titleBarNames(state).branch).toBe("Orchestration");
+		expect([titleBarNames(state).repository?.name, titleBarNames(state).branch]).toEqual(["Orchestration", null]);
+		let markup = renderToStaticMarkup(<App store={store} />);
+		expect(rows(markup)[0]).toContain('class="row global-row selected" aria-current="true"');
+		expect(markup).toContain('class="workspace orchestration-board" aria-label="Orchestration"');
+		expect(markup).toContain(">Open board</span>");
+
+		store.openOrchestration(TIMBER);
+		state = store.getState();
+		expect([titleBarNames(state).repository?.name, titleBarNames(state).branch]).toEqual(["Orchestration", "timber"]);
 		markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).toMatch(/class="row orchestration-row selected" aria-current="true"/);
+		expect(rows(markup)[0]).toContain("row global-row selected");
 		expect(markup).toContain('aria-label="Orchestration of timber"');
 		expect(markup).toContain("#41 Look up GitHub issues by number: Not started");
 	});
@@ -527,12 +523,12 @@ describe("showing the Orchestration board", () => {
 		await settle();
 		const agent = store.getState().terminals.find(candidate => candidate.path === lookup.path)!;
 		let markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).not.toContain("orchestration-row-count");
+		expect(rows(markup)[0]).not.toContain("count-badge");
 		engine.agentStatus(agent.id, "state=blocked:kind=permission");
 		await settle();
 		markup = renderToStaticMarkup(<App store={store} />);
-		expect(markup).toContain("1 needs you");
-		expect(markup).toMatch(/class="orchestration-row-count"[^>]*>1</);
+		expect(markup).toContain("1 waiting for you \u00b7 ");
+		expect(rows(markup)[0]).toMatch(/class="count-badge"[^>]*>1</);
 		expect(markup).toContain("#41 Look up GitHub issues by number: Needs you: approval");
 	});
 
@@ -555,12 +551,12 @@ describe("showing the Orchestration board", () => {
 
 	test("turning Orchestration off shows the selected worktree again and hides the row; on again brings the row back", async () => {
 		const { store } = await started();
-		store.openOrchestration(TIMBER);
+		store.openOrchestration(null);
 		await store.savePreferences({ showOrchestration: false });
 		expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
-		expect(renderToStaticMarkup(<App store={store} />)).not.toContain("orchestration-row");
+		expect(rows(renderToStaticMarkup(<App store={store} />))).toEqual([]);
 		await store.savePreferences({ showOrchestration: true });
-		expect(renderToStaticMarkup(<App store={store} />)).toContain("orchestration-row");
+		expect(rows(renderToStaticMarkup(<App store={store} />))).toHaveLength(1);
 	});
 
 	test("choosing a worktree or the issues board puts the board away", async () => {
@@ -605,7 +601,7 @@ describe("a race's card (issue 1244)", () => {
 	test("once every agent stopped it asks the person to pick, with what the orchestrator recommends", () => {
 		const [race] = read({ dispatches: dispatched({ stopped: true, recommended: { label: "codex-1", reason: "Its tests pass." } }) });
 		expect([race!.words, race!.group]).toEqual(["Pick a winner", "needs-you"]);
-		const markup = renderToStaticMarkup(<OrchestrationBoardView name="timber" workers={[race!]} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} onScorecard={() => {}} onDispatch={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
+		const markup = renderToStaticMarkup(<OrchestrationBoardView workers={[race!]} limit={3} limitText={{ workflow: null, before: "At most" }} onLimit={() => {}} onStart={() => {}} onRemove={() => {}} onAgent={() => {}} onCopyBrief={() => {}} onOpenArena={() => {}} onOpen={() => {}} onOpenPullRequest={() => {}} />);
 		expect(markup).toContain("Open arena");
 		expect(markup).toContain("claude-1 \u00b7 Claude Code");
 		expect(markup).toContain("The orchestrator recommends codex-1: Its tests pass.");

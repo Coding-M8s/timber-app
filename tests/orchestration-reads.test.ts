@@ -327,17 +327,27 @@ describe("dispatches", () => {
 		expect(failures(h)).toHaveLength(1);
 	});
 
-	test("catching up reads the repositories not read yet, only with Orchestration shown", () => {
+	test("catching up reads what the count needs of the repositories not read yet, only with Orchestration shown (issue 1654)", () => {
 		const off = harness({ repositories: listed, preferences: { ...defaultPreferences(), showOrchestration: false } });
-		off.catchUpDispatches();
+		off.catchUp(true);
 		expect(off.asks).toEqual([]);
 
 		const h = harness({ repositories: listed, preferences: { ...defaultPreferences(), showOrchestration: true } });
+		const asked = () => h.asks.splice(0).map(ask => `${ask.name} ${ask.args[0]}`).sort();
+		const every = (repositories: string[]) => ["readCrewPlan", "readDispatches", "readFollowUps", "readReviewLoops"].flatMap(name => repositories.map(repository => `${name} ${repository}`));
 		h.tell("onDispatchesChanged", dispatches(A, ""));
-		h.catchUpDispatches();
-		expect(h.asks.map(ask => ask.args[0])).toEqual([B]);
+		h.catchUp();
+		expect(asked()).toEqual(every([A, B]).filter(ask => ask !== `readDispatches ${A}`));
 		void h.actions.readEveryDispatch();
-		expect(h.asks.map(ask => ask.args[0])).toEqual([B, A, B]);
+		expect(asked()).toEqual([`readDispatches ${A}`, `readDispatches ${B}`]);
+
+		// Turned on again, everything is read though the window has it all.
+		const read = { [A]: {}, [B]: {} } as never;
+		const had = harness({ repositories: listed, preferences: { ...defaultPreferences(), showOrchestration: true }, dispatches: read, crewPlans: read, followUps: read, reviewLoops: read });
+		had.catchUp();
+		expect(had.asks).toEqual([]);
+		had.catchUp(true);
+		expect(had.asks.map(ask => `${ask.name} ${ask.args[0]}`).sort()).toEqual(every([A, B]));
 	});
 });
 

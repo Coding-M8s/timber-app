@@ -70,13 +70,6 @@ export const LANDING_VIEWS = ["list", "cards"] as const;
 export type LandingView = typeof LANDING_VIEWS[number];
 
 /**
- * Where the Orchestration row sits in each repository (issue 1090): under
- * the Issues row, or beside it, the two sharing one line.
- */
-export const ORCHESTRATION_PLACES = ["below", "beside"] as const;
-export type OrchestrationPlace = typeof ORCHESTRATION_PLACES[number];
-
-/**
  * Where a file opened by a single click or a quick open pick goes (issue
  * 910): "preview" replaces the pane's preview tab, as always; "tab" gives it
  * a kept tab of its own. A double click keeps the tab either way.
@@ -224,14 +217,12 @@ export interface Preferences {
 	/** Whether a file opened by a single click replaces the preview tab (the default, and so is a file saved before it) or keeps a tab of its own (issue 910). */
 	fileOpensIn: FileOpensIn;
 	/**
-	 * Whether each repository has an Orchestration row under its Issues row,
-	 * which opens the Orchestration board (issue 1090). Off by default, and so
-	 * is a file saved before it. Off, the row and the board are hidden; no
-	 * agent stops and no worktree goes.
+	 * Whether the sidebar has an Orchestration row, which opens the dashboard
+	 * and boards of every repository (issues 1090 and 1654). Off by default,
+	 * and so is a file saved before it. Off, the row and the boards are
+	 * hidden; no agent stops and no worktree goes.
 	 */
 	showOrchestration: boolean;
-	/** Where the Orchestration row sits: under the Issues row (the default), or beside it on one line. */
-	orchestrationPlace: OrchestrationPlace;
 	/**
 	 * The agents whose automatic follow-ups the person turned off (issue 1227,
 	 * ./agent-rules.ts). None by default. Which agent may have any at all is
@@ -736,12 +727,6 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	showOrchestration: {
 		fallback: () => false,
 		read: value => typeof value === "boolean" ? value : undefined,
-		same: (one, other) => one === other,
-		write: value => value,
-	},
-	orchestrationPlace: {
-		fallback: () => "below",
-		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

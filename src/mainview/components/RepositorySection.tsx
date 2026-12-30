@@ -25,7 +25,6 @@ import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
 import { LandingRow } from "./LandingRow";
-import { OrchestrationRow } from "./OrchestrationBoard";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
 import { headerColor, tagOf, worktreeTagId } from "../../shared/worktree-tags";
@@ -489,36 +488,12 @@ function agentList(props: ListProps, parent: Worktree, list: AgentListRows | und
 	return <AgentWorktreeList list={list} look={look} onToggle={() => store.toggleAgentList(parent.path)} render={worktree => rowOf(props, worktree)} />;
 }
 
-type RowPreferences = Pick<AppState["preferences"], "showOrchestration" | "orchestrationPlace" | "showLanding">;
-
-/** The Issues row and the Orchestration row, and the Landing row under them while Settings shows it (issue 1538). */
-function boardRows(preferences: RowPreferences, repository: string) {
-	return (
-		<>
-			{issueRows(preferences, repository)}
-			{preferences.showLanding && <li><LandingRow repository={repository} /></li>}
-		</>
-	);
-}
-
-/**
- * The Issues row, and the Orchestration row while Settings shows it, under
- * Issues or beside it on one line, as Settings places it (issue 1090).
- */
-function issueRows(preferences: RowPreferences, repository: string) {
-	if (!preferences.showOrchestration) return <li><IssuesRow repository={repository} /></li>;
-	if (preferences.orchestrationPlace === "beside") {
-		return (
-			<li className="board-rows">
-				<IssuesRow repository={repository} />
-				<OrchestrationRow repository={repository} />
-			</li>
-		);
-	}
+/** The Issues row, and the Landing row under it while Settings shows it (issue 1538). */
+function boardRows(showLanding: boolean, repository: string) {
 	return (
 		<>
 			<li><IssuesRow repository={repository} /></li>
-			<li><OrchestrationRow repository={repository} /></li>
+			{showLanding && <li><LandingRow repository={repository} /></li>}
 		</>
 	);
 }
@@ -540,8 +515,8 @@ function worktreeList(props: ListProps, rows: ShownRows) {
 				worktrees={rows.agents.top}
 				movable={movable}
 				rank={rank}
-				// The board comes first in each repository, then its Orchestration board while Settings shows it (issue 1090). While a filter is typed, only worktrees are searched, so they step aside.
-				first={query === "" && boardRows(props.state.preferences, repository.path)}
+				// The board comes first in each repository. While a filter is typed, only worktrees are searched, so they step aside.
+				first={query === "" && boardRows(props.state.preferences.showLanding, repository.path)}
 				render={worktree => rowOf(props, worktree, undefined, movesInBlock(worktree.path), pins.includes(worktree.path))}
 				after={worktree => agentList(props, worktree, rows.agents.lists.get(worktree.path))}
 			/>
