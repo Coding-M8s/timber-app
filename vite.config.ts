@@ -42,7 +42,7 @@ export default defineConfig({
 		emptyOutDir: true,
 		// The window loads from disk, so one large script costs it little. The limit, in kB, sits a little above the
 		// largest chunk, so that a jump in size is noticed. When it trips, look at what grew before raising it.
-		chunkSizeWarningLimit: 3050,
+		chunkSizeWarningLimit: 3100,
 	},
 	server: {
 		port: 5173,

@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect } from "react";
+import { LandingScreen } from "./Landing";
 import { OrchestrationBoard } from "./OrchestrationBoard";
 import { BEING_REMOVED_REASON } from "../done-format";
 import { workspaceKindLabel } from "../workspace-actions-format";
@@ -215,6 +216,7 @@ export function Workspace() {
 	const main = onScreen(state);
 	if (main.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
 	if (main.kind === "orchestration") return <OrchestrationBoard key={main.repository} repository={main.repository} />;
+	if (main.kind === "landing") return <LandingScreen key={main.repository} repository={main.repository} />;
 	if (main.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;
 	if (!selection) return emptyWorkspace(store, state);
 

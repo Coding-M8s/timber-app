@@ -374,7 +374,7 @@ describe("the board's view", () => {
 });
 
 describe("Settings, Orchestration", () => {
-	const below: OrchestrationDraft = { shown: false, place: "below", answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, rounds: 3, crews: { crews: [], default: "", repositories: {} } };
+	const below: OrchestrationDraft = { landing: { shown: false, view: "list", checks: {} }, shown: false, place: "below", answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, rounds: 3, crews: { crews: [], default: "", repositories: {} } };
 	const section = (change: Partial<OrchestrationDraft> = {}, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={{ ...below, ...change }} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} onOpenLink={() => {}} />);
 	/** One agent's card. */
 	const card = (markup: string, name: string) => markup.split('<li class="settings-card">').slice(1).find(one => one.includes(`>${name}</h5>`))!;

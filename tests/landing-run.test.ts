@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { MergeFile } from "../src/shared/landing";
+import type { Landing, LandingNow, MergeFile } from "../src/shared/landing";
+import { createLandingMerge } from "../src/bun/landing-merge";
 import { LINES, type World, harness, landedLog, makeWorld } from "./support/landing";
 import { windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, fingerprint, git, realTimber } from "./support/timber";
@@ -248,5 +249,137 @@ describe.skipIf(realTimber === null || windows)("a landing", () => {
 		expect(landing.setAside).toEqual([{ branch: "busy", reason: { kind: "uncommitted", worktree: folder } }]);
 		expect(landing.landed.map(entry => entry.branch)).toEqual(["fine"]);
 		expect(folderState(folder)).toBe(before);
+	});
+
+	/** Each thing a landing said it was at, once: what it combined or tested, and how many branches were on it then. */
+	function nows(told: readonly (Landing | null)[]): string[] {
+		const say = (now: LandingNow) => (now.kind === "combining" ? `+${now.branch}` : `?${now.branches.join()} ${now.passed}`);
+		const seen = told.flatMap(landing => (landing?.now ? [`${say(landing.now)} (${landing.landed.map(entry => entry.branch).join()})`] : []));
+		return seen.filter((entry, at) => entry !== seen[at - 1]);
+	}
+
+	test("tells each branch as it is combined, and each combination as it is tested", async () => {
+		const made = world();
+		made.branch("one", { "one.txt": "x\n" });
+		made.branch("broken", { "broken.flag": "x\n" });
+		made.branch("two", { "two.txt": "x\n" });
+		const { told, start, finished } = harness(made);
+		await start(["one", "broken", "two"], "[ ! -f broken.flag ]");
+		const landing = await finished();
+		expect(landing).toMatchObject({ phase: "ready", now: null });
+		const said = nows(told);
+		expect(said.slice(0, 8)).toEqual([
+			"+one ()", "+one (one)", "+broken (one)", "+broken (one,broken)", "+two (one,broken)", "+two (one,broken,two)",
+			"?one,broken,two null (one,broken,two)", "?one,broken,two false (one,broken,two)",
+		]);
+		// The search: main alone first, then its trials, which are not on the landing.
+		expect(said).toContain("? true (one,broken,two)");
+		expect(said).toContain("?one true (one,broken,two)");
+		expect(said).toContain("?broken false (one,broken,two)");
+		expect(said.slice(-6)).toEqual(["+one ()", "+one (one)", "+two (one)", "+two (one,two)", "?one,two null (one,two)", "?one,two true (one,two)"]);
+		for (const state of told) if (state && !["combining", "checking", "searching"].includes(state.phase)) expect(state.now).toBeNull();
+	});
+
+	/** Two branches that each add to one list, which the merge by structure puts together. */
+	const list = (...names: string[]) => `export const names = [\n${names.map(name => `\t"${name}",\n`).join("")}];\n`;
+	const rule = 'Kept both additions to the items of names, ours first: "b", then "c".';
+
+	async function listLanding(merge = createLandingMerge()) {
+		const made = world();
+		made.advanceMain({ "list.ts": list("a"), "old.ts": "export const old = 1;\n" });
+		const both = "export const one = 1;\nexport const two = 2;\n";
+		made.branch("one", { "list.ts": list("a", "b"), "fresh.ts": both });
+		made.branch("two", { "list.ts": list("a", "c"), "fresh.ts": `${both}export const three = 3;\n` });
+		const store = join(made.root, "landings.json");
+		const run = harness(made, { merge, store });
+		await run.start(["one", "two"], "");
+		return { made, store, ...run };
+	}
+
+	test("merges by structure in a process of its own, and reads both sides and the result back from Git", async () => {
+		const { made, store, landings, finished } = await listLanding();
+		const landing = await finished();
+		expect(landing).toMatchObject({ phase: "ready", setAside: [] });
+		const two = landing.landed[1]!;
+		expect(two.merged.map(file => file.path)).toEqual(["fresh.ts", "list.ts"]);
+		expect(two.merged[1]!.rules).toEqual([rule]);
+		expect(two.merged[0]!.objects).toMatchObject({ base: null, ours: expect.any(String), theirs: expect.any(String), result: expect.any(String) });
+		expect(readFileSync(join(landing.worktree!, "list.ts"), "utf8")).toBe(list("a", "b", "c"));
+		expect(readFileSync(store, "utf8")).not.toContain("export const");
+
+		const request = { repository: made.repository, id: landing.id, branch: "two", path: "list.ts" };
+		const read = await landings.readMerge(request);
+		if (read.outcome !== "read") throw new Error(read.message);
+		expect(read.oursFrom).toEqual(["one"]);
+		expect(read.ours).toMatchObject({ added: 1, removed: 0, text: list("a", "b") });
+		expect(read.theirs).toMatchObject({ added: 1, removed: 0, text: list("a", "c") });
+		expect(read.result).toMatchObject({ added: 2, removed: 0, text: list("a", "b", "c"), diff: { kind: "text", sections: [{ header: [] }] } });
+
+		// Added by both: there is no base, so every line is new.
+		const fresh = await landings.readMerge({ ...request, path: "fresh.ts" });
+		if (fresh.outcome !== "read") throw new Error(fresh.message);
+		expect(fresh.theirs).toMatchObject({ added: 3, removed: 0 });
+
+		expect(await landings.readMerge({ ...request, branch: "one" })).toMatchObject({ outcome: "failed" });
+		expect(await landings.readMerge({ ...request, repository: "" })).toMatchObject({ outcome: "failed", message: "This landing is not there any more." });
+	});
+
+	test("shows a side that deleted the file, and says when Git no longer has the texts", async () => {
+		const made = world();
+		made.branch("one", { "shared.txt": null });
+		made.branch("two", { ...changed(3, "two"), "two.txt": "x\n" });
+		const merge: MergeFile = () => ({ ok: true, text: null, rules: ["gone"] });
+		const store = join(made.root, "landings.json");
+		const { landings, start, finished } = harness(made, { merge, store });
+		await start(["one", "two"], "");
+		const landing = await finished();
+		const request = { repository: made.repository, id: landing.id, branch: "two", path: "shared.txt" };
+		const read = await landings.readMerge(request);
+		if (read.outcome !== "read") throw new Error(read.message);
+		expect(read.oursFrom).toEqual(["one"]);
+		expect(read.ours).toMatchObject({ added: 0, removed: 12, text: null });
+		expect(read.theirs).toMatchObject({ added: 1, removed: 1 });
+		expect(read.result).toMatchObject({ added: 0, removed: 12, text: null });
+
+		const kept = readFileSync(store, "utf8").replaceAll(landing.landed[1]!.merged[0]!.objects.theirs!, "0".repeat(40));
+		writeFileSync(store, kept);
+		const again = harness(made, { store });
+		expect(await again.landings.readMerge(request)).toEqual({ outcome: "failed", message: "Git no longer has the texts of this merge." });
+
+		// A record of an older version has no `now` and no objects.
+		const [record] = JSON.parse(kept);
+		delete record.landing.now;
+		for (const entry of record.landing.landed) for (const file of entry.merged) delete file.objects;
+		writeFileSync(store, JSON.stringify([record]));
+		const old = harness(made, { store });
+		expect(await old.landings.read(made.repository)).toMatchObject({ now: null, landed: [{}, { merged: [{ objects: { base: null, ours: null, theirs: null, result: null } }] }] });
+		expect(await old.landings.readMerge(request)).toEqual({ outcome: "failed", message: "This merge was made by an older version of the app, which did not keep its texts." });
+	});
+
+	test("ends stopped when it is stopped during a merge, and goes on", async () => {
+		let stop = true;
+		let landingId = "";
+		const real = createLandingMerge();
+		const made = world();
+		made.branch("one", { "shared.txt": LINES.replace("line 3\n", "one\n") });
+		made.branch("two", { "shared.txt": LINES.replace("line 3\n", "two\n") });
+		const run = harness(made, {
+			merge: async (input, signal) => {
+				if (!stop) return { ok: true, text: input.theirs, rules: ["theirs"] };
+				stop = false;
+				const merging = real(input, signal);
+				await run.landings.change({ repository: made.repository, id: landingId, action: "stop" });
+				return merging;
+			},
+			watch: landing => void (landingId = landing.id),
+		});
+		await run.start(["one", "two"], "");
+		const stopped = await run.finished();
+		expect(stopped).toMatchObject({ phase: "stopped", now: null, setAside: [] });
+		expect(stopped.landed.map(entry => entry.branch)).toEqual(["one"]);
+		await run.landings.change({ repository: made.repository, id: stopped.id, action: "continue" });
+		const landing = await run.finished();
+		expect(landing).toMatchObject({ phase: "ready", setAside: [] });
+		expect(landing.landed.map(entry => entry.branch)).toEqual(["one", "two"]);
 	});
 });

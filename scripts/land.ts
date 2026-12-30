@@ -13,6 +13,7 @@ import { createRepositoryReader } from "../src/bun/repository-reader";
 import { findTimber } from "../src/bun/timber";
 import { createWorktreeCommands } from "../src/bun/worktree-commands";
 import { messageOf } from "../src/shared/error-message";
+import { mergeFile } from "../src/shared/structural-merge";
 import { type Landing, type LandingPlan, type LandingStep, type MergeFile, describeSetAside, landingWorktreeCommand } from "../src/shared/landing";
 
 export const USAGE = 'Usage: bun scripts/land.ts <repository> <branch...> [--check "<command>"] [--merge <module>] [--name <branch>] [--no-setup]';
@@ -84,7 +85,8 @@ async function runner(wanted: LandArguments, timber: string, print: (line: strin
 		timber: createWorktreeCommands({ timber: status, isListed: async path => path === repository, findRepository: path => reader.reload(path), environment }),
 		repository: path => reader.reload(path),
 		setUp: wanted.setup ? createLandingSetUp({ timber: status, environment }) : async () => null,
-		...(wanted.merge === null ? {} : { merge: await loadMerge(wanted.merge) }),
+		// A script has nothing else to answer, so the merge runs in it; `--merge` puts another in its place.
+		merge: wanted.merge === null ? mergeFile : await loadMerge(wanted.merge),
 		store: createLandingStore(),
 		environment,
 		changed: landing => {

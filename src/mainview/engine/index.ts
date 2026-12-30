@@ -2,6 +2,7 @@ import { setCommandStyle } from "../../shared/command-style";
 import type { Engine } from "../../shared/engine";
 import { isWindows } from "../platform";
 import { browserSampleRepositories, browserSampleTags, createMockEngine, sampleTimberStatuses } from "./mock";
+import { applyLandingSample, landingSampleRepository } from "./mock-landing-sample";
 import { browserSampleAgents } from "./mock-sample-agents";
 import { browserSessionStorage } from "./mock-session-storage";
 
@@ -29,7 +30,9 @@ export async function createEngine(): Promise<Engine> {
 	// The open sessions are kept in localStorage, so a reload acts out quitting and opening the app again.
 	// The sidebar starts with worktrees of every tag, the timber header colored, and a colored group, Clients.
 	// Agents start too: three working in timber and api-server, one that needs you, and one done (issue 561). They are not saved at quit.
-	const engine = createMockEngine(browserSampleRepositories, timber, { commandMilliseconds: 1200, savedSessions: browserSessionStorage(), sidebar: browserSampleTags, sampleAgents: browserSampleAgents });
+	const engine = createMockEngine([...browserSampleRepositories, landingSampleRepository], timber, { commandMilliseconds: 1200, savedSessions: browserSessionStorage(), sidebar: browserSampleTags, sampleAgents: browserSampleAgents });
+	// The last repository has twelve finished branches to land, once Settings, Orchestration shows Landing.
+	applyLandingSample(engine);
 	// A reload or a closed tab is the quit of the browser build.
 	globalThis.addEventListener("pagehide", () => engine.saveSessionsNow());
 	// The browser console can act out what the main process would do, for example
@@ -98,6 +101,8 @@ export async function createEngine(): Promise<Engine> {
 	// timberMock.setBotIssues("/work/billing", "invoice-fixer", [...]), end its agent, then make its pull request merged
 	// with timberMock.setPullRequests and its merge checked with timberMock.setBotVerify(path, worktree, { outcome: "verified", ... }).
 	// A failed verify with Timber's words shows in the bot's log.
+	// For a landing: timberMock.holdLanding(true) stops it between steps, timberMock.stepLanding("/work/timber-landing") takes one,
+	// and timberMock.moveLandingMain("/work/timber-landing") acts out main moving before the approval.
 	// The billing worktree feat/tax-rules shows every kind of change.
 	// A removal and a fetch take a moment here, so the running state can be seen.
 	engine.setDoneDelay(900);

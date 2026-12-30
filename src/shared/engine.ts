@@ -1,4 +1,4 @@
-import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
+import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingMergeAnswer, LandingMergeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { RemovalRow } from "./removals";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
@@ -2366,4 +2366,16 @@ export interface Engine extends EngineEventSubscriptions {
 	 * with the reason. Not safe to call again blindly.
 	 */
 	approveLanding(request: LandingApproveRequest): Promise<LandingAnswer>;
+	/**
+	 * One conflicted file the merge decided (issue 1538): what each side and the
+	 * result changed since the base, read from Git now. Read-only. `failed` for
+	 * a landing, branch, or file that is not there any more.
+	 */
+	readLandingMerge(request: LandingMergeRequest): Promise<LandingMergeAnswer>;
+	/**
+	 * A check command for a repository, as its files name one: its package.json
+	 * test script, Cargo.toml, go.mod, and so on. Null when none does. Read-only,
+	 * and nothing is run.
+	 */
+	suggestLandingCheck(repository: string): Promise<string | null>;
 }

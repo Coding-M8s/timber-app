@@ -1,4 +1,5 @@
 // The landing engine (issue 1537): what lands finished branches as one tested stack, and the shapes its parts share. Pure.
+import type { FileDiff } from "./file-changes";
 import { prResultArguments } from "./timber-pr";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "./timber-result";
 import { newWorktreeArguments } from "./worktree-commands";
@@ -16,6 +17,9 @@ export type MergeAnswer = { ok: true; text: string | null; rules: string[] } | {
 
 /** A merge of one file. It is pure, and refuses instead of throwing. */
 export type MergeFile = (input: MergeInput) => MergeAnswer;
+
+/** A merge of one file that may run elsewhere, as the app's does: a large file takes a second. */
+export type MergeFileAside = (input: MergeInput, signal: AbortSignal) => MergeAnswer | Promise<MergeAnswer>;
 
 /** A branch chosen to land, at the commit the person saw. */
 export interface LandingBranch {
@@ -54,14 +58,29 @@ export interface SetAside {
 	reason: SetAsideReason;
 }
 
+/** A conflicted file the merge decided, with the rules that did. */
+export interface MergedFile {
+	path: string;
+	rules: string[];
+	/** Git's objects with the texts, which `readLandingMerge` reads. Null: there is no file on that side, or the merge removed it. */
+	objects: { base: string | null; ours: string | null; theirs: string | null; result: string | null };
+}
+
 /** A branch that is in the landing, as one commit. */
 export interface LandedBranch {
 	branch: string;
 	/** Its commit on the landing branch. */
 	commit: string;
 	/** The conflicted files the merge decided, with its rules; empty when Git merged it alone. */
-	merged: { path: string; rules: string[] }[];
+	merged: MergedFile[];
 }
+
+/** What a landing works on at this moment, for the screen. */
+export type LandingNow =
+	/** This branch is being put on the landing. */
+	| { kind: "combining"; branch: string }
+	/** The check runs on main with these branches (none: main alone). `passed` is null until it has answered. */
+	| { kind: "testing"; branches: string[]; passed: boolean | null };
 
 /** One line of what a landing did, for the screen and the terminal. Newest last. */
 export interface LandingStep {
@@ -105,6 +124,9 @@ export interface Landing {
 	message: string;
 	/** The branches in the order they land. */
 	order: string[];
+	/** The branch or the combination it is at. Null while nothing is combined or tested. */
+	now: LandingNow | null;
+	/** The branches on the landing so far: each is added as it is combined. */
 	landed: LandedBranch[];
 	setAside: SetAside[];
 	/** The commit the check passed on; what `approveLanding` must be given. Null until then. */
@@ -176,6 +198,34 @@ export interface LandingApproveRequest {
  */
 export type LandingAnswer = { outcome: "done"; landing: Landing | null } | { outcome: "refused"; message: string } | { outcome: "moved"; message: string; moved: string[] };
 
+/** One conflicted file of a landed branch, to read both sides and the result of. */
+export interface LandingMergeRequest {
+	repository: string;
+	id: string;
+	branch: string;
+	path: string;
+}
+
+/** One side of a conflict, or its result: what it changed since the base both sides started from. */
+export interface LandingMergeSide {
+	diff: FileDiff;
+	added: number;
+	removed: number;
+	/** The whole text, to show unchanged lines from. Null: there is no file, or it is too large to show. */
+	text: string | null;
+}
+
+export type LandingMergeAnswer =
+	| {
+		outcome: "read";
+		/** The landed branches that had changed the file before this one; empty when main had. */
+		oursFrom: string[];
+		ours: LandingMergeSide;
+		theirs: LandingMergeSide;
+		result: LandingMergeSide;
+	}
+	| { outcome: "failed"; message: string };
+
 const REMOTES = "refs/remotes/";
 const HEADS = "refs/heads/";
 
@@ -220,8 +270,9 @@ export function describeSetAside(reason: SetAsideReason): string {
 	}
 }
 
+/** The rules are sentences: their own periods go where the text goes on after them. */
 const decided = ({ merged }: LandedBranch): string =>
-	merged.length === 0 ? "" : ` (the merge decided ${merged.map(file => `${file.path}: ${file.rules.join(", ")}`).join("; ")})`;
+	merged.length === 0 ? "" : ` (the merge decided ${merged.map(file => `${file.path}: ${file.rules.map(rule => rule.replace(/\.+$/, "")).join(", ")}`).join("; ")})`;
 
 /** The pull request a landing starts with: what landed, what was set aside and why, and what tested it. */
 export function landingPullRequestText(landing: Pick<Landing, "landed" | "setAside" | "check" | "commit">): { title: string; body: string } {

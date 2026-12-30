@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo } from "react";
+import { type ReactNode, useEffect, useId, useMemo } from "react";
 import { type AgentRuleChoices, sameFollowUpsOff, sameSignInKinds } from "../../../shared/agent-rules";
 import { PLAN_AMOUNT_CHOICES, type PlanAmounts } from "../../../shared/plan-hold";
 import { type CrewSettings, sameCrewSettings } from "../../../shared/crews";
 import { type CrewsDraft, barredFromRoles, crewsDraftOf, crewsModel, toolsOf } from "../../crews-format";
 import { useModelLists } from "../../use-model-lists";
+import { type LandingDraft, LandingSettings, keptChecks, sameLandingDraft } from "./LandingSettings";
 import { CrewsGroup, type CrewsGroupProps } from "./CrewsGroup";
 import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
 import { type CrewAnswerers, answererBoxes, withAnswerer } from "../../../shared/crew-answers";
@@ -14,8 +15,9 @@ import { useAppState, useStore } from "../../store/react";
 import { ProviderRulesGroup } from "./ProviderRulesGroup";
 import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraftSection } from "./SettingsSection";
 
-/** What the section saves: whether the row shows, where it sits, who answers workers, what is kept of a plan, the review loop's limit, the crews, and the provider rules' two choices. */
+/** What the section saves: Landing's switch, view and checks, whether the row shows, where it sits, who answers workers, what is kept of a plan, the review loop's limit, the crews, and the provider rules' two choices. */
 export interface OrchestrationDraft extends AgentRuleChoices, PlanAmounts {
+	landing: LandingDraft;
 	shown: boolean;
 	place: OrchestrationPlace;
 	answerers: CrewAnswerers;
@@ -36,15 +38,17 @@ export interface OrchestrationSectionViewProps {
 	onEdit: (change: Partial<OrchestrationDraft>) => void;
 	onSave: () => void;
 	onOpenLink: (url: string) => void;
+	/** The Landing group, drawn after the board's. */
+	landingGroup?: ReactNode;
 }
 
 /** The Orchestration section as drawn from its data, so it can be tested without a window. */
-export function OrchestrationSectionView({ draft, queued = null, unasked = false, saved, crews, save, onEdit, onSave, onOpenLink }: OrchestrationSectionViewProps) {
+export function OrchestrationSectionView({ draft, queued = null, unasked = false, saved, crews, save, onEdit, onSave, onOpenLink, landingGroup }: OrchestrationSectionViewProps) {
 	const hintId = useId();
 	const placeHintId = useId();
 	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve || draft.rounds !== saved.rounds
 		|| !sameFollowUpsOff(draft.agentFollowUpsOff, saved.agentFollowUpsOff) || !sameSignInKinds(draft.agentSignInKinds, saved.agentSignInKinds)
-		|| crews?.changed === true;
+		|| crews?.changed === true || !sameLandingDraft(draft.landing, saved.landing);
 	return (
 		<SettingsSection title="Orchestration" description={ORCHESTRATION_SETTINGS_TEXT.description} save={save} canSave={changed && crews?.group.model.valid !== false} onSave={onSave}>
 			<SettingsGroup title={ORCHESTRATION_SETTINGS_TEXT.group} description={ORCHESTRATION_SETTINGS_TEXT.groupDescription}>
@@ -70,6 +74,7 @@ export function OrchestrationSectionView({ draft, queued = null, unasked = false
 					</div>
 				</SettingsRows>
 			</SettingsGroup>
+			{landingGroup}
 			<QuestionAnswerers value={draft.answerers} onPick={answerers => onEdit({ answerers })} />
 			<SettingsGroup title={PLAN_HOLD_TEXT.group} description={PLAN_HOLD_TEXT.description}>
 				<SettingsRows>
@@ -171,13 +176,14 @@ function useCrews(draft: OrchestrationDraft, saved: CrewSettings) {
  */
 export function OrchestrationSection() {
 	const store = useStore();
-	const { preferences, dispatches } = useAppState();
+	const { preferences, dispatches, repositories } = useAppState();
 	useEffect(() => void store.readEveryDispatch(), [store]);
 	const { agentFollowUpsOff, agentSignInKinds } = preferences;
 	const savedCrews = useMemo(() => crewsDraftOf(preferences.crews), [preferences.crews]);
 	const saved: OrchestrationDraft = {
 		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, answerers: preferences.crewAnswerers, agentFollowUpsOff, agentSignInKinds,
 		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, rounds: preferences.reviewRounds, crews: savedCrews,
+		landing: { shown: preferences.showLanding, view: preferences.landingView, checks: preferences.landingChecks },
 	};
 	const { draft, save, change, commit } = useDraftSection(saved);
 	const crews = useCrews(draft, preferences.crews);
@@ -192,9 +198,11 @@ export function OrchestrationSection() {
 			onEdit={edit => change(current => ({ ...current, ...edit }))}
 			onSave={() => void commit({
 				showOrchestration: draft.shown, orchestrationPlace: draft.place, crewAnswerers: draft.answerers, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
+				showLanding: draft.landing.shown, landingView: draft.landing.view, landingChecks: keptChecks(draft.landing.checks),
 				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, reviewRounds: draft.rounds, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
 			})}
 			onOpenLink={url => void store.openLink(url)}
+			landingGroup={<LandingSettings draft={draft.landing} repositories={repositories.map(({ path, name }) => ({ path, name }))} onEdit={landing => change(current => ({ ...current, landing }))} />}
 		/>
 	);
 }

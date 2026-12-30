@@ -5,7 +5,7 @@ import { type AppState, type DiffTab, type FileView, type MainView, type Workspa
 
 /**
  * What the main pane shows right now (see "On screen" in GLOSSARY.md). A
- * repository's issues board, its Orchestration board, or an arena's
+ * repository's issues board, its Orchestration board, its Landing screen, or an arena's
  * dashboard covers the selected worktree in every tab. Otherwise the selected worktree shows: in its
  * Workspace tab, the file or diff tab shown there, or else its chosen chip's
  * session; `worktree` when nothing more specific shows (its Pull request or
@@ -22,6 +22,7 @@ export type OnScreen =
 	| { kind: "board"; repository: string }
 	| { kind: "orchestration"; repository: string }
 	| { kind: "arena"; repository: string; arena: string }
+	| { kind: "landing"; repository: string }
 	| { kind: "session"; worktree: string; session: TerminalSession }
 	| { kind: "file"; worktree: string; view: FileView }
 	| { kind: "diff"; worktree: string; diff: DiffTab }
@@ -55,7 +56,8 @@ export function onScreen(state: OnScreenState): OnScreen {
 /**
  * The board or dashboard that covers the selected worktree, or null when
  * the worktree shows: the issues board of a repository in the list, its
- * Orchestration board while Settings shows Orchestration, or the dashboard
+ * Orchestration board while Settings shows Orchestration, its Landing screen
+ * while Settings shows Landing, or the dashboard
  * of an arena the sidebar still has a header for (`groupArenaRows`). An
  * arena whose attempts are gone, as after a pick whose winner took the
  * arena's name, leaves the worktree showing, and so does turning
@@ -68,6 +70,7 @@ function mainShown(state: Pick<AppState, "main" | "repositories" | "arenas" | "p
 	if (!repository) return null;
 	if (main.kind === "board") return main;
 	if (main.kind === "orchestration") return state.preferences.showOrchestration ? main : null;
+	if (main.kind === "landing") return state.preferences.showLanding ? main : null;
 	return groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.some(arena => arena.name === main.arena) ? main : null;
 }
 
@@ -81,9 +84,14 @@ export function orchestrationShown(on: OnScreen): string | null {
 	return on.kind === "orchestration" ? on.repository : null;
 }
 
+/** The repository whose Landing screen is on screen, or null. */
+export function landingShown(on: OnScreen): string | null {
+	return on.kind === "landing" ? on.repository : null;
+}
+
 /** The board or dashboard that covers the selected worktree, as `attend` reports it, or null. */
 export function coverOf(on: OnScreen): Cover | null {
-	return on.kind === "board" || on.kind === "orchestration" || on.kind === "arena" ? { kind: on.kind, repository: on.repository } : null;
+	return on.kind === "board" || on.kind === "orchestration" || on.kind === "arena" || on.kind === "landing" ? { kind: on.kind, repository: on.repository } : null;
 }
 
 /** The selected worktree, while it shows in any of its tabs: no board or dashboard covers it. */

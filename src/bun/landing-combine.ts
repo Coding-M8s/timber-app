@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LandedBranch, MergeAnswer, MergeFile, MergeInput } from "../shared/landing";
+import type { LandedBranch, MergeAnswer, MergeFile, MergedFile, MergeFileAside, MergeInput } from "../shared/landing";
 import { type Git, type MergedTree, type Stage, conflictFiles, parseMerge } from "./landing-git";
 
 export const refuseEveryFile: MergeFile = () => ({ ok: false, reason: "Git cannot merge it, and there is no merge for it yet" });
@@ -27,7 +27,9 @@ export interface CombineInput {
 	main: string;
 	/** The heads of the chosen branches this one is built on, which are in the landing already. */
 	below: readonly string[];
-	merge: MergeFile;
+	merge: MergeFileAside;
+	/** A stop: it ends a merge that runs. */
+	signal: AbortSignal;
 }
 
 interface Refusal {
@@ -79,13 +81,16 @@ function inputOf(path: string, stages: readonly Stage[], blobs: ReadonlyMap<stri
 	return { input: { path, base: base!, ours: ours!, theirs: theirs! }, mode };
 }
 
-/** A merge that throws refuses the file. */
-function ask(merge: MergeFile, input: MergeInput): MergeAnswer {
+/** A merge that throws refuses the file. A stop is no refusal: it is thrown on. */
+async function ask(merge: MergeFileAside, input: MergeInput, signal: AbortSignal): Promise<MergeAnswer> {
+	let answer: MergeAnswer;
 	try {
-		return merge(input);
+		answer = await merge(input, signal);
 	} catch (error) {
-		return { ok: false, reason: `The merge failed: ${error instanceof Error ? error.message : String(error)}` };
+		answer = { ok: false, reason: `The merge failed: ${error instanceof Error ? error.message : String(error)}` };
 	}
+	signal.throwIfAborted();
+	return answer;
 }
 
 interface Decided {
@@ -93,19 +98,26 @@ interface Decided {
 	mode: string;
 	text: string | null;
 	rules: string[];
+	/** The blobs of the three versions; the result's is known once it is written. */
+	objects: MergedFile["objects"];
 }
 
-async function decide({ git, cwd, merge }: CombineInput, merged: MergedTree): Promise<Decided[] | Refusal> {
+/** The blob of one stage of a file, or null when that side has no file. */
+const blobOf = (stages: readonly Stage[], number: number): string | null => stages.find(stage => stage.stage === number)?.id ?? null;
+
+async function decide({ git, cwd, merge, signal }: CombineInput, merged: MergedTree): Promise<Decided[] | Refusal> {
 	const refusal = notText(merged);
 	if (refusal) return refusal;
 	const blobs = await git.blobs(cwd, [...new Set(merged.stages.map(stage => stage.id))]);
 	const decided: Decided[] = [];
 	for (const path of conflictFiles(merged)) {
-		const read = inputOf(path, merged.stages.filter(stage => stage.path === path), blobs);
+		const stages = merged.stages.filter(stage => stage.path === path);
+		const read = inputOf(path, stages, blobs);
 		if ("why" in read) return read;
-		const answer = ask(merge, read.input);
+		const answer = await ask(merge, read.input, signal);
 		if (!answer.ok) return { file: path, why: answer.reason };
-		decided.push({ path, mode: read.mode, text: answer.text, rules: answer.rules });
+		const objects = { base: blobOf(stages, 1), ours: blobOf(stages, 2), theirs: blobOf(stages, 3), result: null };
+		decided.push({ path, mode: read.mode, text: answer.text, rules: answer.rules, objects });
 	}
 	return decided;
 }
@@ -117,9 +129,13 @@ async function writeTree({ git, cwd }: CombineInput, tree: string, decided: read
 	try {
 		await git.run(cwd, ["read-tree", tree], options);
 		let entries = "";
-		for (const { path, mode, text } of decided) {
+		for (const file of decided) {
+			const { path, mode, text } = file;
 			if (text === null) entries += `0 ${"0".repeat(tree.length)}\t${path}\0`;
-			else entries += `${mode} ${(await git.run(cwd, ["hash-object", "-w", "--stdin", "--no-filters"], { input: text })).trim()}\t${path}\0`;
+			else {
+				file.objects.result = (await git.run(cwd, ["hash-object", "-w", "--stdin", "--no-filters"], { input: text })).trim();
+				entries += `${mode} ${file.objects.result}\t${path}\0`;
+			}
 		}
 		await git.run(cwd, ["update-index", "-z", "--index-info"], { ...options, input: entries });
 		return (await git.run(cwd, ["write-tree"], options)).trim();
@@ -232,7 +248,7 @@ export async function combine(input: CombineInput): Promise<Combined> {
 		const decided = await decide(input, merged);
 		if (!Array.isArray(decided)) return { kind: "refused", ...decided };
 		tree = await writeTree(input, tree, decided);
-		files = decided.map(({ path, rules }) => ({ path, rules }));
+		files = decided.map(({ path, rules, objects }) => ({ path, rules, objects }));
 	}
 	if (tree === (await git.run(cwd, ["rev-parse", `${tip}^{tree}`])).trim()) return { kind: "nothing" };
 	return { kind: "landed", landed: { branch, commit: await commit(input, tree), merged: files } };

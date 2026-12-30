@@ -163,7 +163,7 @@ interface HunkProps {
 }
 
 /** The row that shows the unchanged lines before a hunk, or after the last. */
-function UnchangedRow({ count, onExpand }: { count: number; onExpand: () => void }) {
+export function UnchangedRow({ count, onExpand }: { count: number; onExpand: () => void }) {
 	return (
 		<button type="button" className="diff-gap" onClick={onExpand}>
 			<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

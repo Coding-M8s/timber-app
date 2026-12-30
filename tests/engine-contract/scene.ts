@@ -36,9 +36,18 @@ export const OVERLAPPING = "tracked.txt";
 
 /**
  * The finished branches of a scene to land: `one` and `other` each write `tracked.txt` their own way, and
- * `notes` adds a file.
+ * `notes` adds a file. `list` and `more` each add an entry to the list of `LANDING_LIST`, which only the merge by
+ * structure can put together.
  */
-export const LANDING = { one: "land/one", other: "land/other", notes: "land/notes" } as const;
+export const LANDING = { one: "land/one", other: "land/other", notes: "land/notes", list: "land/list", more: "land/more" } as const;
+
+const listOf = (...names: string[]) => `export const names = [\n${names.map(name => `\t"${name}",\n`).join("")}];\n`;
+
+/** The list on main, as each of the two branches leaves it, and merged. */
+export const LANDING_LIST = { path: "list.ts", base: listOf("a"), ours: listOf("a", "b"), theirs: listOf("a", "c"), merged: listOf("a", "b", "c") } as const;
+
+/** What main has beside the scene's own file, so that a check is suggested: `bun run test`. */
+const LANDING_MAIN = { [LANDING_LIST.path]: LANDING_LIST.base, "package.json": '{ "scripts": { "test": "bun test" } }\n', "bun.lock": "" };
 
 export interface Scene {
 	/** Whether the branches of `LANDING` are there, and the repository says who commits. */
@@ -90,7 +99,13 @@ function setIdentity(primary: string): void {
 /** One commit on each branch of `LANDING`, made in the primary checkout, which ends on `main` as it was. */
 function makeLandingBranches(primary: string): void {
 	setIdentity(primary);
-	for (const [branch, file, text] of [[LANDING.one, "tracked.txt", "one side\n"], [LANDING.other, "tracked.txt", "other side\n"], [LANDING.notes, "notes.txt", "notes\n"]] as const) {
+	for (const [file, text] of Object.entries(LANDING_MAIN)) writeFileSync(join(primary, file), text);
+	git(primary, "add", ...Object.keys(LANDING_MAIN));
+	git(primary, "commit", "--quiet", "-m", "A list and its test");
+	for (const [branch, file, text] of [
+		[LANDING.one, "tracked.txt", "one side\n"], [LANDING.other, "tracked.txt", "other side\n"], [LANDING.notes, "notes.txt", "notes\n"],
+		[LANDING.list, LANDING_LIST.path, LANDING_LIST.ours], [LANDING.more, LANDING_LIST.path, LANDING_LIST.theirs],
+	] as const) {
 		git(primary, "switch", "--quiet", "-c", branch, "main");
 		writeFileSync(join(primary, file), text);
 		git(primary, "add", file);

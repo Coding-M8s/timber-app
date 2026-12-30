@@ -3,25 +3,35 @@ import type { DiffSection } from "../../shared/file-changes";
 import { shortCommit } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
 import { describeCommitDiffNotice } from "../commit-graph-format";
+import type { ShownHunk, ShownSection } from "../diff-unchanged";
 import { useStore } from "../store/react";
 import type { CommitDiffTab as CommitDiffTabState } from "../store/state";
 import { LineCounts } from "./LineCounts";
 import { DiffSectionHeader, DiffText, markerOf, useDiffMarks } from "./DiffText";
+import { UnchangedRow } from "./DiffView";
 import { StepButtons } from "./StepButtons";
 import { KindLetter } from "./KindLetter";
 
 const NO_SECTIONS: readonly DiffSection[] = [];
 
-/** The lines of a commit's file, one column, colored as the Changes view's diffs are. Read-only: no notes. */
-export function CommitDiffLines({ path, sections }: { path: string; sections: readonly DiffSection[] }) {
+/**
+ * The lines of a commit's file, one column, colored as the Changes view's
+ * diffs are. Read-only: no notes. A landing's review (issue 1538) draws with
+ * it too, with the unchanged lines between hunks as `ShownSection`s, which
+ * `onExpand` shows.
+ */
+export function CommitDiffLines({ path, sections, onExpand }: { path: string; sections: readonly (DiffSection | ShownSection)[]; onExpand?: (section: number, from: number) => void }) {
 	const marks = useDiffMarks(path, sections);
 	return (
 		<>
 			{sections.map((section, sectionIndex) => (
 				<div key={sectionIndex} className="diff-section">
 					<DiffSectionHeader lines={section.header} />
-					{section.hunks.map((hunk, hunkIndex) => (
-						<div key={hunkIndex} className="diff-hunk">
+					{section.hunks.map((hunk, hunkIndex) => {
+						const gap = "unchanged" in hunk ? (hunk as ShownHunk).unchanged : null;
+						if (gap !== null && !gap.shown) return <UnchangedRow key={hunkIndex} count={gap.count} onExpand={() => onExpand?.(sectionIndex, gap.from)} />;
+						return (
+						<div key={hunkIndex} className={gap === null ? "diff-hunk" : "diff-hunk unchanged"}>
 							{hunk.header !== "" && <div className="diff-hunk-header">{hunk.header}</div>}
 							{hunk.lines.map((line, lineIndex) => (
 								<div key={lineIndex} className={`diff-line ${line.kind}`}>
@@ -32,7 +42,8 @@ export function CommitDiffLines({ path, sections }: { path: string; sections: re
 								</div>
 							))}
 						</div>
-					))}
+						);
+					})}
 				</div>
 			))}
 		</>

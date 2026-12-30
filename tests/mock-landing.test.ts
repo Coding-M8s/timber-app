@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type Landing, type LandingApproveRequest, landingPullRequestCommand } from "../src/shared/landing";
+import { type Landing, type LandingApproveRequest, type LandingNow, landingPullRequestCommand } from "../src/shared/landing";
+import { applyLandingSample, landingSampleBranches, landingSampleRepository } from "../src/mainview/engine/mock-landing-sample";
 import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 
 const REPOSITORY = "/work/timber";
@@ -111,5 +112,47 @@ describe("the mock's landings (issue 1537)", () => {
 		engine.endPullRequestResults("refused");
 		expect((await engine.approveLanding(approval(ready))).outcome).toBe("refused");
 		expect(await read(engine)).toMatchObject({ phase: "ready", pullRequest: null });
+	});
+
+	test("a held landing shows each branch as it is combined, and each check", async () => {
+		const engine = mock();
+		engine.holdLanding(true);
+		await start(engine);
+		const seen: [LandingNow | null, number][] = [];
+		for (let stage = 0; stage < 12 && (await read(engine)).phase !== "ready"; stage++) {
+			await engine.stepLanding(REPOSITORY);
+			const { now, landed } = await read(engine);
+			seen.push([now, landed.length]);
+		}
+		expect(seen.filter(([now]) => now !== null)).toEqual([
+			...BRANCHES.map((branch, at): [LandingNow, number] => [{ kind: "combining", branch }, at]),
+			[{ kind: "testing", branches: BRANCHES, passed: null }, 3],
+		]);
+	});
+
+	test("the sample merges by structure, refuses, and finds what breaks the check", async () => {
+		const engine = createMockEngine([landingSampleRepository]);
+		applyLandingSample(engine);
+		const repository = landingSampleRepository.path;
+		const planned = await engine.planLanding({ repository, branches: landingSampleBranches });
+		if (planned.outcome !== "planned") throw new Error(planned.message);
+		const { branches, main, branch, command } = planned.plan;
+		await engine.startLanding({ repository, branches, main, branch, command, check: (await engine.suggestLandingCheck(repository))! });
+		await engine.landingSettled(repository);
+		const landing = (await engine.readLanding(repository))!;
+		expect(landing).toMatchObject({ phase: "ready", now: null });
+		expect(landing.setAside.map(entry => `${entry.branch} ${entry.reason.kind}`)).toEqual(["fix/login-behind-proxy uncommitted", "feat/arena-names breaks-together", "feat/compact-rows refused"]);
+		const merged = landing.landed.filter(entry => entry.merged.length > 0);
+		expect(merged.map(entry => entry.branch)).toEqual(["feat/linked-issue-header", "docs/tags-guide"]);
+		const answer = await engine.readLandingMerge({ repository, id: landing.id, branch: "docs/tags-guide", path: "docs/guide.md" });
+		expect(answer).toMatchObject({ outcome: "read", oursFrom: ["docs/arena-guide"], ours: { added: 1, removed: 0 }, theirs: { added: 1 }, result: { added: 2 } });
+	});
+
+	test("the suggested check can be changed", async () => {
+		const engine = mock();
+		expect(await engine.suggestLandingCheck(REPOSITORY)).toBe("bun run test");
+		engine.setLandingCheckSuggestion(REPOSITORY, null);
+		expect(await engine.suggestLandingCheck(REPOSITORY)).toBeNull();
+		expect(await engine.suggestLandingCheck("/nowhere")).toBeNull();
 	});
 });

@@ -22,6 +22,7 @@ import { blockOf } from "../sidebar-pins";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { IssuesRow } from "./IssuesBoard";
+import { LandingRow } from "./LandingRow";
 import { OrchestrationRow } from "./OrchestrationBoard";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
@@ -486,11 +487,23 @@ function agentList(props: ListProps, parent: Worktree, list: AgentListRows | und
 	return <AgentWorktreeList list={list} look={look} onToggle={() => store.toggleAgentList(parent.path)} render={worktree => rowOf(props, worktree)} />;
 }
 
+type RowPreferences = Pick<AppState["preferences"], "showOrchestration" | "orchestrationPlace" | "showLanding">;
+
+/** The Issues row and the Orchestration row, and the Landing row under them while Settings shows it (issue 1538). */
+function boardRows(preferences: RowPreferences, repository: string) {
+	return (
+		<>
+			{issueRows(preferences, repository)}
+			{preferences.showLanding && <li><LandingRow repository={repository} /></li>}
+		</>
+	);
+}
+
 /**
  * The Issues row, and the Orchestration row while Settings shows it, under
  * Issues or beside it on one line, as Settings places it (issue 1090).
  */
-function boardRows(preferences: Pick<AppState["preferences"], "showOrchestration" | "orchestrationPlace">, repository: string) {
+function issueRows(preferences: RowPreferences, repository: string) {
 	if (!preferences.showOrchestration) return <li><IssuesRow repository={repository} /></li>;
 	if (preferences.orchestrationPlace === "beside") {
 		return (

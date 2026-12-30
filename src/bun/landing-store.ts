@@ -29,6 +29,18 @@ export interface LandingStore {
 	save(records: readonly StoredLanding[]): void;
 }
 
+const NO_OBJECTS = { base: null, ours: null, theirs: null, result: null };
+
+/** A landed branch as this version keeps it: an older one kept no objects of the files its merge decided. */
+const withObjects = (landed: LandedBranch): LandedBranch =>
+	({ ...landed, merged: landed.merged.map(file => ({ ...file, objects: file.objects ?? { ...NO_OBJECTS } })) });
+
+/** A record as this version goes on with it. Nothing is combined or tested when the app has just started. */
+function upToDate({ landing, memory }: StoredLanding): StoredLanding {
+	const commits = Object.fromEntries(Object.entries(memory.commits ?? {}).map(([key, landed]) => [key, landed === null ? null : withObjects(landed)]));
+	return { landing: { ...landing, now: null, landed: (landing.landed ?? []).map(withObjects) }, memory: { ...memory, commits } };
+}
+
 /** A record whose shape a restart can go on from. */
 function isStored(value: unknown): value is StoredLanding {
 	if (!isFields(value) || !isFields(value.landing) || !isFields(value.memory)) return false;
@@ -38,7 +50,7 @@ function isStored(value: unknown): value is StoredLanding {
 function readRecords(file: string): StoredLanding[] {
 	try {
 		const parsed: unknown = JSON.parse(readPrivateFile(file) ?? "[]");
-		return Array.isArray(parsed) ? parsed.filter(isStored) : [];
+		return Array.isArray(parsed) ? parsed.filter(isStored).map(upToDate) : [];
 	} catch {
 		return [];
 	}

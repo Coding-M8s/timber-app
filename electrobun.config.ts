@@ -73,6 +73,8 @@ export default {
 			// The program that turns a recorded clip into words, and its engine (see src/bun/speech-worker.ts). The model
 			// is downloaded when the person asks for it, and never comes with the app.
 			"dist-host/speech-worker.js": "bun/speech-worker.js",
+			// The merge of a conflicted file of a landing, run beside the main process (src/bun/landing-merge.ts).
+			"dist-host/landing-merge-worker.js": "bun/landing-merge-worker.js",
 			...speechEngineCopy(root, process.platform, process.arch, release),
 			// The licenses of the bundled fonts, the logo, and the recorded sounds travel with every build.
 			licenses: "licenses",

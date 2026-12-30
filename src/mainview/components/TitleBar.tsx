@@ -1,4 +1,5 @@
 import logoUrl from "../assets/logo.png";
+import { LANDING_LABEL } from "../landing-format";
 import { ORCHESTRATION_LABEL } from "../orchestration-format";
 import { worktreeLabel } from "../format";
 import { paletteHint } from "../palette";
@@ -24,9 +25,9 @@ import { isMac } from "../platform";
 export function titleBarNames(state: AppState) {
 	const selection = selectedWorktree(state);
 	const shown = onScreen(state);
-	if (shown.kind === "board" || shown.kind === "orchestration" || shown.kind === "arena") {
+	if (shown.kind === "board" || shown.kind === "orchestration" || shown.kind === "arena" || shown.kind === "landing") {
 		const repository = state.repositories.find(candidate => candidate.path === shown.repository) ?? null;
-		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : shown.kind === "orchestration" ? ORCHESTRATION_LABEL : arenaTitle(shown.arena) };
+		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : shown.kind === "orchestration" ? ORCHESTRATION_LABEL : shown.kind === "landing" ? LANDING_LABEL : arenaTitle(shown.arena) };
 	}
 	return { repository: selection?.repository ?? null, branch: selection && worktreeLabel(selection.worktree) };
 }
