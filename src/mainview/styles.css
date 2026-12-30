@@ -153,6 +153,7 @@
 @import "./components/OrchestrationBoard.css" layer(components);
 @import "./components/Scorecard.css" layer(components);
 @import "./components/CrewPlanCard.css" layer(components);
+@import "./components/Landing.css" layer(components);
 @import "./components/PlanDialog.css" layer(components);
 @import "./components/ArenaCompareDialog.css" layer(components);
 @import "./components/SlackConnectDialog.css" layer(components);

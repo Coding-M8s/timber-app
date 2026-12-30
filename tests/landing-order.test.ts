@@ -147,13 +147,13 @@ describe("a landing's words", () => {
 
 	test("names what landed and what was set aside, without this computer's folders", () => {
 		const { title, body } = landingPullRequestText({
-			landed: [{ branch: "one", commit: "2".repeat(40), merged: [{ path: "a.txt", rules: ["both"] }] }, { branch: "two", commit: "3".repeat(40), merged: [] }],
+			landed: [{ branch: "one", commit: "2".repeat(40), merged: [{ path: "a.txt", rules: ["Kept both.", "Kept a, then b.."], objects: { base: null, ours: null, theirs: null, result: null } }] }, { branch: "two", commit: "3".repeat(40), merged: [] }],
 			setAside: [{ branch: "three", reason: { kind: "uncommitted", worktree: "/home/someone/three" } }, { branch: "four", reason: { kind: "breaks-together", with: ["one"] } }],
 			check: "make test",
 			commit: "3".repeat(40),
 		});
 		expect(title).toBe("Land 2 finished branches");
-		expect(body).toContain("- one (the merge decided a.txt: both)\n- two");
+		expect(body).toContain("- one (the merge decided a.txt: Kept both, Kept a, then b)\n- two");
 		expect(body).toContain(`- four: ${describeSetAside({ kind: "breaks-together", with: ["one"] })}`);
 		expect(body).toContain("`make test` passed");
 		expect(body).not.toContain("/home/someone");

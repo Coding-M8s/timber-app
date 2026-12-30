@@ -6,7 +6,7 @@ import { type LandingRunner, type LandingRunnerOptions, createLandingRunner, cre
 import { createLandingSetUp } from "../../src/bun/landing-setup";
 import { createRepositoryReader } from "../../src/bun/repository-reader";
 import { createWorktreeCommands } from "../../src/bun/worktree-commands";
-import { type Landing, type LandingPlan, type MergeFile, landingPullRequestCommand } from "../../src/shared/landing";
+import { type Landing, type LandingPlan, type MergeFileAside, landingPullRequestCommand } from "../../src/shared/landing";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../../src/shared/timber-pr";
 import { git, gitIdentity, isolatedEnvironment, makeRepository, ready, realTimber } from "./timber";
 
@@ -88,7 +88,7 @@ export interface Harness {
 
 export interface HarnessOptions {
 	store?: string;
-	merge?: MergeFile;
+	merge?: MergeFileAside;
 	watch?: (landing: Landing, landings: LandingRunner) => void;
 	/** Waited for before Timber makes the worktree, so that a test can act meanwhile. */
 	beforeCreate?: () => Promise<void>;

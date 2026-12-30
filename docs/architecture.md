@@ -7331,9 +7331,30 @@ tested stack of them, which one approval turns into one pull request.
   co-authors at the end and no assistants. A branch built on other chosen ones
   is merged with a throwaway commit that has their heads as parents beside the
   tip, so that Git finds every merge base itself, also when the branch took a
-  newer main. A file Git cannot merge goes to an injected
-  merge function, which refuses every file until there is one: the branch is
-  set aside with the file and why, and the landing goes on.
+  newer main. A file Git cannot merge goes to the merge by structure below.
+  What it refuses sets the branch aside with the file and why, and the landing
+  goes on.
+- **Merge by structure.** `mergeFile` in `src/shared/structural-merge.ts`
+  reads both sides and their base as code, merges changes to different parts,
+  and answers a result with the rules it used, or a refusal with the reason.
+  It refuses whenever the two sides disagree. Between two statements added at
+  one place, it takes the order as free only when neither leaves the block
+  (`return`, `throw`, `break`, `continue`, or a call known to end the program,
+  as `process.exit`), neither waits beside something the other does (`await`,
+  `yield`), they share nothing one of them changes, and at most one is there
+  only to act. So two bare calls are refused, whatever they are named, and a
+  tagged template counts as a call. Two
+  declarations that each call something for its value are free unless they
+  call or pass on the same thing: refusing those too would have refused five
+  more of the 343 open past conflicts, each merged right as it is. What the
+  functions they call do is not known, so there the landing's check decides.
+  One large file takes about a
+  second (docs/verification/1538-landing-screen.md), which would stall the
+  window, so `src/bun/landing-merge.ts` runs each file in a process of its
+  own, `landing-merge-worker.js`, built by `build:host` and shipped beside the
+  main process. A merge that takes over 60 seconds, answers more than 64 MiB,
+  or crashes is a refusal. Stop kills it. `scripts/land.ts` calls the merge
+  directly.
 - **Check and search.** The check is a command line run in the landing
   worktree. A failure runs once more, so only two failures in a row count.
   Then main alone is checked, the first branch that breaks the stack is found
@@ -7344,7 +7365,34 @@ tested stack of them, which one approval turns into one pull request.
   decides it anew (`forNow` in `src/bun/landing-store.ts`).
 - **State.** One landing per repository, saved in `landings.json` beside the
   settings after every step. Stop, and quitting the app, kill the check and
-  keep what was done; `continue` goes on from there.
+  keep what was done; `continue` goes on from there. `landed` grows branch by
+  branch, and `now` says which branch is being combined or which branches a
+  check looks at, and whether it passed; it is null when neither happens.
+- **What the merge decided.** `landed[].merged` names each file, its rules, and
+  the Git objects of its base, both sides, and result. The texts are not
+  stored: `readLandingMerge` reads them from Git when Review asks
+  (`src/bun/landing-merge-read.ts`), and says so when an object is gone.
+- **The check's suggestion.** `suggestLandingCheck` reads a repository's own
+  files, without running anything, and names a test command or none
+  (`src/shared/landing-check-suggestion.ts`).
+- **The screen.** `LandingScreen` (`src/mainview/components/Landing.tsx`) takes
+  the Workspace's place, as the Orchestration board does. What the branches,
+  steps, rows, and squares are is worked out from the `Landing` alone by plain
+  functions (`src/mainview/landing-states.ts`), and the words and which
+  worktrees can land in `src/mainview/landing-format.ts`, so List and Cards
+  read one state. The store's part, with what the person ticked and typed, is
+  `src/mainview/store/landing-reads.ts`. `showLanding`, `landingView`, and
+  `landingChecks` are preferences; a repository taken out of the app keeps its
+  check, for when it is added again. See docs/design.md, "Landing".
+- **What a phone screen would need.** There is none. It would need
+  `readLanding`, `changeLanding`, `approveLanding`, and `readLandingMerge` as
+  `PhoneEngineMethod`s, with `planLanding`, `startLanding`, and
+  `suggestLandingCheck` too if it may start one; `onLandingChanged` sent to
+  phones; and phone rules for each, of which approving matters most, as it
+  publishes a branch. `landing-states.ts` and `landing-format.ts` can be used
+  as they are. The three diffs need one column, a square needs a larger tap
+  target than 24 pixels, and its line must open on a tap, as there is no
+  pointing.
 - **Approve.** It takes the commit the check passed on and the command shown.
   A landing without a check command can be made but not approved.
   When main or any branch has moved since, nothing is opened and the person is

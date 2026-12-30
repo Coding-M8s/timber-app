@@ -39,7 +39,7 @@ export interface Attention {
 
 /** A board or dashboard in the main pane, by its repository. */
 export interface Cover {
-	kind: "board" | "orchestration" | "arena";
+	kind: "board" | "orchestration" | "arena" | "landing";
 	repository: string;
 }
 

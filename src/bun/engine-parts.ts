@@ -21,6 +21,7 @@ import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns"
 import type { SettingsHolder } from "./settings";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
 import { type LandingRunner, type LandingRunnerOptions, createLandingRunner, createLandingStore } from "./landing";
+import { createLandingMerge } from "./landing-merge";
 import { createLandingSetUp } from "./landing-setup";
 import { type CrewAsks, type CrewAsksDependencies, type CrewSession, createCrewAsks } from "./crew";
 import { type RepositoryFacts, createRepositoryFacts } from "./repository-facts";
@@ -216,6 +217,7 @@ export function createLandingParts({ settingsFile, repositories, worktrees, timb
 		timber: worktrees,
 		repository: path => repositories.find(path),
 		setUp: createLandingSetUp({ timber, ...environment && { environment } }),
+		merge: createLandingMerge(),
 		store: createLandingStore(join(dirname(settingsFile), "landings.json")),
 		changed,
 		...turns && { turns },

@@ -56,7 +56,10 @@ describe("the Settings search", () => {
 	});
 
 	test("finds the Orchestration section and its one switch (issue 1090)", () => {
-		expect(rows("show orchestration")).toEqual(["setting: Show Orchestration (Workflow › Orchestration › Orchestration board)"]);
+		expect(rows("show orchestration")).toEqual([
+			"setting: Show Orchestration (Workflow \u203a Orchestration \u203a Orchestration board)",
+			"setting: Show Landing (Workflow \u203a Orchestration \u203a Landing)",
+		]);
 		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);
 	});
 

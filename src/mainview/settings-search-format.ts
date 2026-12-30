@@ -18,6 +18,7 @@ import { FILE_OPENS_LABELS, FILE_OPENS_TEXT } from "./file-opens-format";
 import { CREWS_TEXT } from "./crews-format";
 import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { AGENT_RULES_TEXT, followUpsLabel, signInLabel } from "./agent-rules-format";
+import { LANDING_SETTINGS_TEXT, LANDING_TEXT } from "./landing-format";
 import { CREW_ANSWERERS_TEXT, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, REVIEW_LOOP_SETTINGS_TEXT } from "./orchestration-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
 import { SPEECH_TEXT } from "./speech-format";
@@ -132,6 +133,9 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	orchestration: [
 		...inGroup(ORCHESTRATION_SETTINGS_TEXT.group, [ORCHESTRATION_SETTINGS_TEXT.label]),
+		...inGroup(LANDING_SETTINGS_TEXT.group, [LANDING_SETTINGS_TEXT.label]),
+		{ label: LANDING_TEXT.viewLabel, group: LANDING_SETTINGS_TEXT.group, keywords: ["list", "cards", "landing"] },
+		{ label: LANDING_TEXT.checkLabel, group: LANDING_SETTINGS_TEXT.group, keywords: ["test", "landing", "command"] },
 		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
 		{ label: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "hold"] },
 		{ label: PLAN_HOLD_TEXT.floor, group: PLAN_HOLD_TEXT.group, keywords: ["usage", "queue", "percent"] },

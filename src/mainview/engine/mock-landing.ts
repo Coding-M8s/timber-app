@@ -8,20 +8,30 @@ import { messageOf } from "../../shared/error-message";
 import {
 	type Landing, type LandingAnswer, type LandingApproveRequest, type LandingBranch, type LandingChangeRequest, type LandingConflict, type LandingPlanAnswer,
 	type LandingPlanRequest, type LandingStartRequest, type SetAside, describeSetAside, landingPullRequestArguments, landingPullRequestBase, landingPullRequestCommand,
-	landingWorktreeCommand,
+	landingWorktreeCommand, type LandedBranch, type LandingMergeAnswer, type LandingMergeRequest, type MergedFile, type MergeInput,
 } from "../../shared/landing";
+import { landingMergeSide } from "../../shared/landing-merge-side";
 import { landingOrder } from "../../shared/landing-order";
 import { findBreaker } from "../../shared/landing-search";
 import type { Repository, Worktree } from "../../shared/model";
 import { describeTimberCommand } from "../../shared/timber-result";
 import { worktreeSetupArguments } from "../../shared/worktree-commands";
 import { mockHash } from "./mock-history";
+import { mockPatch } from "./mock-patch";
 
-export type LandingCapabilities = Pick<Engine, "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding">;
+export type LandingCapabilities = Pick<Engine, "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck">;
+
+/**
+ * A conflict of the mock: the files Git cannot merge. A file with its texts here is merged by the real merge by
+ * structure, which decides or refuses it; one without is refused.
+ */
+export type MockLandingConflict = LandingConflict & { texts?: MergeInput[] };
 
 export interface LandingControls {
-	/** Which branches Git cannot merge by itself (`with` null: with main). The mock, as the app for now, refuses every such file. */
-	setLandingConflicts(repository: string, conflicts: LandingConflict[]): void;
+	/** Which branches Git cannot merge by itself (`with` null: with main). */
+	setLandingConflicts(repository: string, conflicts: MockLandingConflict[]): void;
+	/** The check command `suggestLandingCheck` answers for a repository; "bun run test" without this. */
+	setLandingCheckSuggestion(repository: string, check: string | null): void;
 	/** The check fails while `branch` is in the combination with all of `together`. Null: nothing breaks it any more. */
 	breakLanding(repository: string, branch: string | null, together?: string[]): void;
 	/** The next check fails once, as a flaky test does: it passes when run again. */
@@ -51,7 +61,8 @@ export interface MockLandingOptions {
 
 /** What the controls made of a repository. */
 interface World {
-	conflicts: LandingConflict[];
+	conflicts: MockLandingConflict[];
+	suggestion: string | null;
 	breaks: { branch: string; together: string[] } | null;
 	failOnce: boolean;
 	mainMoves: number;
@@ -69,7 +80,8 @@ interface Run {
 	step: (() => void) | null;
 }
 
-const REFUSED_FILE = "Git cannot merge it, and there is no merge for it yet";
+/** What the merge says of a file it does not merge by structure. */
+const REFUSED_FILE = "Git's line rules find a conflict, and this kind of file is not merged by structure.";
 const refused = (message: string): LandingAnswer => ({ outcome: "refused", message });
 const gone = () => refused("This landing is not there any more.");
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -102,9 +114,17 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 	let held = false;
 	let ids = 0;
 	let tried = 0;
+	/** The texts of merged files, by the object names told for them. */
+	const texts = new Map<string, string>();
+	const keep = (text: string | null): string | null => {
+		if (text === null) return null;
+		const id = mockHash(`blob ${text}`);
+		texts.set(id, text);
+		return id;
+	};
 
 	const world = (path: string): World => {
-		const found = worlds.get(path) ?? { conflicts: [], breaks: null, failOnce: false, mainMoves: 0 };
+		const found = worlds.get(path) ?? { conflicts: [], suggestion: "bun run test", breaks: null, failOnce: false, mainMoves: 0 };
 		worlds.set(path, found);
 		return found;
 	};
@@ -119,6 +139,39 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		return { ref, commit: mockHash(`${repository.path} ${ref} ${world(repository.path).mainMoves}`) };
 	};
 
+	/** The request that reads a merge is answered for the landing it names. */
+	function mergedFile({ repository, id, branch, path }: LandingMergeRequest): { landing: Landing; landed: LandedBranch; file: MergedFile } | string {
+		const landing = runs.get(repository)?.landing;
+		if (landing === undefined || landing.id !== id) return "This landing is not there any more.";
+		const landed = landing.landed.find(entry => entry.branch === branch);
+		const file = landed?.merged.find(entry => entry.path === path);
+		return landed === undefined || file === undefined ? "The merge decided no such file of this branch." : { landing, landed, file };
+	}
+
+	function readMerge(request: LandingMergeRequest): LandingMergeAnswer {
+		const found = mergedFile(request);
+		if (typeof found === "string") return { outcome: "failed", message: found };
+		const { landing, landed, file } = found;
+		const textOf = (id: string | null) => (id === null ? null : texts.get(id)!);
+		const base = textOf(file.objects.base);
+		const side = (id: string | null) => {
+			const text = textOf(id);
+			return landingMergeSide(mockPatch(file.path, base, text ?? ""), text);
+		};
+		const before = landing.landed.slice(0, landing.landed.indexOf(landed));
+		return {
+			outcome: "read",
+			oursFrom: before.filter(entry => entry.merged.some(other => other.path === file.path) || touches(landing.repository, entry.branch, file.path)).map(entry => entry.branch),
+			ours: side(file.objects.ours),
+			theirs: side(file.objects.theirs),
+			result: side(file.objects.result),
+		};
+	}
+
+	/** Whether a conflict says this branch writes the file. */
+	const touches = (path: string, branch: string, file: string): boolean =>
+		world(path).conflicts.some(conflict => (conflict.branch === branch || conflict.with === branch) && conflict.files.includes(file));
+
 	function tell(run: Run): void {
 		options.emit("landingChanged", { repository: run.landing.repository, landing: structuredClone(run.landing) });
 	}
@@ -129,6 +182,7 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 	function enter(run: Run, phase: Landing["phase"], message: string, command?: string): void {
 		run.landing.phase = phase;
 		run.landing.message = message;
+		if (phase !== "searching") run.landing.now = null;
 		note(run, message, command);
 	}
 	function setAside(run: Run, entries: readonly SetAside[]): void {
@@ -139,23 +193,32 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		}
 	}
 
-	/** Takes what combining left out this time in place of what it left out of the stack before. */
-	function setAsideForNow(run: Run, dropped: readonly SetAside[]): void {
-		const before = run.forNow;
-		run.landing.setAside = [...run.landing.setAside.filter(entry => !before.includes(entry.branch)), ...dropped];
-		run.forNow = dropped.map(entry => entry.branch);
-		for (const branch of before) if (!run.forNow.includes(branch)) note(run, `${branch} lands after all`);
-		for (const { branch, reason } of dropped) if (!before.includes(branch)) note(run, `Set aside ${branch}: ${describeSetAside(reason)}`);
+	/** As the app does it, a branch at a time: what combining leaves out replaces what it left out before. */
+	function asideForNow(run: Run, entry: SetAside): void {
+		const before = run.landing.setAside.find(other => other.branch === entry.branch && run.forNow.includes(other.branch));
+		run.landing.setAside = [...run.landing.setAside.filter(other => other.branch !== entry.branch), entry];
+		run.forNow = [...run.forNow.filter(name => name !== entry.branch), entry.branch];
+		if (JSON.stringify(before) === JSON.stringify(entry)) tell(run);
+		else note(run, `Set aside ${entry.branch}: ${describeSetAside(entry.reason)}`);
+	}
+
+	function onLanding(run: Run, landed: LandedBranch): void {
+		const { branch } = landed;
+		run.landing.landed.push(landed);
+		if (!run.forNow.includes(branch)) return tell(run);
+		run.landing.setAside = run.landing.setAside.filter(other => other.branch !== branch);
+		run.forNow = run.forNow.filter(name => name !== branch);
+		note(run, `${branch} lands after all`);
 	}
 
 	/** One stage's time: a step while held, else the pace. A stop ends either wait. */
-	async function pause(run: Run, signal: AbortSignal): Promise<void> {
+	async function pause(run: Run, signal: AbortSignal, milliseconds = options.stepMilliseconds): Promise<void> {
 		const released = Promise.withResolvers<void>();
 		signal.addEventListener("abort", () => released.resolve(), { once: true });
 		if (held) {
 			run.step = released.resolve;
 			run.rest.resolve();
-		} else if (options.stepMilliseconds > 0) setTimeout(released.resolve, options.stepMilliseconds);
+		} else if (milliseconds > 0) setTimeout(released.resolve, milliseconds);
 		else released.resolve();
 		await released.promise;
 		run.step = null;
@@ -171,7 +234,9 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 			return reason === null ? [] : [{ branch, reason }];
 		});
 		const taking = chosen.filter(name => !out.some(entry => entry.branch === name));
-		const conflicts = world(repository.path).conflicts.filter(conflict => taking.includes(conflict.branch) && (conflict.with === null || taking.includes(conflict.with)));
+		const conflicts = world(repository.path).conflicts
+			.filter(conflict => taking.includes(conflict.branch) && (conflict.with === null || taking.includes(conflict.with)))
+			.map(({ branch, with: other, files }) => ({ branch, with: other, files }));
 		const branches = chosen.filter(name => known.has(name)).map(name => ({ name, head: headOf(name) }));
 		return { branches, main, conflicts, setAside: out, order: landingOrder({ branches: taking, conflicts }) };
 	}
@@ -186,25 +251,59 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		return name;
 	}
 
-	/** The file the merge refuses when `branch` lands after `before`, or null when Git merges it. */
-	function refusedFile(path: string, branch: string, before: readonly string[]): string | null {
+	/** The conflicted files `branch` meets when it lands after `before`, with their texts where the mock was given them. */
+	function meeting(path: string, branch: string, before: readonly string[]): { file: string; input: MergeInput | undefined }[] {
 		const meets = (conflict: LandingConflict) => (conflict.branch === branch && (conflict.with === null || before.includes(conflict.with)))
 			|| (conflict.with === branch && before.includes(conflict.branch));
-		return world(path).conflicts.find(meets)?.files[0] ?? null;
+		const found = world(path).conflicts.filter(meets).flatMap(conflict => conflict.files.map(file => ({ file, input: conflict.texts?.find(text => text.path === file) })));
+		return found.filter(({ file }, at) => found.findIndex(other => other.file === file) === at);
 	}
 
-	function build(run: Run, names: readonly string[]) {
+	/** The files merged for one branch, or the first the merge refuses. */
+	async function decide(files: ReturnType<typeof meeting>): Promise<MergedFile[] | { file: string; why: string }> {
+		const merged: MergedFile[] = [];
+		for (const { file, input } of files) {
+			if (input === undefined) return { file, why: REFUSED_FILE };
+			// Loaded when a mock landing first merges: its parsers are no part of the window's start.
+			const { mergeFile } = await import("../../shared/structural-merge");
+			const answer = mergeFile(input);
+			if (!answer.ok) return { file, why: answer.reason };
+			const objects = { base: keep(input.base), ours: keep(input.ours), theirs: keep(input.theirs), result: keep(answer.text) };
+			merged.push({ path: file, rules: answer.rules, objects });
+		}
+		return merged;
+	}
+
+	/** One branch after those on the landing: its commit, or why the merge refused it. */
+	async function combine(run: Run, branch: string, tip: string, landed: readonly LandedBranch[]): Promise<{ landed: LandedBranch } | { dropped: SetAside }> {
+		const merged = await decide(meeting(run.landing.repository, branch, landed.map(entry => entry.branch)));
+		if (!Array.isArray(merged)) return { dropped: { branch, reason: { kind: "refused", ...merged } } };
+		return { landed: { branch, commit: mockHash(`${tip} ${branch}`), merged } };
+	}
+
+	/** Puts `names` on main, one commit each; `combining` shows and tells of each branch, as the main combine does. */
+	async function build(run: Run, names: readonly string[], signal: AbortSignal, combining: boolean) {
 		let tip = run.landing.main.commit;
-		const landed: Landing["landed"] = [];
-		const dropped: SetAside[] = [];
+		const landed: LandedBranch[] = [];
+		let dropped = 0;
+		if (combining) run.landing.landed = [];
 		for (const branch of names) {
-			const file = refusedFile(run.landing.repository, branch, landed.map(entry => entry.branch));
-			if (file !== null) {
-				dropped.push({ branch, reason: { kind: "refused", file, why: REFUSED_FILE } });
+			if (combining) {
+				run.landing.now = { kind: "combining", branch };
+				tell(run);
+				// The stage's time is shared out over the branches.
+				await pause(run, signal, options.stepMilliseconds / names.length);
+			}
+			const result = await combine(run, branch, tip, landed);
+			signal.throwIfAborted();
+			if ("dropped" in result) {
+				dropped += 1;
+				if (combining) asideForNow(run, result.dropped);
 				continue;
 			}
-			tip = mockHash(`${tip} ${branch}`);
-			landed.push({ branch, commit: tip, merged: [] });
+			tip = result.landed.commit;
+			landed.push(result.landed);
+			if (combining) onLanding(run, result.landed);
 		}
 		return { tip, landed, dropped };
 	}
@@ -219,6 +318,11 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		const { check, repository } = run.landing;
 		if (check === "") return true;
 		const state = world(repository);
+		const answer = (passed: boolean) => {
+			run.landing.now = { kind: "testing", branches: [...names], passed };
+			return passed;
+		};
+		run.landing.now = { kind: "testing", branches: [...names], passed: null };
 		for (const last of [false, true]) {
 			tried += 1;
 			note(run, `Running the check on ${mockHash(`${tried} ${names.join()}`).slice(0, 10)}`, check);
@@ -226,10 +330,12 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 			const flaked = state.failOnce;
 			state.failOnce = false;
 			if (!flaked && !breaksWith(repository, names)) {
+				answer(true);
 				note(run, last ? "It passed the second time: the failure was not the branches'." : "The check passed");
 				return true;
 			}
 			run.landing.output = `1 test failed${names.length === 0 ? "" : ` with ${names.join(", ")}`}`;
+			if (last) answer(false);
 			note(run, last ? "The check failed twice" : "The check failed. Running it once more.");
 		}
 		return false;
@@ -237,7 +343,15 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 
 	async function search(run: Run, names: readonly string[], signal: AbortSignal): Promise<void> {
 		enter(run, "searching", "Looking for the branch that breaks the check");
-		const blame = await findBreaker({ branches: names, probe: chosen => passes(run, chosen, signal) });
+		if (!await passes(run, [], signal)) throw new Error("The check fails on main itself, so no branch is to blame.");
+		const probe = async (chosen: readonly string[]) => {
+			// Shown as a trial from its first merge on, with what it is about to try.
+			run.landing.now = { kind: "testing", branches: [...chosen], passed: null };
+			tell(run);
+			const built = await build(run, chosen, signal, false);
+			return built.dropped > 0 ? null : passes(run, built.landed.map(entry => entry.branch), signal);
+		};
+		const blame = await findBreaker({ branches: names, probe });
 		setAside(run, [{ branch: blame.branch, reason: blame.with.length === 0 ? { kind: "breaks-alone" } : { kind: "breaks-together", with: blame.with } }]);
 	}
 
@@ -245,10 +359,8 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		const { landing } = run;
 		for (;;) {
 			enter(run, "combining", "Combining the branches");
-			await pause(run, signal);
-			const built = build(run, landing.order.filter(name => run.forNow.includes(name) || !landing.setAside.some(entry => entry.branch === name)));
-			landing.landed = built.landed;
-			setAsideForNow(run, built.dropped);
+			const taking = landing.order.filter(name => run.forNow.includes(name) || !landing.setAside.some(entry => entry.branch === name));
+			const built = await build(run, taking, signal, true);
 			if (built.landed.length === 0) throw new Error("No branch is left to land.");
 			enter(run, "checking", landing.check === "" ? "No check was given, so nothing is tested" : "Checking the combination");
 			const names = built.landed.map(entry => entry.branch);
@@ -309,7 +421,7 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		ids += 1;
 		const landing: Landing = {
 			id: `mock-landing-${ids}`, repository, branch: start.branch, worktree: null, main: { ...start.main }, check: start.check.trim(),
-			phase: "planning", message: "Working out the conflicts and the order", order: [], landed: [], setAside: [], commit: null, output: null, pullRequest: null, steps: [],
+			phase: "planning", message: "Working out the conflicts and the order", order: [], now: null, landed: [], setAside: [], commit: null, output: null, pullRequest: null, steps: [],
 		};
 		const run: Run = { landing, branches: structuredClone(start.branches), forNow: [], abort: null, rest: Promise.withResolvers(), step: null };
 		runs.set(repository, run);
@@ -450,6 +562,13 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		startLanding: answered(start),
 		changeLanding: answered(change),
 		approveLanding: answered(approve),
+		readLandingMerge: async request => readMerge(request),
+		async suggestLandingCheck(repository) {
+			return options.repository(repository) === undefined ? null : world(repository).suggestion;
+		},
+		setLandingCheckSuggestion(repository, check) {
+			world(repository).suggestion = check;
+		},
 		setLandingConflicts(repository, conflicts) {
 			world(repository).conflicts = structuredClone(conflicts);
 		},

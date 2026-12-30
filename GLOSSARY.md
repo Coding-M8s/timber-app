@@ -48,16 +48,24 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   out of what those who tune the merge see, chosen by a salt they do not have.
 - **Landing.** Turning finished local branches into one tested stack on a
   branch of its own, with one approval that opens one pull request. A
-  repository has one at a time. `Landing` in src/shared/landing.ts,
-  src/bun/landing.ts, scripts/land.ts.
+  repository has one at a time, on its Landing screen, which goes through Pick,
+  Run, Review, and Approve. `Landing` in src/shared/landing.ts,
+  src/bun/landing.ts, src/mainview/components/Landing.tsx, scripts/land.ts.
 - **Landing branch.** The branch, `landing/<date>`, and its worktree that
   Timber makes for a landing, holding one commit per landed branch.
+- **Merge by structure.** Merging a file both sides changed by its code's parts
+  instead of its lines, or refusing with a reason. `mergeFile` in
+  src/shared/structural-merge.ts.
 - **Picked chop.** While the chops panel is searched, the result Enter runs: the
   first, until Up or Down picks another (issue 1452). The keyboard stays in the
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.
 - **Set aside.** A branch a landing leaves out, with the reason: a file the
   merge refused, the check, uncommitted changes, or a branch it is built on.
   Nothing of it is changed. `SetAsideReason` in src/shared/landing.ts.
+- **Square.** A branch as the Cards view of a landing draws it, numbered by the
+  order it lands in: once on each step's card while the landing runs, and once in
+  all on Pick, Review, and Approve. `LandingCards` and `LandingGrid` in
+  src/mainview/components/LandingCards.tsx.
 - **Tile.** A favorite chop as the chops panel draws it: a button that one
   click runs (issue 1453). src/mainview/components/ChopTile.tsx.
 - **Running chop.** A chop whose command still runs in a session of the

@@ -64,6 +64,10 @@ export type PlanLimitsPlace = typeof PLAN_LIMITS_PLACES[number];
 export const AGENT_CHIPS_PLACES = ["after-name", "right"] as const;
 export type AgentChipsPlace = typeof AGENT_CHIPS_PLACES[number];
 
+/** How the Landing screen shows the branches (issue 1538). */
+export const LANDING_VIEWS = ["list", "cards"] as const;
+export type LandingView = typeof LANDING_VIEWS[number];
+
 /**
  * Where the Orchestration row sits in each repository (issue 1090): under
  * the Issues row, or beside it, the two sharing one line.
@@ -233,6 +237,16 @@ export interface Preferences {
 	 * the registry's record.
 	 */
 	agentFollowUpsOff: readonly AgentId[];
+	/**
+	 * Whether each repository has a Landing row, which opens the Landing screen
+	 * (issue 1538). Off by default, and so is a file saved before it. Off, the
+	 * row and the screen are hidden; a landing under way goes on.
+	 */
+	showLanding: boolean;
+	/** How the Landing screen shows the branches: rows (the default), or a square each on a card per step. */
+	landingView: LandingView;
+	/** The check command of each repository that has one, by its primary checkout, never in the repository. */
+	landingChecks: Readonly<Record<string, string>>;
 	/** Who answers the questions workers ask with `timber crew ask` (issue 1242, ./crew-answers.ts): both, by default. */
 	crewAnswerers: CrewAnswerers;
 	/** How each agent whose rule differs by sign-in is signed in, as the person said (issue 1227). */
@@ -497,6 +511,17 @@ const PLAN_AMOUNT_PART: PreferencePart<number> = {
 	write: value => value,
 };
 
+/** The check commands by repository, without what is not one: a value that is no text, or only blanks. */
+function readLandingChecks(value: unknown): Readonly<Record<string, string>> | undefined {
+	if (!isRecord(value)) return undefined;
+	return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim() !== ""));
+}
+
+function sameLandingChecks(one: Readonly<Record<string, string>>, other: Readonly<Record<string, string>>): boolean {
+	const names = Object.keys(one);
+	return names.length === Object.keys(other).length && names.every(name => Object.hasOwn(other, name) && one[name] === other[name]);
+}
+
 /** The review loop's limit (issue 1245): one of the choices, 3 at first. */
 const REVIEW_ROUNDS_PART: PreferencePart<number> = {
 	fallback: () => REVIEW_ROUNDS,
@@ -709,6 +734,24 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
+	},
+	showLanding: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	landingView: {
+		fallback: () => "list",
+		read: value => LANDING_VIEWS.includes(value as LandingView) ? value as LandingView : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	landingChecks: {
+		fallback: () => ({}),
+		read: readLandingChecks,
+		same: sameLandingChecks,
+		write: value => ({ ...value }),
 	},
 	crewAnswerers: {
 		fallback: () => "both",

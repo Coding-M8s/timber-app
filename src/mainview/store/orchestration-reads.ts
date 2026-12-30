@@ -48,7 +48,7 @@ interface Host {
  * a newer answer is shown: a change told counts as one. A read that fails or
  * answers null keeps what was known. Answers what the read got, kept or not.
  */
-function readOrTold<Answer>(keep: (key: string, answer: Answer) => void) {
+export function readOrTold<Answer>(keep: (key: string, answer: Answer) => void) {
 	const reads = latestReads<string>({ until: "shown" });
 	return {
 		told(key: string, answer: Answer): void {

@@ -1,4 +1,6 @@
 import type { ListedFrom } from "../file-order";
+import type { Landing } from "../../shared/landing";
+import type { LandingPlace } from "./landing-reads";
 import { type RemovalRow, removalOf } from "../../shared/removals";
 import type { ConflictSheet } from "../../shared/conflict-sheets";
 import type { CheckReturnView } from "../../shared/check-return";
@@ -751,11 +753,12 @@ export type SettingsFocusGroup = "tracking" | "bitbucket" | "agent" | "workflows
 export const WORKSPACE_TABS = ["workspace", "pull-request", "review"] as const;
 export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 
-/** What the main pane can show in place of the selected worktree: a repository's issues board, its Orchestration board (issue 1090), or an arena's dashboard (issue 782). */
+/** What the main pane can show in place of the selected worktree: a repository's issues board, its Orchestration board (issue 1090), or an arena's dashboard (issue 782), or a repository's Landing screen (issue 1538). */
 export type MainView =
 	| { kind: "board"; repository: string }
 	| { kind: "orchestration"; repository: string }
-	| { kind: "arena"; repository: string; arena: string };
+	| { kind: "arena"; repository: string; arena: string }
+	| { kind: "landing"; repository: string };
 
 /** Why the layout could not be read on start, or could not be saved. What is on screen stays as it is. */
 export interface LayoutProblem {
@@ -1253,6 +1256,10 @@ export interface AppState {
 	orchestratorSwitches: Readonly<Record<string, OrchestratorSwitch | null>>;
 	/** Where each worker's review loop stands (issue 1245), by repository. */
 	reviewLoops: Readonly<Record<string, readonly ReviewLoopCard[]>>;
+	/** Each repository's landing (issue 1538), by its path: null with none, absent until it is read. */
+	landings: Readonly<Record<string, Landing | null>>;
+	/** Which view of a passed landing the person is in, by repository (./landing-reads.ts). */
+	landingPlaces: Readonly<Record<string, LandingPlace>>;
 	/**
 	 * The form in the Pull request tab of each worktree that has no pull
 	 * request yet, by worktree id, with its run and how the last one ended.
@@ -1418,6 +1425,8 @@ export const initialState: AppState = {
 	checkViews: {},
 	orchestratorSwitches: {},
 	reviewLoops: {},
+	landings: {},
+	landingPlaces: {},
 	backups: {},
 	arenas: {},
 	fileOverlaps: {},

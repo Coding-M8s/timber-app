@@ -129,6 +129,7 @@ import { withSeenStatuses } from "../seen-status";
 import { nextWaitingSession, withFinishedOrder, withWaitingOrder } from "../waiting";
 import { withTurnStarts } from "../turn-edits";
 import { createOrchestrationReads } from "./orchestration-reads";
+import { type LandingActions, createLandingReads } from "./landing-reads";
 import { type Ticket, latestRead, latestReads } from "./latest-read";
 import { mergeOverlapping } from "./merge";
 import { savedSetting } from "./saved-setting";
@@ -189,7 +190,7 @@ import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
 import type { DispatchQueueChange } from "../../shared/dispatch-queue";
-import { boardShown, coverOf, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
+import { boardShown, coverOf, landingShown, onScreen, orchestrationShown, reviewShown, sessionShown, workspaceShown } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -265,7 +266,7 @@ export interface OpenFileHow {
 	stepped?: boolean;
 }
 
-export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore {
+export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore, LandingActions {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -407,6 +408,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * a repository not in the list.
 	 */
 	openOrchestration(repository: string): void;
+	/**
+	 * Show a repository's Landing screen (issue 1538) in place of the selected
+	 * worktree, and read its landing. Nothing happens while Settings does not
+	 * show Landing, or for a repository not in the list.
+	 */
+	openLanding(repository: string): void;
 	/**
 	 * Dispatch issues (issue 1091). The main process does the work, one issue
 	 * after another; the board shows how it goes (`AppState.dispatches`).
@@ -1894,6 +1901,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
 	}
 
+	/** The repository's Landing screen, from its sidebar row. */
+	function openLanding(repository: string): void {
+		if (!state.preferences.showLanding || !state.repositories.some(candidate => candidate.path === repository)) return;
+		if (state.main?.kind !== "landing" || state.main.repository !== repository) update({ main: { kind: "landing", repository } });
+		void landing.read(repository);
+	}
+
 	function attend(): void {
 		if (!attending) return;
 		const found = selectedWorktree(state);
@@ -2478,6 +2492,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			catchUpPullRequests();
 			catchUpBackups();
 			orchestration.catchUpDispatches();
+			landing.catchUp();
 			arenaSessions.catchUp();
 			catchUpAgentParents();
 			restoreOnce();
@@ -2817,6 +2832,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const preferences = await engine.loadPreferences();
 			update(preferencesSaved ? { preferencesAtStart: preferences } : { preferences, preferencesAtStart: preferences });
 			orchestration.catchUpDispatches();
+			landing.catchUp();
 		} catch (error) {
 			update(preferencesSaved ? { preferencesAtStart: defaultPreferences() } : { preferencesProblem: messageOf(error), preferencesAtStart: defaultPreferences() });
 		}
@@ -2835,6 +2851,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			const before = state.preferences.agents;
 			if (result.repositoryAgents !== undefined) picks.answered();
 			update({ preferences: result.preferences, preferencesProblem: null, ...(result.repositoryAgents === undefined ? {} : { repositoryAgents: result.repositoryAgents }) });
+			if (change.showLanding !== undefined) landing.catchUp();
 			followSavedAgents(before, result.preferences.agents);
 			// A tag removed moved its worktrees back to Work in the same save.
 			if (change.tags !== undefined) void readSidebarTags();
@@ -4525,6 +4542,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		shownBoard: () => orchestrationShown(onScreen(state)),
 	});
 
+	// The landings, their changes and what the person ticked and typed (see ./landing-reads.ts).
+	const landing = createLandingReads({
+		engine,
+		state: () => state,
+		update,
+		showToast,
+		shown: () => landingShown(onScreen(state)),
+	});
+
 	const readScorecard = (repository: string): Promise<ScorecardRecord | null> => engine.readScorecard(repository).catch(() => null);
 	const clearScorecard = (repository: string): Promise<ClearScorecardAnswer> => engine.clearScorecard(repository)
 		.catch((error: unknown): ClearScorecardAnswer => ({ outcome: "refused", message: `${unheard("the record", error)}. Open the scorecard again before trying again.` }));
@@ -5474,6 +5500,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onChopRan(ran => void rememberRanChop(ran)),
 				engine.onRepositoryChanged(repositoryChanged),
 				...orchestration.subscribe(),
+				landing.subscribe(),
 				// A folder the file explorer shows changed: read it again, if it still shows.
 				engine.onWorktreeFolderChanged(change => fileTree.heard(change)),
 				// A file a file tab shows changed on disk: check the shown files (issues 923 and 1041).
@@ -5648,7 +5675,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			void issueBoard.refreshBoard(repository);
 		},
 		openOrchestration,
+		openLanding,
 		...orchestration.actions,
+		...landing.actions,
 		runOrchestrator,
 		readScorecard,
 		clearScorecard,

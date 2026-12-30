@@ -1,0 +1,152 @@
+/*
+ * The Landing screen (Landing*.tsx, issue 1538) and its row in the sidebar.
+ * The header is the Orchestration board's (OrchestrationBoard.css); under it
+ * the columns alone scroll, and the window never does.
+ */
+.landing-row .landing-row-icon {
+	flex: none;
+	color: var(--text-3);
+}
+
+.landing-row .row-line {
+	gap: 8px;
+}
+
+.landing-row-mark {
+	display: inline-flex;
+	margin-left: auto;
+}
+
+.landing-actions {
+	display: inline-flex;
+	gap: 8px;
+}
+
+.landing-problem {
+	margin: 0;
+	padding: 8px 18px;
+	border-bottom: 1px solid var(--line);
+	color: var(--error);
+	font-size: 12.5px;
+}
+
+.landing-list .orchestration-queued-note.landing-note {
+	padding: 0;
+}
+
+.landing-spacer {
+	margin-left: auto;
+}
+
+.landing-plain {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow-wrap: anywhere;
+}
+
+.landing-choice {
+	align-self: flex-start;
+	max-width: 100%;
+}
+
+.landing-phases .status-idle {
+	color: var(--text-3);
+}
+
+.landing-columns { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.landing-columns.review { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.landing-column { position: relative; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px; }
+.landing-column + .landing-column { border-left: 1px solid var(--line); }
+.landing-column > * { flex: none; }
+.landing-columns.pick { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.landing-column > :empty { display: none; }
+.landing-list { gap: 2px; }
+.landing-list .orchestration-merged { padding: 3px 10px; gap: 8px; flex-wrap: wrap; row-gap: 0; }
+.landing-list .crew-plan-number { flex: none; width: 1.4em; text-align: right; }
+.landing-list .done-check { flex: none; align-items: center; }
+.landing-list .screen-tile-status { flex: none; }
+.landing-list .orchestration-queued-note { flex: 1 0 100%; padding-left: calc(1.4em + 8px); overflow-wrap: anywhere; }
+.landing-list .left-out { opacity: 0.7; }
+.landing-list .now { background: var(--fill-selected); }
+.landing-order { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; gap: 1px 12px; margin: 0; padding: 0; list-style: none; }
+.landing-order li { display: flex; gap: 8px; min-width: 0; }
+.landing-order .crew-plan-number { width: 1.4em; text-align: right; }
+.landing-phases { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; color: var(--text-3); font-size: 12px; }
+.landing-phases li { display: inline-flex; align-items: center; gap: 5px; }
+.landing-phases [aria-current] { color: var(--text); font-weight: 600; }
+.landing-steps { position: relative; height: min(270px, 40vh); overflow: auto; margin: 0; padding: 6px 10px; list-style: none; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.landing-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; padding: 2px 0; overflow-wrap: anywhere; }
+.landing-steps time { color: var(--text-3); font-family: var(--font-mono); font-size: 11.5px; }
+.landing-steps code { grid-column: 2; }
+.landing-output { position: relative; max-height: 250px; overflow: auto; }
+.landing-diff { flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.landing-diff .diff-body { flex: none; padding-bottom: 0; }
+.landing-command { position: relative; max-height: 11em; overflow: auto; }
+.crew-plan .field textarea.landing-body { height: 230px; max-height: none; font-size: 12px; }
+/* List or Cards, and the selected branch */
+.landing { container: landing / inline-size; }
+.landing-view { align-self: center; margin: -5px 0 -5px auto; }
+.landing-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.landing-name:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+.landing-list li.selected { border-color: var(--text-2); }
+.landing-order li.selected { font-weight: 600; text-decoration: underline; }
+/* Cards: a step each, in the app's state colors */
+.landing-over { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.landing-over > .landing-column { flex: 0 1 auto; border-bottom: 1px solid var(--line); }
+.landing-over > .landing-columns { flex: 1 1 200px; }
+.landing-flow { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.landing-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.landing-card { gap: 4px; padding: 8px; }
+.landing-card .crew-plan-heading { display: flex; gap: 6px; }
+.landing-card .crew-plan-heading .status-glyph { margin-top: 4px; }
+.landing-card .crew-plan-note { font-size: 12px; }
+.landing-card.now { border-color: var(--ahead); background: var(--fill-field); }
+.landing-card.later { border-style: dashed; color: var(--text-3); }
+.landing-card.later .crew-plan-note { color: var(--text-3); }
+.landing-squares { display: grid; grid-template-columns: repeat(5, 24px); gap: 4px 3px; margin-top: auto; padding-top: 4px; }
+/* One grid in place of the cards, still within the narrowest column of Review */
+.landing-squares.grid { grid-template-columns: repeat(10, 24px); gap: 4px 2px; margin: 0; padding: 0; }
+.landing-sum { margin: 0; }
+.landing-pull { display: flex; align-items: center; justify-content: center; gap: 6px; height: 108px; margin: auto 0 0; border: 1px solid var(--line); border-radius: 6px; font-weight: 600; }
+.landing-pull .row-progress { align-self: center; margin: 0; }
+.landing-card.later .landing-pull { border-style: dashed; font-weight: 400; }
+.landing-square { --square-color: var(--text-3); --square-depth: 0%; position: relative; box-sizing: border-box; width: 24px; height: 24px; padding: 0; border: 1px solid var(--square-color); border-radius: 4px; background: color-mix(in srgb, var(--square-color) var(--square-depth), transparent); color: var(--text); font: 600 10px/1 var(--font-mono); cursor: pointer; }
+.landing-square > span { position: absolute; top: 2px; left: 2px; }
+.landing-square .status-glyph { position: absolute; right: 2px; bottom: 2px; width: 8px; height: 8px; margin: 0; color: var(--square-color); }
+/* A ticked square and a landed one share a glyph and can show together, so their outlines differ. */
+.landing-square.is-ticked { --square-color: var(--text-2); --square-depth: 18%; border-radius: 9px; }
+.landing-square.is-unticked, .landing-square.is-left { border-style: dashed; color: var(--text-3); }
+.landing-square.is-landed { --square-color: var(--untracked); --square-depth: 34%; }
+.landing-square.is-passes { --square-color: var(--untracked); --square-depth: 34%; border-width: 2px; }
+.landing-square.is-combining { --square-color: var(--ahead); --square-depth: 55%; border-width: 2px; }
+.landing-square.is-testing { --square-color: var(--ahead); --square-depth: 26%; }
+.landing-square.is-fails, .landing-square.is-cannot { --square-color: var(--error); --square-depth: 30%; }
+.landing-square.is-cannot { border-style: dashed; }
+.landing-square.is-aside { --square-color: var(--behind); --square-depth: 34%; border-style: dotted; border-width: 2px; }
+.landing-square.ring { border: 3px double var(--square-color); }
+.landing-square.is-left.ring { border: 1px dashed var(--square-color); }
+.landing-square.ring > span { top: 0; left: 0; }
+.landing-square.ring .status-glyph { right: 0; bottom: 0; }
+.landing-card.later .landing-square.is-waiting { --square-color: var(--line-raised); color: var(--text-3); }
+.landing-square.selected { box-shadow: 0 0 0 1px var(--bg-main), 0 0 0 3px var(--text-2); }
+.landing-square:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.landing-line { min-height: 36px; margin: 0; line-height: 18px; overflow-wrap: anywhere; }
+.landing-line .screen-tile-status { display: inline-flex; margin: 0 6px; }
+.landing-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 12px; }
+.landing-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.landing-legend .landing-square { flex: none; width: 16px; height: 16px; cursor: default; pointer-events: none; }
+.landing-legend .landing-square .status-glyph { inset: 0; margin: auto; }
+/* A narrow window: one column, and the plan's order in one column */
+.landing-order li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+@container landing (max-width: 1000px) { .landing-order { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
+@container landing (max-width: 720px) {
+	.landing-columns, .landing-columns.pick, .landing-columns.review { position: relative; display: block; overflow: auto; }
+	.landing-column { overflow: visible; }
+	.landing-column + .landing-column { border-left: 0; border-top: 1px solid var(--line); }
+	.landing-over { overflow: auto; }
+	.landing-over > .landing-column, .landing-over > .landing-columns { flex: none; overflow: visible; }
+}

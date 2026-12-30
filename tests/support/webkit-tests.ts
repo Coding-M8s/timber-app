@@ -13,6 +13,7 @@ export const WEBKIT_TESTS = [
 	"tests/browser-wait-browser.test.ts",
 	"tests/arena-dashboard-browser.test.ts",
 	"tests/connect-phone-browser.test.ts",
+	"tests/landing-screen-browser.test.ts",
 	"tests/orchestration-board-browser.test.ts",
 	"tests/orchestration-crew-browser.test.ts",
 	"tests/orchestration-plan-browser.test.ts",

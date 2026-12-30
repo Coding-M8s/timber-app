@@ -60,6 +60,22 @@ describe("scripts/land.ts", () => {
 		}
 	});
 
+	test.skipIf(realTimber === null || windows)("merges by structure without --merge", async () => {
+		const list = (...names: string[]) => `export const names = [\n${names.map(name => `\t"${name}",\n`).join("")}];\n`;
+		const made = makeWorld({ "list.ts": list("a") });
+		try {
+			made.branch("left", { "list.ts": list("a", "b") });
+			made.branch("right", { "list.ts": list("a", "c") });
+			const { code, printed } = await land(made, "left", "right", "--check", `grep -q '"b"' list.ts && grep -q '"c"' list.ts || [ "$(grep -c '"' list.ts)" -lt 3 ]`, "--no-setup");
+			expect(printed).toContain("  right with left: list.ts");
+			expect(printed).toContain("The check passed.");
+			expect(printed).not.toContain("Set aside");
+			expect(code).toBe(0);
+		} finally {
+			made.remove();
+		}
+	});
+
 	test.skipIf(realTimber === null || windows)("ends with 1 when nothing can land, and shows what the check printed", async () => {
 		const made = makeWorld();
 		try {

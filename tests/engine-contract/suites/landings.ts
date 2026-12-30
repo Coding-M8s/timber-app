@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type LandingPlan, type LandingStartRequest, landingPullRequestCommand, landingWorktreeCommand } from "../../../src/shared/landing";
 import { type EngineFactory, onScene } from "../engines";
-import { LANDING, type Scene, sceneFingerprint } from "../scene";
+import { LANDING, LANDING_LIST, type Scene, sceneFingerprint } from "../scene";
 
 /**
  * The scene without the times of Git's objects. A plan tries its merges with the new objects in a folder of its own,
@@ -109,6 +109,37 @@ export function landingsSuite(engineName: string, factory: EngineFactory): void 
 			const approval = { repository: repository(), id: landing.id, commit: landing.commit!, title: "Land", body: "", command: landingPullRequestCommand(landing, "Land", "") };
 			expect(await scene.engine().approveLanding(approval)).toEqual({ outcome: "refused", message: "Nothing was tested, so this landing cannot be approved. Land again with a check." });
 			expect(await read()).toMatchObject({ phase: "ready", pullRequest: null });
+		});
+
+		test("a conflict the merge by structure decides lands, and both sides and the result can be read", async () => {
+			const { id: before } = await read();
+			await scene.engine().changeLanding({ repository: repository(), id: before, action: "forget" });
+			const planned = await scene.engine().planLanding({ repository: repository(), branches: [LANDING.list, LANDING.more] });
+			if (planned.outcome !== "planned") throw new Error(planned.message);
+			const { branches, main, branch, command } = planned.plan;
+			expect((await scene.engine().startLanding({ repository: repository(), branches, main, branch, command, check: "test -f list.ts" })).outcome).toBe("done");
+			await scene.landings().settled(repository());
+			const landing = await read();
+			expect({ phase: landing.phase, now: landing.now, setAside: landing.setAside }).toEqual({ phase: "ready", now: null, setAside: [] });
+			const rules = ['Kept both additions to the items of names, ours first: "b", then "c".'];
+			expect(landing.landed[1]).toMatchObject({ branch: LANDING.more, merged: [{ path: LANDING_LIST.path, rules }] });
+
+			const request = { repository: repository(), id: landing.id, branch: LANDING.more, path: LANDING_LIST.path };
+			const answer = await scene.readOnly(() => scene.engine().readLandingMerge(request));
+			if (answer.outcome !== "read") throw new Error(answer.message);
+			expect(answer.oursFrom).toEqual([LANDING.list]);
+			for (const [side, text] of [[answer.ours, LANDING_LIST.ours], [answer.theirs, LANDING_LIST.theirs]] as const) {
+				expect(side).toMatchObject({ added: 1, removed: 0, text, diff: { kind: "text" } });
+			}
+			expect(answer.result).toMatchObject({ added: 2, removed: 0, text: LANDING_LIST.merged });
+			expect(await scene.engine().readLandingMerge({ ...request, path: "tracked.txt" }))
+				.toEqual({ outcome: "failed", message: "The merge decided no such file of this branch." });
+			expect(await scene.engine().readLandingMerge({ ...request, id: "another" })).toEqual({ outcome: "failed", message: "This landing is not there any more." });
+		});
+
+		test("a check command is suggested from the repository's files, and none outside the list", async () => {
+			expect(await scene.readOnly(() => scene.engine().suggestLandingCheck(repository()))).toBe("bun run test");
+			expect(await scene.engine().suggestLandingCheck(scene.scene().unlisted)).toBeNull();
 		});
 	});
 }

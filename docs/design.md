@@ -3203,6 +3203,54 @@ plan, has a "Race" box.
   Dispatch screen starts a race too, and its board has the race's card (see
   [Phone](#phone)).
 
+## Landing
+
+The Landing screen (issue 1538) merges finished worktrees into one tested
+branch and opens one pull request after one approval. How it works is in
+[architecture](architecture.md#landing-finished-branches).
+
+- **Off at first.** Settings, Orchestration, has the group "Landing": the
+  switch "Show Landing", "View the branches as" List or Cards, and each
+  repository's check command, with a button that uses the command its files
+  suggest. While it is on, each repository has a "Landing" row under Issues,
+  with a mark when its landing is ready, stopped, or failed. A landing that becomes
+  ready or fails while another screen shows also says so in a toast.
+- **The header** has the name, List and Cards, the buttons, a sentence that
+  says what happens, and a line under it. Planning, creating, combining,
+  checking, or searching has Stop. Stopped has Continue, Again, and Forget;
+  failed has Again and Forget. Forget says that the landing worktree stays and
+  that Done removes it.
+- **Pick.** Finished worktrees with a checkbox, ticked at first when the pull
+  request is open, its checks do not fail or run, and no changes are
+  requested. Those that cannot land are listed below, each with why. Beside
+  them: the planned order, the conflicts Git cannot merge by itself, the check
+  command, and the Timber command that will run.
+- **Run.** Each branch in order with its state, the steps with the commands
+  they ran, and what the last failed check printed.
+- **Review.** What was set aside and why, what landed, and each conflict the
+  merge decided: its rule, both sides, and the result, in the app's diff.
+- **Approve.** The pull request's title and description, which can be edited,
+  the `timber pr` command as it will run, and one button that says how many
+  branches it approves. With no check command there is no approval. When main or
+  a branch moved, or Timber refuses, the reason shows and Again is offered.
+- **List and Cards** show one state, and give a branch the same number. In
+  Cards a branch is a numbered square. On Run there is a card for each step,
+  side by side, as each shows another moment. Everywhere else each branch shows
+  once, in one grid with rows of ten, under one line. On Review, Approve, and
+  the opened pull request the squares have the state each branch ended in, and
+  the line sums up the steps: "17 landed, 3 conflicts merged, 3 set aside, the
+  check passes". On Pick they are the checkboxes, with their planned numbers
+  and the conflict mark. The legend of a grid lists only the states it shows.
+- **Squares.** No state is told by color alone: each has
+  its own mark, outline, or shape, and a legend in words. A ring means a
+  conflict. The squares of a card or grid are one tab stop, and the arrow keys, Home, and
+  End move among them. The line under them tells the branch, state, and
+  reason of the square pointed at, focused, or chosen. On Pick, a square ticks
+  and unticks its branch. On Run a finished step shows its branches as they are now,
+  as a landing keeps no history.
+- **Scrolling.** The window never scrolls. Each column does, and in a narrow
+  window the columns stack and scroll together.
+
 ## Workspace
 
 - **Arena dashboard (Beta, issue 782).** An arena's header in the sidebar
