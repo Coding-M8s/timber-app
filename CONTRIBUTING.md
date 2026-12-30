@@ -138,6 +138,7 @@ a hook was added gets it once rebased onto `main`.
 | `bun run build` | Build the desktop app |
 | `bun run pin:timber` | Bundle the newest Timber release ([raising it](docs/releasing.md#raising-the-bundled-timber)); `--check` only says whether it is bundled |
 | `bun run icons` | Remake the [app icons](docs/architecture.md#app-identity) from the logo (needs ImageMagick) |
+| `bun scripts/record-readme-demo.ts` | Record the README's demo again after the interface changes, or only the scenes named after it (needs Chrome and ffmpeg) |
 
 `bun run build` makes an installer, not an app that runs in place: running
 `build/stable-linux-x64/Timber/bin/launcher` replaces the Timber you have

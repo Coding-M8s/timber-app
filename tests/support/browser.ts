@@ -99,8 +99,8 @@ export interface BrowserDriver {
 	type(text: string): Promise<void>;
 	/** What the page looks like now, as PNG bytes. */
 	screenshot(): Promise<Uint8Array>;
-	/** Lay the page out at this size, as a window resized to it would be. */
-	resize(width: number, height: number): Promise<void>;
+	/** Lay the page out at this size, as a window resized to it would be. Chrome alone can draw it with `scale` pixels to each CSS pixel, 1 unless given. */
+	resize(width: number, height: number, scale?: number): Promise<void>;
 	/** The browser's message when `error` is what it answers for a page that is navigating, else null. */
 	navigationError(error: unknown): string | null;
 	close(): Promise<void>;
@@ -139,8 +139,8 @@ export interface BrowserPage {
 	clickAt(at: Point, count?: number, modifier?: Modifier): Promise<void>;
 	/** What the page looks like now, as PNG bytes, for looking at a layout by eye. */
 	screenshot(): Promise<Uint8Array>;
-	/** Lay the page out at this window size, as a window resized to it would be, and wait until the app has heard of it. */
-	resize(width: number, height: number): Promise<void>;
+	/** Lay the page out at this window size, as a window resized to it would be, and wait until the app has heard of it. For `scale`, see `BrowserDriver`. */
+	resize(width: number, height: number, scale?: number): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -291,8 +291,8 @@ export async function openSidebarPage(page = "sidebar-page.tsx", routes: TestPag
 			await steps([{ move: at }, ...clicksAt(at, count)], modifier);
 		},
 		screenshot: () => driver.screenshot(),
-		async resize(width, height) {
-			await driver.resize(width, height);
+		async resize(width, height, scale) {
+			await driver.resize(width, height, scale);
 			await untilTrue(driver, `window.innerWidth === ${width} && window.innerHeight === ${height}`, `the page was laid out at ${width} by ${height}`);
 			// The page has the size before the app hears of it.
 			await driver.evaluate(FRAMES);
@@ -367,7 +367,7 @@ function chromeDriver(chrome: StartedBrowser): BrowserDriver {
 		key: (key, modifier) => chromeKey(send, key, modifier),
 		type: text => chromeType(send, text),
 		screenshot: () => chromeScreenshot(send),
-		resize: async (width, height) => void await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
+		resize: async (width, height, scale = 1) => void await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false }),
 		navigationError: chromeNavigationError,
 		close: chrome.close,
 	};
