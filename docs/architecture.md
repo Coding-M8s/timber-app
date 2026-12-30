@@ -13569,8 +13569,19 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   request can set. The runner asks the provider rules as the app's own start,
   holds it while the plan is paused, and pastes the brief once the agent is
   ready, as a quick fix's.
+- **Crew news.** `src/shared/crew-news.ts` (pure) owns what the orchestrator
+  hears of its workers, so each thing is told once: one function per fact
+  (handed out, works again, holds a place, ended, pull request news, added,
+  taken out, cleared, given to a `wait`, received, a question untold) over the
+  saved plan. Nothing else writes its `events`, `sent`, `running`, `reported`,
+  `pulls`, or `asked`; the plan's reader in `crew-plan.ts` only builds them.
+  Callers apply these inside their own write, so the queue and the plan are
+  still saved together. Workers are matched with `sameWorker`, so two
+  spellings of one issue are one worker.
 - **`wait`** delivers one event, and drops it once its request left the crew
-  folder, which is how the app knows the command read it.
+  folder, which is how the app knows the command read it. Until then that event
+  stays first: nothing takes it back, and the limit on kept events drops the
+  one after it instead.
 - **Why a command waits** (issue 1555; Timber's docs/ide-contract.md, "Waiting
   notes"). While a `send` or `delegate` has no reply, `src/bun/crew.ts` asks the
   runner's `note` at each beat and writes `<id>.note.json` beside the request,
@@ -13582,10 +13593,10 @@ reads the plan file and says what a plan, a row, and a delegation are, and
   that cannot be written is tried again, and holds nothing up. An older Timber
   never reads it.
 - **A worker's pull request** (issue 1376). `src/shared/crew-pull.ts` (pure)
-  says whether an open one is `opened`, `ready`, or `stuck`, and what of that
-  is new. It reads no host: the runner hands it each read of a repository's
-  pull requests that the app makes anyway, with the time it began, and asks
-  again when a review loop moves on. The times (2 minutes for a commit with no
+  says whether an open one is `opened`, `ready`, or `stuck`, and
+  `crew-news.ts` what of that is new. Neither reads a host: the runner hands
+  them each read of a repository's pull requests that the app makes anyway,
+  with the time it began, and asks again when a review loop moves on. The times (2 minutes for a commit with no
   checks to count as passed, 30 minutes of pending checks) are measured
   between reads, never against the clock, so an old read is not taken for how
   things are now. `pulls` in the saved plan keeps per worker what was seen and

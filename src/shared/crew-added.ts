@@ -1,7 +1,8 @@
 import { agentRuns } from "./terminal";
 import { type ArenaList, attemptPaths } from "./arenas";
 import { type AddAnswer, readAddAnswer } from "./crew-add";
-import { CREW_COMMENT_LIMIT, type CrewPlanSaved, type CrewPlanView, type CrewRow, CREW_ROW_LIMIT, type RowIssue, isBody, issueWorker, noCrewPlan, parseWorker, rowWorker, sameWorker, withoutPulls } from "./crew-plan";
+import { CREW_COMMENT_LIMIT, type CrewPlanSaved, type CrewPlanView, type CrewRow, CREW_ROW_LIMIT, type RowIssue, eachWorkerOnce, isBody, issueWorker, noCrewPlan, parseWorker, rowWorker, sameWorker } from "./crew-plan";
+import { withWorkerAdded, withWorkerTakenOut } from "./crew-news";
 import { workerOfTask } from "./crew-outside-plan";
 import { type DispatchedWorker, isFix } from "./dispatch";
 import type { SavedDispatches } from "./dispatch-queue";
@@ -188,12 +189,8 @@ function withOneAdded(saved: SavedDispatches, adding: Adding, newId: () => strin
 	const rows = approved.rows.some(each => each.id === row.id) ? approved.rows.map(each => each.id === row.id ? row : each) : [...approved.rows, row];
 	const record = addedRecord({ ...adding, record: held });
 	const workers = saved.workers.some(each => each.worktree === record.worktree) ? saved.workers.map(each => each.worktree === record.worktree ? record : each) : [...saved.workers, record];
-	// Seen with a place, so the loss of it means it finished.
-	const running = [...plan.running.filter(each => each !== adding.worker), adding.worker];
-	// An end told of before was another worker's by this name, unless this one was handed out itself.
-	const reported = held?.delegated === undefined ? plan.reported.filter(each => !sameWorker(each, adding.worker)) : plan.reported;
-	const crewPlan = { ...plan, approved: { ...approved, rows }, running, reported };
-	return withChecksNoted({ ...saved, workers, crewPlan: held?.delegated === undefined ? withoutPulls(crewPlan, adding.worker) : crewPlan }, adding);
+	const crewPlan = withWorkerAdded({ ...plan, approved: { ...approved, rows } }, adding.worker, held?.delegated !== undefined);
+	return withChecksNoted({ ...saved, workers, crewPlan }, adding);
 }
 
 /** Add every one of them, or none. */
@@ -219,27 +216,18 @@ function rowsWithout(rows: readonly CrewRow[], worker: string): CrewRow[] {
 	});
 }
 
-/** What `wait` still holds, without anything of one worker. `asks` are the ids of its open questions. */
+/** A plan without an added worker's task and its news. `asks` are the ids of its open questions. */
 function planWithout(plan: CrewPlanSaved, worker: string, asks: ReadonlySet<string>): CrewPlanSaved {
-	const other = (name: string) => !sameWorker(name, worker);
-	const { approved, sent, ...rest } = plan;
-	const events = plan.events.filter(event => other(event.worker));
-	// The one on its way went with it, so its `wait` cannot take the next one.
-	const sentStays = sent !== undefined && plan.events[0] !== undefined && other(plan.events[0].worker);
+	const { approved, ...rest } = withWorkerTakenOut(plan, worker, asks);
 	const rows = approved === undefined ? [] : rowsWithout(approved.rows, worker);
-	return {
-		...rest, events,
-		...(sentStays ? { sent } : {}),
-		...(approved === undefined || rows.length === 0 ? {} : { approved: { ...approved, rows } }),
-		running: plan.running.filter(other), reported: plan.reported.filter(other), pulls: plan.pulls.filter(each => other(each.worker)), asked: plan.asked.filter(each => !asks.has(each.id)),
-	};
+	return { ...rest, ...(approved === undefined || rows.length === 0 ? {} : { approved: { ...approved, rows } }) };
 }
 
 /** The workers that were added: those with a mark on their row or their record. */
 export function addedWorkers({ workers, crewPlan }: SavedDispatches): string[] {
 	const rows = (crewPlan?.approved?.rows ?? []).flatMap(row => row.added === undefined ? [] : rowWorker(row) ?? []);
 	const records = workers.filter(task => task.added !== undefined).map(workerOfTask);
-	return [...rows, ...records].filter((worker, at, all) => all.findIndex(other => sameWorker(other, worker)) === at);
+	return eachWorkerOnce([...rows, ...records]);
 }
 
 /** The records without an added worker's: one Dispatch made stays, as it was before. */

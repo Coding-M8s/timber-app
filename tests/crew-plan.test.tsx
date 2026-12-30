@@ -7,7 +7,7 @@ import { StoreProvider } from "../src/mainview/store/react";
 import { createAppStore } from "../src/mainview/store/store";
 import { PLAN_TEXT, approvedHeading, briefLine, changedIssue, describeRowState, describeRowWho, editedRow, hasPlanToShow, movedRow, rowCommands, workerCommands } from "../src/mainview/crew-plan-format";
 import { addAnswer, addRows, modelTools, problemOf, raceChange, raceHereOf, sentRow } from "../src/mainview/crew-plan-rows";
-import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker, withWorkerHandedOut } from "../src/shared/crew-plan";
+import { type CrewPlanView, type CrewRow, matchDelegation, parsePlanFile, parseWorker, readCrewPlanSaved, sameWorker } from "../src/shared/crew-plan";
 import { readCollapsedPlans, withPlanCollapsed } from "../src/shared/collapsed-plans";
 import { type DispatchState, readDispatchRequest } from "../src/shared/dispatch";
 import { choosePlanCollapsed, defaultLayout, forgetRepository, readLayout, sameLayout } from "../src/shared/layout";
@@ -74,14 +74,6 @@ describe("reading a plan and a worker", () => {
 		const saved = { asks: [], replies: [], events: [event], running: [], reported: ["GH-2"], asked: [], passed: [] };
 		expect(readCrewPlanSaved({ ...saved, pulls: [record, { worker: "GH-3", read: { commit: 1 }, pull: {} }, {}] })).toMatchObject({ events: [event], pulls: [record, { worker: "GH-3" }] });
 		expect(readCrewPlanSaved(saved)!.pulls).toEqual([{ worker: "GH-2" }]);
-	});
-
-	test("a worker handed out anew loses its record and what was not read of it", () => {
-		const event = (type: "opened" | "ready" | "finished", worker = "GH-1") => ({ type, worker, text: type });
-		const plan = { ...readCrewPlanSaved({ asks: [], replies: [], events: [], running: [], reported: ["GH-1"] })!, events: [event("opened"), event("ready"), event("ready", "GH-2")] };
-		expect(withWorkerHandedOut(plan, "GH-1")).toMatchObject({ events: [event("ready", "GH-2")], pulls: [], reported: [] });
-		// The one on its way to a `wait` is kept, as it is dropped once that was read.
-		expect(withWorkerHandedOut({ ...plan, sent: { session: "s", id: "a" } }, "GH-1").events).toEqual([event("opened"), event("ready", "GH-2")]);
 	});
 
 	test("a dispatch request cannot set what only the orchestrator's plan sets", () => {

@@ -11,10 +11,10 @@ import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer
 import {
 	CREW_ASK_LIMIT, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, PLAN_CHANGED, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
-	OUTSIDE_PLAN, rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerHandedOut,
+	OUTSIDE_PLAN, rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewReply, eachWorkerOnce, namesWorker,
 } from "./crew-plan";
+import { isRunning, toldOf, withEventGiven, withEventReceived, withNewsCleared, withPlaceHeld, withPullNews, withQuestionUntold, withWorkerEnded, withWorkerHandedOut } from "./crew-news";
 import { meantNames, whyMessageOutsidePlan, workerOfTask } from "./crew-outside-plan";
-import { withPullNews } from "./crew-pull";
 import { isOpen as isOpenPull } from "./check-return";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
 import type { CrewRole, Role } from "./crews";
@@ -169,7 +169,6 @@ const NOT_LISTED = "That repository is not in this app's list.";
 const NOTHING_MADE: readonly IssueCreateFailureReason[] = ["refused", "sign-in-needed", "not-configured", "not-found", "forbidden"];
 
 type SendRequest = Extract<CrewCommandRequest, { command: "send" }>;
-type QuestionEvent = Extract<CrewEvent, { type: "question" }>;
 
 /** A request's worker as the app writes it. */
 type DelegateRequest = Extract<CrewCommandRequest, { command: "delegate" }>;
@@ -184,13 +183,6 @@ const failureText = (failure: DispatchFailure) => {
 
 const accepted = (id: string) => crewReplyFile(id, {});
 const notAWorker = (worker: string) => `${worker} is not a worker. Write GH-12, linear:ENG-12, jira:ENG-12 or worker:<name>.`;
-const isOpen = (event: CrewEvent, open: readonly CrewQuestion[]) => event.type !== "question" || open.some(question => question.id === event.questionId);
-
-/** The events without the questions at their head that were answered. */
-function stillOpen(events: readonly CrewEvent[], open: readonly CrewQuestion[]): CrewEvent[] {
-	const first = events.findIndex(event => isOpen(event, open));
-	return first < 0 ? [] : events.slice(first);
-}
 const usedRows = (rows: readonly CrewRow[], id: number, request: string) => rows.map(row => row.id === id ? { ...row, delegatedBy: request } : row);
 
 /** What the reply to a plan another one replaced says. */
@@ -576,7 +568,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const question = parts.questions().find(each => each.id === questionId && each.repository === repository);
 		if (question === undefined) {
 			// Its command may run again, and it is then to be told again.
-			await change(repository, plan => ({ ...plan, asked: plan.asked.filter(each => each.id !== questionId) }));
+			await change(repository, plan => withQuestionUntold(plan, questionId));
 			return afterAnswer(saved, request, questionId);
 		}
 		const asker = saved.workers.find(task => task.worktree === question.path && sameWorker(workerOfTask(task), worker));
@@ -589,20 +581,6 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (why !== null) return no(why);
 		const result = await parts.answer({ session: question.session, id: questionId, text }, "orchestrator");
 		return result.outcome === "sent" ? accepted(id) : no(result.message);
-	}
-
-	/** The oldest open question of a worker the plan handed out that this orchestrator was not given. */
-	function untold({ workers }: SavedDispatches, { asked, passed }: CrewPlanSaved, open: readonly CrewQuestion[], session: string): QuestionEvent | null {
-		for (const question of open) {
-			// One left to the person stays theirs, also for the next orchestrator.
-			// One given to another session is told again: a repository has one orchestrator, so that one is not it any more.
-			if (passed.includes(question.id) || asked.some(each => each.id === question.id && each.session === session)) continue;
-			// A racer's (issue 1244) are the person's alone to answer.
-			const asker = workers.find(task => task.worktree === question.path);
-			const worker = asker === undefined || isRacing(asker) ? undefined : asker.delegated;
-			if (worker !== undefined) return { type: "question", worker, questionId: question.id, text: question.text };
-		}
-		return null;
 	}
 
 	/** How a worker's work stands now. */
@@ -636,36 +614,18 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return { ...event, ...result, text: silent ? `${event.text} It left no report.` : event.text };
 	}
 
-	/** What a `wait` saves and answers with, from what is saved right then; null where it has nothing to change. */
-	function waitStep(saved: SavedDispatches, { repository, session }: Caller, id: string, pullStates: boolean): { plan: CrewPlanSaved; head: CrewEvent | undefined } | null {
-		const plan = planOf(saved);
-		const { sent, ...rest } = plan;
-		// One event waits for one `wait` at a time. One an ended orchestrator never read holds nothing up.
-		if (plan.events.length > 0 && sent !== undefined && sent.id !== id && sent.session === session) return null;
-		const open = parts.questions().filter(question => question.repository === repository);
-		// A question answered while it waited to be read is not given to another `wait`.
-		// An older Timber cannot read `ready` or `stuck`, so they are dropped for it.
-		const readable = pullStates ? plan.events : plan.events.filter(event => event.type !== "ready" && event.type !== "stuck");
-		const waiting = sent?.id === id ? plan.events : stillOpen(readable, open);
-		const question = waiting.length === 0 ? untold(saved, plan, open, session) : null;
-		const events = question === null ? waiting : [question];
-		const [head] = events;
-		if (head === undefined) return events.length === plan.events.length ? null : { plan: { ...rest, events }, head };
-		const asked = head.type === "question" ? keptLast(plan.asked.filter(each => each.id !== head.questionId), { id: head.questionId, session }) : plan.asked;
-		return { plan: { ...rest, events, asked, sent: { session, id } }, head };
-	}
-
 	async function waitFor(caller: Caller, id: string, pullStates: boolean): Promise<string | null> {
-		const { repository } = caller;
+		const { repository, session } = caller;
+		const step = (saved: SavedDispatches) => withEventGiven(saved, { session, id }, parts.questions().filter(question => question.repository === repository), pullStates);
 		// A worker's end that waits for a read is told after its time without one.
 		await evaluate(repository);
-		if (waitStep(await parts.saved.read(repository), caller, id, pullStates) === null) return null;
+		if (step(await parts.saved.read(repository)) === null) return null;
 		let head: CrewEvent | undefined;
 		// Worked out again inside the change: an event Dispatch adds meanwhile is kept.
 		await parts.saved.change(repository, saved => {
-			const step = waitStep(saved, caller, id, pullStates);
-			head = step?.head;
-			return step === null ? saved : { ...saved, crewPlan: step.plan };
+			const given = step(saved);
+			head = given?.head;
+			return given === null ? saved : { ...saved, crewPlan: given.plan };
 		});
 		return head === undefined ? null : crewReplyFile(id, { event: await printed(repository, head, pullStates) });
 	}
@@ -739,7 +699,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const pull = pullOf(repository, worktree) ?? record?.pull;
 		if (pull === undefined) {
 			// Its end is not told yet, as a pull request may still turn up.
-			return worker !== undefined && plan.running.includes(worker) && !plan.reported.includes(worker) ? { state: "running" as const } : null;
+			return worker !== undefined && isRunning(plan, worker) && !toldOf(plan, worker) ? { state: "running" as const } : null;
 		}
 		if (!isOpenPull(pull)) return { state: pull.state as "merged" | "closed" };
 		return { state: record?.standing ?? "opened" as const, ...(record?.reason === undefined ? {} : { reason: record.reason }) };
@@ -894,7 +854,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 				...(saved.followUps ?? []).filter(each => each.from === "orchestrator")
 					.map(each => `${each.ask === undefined ? "Queued, it goes by itself" : "For the person"}: a message to the worker in ${each.worktree}: ${each.text}`),
 			],
-			tasks: workers.filter((worker, at) => workers.findIndex(other => sameWorker(other, worker)) === at).map(worker => taskFacts(worker, saved, now)),
+			tasks: eachWorkerOnce(workers).map(worker => taskFacts(worker, saved, now)),
 		};
 	}
 
@@ -978,8 +938,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			if (plan.approved?.id !== planId) return refused(PLAN_CHANGED);
 			// An added worker (issue 1341) goes back to what it was, as with Remove.
 			await release(repository, addedWorkers(await parts.saved.read(repository)));
-			// An event on its way goes with the rest, so its `wait` cannot take a newer one with it.
-			await change(repository, ({ approved: _cleared, sent: _sent, ...rest }) => ({ ...rest, events: [] }));
+			await change(repository, ({ approved: _cleared, ...rest }) => withNewsCleared(rest));
 			return DONE;
 		}
 		const { proposed } = plan;
@@ -1116,7 +1075,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	function heardFailures(plan: CrewPlanSaved, failures: DispatchState["failures"]): CrewPlanSaved {
 		return failures.reduce((next, failure) => {
 			const worker = failure.delegated;
-			return worker === undefined || !CREW_FAILED_KINDS.includes(failure.kind) || next.reported.includes(worker) ? next : withCrewEvent(next, { type: "failed", worker, text: failureText(failure) });
+			return worker === undefined || !CREW_FAILED_KINDS.includes(failure.kind) || toldOf(next, worker) ? next : withWorkerEnded(next, { type: "failed", worker, text: failureText(failure) });
 		}, plan);
 	}
 
@@ -1143,15 +1102,15 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (worker === undefined || isRacing(task)) return plan;
 		if (place !== undefined) {
 			lostAt.delete(worktree);
-			return plan.reported.includes(worker) || plan.running.includes(worker) ? plan : { ...plan, running: keptLast(plan.running, worker) };
+			return withPlaceHeld(plan, worker);
 		}
 		const lost = lostAt.get(worktree) ?? clock.now();
 		lostAt.set(worktree, lost);
-		if (plan.reported.includes(worker) || !plan.running.includes(worker) || hasPull(plan, repository, worker, worktree)) return plan;
+		if (toldOf(plan, worker) || !isRunning(plan, worker) || hasPull(plan, repository, worker, worktree)) return plan;
 		const looked = lookedSince(repository, worktree, lost);
 		if (!looked && clock.now() - lost < FINISHED_WAIT_MILLISECONDS) return plan;
 		const text = looked ? "Its agent ended without a pull request." : "Its agent ended. Timber could not check for a pull request.";
-		return withCrewEvent(plan, { type: "finished", worker, text, ...results(task) });
+		return withWorkerEnded(plan, { type: "finished", worker, text, ...results(task) });
 	}
 
 	/** What the last read says of a worker's pull request (issue 1376, ./crew-pull.ts). */
@@ -1178,17 +1137,17 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	/** A race (issue 1244) is told of once, when the last of its racers stopped. */
 	function heardRaces(plan: CrewPlanSaved, workers: DispatchState["workers"], results: Results): CrewPlanSaved {
 		const racing = workers.filter(isRacing);
-		return [...new Set(racing.flatMap(task => task.delegated ?? []))].reduce((next, worker) => {
-			const racers = racing.filter(task => task.delegated === worker);
-			return next.reported.includes(worker) || !allStopped(racers) ? next : withCrewEvent(next, { type: "finished", worker, text: racedText(worker, racers, results) });
+		return eachWorkerOnce(racing.flatMap(task => task.delegated ?? [])).reduce((next, worker) => {
+			const racers = racing.filter(task => task.delegated !== undefined && sameWorker(task.delegated, worker));
+			return toldOf(next, worker) || !allStopped(racers) ? next : withWorkerEnded(next, { type: "finished", worker, text: racedText(worker, racers, results) });
 		}, plan);
 	}
 
 	/** Add the events Dispatch's state tells of the plan's workers. */
 	const heard = (plan: CrewPlanSaved, { repository, failures, workers }: DispatchState, results: Results): CrewPlanSaved => {
 		// One racer that did not start is told of with its race, not as the whole task's failure.
-		const raced = new Set(workers.filter(isRacing).map(task => task.delegated));
-		const told = heardFailures(plan, failures.filter(failure => !raced.has(failure.delegated)));
+		const raced = workers.filter(isRacing).flatMap(task => task.delegated ?? []);
+		const told = heardFailures(plan, failures.filter(failure => failure.delegated === undefined || !namesWorker(raced, failure.delegated)));
 		return heardRaces(workers.reduce((next, worker) => heardWorker(next, repository, worker, results), told), workers, results);
 	};
 
@@ -1227,19 +1186,15 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 
 	/** A request gone from its folder was received: its reply is forgotten, and a `wait`'s event is delivered. */
 	async function forgetReceived(caller: Caller, ids: ReadonlySet<string>): Promise<void> {
-		const gone = ({ replies, sent }: CrewPlanSaved) => ({
-			delivered: sent !== undefined && sent.session === caller.session && !ids.has(sent.id),
+		/** The same plan when there is nothing to forget. */
+		const forgotten = (plan: CrewPlanSaved) => {
+			const delivered = withEventReceived(plan, caller.session, ids);
 			// Another session's folder never holds these ids, and says nothing of them.
-			replies: replies.filter(each => each.session !== caller.session || ids.has(each.id)),
-		});
+			const replies = delivered.replies.filter(each => each.session !== caller.session || ids.has(each.id));
+			return replies.length === delivered.replies.length ? delivered : { ...delivered, replies };
+		};
 		const now = await readPlan(caller.repository);
-		if (!gone(now).delivered && gone(now).replies.length === now.replies.length) return;
-		await change(caller.repository, plan => {
-			const { delivered, replies } = gone(plan);
-			if (!delivered) return { ...plan, replies };
-			const { sent: _sent, ...rest } = plan;
-			return { ...rest, replies, events: rest.events.slice(1) };
-		});
+		if (forgotten(now) !== now) await change(caller.repository, forgotten);
 	}
 
 	return {
