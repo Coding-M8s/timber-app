@@ -442,6 +442,8 @@ function writeLayout(layout: Layout) {
 		sidebarWidth: layout.sidebarWidth,
 		collapsed: [...layout.collapsed],
 		setupDismissed: [...layout.setupDismissed],
+		// Written only once a container was marked, so an older file stays as it was.
+		...(layout.expectedContainers.length > 0 ? { expectedContainers: [...layout.expectedContainers] } : {}),
 		baseChanges: [...layout.baseChanges],
 		issueLists: { ...layout.issueLists },
 		// Written only once a custom filter was ticked, so an older file stays as it was.

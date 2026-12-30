@@ -145,8 +145,8 @@ describe("ports claimed twice", () => {
 		expect(marks.get("/w/a")).toEqual([
 			{ hostPort: 5432, protocol: "tcp", others: ["feat/b"] },
 			{ hostPort: 7000, protocol: "tcp", others: ["outside"] },
-			{ hostPort: 8000, protocol: "tcp", others: ["stray: old-folder"] },
-			{ hostPort: 9000, protocol: "tcp", others: ["stray: scratch"] },
+			{ hostPort: 8000, protocol: "tcp", others: ["old-folder (no worktree)"] },
+			{ hostPort: 9000, protocol: "tcp", others: ["scratch (no worktree)"] },
 		]);
 		expect(marks.get("/w/b")).toEqual([{ hostPort: 5432, protocol: "tcp", others: ["feat/a"] }]);
 	});

@@ -67,7 +67,7 @@ import { type ListedChop, commandChops, findListedChop, listedChops } from "../.
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShown } from "../../shared/own-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseExpectedContainer, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
@@ -1718,6 +1718,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * works as before; Settings > Repository, or `timber setup` in a terminal, still sets it up.
 	 */
 	dismissSetup(repository: string): void;
+	/** Mark a container in no worktree as Expected, so the rail does not count it, or take the mark back. */
+	setContainerExpected(name: string, expected: boolean): void;
 	/** Write a theme to a file in a folder the person picks. A failure to ask is a failed answer. */
 	exportTheme(theme: Theme): Promise<ExportThemeResult>;
 	/** Read a theme from a file the person picks. Saves nothing. A failure to ask is a refusal with the reason. */
@@ -6099,6 +6101,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		dismissTerminalProblem() {
 			if (state.terminalProblem) update({ terminalProblem: null });
+		},
+		setContainerExpected(name, expected) {
+			changeLayout(chooseExpectedContainer(state.layout, name, expected));
 		},
 		dismissSetup(repository) {
 			changeLayout(dismissSetup(state.layout, repository));

@@ -238,8 +238,8 @@ change them here first when they change.
   prompts". Changes counts the worktree's review notes (blue) and Bots the
   bot items of the selected worktree's repository that need you (amber);
   other repositories' items are not counted there. Containers counts the
-  stray containers that run (amber) as of its last read, so it has no count
-  until the view was shown once. A count shows on the
+  running containers in no worktree that are not marked Expected (amber),
+  as of its last read, so it has no count until the view was shown once. A count shows on the
   button's corner up to 99, then "99+", with the full count in its tooltip
   and its name ("Bots, 2 need you"), and shows while the panel is hidden
   too; at 0 there is none. A right click, Shift+F10, or the menu key on
@@ -282,19 +282,29 @@ change them here first when they change.
   each with a button to move it up and one to move it down, and "Reset to
   default" (issue 832). It applies at once too. Chops is not listed while
   it is off, and the hint says it keeps its place.
-- The Containers view (issue 1619) lists the Docker containers of every
-  worktree of the selected worktree's repository, running or not: one group
-  per worktree in the sidebar's order, with "No containers" under one that
-  has none. Each container has its Compose service, its name, a dot and a
-  word for its state, how long it has been up or how long ago it stopped,
-  and its ports as `host -> container`. A running one's ports have "Open in
-  browser" and "Copy", at the address the Ports item uses. The last group is
-  Stray, "Not in any worktree, on this machine": the containers in no
-  worktree of any repository in the app's list, under their Compose folder,
-  struck through when it is gone, then those "Not started by Compose", with
-  their image. They are the same whichever repository is selected. When a
+- The Containers view (issue 1619) lists the Docker containers of the
+  selected worktree's repository, running or not, one line each, under their
+  worktree in the sidebar's order. A worktree with none is left out, and a
+  repository with none says "No containers in this repository". A line has a
+  dot, filled while the container runs, its Compose service, and the host
+  ports it publishes, each a button that opens it at the address the Ports
+  item uses. Its tooltip has the rest: the container's name, image, state,
+  since when, and where each port leads. A state other than running or
+  stopped, such as Restarting, is said in a word. ⋯, which shows on the row
+  with the pointer or the keyboard, and a right-click or Shift+F10 open its
+  menu: open or copy each port's address, and copy the container's name.
+  Start, Stop, Restart, and Remove join it with issue 1620; no button is
+  drawn before it works. A worktree's name folds its containers, and one
+  with none running starts folded and says "stopped".
+- Under them, "Not linked to a worktree" lists the machine's containers in no
+  worktree of any repository in the app's list, whichever repository is
+  selected, each with why: "Its worktree was deleted", "Started from" its
+  folder, or "Started on its own" for one Compose did not start. "Expected"
+  says a running one is meant to be there: it moves to a group of that name
+  and the rail no longer counts it, until Undo. The mark is kept by the
+  container's name, on this machine, for every repository. When a
   repository's worktrees could not be listed, a line there names it, as its
-  containers may be among the strays. Docker that is missing, stopped, or not
+  containers may be among these. Docker that is missing, stopped, or not
   permitted is one quiet line, never a dialog. The view only reads: at once,
   and about every 5 seconds while it and the window show.
 - The workspace keeps at least 360 pixels. The panel is 240 to 560 pixels
@@ -3905,9 +3915,9 @@ approval. How it works is in
   uses it at once. It is kept on this machine only. A host port another
   worktree also claims says so in red with that worktree's name, "also
   feat/b", and only then does the sidebar row show a small "port clash"
-  with the ports and names in its tooltip. A stray container's claim is named
-  as one, by its folder's last part or its own name: "also stray: old-folder"
-  (issue 1619). No Docker, Docker stopped, or no
+  with the ports and names in its tooltip. The claim of a container in no
+  worktree says so, by its folder's last part or its own name: "also
+  old-folder (no worktree)" (issue 1619). No Docker, Docker stopped, or no
   permission to use it means no Docker group and a quiet reason in the
   item's tooltip, never a dialog.
 - The Pull request tab shows the worktree's pull request: its title, state,

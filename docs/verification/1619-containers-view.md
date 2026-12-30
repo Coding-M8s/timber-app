@@ -35,6 +35,29 @@ buttons now shared with the Ports item. With the helper changed and its checks
 as they were, `bun run test tests/port-addresses-ui.test.tsx tests/ports-view.test.tsx`
 passes.
 
+## The view redesigned
+
+The first look was changed after a person tried it: one line a container, only
+worktrees that have some, "Not linked to a worktree" in place of "Stray", and
+Expected. The runs above are of the first look. After the change, on `main` of
+2026-12-30:
+
+- `tests/{containers,ports,ports-parse,store,palette,side-panel-format,settings,layout,force-pushes,engine-drift,webkit-tests}.test.ts`,
+  `tests/{containers-view,ports-view,port-addresses-ui}.test.tsx`, and
+  `tests/engine-contract/mock.test.ts`: 561 pass, 1 skip, 0 fail.
+- `tests/engine-contract/{bun,phone}.test.ts`: 196 pass, 0 fail.
+- `tests/{containers,side-panel-rail,side-panel-rows}-browser.test.ts`: 29
+  pass, 0 fail.
+- `bun run test:webkit tests/containers-browser.test.ts`: 6 pass, 0 fail.
+- `tests/{layout,saved-layout,settings-parse,preferences,repository-list,shell,window-memory,force-pushes}.test.ts` and
+  `tests/containers-view.test.tsx`: 268 pass, 0 fail.
+- `tests/screens-{desktop,settings,phone}-browser.test.ts`: 30 pass, 1 fail,
+  the Rebase screen's 31 pixels again. No kept screen changed.
+- After the last fixes from review, `tests/containers-view.test.tsx`,
+  `tests/{layout,saved-layout}.test.ts`, and `tests/containers-browser.test.ts`:
+  88 pass, 0 fail, and the last one on WebKit: 6 pass, 0 fail.
+- `bunx tsc --noEmit`: no errors. `bun run check:fallow:quick`: no issues.
+
 ## Kept screens
 
 30 images were made again. In 28 of them the only change is the rail's new
@@ -50,15 +73,18 @@ ones it had before, so this machine's check mark is not kept.
   start are strays, a linked folder is followed, an unlistable repository is
   named, a hidden window and the 5 second gap ask nothing, and every file and
   ref stays as it was.
-- `tests/containers-view.test.tsx`: the words, the groups and their order, the
-  strays, Docker's problem as one line, the rail's count, and the palette.
+- `tests/containers-view.test.tsx`: the groups, their order, and which start
+  folded, a repository with none, why a container is in no worktree, a
+  container's menu, Docker's problem as one line, the rail's count with and
+  without Expected, that mark read back from the saved layout, and the palette.
 - `tests/containers-browser.test.ts`: the button and Ctrl+Shift+H, only the
   list scrolling while the page keeps the window's height, the arrow keys
-  scrolling it when the key showed it, the port buttons,
-  and the repeated read ending with the view.
+  scrolling it when the key showed it, the port buttons, ⋯ on the row with the
+  pointer and its menu by click, right-click, and Shift+F10, folding, Expected and Undo, and
+  the repeated read ending with the view.
 - `tests/engine-contract/suites/containers.ts`: both engines give the same
   answer for the same containers.
-- `tests/ports-view.test.tsx`: a clash with a stray says "stray".
+- `tests/ports-view.test.tsx`: a clash with a container in no worktree says so.
 
 ## A real read
 
@@ -70,4 +96,4 @@ started by Compose. 20 reads took 54 ms each at the median and 61 ms at most.
 ## Not tested
 
 - The built desktop app.
-- Windows: issue 1641. macOS: [gaps](../macos-gaps.md).
+- Windows: issue 1641 and [gaps](../windows-gaps.md). macOS: [gaps](../macos-gaps.md).

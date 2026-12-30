@@ -37,7 +37,7 @@ describe("createSavedForcePushes", () => {
 
 	test("saves the marks beside the other parts, and takes the part away when none are left", async () => {
 		const settings = createSettingsHolder(file);
-		await settings.save({ repositories: [one], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [], chopGroups: {}, collapsedPlans: {} } });
+		await settings.save({ repositories: [one], layout: { sidebarWidth: 300, collapsed: [], setupDismissed: [], expectedContainers: [], baseChanges: [], issueLists: {}, savedIssueFilters: {}, issueMilestones: {}, issueFilters: {}, issueViews: {}, quickFilters: {}, collapsedGroups: [], openAgentLists: [], pinnedWorktrees: {}, sidebarFilters: { hideSnoozed: false, hidePrimary: false, onlyFromTimber: false, onlyDetached: false }, chopsOpen: false, chopsWidth: 320, sidePanel: "chops" as const, diffLayout: "unified" as const, reviewLogins: {}, foldedSections: {}, recentFiles: [], chopGroups: {}, collapsedPlans: {} } });
 		const saved = createSavedForcePushes(settings);
 		expect(await saved.load()).toEqual({});
 		await saved.save({ [one.path]: { main: mark } });

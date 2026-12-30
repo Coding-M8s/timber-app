@@ -579,7 +579,7 @@ function sidePanelEntries(state: AppState, mac: boolean): PaletteEntry[] {
 			workflowsShown ? "Hides the Workflows view of the side panel." : "Shows the selected worktree's repository's workflows in the side panel.", null,
 			{ kind: "side-panel", view: "workflows" }, ["workflows", "timber.toml", "setup", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "workflows-panel", mac)),
 		actionEntry(inApp("containers"), "containers", containersShown ? "Hide containers" : "Show containers",
-			containersShown ? "Hides the Containers view of the side panel." : "Shows the Docker containers of every worktree of the selected worktree's repository, and the stray ones, in the side panel.", null,
+			containersShown ? "Hides the Containers view of the side panel." : "Shows the Docker containers of every worktree of the selected worktree's repository, and those in no worktree, in the side panel.", null,
 			{ kind: "side-panel", view: "containers" }, ["docker", "compose", "ports", "stray", "side panel"], "", shortcutKeys(state.preferences.shortcuts, "containers-panel", mac)),
 		actionEntry(inApp("settings"), "side-panel-side", moveSidePanelLabel(state.preferences.sidePanelSide),
 			"Moves the side panel and its strip of buttons to the other side of the window. The same as Settings, Layout, Side panel side.", null,

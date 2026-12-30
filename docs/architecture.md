@@ -11209,7 +11209,7 @@ same port. It only reads.
   worktree. Both worktrees are marked, each with the other's name; a folder
   in no known worktree is named by its last segment. When it is a container
   that claims the port from there, or one Compose did not start, the name is
-  `stray: <last segment or container name>` (issue 1619).
+  `<last segment or container name> (no worktree)` (issue 1619).
 - **How often.** There is no timer. The interface asks when a worktree is
   selected, whenever its repository reloads (Refresh, a reported change, the
   window coming back), and when the list opens. The main process reads
@@ -11274,11 +11274,15 @@ the machine's stray ones. It only reads.
   process keeps the same rules as for ports: nothing while the window is
   hidden, and one repository at most once in 5 seconds.
 - **In the interface.** `containers` in the store holds each repository's
-  last answer, and `strayContainers` the latest strays, which the rail
-  counts. `src/mainview/containers-format.ts` makes the words and groups.
-  `ContainersList` takes them and its callbacks as props, so the phone
-  (issue 1621) and the actions (issue 1620) can use it; `ContainersPanel`
-  reads and passes them.
+  last answer, and `strayContainers` the latest strays. The interface never
+  says "stray" but "Not linked to a worktree". `src/mainview/containers-format.ts`
+  makes the words, the groups, the rail's count (`unexpectedCount`), and what
+  a container's menu offers (`containerMenu`), which issue 1620 adds its
+  actions to. `ContainersList` takes them and its callbacks as props, so the
+  phone (issue 1621) can use it; `ContainersPanel` reads, passes them, and
+  draws the menu with `WorktreeMenu`. The names marked Expected are
+  `expectedContainers` in the saved layout (`src/shared/layout.ts`), so a
+  phone does not have them. Which groups are folded is not saved.
 - **Trying it.** In `bun run dev:web` timber has a running stack, a stopped
   one, a stray of a removed worktree, and one Compose did not start.
   `timberMock.setDocker(...)` changes them as for ports, and
