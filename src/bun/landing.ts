@@ -7,9 +7,11 @@ import { randomUUID } from "node:crypto";
 import type { Landing, MergeFileAside } from "../shared/landing";
 import { type LandingCore, type LandingSteps, type LandingStore, createLandingCore } from "../shared/landing-runner";
 import type { Repository } from "../shared/model";
+import type { PullRequestList } from "../shared/pull-requests";
 import { runCheck } from "./landing-check";
 import { suggestedCheckIn } from "./landing-check-files";
 import { combine, refuseEveryFile } from "./landing-combine";
+import { finishFactsOf } from "./landing-finish";
 import { readLandingMergeSides } from "./landing-merge-read";
 import { createGit } from "./landing-git";
 import { commitOf, landingFacts, localHeads, mainRefOf, takenBranchNames } from "./landing-plan";
@@ -31,6 +33,10 @@ export interface LandingRunnerOptions {
 	turns?: RepositoryTurns;
 	environment?: Record<string, string | undefined>;
 	now?: () => Date;
+	/** Each worktree's pull request (issue 1552). */
+	pullRequests?(repository: string): Promise<PullRequestList>;
+	/** Runs `gh` with these arguments in the repository's folder; null when it worked, else why not. */
+	closePullRequest?(repository: string, args: string[]): Promise<string | null>;
 }
 
 export interface LandingRunner extends LandingCore {
@@ -43,6 +49,8 @@ const REMOTE_ASK_MILLISECONDS = 60_000;
 /** The landing's steps over real repositories. */
 function gitSteps(options: LandingRunnerOptions): LandingSteps {
 	const { timber, merge = refuseEveryFile } = options;
+	const pullRequests = options.pullRequests ?? (async (): Promise<PullRequestList> => ({ ok: false, message: "The pull requests cannot be read here." }));
+	const closePullRequest = options.closePullRequest ?? (async () => "Closing a pull request is not set up here.");
 	const environment = options.environment ?? process.env;
 	const turns = options.turns ?? createRepositoryTurns();
 	const git = createGit(environment);
@@ -98,6 +106,9 @@ function gitSteps(options: LandingRunnerOptions): LandingSteps {
 		pullRequest: request => timber.pullRequest(request),
 		setUp: options.setUp,
 		readMerge: (landing, landed, file) => readLandingMergeSides(git, landing, landed, file),
+		pullRequests,
+		finishFacts: (stored, repository) => finishFactsOf(git, stored, repository),
+		closePullRequest: (repository, _branch, _number, args) => closePullRequest(repository, args),
 	};
 }
 

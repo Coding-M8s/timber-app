@@ -64,7 +64,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "planLandingFinish" | "closeLandedPullRequests";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -149,7 +149,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** What each model did in a repository (issue 1248, ../shared/scorecard-runner.ts). */
 	scorecard: Pick<ScorecardRunner, "read" | "clear">;
 	/** Landing finished branches (issue 1537, ./landing.ts). The window's alone. */
-	landings: Pick<LandingRunner, "plan" | "read" | "start" | "change" | "approve" | "readMerge" | "suggestCheck">;
+	landings: Pick<LandingRunner, "plan" | "read" | "start" | "change" | "approve" | "readMerge" | "suggestCheck" | "planFinish" | "closeLanded">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
 	/** The window's own pull request and Pull or Push, which tell who did it (see ./pull-request-changes.ts). */
@@ -364,6 +364,8 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		approveLanding: request => parts.landings.approve(request),
 		readLandingMerge: request => parts.landings.readMerge(request),
 		suggestLandingCheck: repository => parts.landings.suggestCheck(repository),
+		planLandingFinish: request => parts.landings.planFinish(request),
+		closeLandedPullRequests: request => parts.landings.closeLanded(request),
 	};
 }
 

@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { type Landing, type LandingAnswer, type LandingChangeRequest, landingPullRequestCommand } from "../../shared/landing";
 import type { Repository } from "../../shared/model";
 import { LANDING_VIEWS, type LandingView } from "../../shared/preferences";
+import { FINISH_MERGED_LINE, describeMerged, landingMerged } from "../landing-finish";
 import { LANDING_LABEL, LANDING_TEXT, describeApproveButton, describeBase, describePickSummary } from "../landing-format";
 import { describeLimit, describeSummary, isRunning, phaseMarks } from "../landing-states";
 import type { LandingPage as Page } from "../store/landing-reads";
@@ -154,11 +155,12 @@ function useTyped(repository: string) {
 }
 
 /** The header's sentence, and the line under it. */
-function headerWords(landing: Landing | null | undefined, page: ReturnType<typeof landingPage>, pick: LandingPickState, actions: readonly Action[], view: LandingView): { summary: string; line: ReactNode } {
+function headerWords(landing: Landing | null | undefined, page: ReturnType<typeof landingPage>, pick: LandingPickState, actions: readonly Action[], view: LandingView, merged: boolean): { summary: string; line: ReactNode } {
 	if (page === "pick") {
 		return { summary: describePickSummary(pick.ticked.length, pick.choices), line: pick.plan && <p className="orchestration-limit">{describeBase(pick.plan.main)}</p> };
 	}
 	if (!landing || page === "reading") return { summary: LANDING_TEXT.reading, line: null };
+	if (merged) return { summary: describeMerged(landing.pullRequest!.number), line: <p className="orchestration-limit">{FINISH_MERGED_LINE}</p> };
 	const keeps = landing.worktree !== null && actions.some(action => action.label === LANDING_TEXT.forget);
 	return {
 		summary: describeSummary(landing, page),
@@ -199,7 +201,8 @@ function Screen({ repository }: { repository: Repository }) {
 	});
 	const actions = landingActions(landing, page, { change, show: next => store.showLandingView(path, landing!.id, next), refused: problem !== null });
 
-	const { summary, line } = headerWords(landing, page, pick, actions, view);
+	const merged = landingMerged(landing, state.pullRequests[path]);
+	const { summary, line } = headerWords(landing, page, pick, actions, view, merged);
 
 	const body = () => {
 		if (page === "pick") {
@@ -210,7 +213,8 @@ function Screen({ repository }: { repository: Repository }) {
 		if (page === "review") return <LandingReview landing={landing} view={view} selection={selection} onOpen={open} />;
 		const text = pullRequestText(landing, typed);
 		const approve = () => hear(store.approveLanding({ repository: path, id: landing.id, commit: landing.commit ?? "", ...text, command: landingPullRequestCommand(landing, text.title, text.body) }));
-		return <LandingApprove landing={landing} view={view} text={text} onType={type} onApprove={approve} selection={selection} onOpen={open} onOpenLink={url => void store.openLink(url)} />;
+		const finish = merged ? () => store.openDialog({ kind: "finish-landing", repository: path, id: landing.id }) : null;
+		return <LandingApprove onFinish={finish} landing={landing} view={view} text={text} onType={type} onApprove={approve} selection={selection} onOpen={open} onOpenLink={url => void store.openLink(url)} />;
 	};
 
 	return (

@@ -38,6 +38,7 @@ export const UNANSWERED_READS = {
 	readIssue: message => issueLookupFailed(notHeard("the answer", message)),
 	planLanding: message => ({ outcome: "failed", message: notHeard("back about the mass-merge plan", message) }),
 	readLandingMerge: message => ({ outcome: "failed", message: notHeard("back about the merge", message) }),
+	planLandingFinish: message => ({ outcome: "refused", message: notHeard("back about finishing the mass-merge", message) }),
 	// A suggestion only: without one the field stays as the person left it.
 	suggestLandingCheck: () => null,
 	readIssueTrackers: message => ({ ok: false, message: notHeard("back about the issue trackers", message) }),

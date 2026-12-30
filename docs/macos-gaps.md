@@ -36,6 +36,7 @@ Mac, and there may be more.
 | `timber crew` commands and their session folder | `src/bun/crew.ts`; Timber's contract says only Linux was tested |
 | Status hooks for agents | [Status hooks](architecture.md#status-hooks) |
 | Opening a review link by clicking it | [Design](design.md) |
+| Closing landed pull requests with `gh` when finishing a mass-merge | `src/bun/landing-close.ts` |
 | Chop editing off until the saved preferences are read | `chopEditBlockedReason` in `src/mainview/chop-format.ts`; `tests/chops-unread-browser.test.ts` |
 | HTTPS for the phone through the Tailscale app | `src/bun/tailscale.ts` |
 | Pictures in diffs, on the desktop and on a paired phone (issue 1528) | [Design](design.md), `src/mainview/components/DiffImages.tsx` |

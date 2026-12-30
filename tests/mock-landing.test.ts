@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Landing, type LandingApproveRequest, type LandingNow, landingPullRequestCommand } from "../src/shared/landing";
+import { FINISH_CHANGED, FINISH_REFUSED, describeNotMerged, landedCloseCommand } from "../src/shared/landing-finish";
 import { applyLandingSample, landingSampleBranches, landingSampleRepository } from "../src/mainview/engine/mock-landing-sample";
 import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 
@@ -185,5 +186,36 @@ describe("the mock's landings (issue 1537)", () => {
 		engine.setLandingCheckSuggestion(REPOSITORY, null);
 		expect(await engine.suggestLandingCheck(REPOSITORY)).toBeNull();
 		expect(await engine.suggestLandingCheck("/nowhere")).toBeNull();
+	});
+
+	test("a merged landing is finished: the landed branches' pull requests are closed, and one that fails does not stop the next (issue 1552)", async () => {
+		const engine = mock();
+		const ready = await finished(engine);
+		expect(await engine.planLandingFinish({ repository: REPOSITORY, id: ready.id })).toEqual({ outcome: "refused", message: FINISH_REFUSED.notOpened });
+		expect((await engine.approveLanding(approval(ready))).outcome).toBe("done");
+		const opened = await read(engine);
+		const request = { repository: REPOSITORY, id: opened.id };
+		expect(await engine.planLandingFinish(request)).toEqual({ outcome: "refused", message: describeNotMerged(opened.pullRequest!.number) });
+		engine.mergeLandingPullRequest(REPOSITORY);
+
+		// The spare branches have no worktree: each gets one, with an open pull request of its own.
+		const names = ["spare/a", "spare/b", "spare/c"];
+		for (const name of names) expect((await engine.newWorktree({ repository: REPOSITORY, name, base: null })).outcome).toBe("succeeded");
+		const listed = (await engine.listRepositories()).find(repository => repository.path === REPOSITORY)!;
+		for (const name of names) expect((await engine.createPullRequest({ repository: REPOSITORY, worktree: listed.worktrees.find(worktree => worktree.branch === name)!.path, title: name, body: "", base: "main", draft: false, reviewers: [] })).outcome).toBe("created");
+
+		engine.failLandedClose("spare/b", "No permission.");
+		const plan = await engine.planLandingFinish(request);
+		if (plan.outcome !== "planned") throw new Error(plan.message);
+		expect(plan.branches.map(entry => [entry.branch, entry.kind, entry.left])).toEqual([...names.map(name => [name, "landed", null]), [opened.branch, "landing", null]]);
+		const close = plan.branches.slice(0, 3).map(({ branch, pullRequest }) => ({ branch, number: pullRequest!.number, command: landedCloseCommand(pullRequest!.number, plan.pullRequest) }));
+		expect(await engine.closeLandedPullRequests({ ...request, close }))
+			.toEqual({ outcome: "done", closed: ["spare/a", "spare/c"], failed: [{ branch: "spare/b", message: "No permission." }] });
+		const after = await engine.planLandingFinish(request);
+		if (after.outcome !== "planned") throw new Error(after.message);
+		expect(after.branches.map(entry => entry.pullRequest !== null)).toEqual([false, true, false, false]);
+		engine.moveLandedBranch(REPOSITORY, "spare/b");
+		expect(await engine.closeLandedPullRequests({ ...request, close: [close[1]!] }))
+			.toEqual({ outcome: "done", closed: [], failed: [{ branch: "spare/b", message: FINISH_CHANGED }] });
 	});
 });

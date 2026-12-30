@@ -20,6 +20,7 @@ import { createRepositoryReader } from "./repository-reader";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import type { SettingsHolder } from "./settings";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "./terminals";
+import { closeWithGh } from "./landing-close";
 import { type LandingRunner, type LandingRunnerOptions, createLandingRunner, createLandingStore } from "./landing";
 import { createLandingMerge } from "./landing-merge";
 import { createLandingSetUp } from "./landing-setup";
@@ -209,10 +210,14 @@ export interface LandingPartsOptions {
 	turns?: RepositoryTurns;
 	environment?: Record<string, string | undefined>;
 	changed: LandingRunnerOptions["changed"];
+	/** Timber's pull request read (issue 1552). */
+	pullRequests: NonNullable<LandingRunnerOptions["pullRequests"]>;
+	/** Closes a landed branch's pull request; `gh` unless given. */
+	closePullRequest?: LandingRunnerOptions["closePullRequest"];
 }
 
 /** Landing finished branches (issue 1537, ./landing.ts), saved in `landings.json` beside the settings. */
-export function createLandingParts({ settingsFile, repositories, worktrees, timber, turns, environment, changed }: LandingPartsOptions): LandingRunner {
+export function createLandingParts({ settingsFile, repositories, worktrees, timber, turns, environment, changed, pullRequests, closePullRequest }: LandingPartsOptions): LandingRunner {
 	return createLandingRunner({
 		timber: worktrees,
 		repository: path => repositories.find(path),
@@ -220,6 +225,8 @@ export function createLandingParts({ settingsFile, repositories, worktrees, timb
 		merge: createLandingMerge(),
 		store: createLandingStore(join(dirname(settingsFile), "landings.json")),
 		changed,
+		pullRequests,
+		closePullRequest: closePullRequest ?? ((repository, args) => closeWithGh(repository, args, environment)),
 		...turns && { turns },
 		...environment && { environment },
 	});

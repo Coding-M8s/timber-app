@@ -45,22 +45,22 @@ export async function takenBranchNames(git: Git, cwd: string): Promise<(name: st
 const OPERATIONS = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply"];
 
 /** The branch a worktree is on or is rebasing, and whether it has work that is not committed. */
-async function stateOf(git: Git, worktree: Worktree): Promise<{ branch: string | null; busy: boolean }> {
+async function stateOf(git: Git, worktree: Worktree, options?: GitOptions): Promise<{ branch: string | null; busy: boolean }> {
 	const folder = (await git.run(worktree.path, ["rev-parse", "--absolute-git-dir"])).trim();
 	const operation = OPERATIONS.some(name => existsSync(join(folder, name)));
 	const rebasing = ["rebase-merge", "rebase-apply"].map(name => join(folder, name, "head-name")).find(file => existsSync(file));
 	// Read here and not taken from `Worktree.rebasing`, which is absent for a folder Timber could not read: a branch being rebased there is still held.
 	const branch = worktree.branch ?? (rebasing === undefined ? null : parseRebaseHeadName(readFileSync(rebasing, "utf8")));
 	if (operation) return { branch, busy: true };
-	const status = await git.run(worktree.path, ["status", "--porcelain", "-z", "--untracked-files=normal"]);
+	const status = await git.run(worktree.path, ["status", "--porcelain", "-z", "--untracked-files=normal"], options);
 	return { branch, busy: status !== "" };
 }
 
 /** The chosen branches that are checked out with uncommitted work, and where. */
-async function uncommittedBranches(git: Git, repository: Repository, chosen: ReadonlySet<string>): Promise<Map<string, string>> {
+export async function uncommittedBranches(git: Git, repository: Repository, chosen: ReadonlySet<string>, options?: GitOptions): Promise<Map<string, string>> {
 	const found = new Map<string, string>();
 	await Promise.all(repository.worktrees.filter(worktree => worktree.pathExists && !worktree.prunable).map(async worktree => {
-		const { branch, busy } = await stateOf(git, worktree);
+		const { branch, busy } = await stateOf(git, worktree, options);
 		if (busy && branch !== null && chosen.has(branch)) found.set(branch, worktree.path);
 	}));
 	return found;

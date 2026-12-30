@@ -83,6 +83,12 @@ export interface CleanUpSessionDependencies {
 	 * is kept without it.
 	 */
 	reviewOf?: (worktree: Worktree) => DoneReviewOption;
+	/**
+	 * What a removal would lose, so its row is not plainly Ready. Clean up
+	 * merged's `lossOf` without it; finishing a landing has its own, since a
+	 * landed branch's commits are on main (issue 1552).
+	 */
+	lossOf?: (preview: DonePreview, worktree: Worktree) => { kind: "loss" | "unknown"; reason: string } | null;
 	/** How the session waits for a preview to expire. Tests pass their own clock. */
 	schedule?: Schedule;
 	/** The time in Unix milliseconds. */
@@ -205,7 +211,7 @@ const OTHER_BRANCH_REASON = "It is on another branch than the list says, so whos
 const GONE_REASON = "It is no longer in the list.";
 
 export function createCleanUpSession(dependencies: CleanUpSessionDependencies): CleanUpSession {
-	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT, keepsLoss = false, reviewOf = () => "keep" } = dependencies;
+	const { repository, schedule = scheduleWithTimer, now = Date.now, limit = CLEAN_UP_LIMIT, keepsLoss = false, reviewOf = () => "keep", lossOf: lossIn = lossOf } = dependencies;
 	const previewed = dependencies.candidates.slice(0, limit);
 	const over = dependencies.candidates.slice(limit).map(worktree => skipped(worktree, "keep", dependencies.overLimitReason ?? OVER_LIMIT_REASON));
 	const offersReviews = previewed.some(worktree => reviewOf(worktree) !== "keep");
@@ -253,7 +259,7 @@ export function createCleanUpSession(dependencies: CleanUpSessionDependencies): 
 
 	/** Ready with the preview, unless what it would lose skips it: anything lost, or only what cannot be said when the session `keepsLoss`. */
 	function readyUnlessLost(worktree: Worktree, review: DoneReviewOption, id: string, preview: DonePreview): CleanUpRow {
-		const loss = lossOf(preview, worktree);
+		const loss = lossIn(preview, worktree);
 		if (loss !== null && (loss.kind === "unknown" || !keepsLoss)) return skipped(worktree, review, loss.reason);
 		return { worktree, review, kind: "ready", id, preview, warning: describeReadyWarning(preview, worktree), loss: loss?.reason ?? null };
 	}

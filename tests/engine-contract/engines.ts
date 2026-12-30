@@ -19,6 +19,11 @@ import { createWorktreeCommands } from "../../src/bun/worktree-commands";
 import { createDispatchedWorkers } from "../../src/bun/dispatched-workers";
 import { createShownLimits, readAnew } from "../../src/bun/shown-limits";
 import { createUsageReader } from "../../src/bun/agent-usage";
+import type { LandingRunnerOptions } from "../../src/bun/landing";
+import type { WorktreeCommands } from "../../src/bun/worktree-commands";
+import { type Landing, landingPullRequestCommand } from "../../src/shared/landing";
+import type { PullRequestList } from "../../src/shared/pull-requests";
+import { hostPullRequest } from "../support/landing";
 import { createAppOrchestration, createLandingParts, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import type { Orchestration } from "../../src/shared/orchestration-wiring";
 import { createSettingsHolder } from "../../src/bun/settings";
@@ -66,7 +71,7 @@ export type ContractEngine = Pick<Engine,
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
-	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
+	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "planLandingFinish" | "closeLandedPullRequests"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
 	| "removeRepository" | "listSidebarTags" | "setWorktreeTag"
@@ -129,6 +134,8 @@ export interface LandingDriver {
 	settled(repository: string): Promise<void>;
 	/** Give main a commit, as when a teammate's pull request is merged. */
 	moveMain(): void;
+	/** The ready landing's pull request is opened, as the screen approves it, and merged; no host is asked. */
+	openAndMerge(repository: string): Promise<void>;
 }
 
 /** A crew command that was run. */
@@ -140,6 +147,29 @@ export interface CrewRun {
 	 */
 	reply(): Promise<Record<string, unknown> | null>;
 }
+
+/** Approves the repository's ready landing as the screen would. */
+async function approveAsShown(engine: Pick<ContractEngine, "readLanding" | "approveLanding">, repository: string): Promise<void> {
+	const landing = await engine.readLanding(repository);
+	if (landing === null) throw new Error("There is no landing.");
+	const answer = await engine.approveLanding({ repository, id: landing.id, commit: landing.commit!, title: "Land", body: "", command: landingPullRequestCommand(landing, "Land", "") });
+	if (answer.outcome !== "done") throw new Error(answer.message);
+}
+
+/** Landing pull requests in place of Timber's: the suites have no GitHub. */
+const withoutHost = <Commands extends WorktreeCommands>(commands: Commands): LandingRunnerOptions["timber"] => ({
+	create: request => commands.create(request),
+	pullRequest: async () => ({ outcome: "created", number: 7, url: "https://github.com/a/b/pull/7", base: "main", published: true, reviewers: [] }),
+});
+
+/** What the host would say once the landing's pull request is merged. */
+const mergedPullRequests = (landing: Landing | null): PullRequestList => ({
+	ok: true,
+	host: "github",
+	worktrees: landing?.pullRequest && landing.worktree !== null
+		? [{ path: landing.worktree, branch: landing.branch, outcome: "found", pullRequest: hostPullRequest(landing.pullRequest.number, "merged") }]
+		: [],
+});
 
 /** Makes an engine over a scene. Each suite calls it once, with a scene of its own. */
 export type EngineFactory = (scene: Scene) => Promise<RunningEngine>;
@@ -319,6 +349,10 @@ export const mockEngine: EngineFactory = async scene => {
 		reviewChanges: () => reviewChanges,
 		speech: engine,
 		landings: {
+			async openAndMerge(repository) {
+				await approveAsShown(engine, repository);
+				engine.mergeLandingPullRequest(repository);
+			},
 			hold: () => engine.holdLanding(true),
 			release: () => engine.holdLanding(false),
 			settled: path => engine.landingSettled(path),
@@ -481,11 +515,14 @@ function bunEngineBy(by: By): EngineFactory {
 		const landings = createLandingParts({
 			settingsFile,
 			repositories,
-			worktrees: createWorktreeCommands({ timber: async () => timber, isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns: landingTurns, environment }),
+			worktrees: withoutHost(createWorktreeCommands({ timber: async () => timber, isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns: landingTurns, environment })),
 			timber: async () => timber,
 			turns: landingTurns,
 			environment,
 			changed: () => {},
+			// No host: the pull request the driver merged is the landing's, and closing one does nothing.
+			pullRequests: async path => mergedPullRequests(await landings.read(path)),
+			closePullRequest: async () => null,
 		});
 		const speech = contractSpeech(scene, async () => (await preferences.load()).speechToText);
 		// Where a delete's result file is made.
@@ -641,6 +678,7 @@ function bunEngineBy(by: By): EngineFactory {
 				hold: () => {},
 				release: () => {},
 				settled: path => landings.settled(path),
+				openAndMerge: repository => approveAsShown(engine, repository),
 				moveMain: () => {
 					const commit = git(scene.primary, "commit-tree", "main^{tree}", "-p", "main", "-m", "A teammate's commit").trim();
 					git(scene.primary, "update-ref", "refs/heads/main", commit);
@@ -735,7 +773,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "planLandingFinish", "closeLandedPullRequests"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

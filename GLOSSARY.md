@@ -57,6 +57,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   combining one branch, and running the check. src/shared/landing-runner.ts.
 - **Mass-merge branch.** The branch, `landing/<date>`, and its worktree that
   Timber makes for a mass-merge, holding one commit per merged branch.
+- **Finish (a landing).** What the Landing screen offers once the landing's
+  pull request is merged: each landed branch's worktree is removed with
+  Timber's Done, and its own open pull request is closed with a comment that
+  links the landing's. A branch that was set aside, or that changed since, is
+  left alone. src/shared/landing-finish.ts, src/bun/landing-finish.ts,
+  src/mainview/components/LandingFinishDialog.tsx.
 - **Merge by structure.** Merging a file both sides changed by its code's parts
   instead of its lines, or refusing with a reason. `mergeFile` in
   src/shared/structural-merge.ts.

@@ -4,6 +4,7 @@
 
 import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
+import type { FinishTrouble } from "../../shared/landing-finish";
 import type { LandedBranch, Landing, LandingConflict, LandingMergeAnswer, MergedFile, MergeInput, SetAside } from "../../shared/landing";
 import { landingMergeSide } from "../../shared/landing-merge-side";
 import { type CombineStep, type Combined, type LandingFacts, type LandingSteps, createLandingCore } from "../../shared/landing-runner";
@@ -11,7 +12,7 @@ import type { Repository, Worktree } from "../../shared/model";
 import { mockHash } from "./mock-history";
 import { mockPatch } from "./mock-patch";
 
-export type LandingCapabilities = Pick<Engine, "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck">;
+export type LandingCapabilities = Pick<Engine, "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "planLandingFinish" | "closeLandedPullRequests">;
 
 /**
  * A conflict of the mock: the files Git cannot merge. A file with its texts here is merged by the real merge by
@@ -20,6 +21,12 @@ export type LandingCapabilities = Pick<Engine, "planLanding" | "readLanding" | "
 export type MockLandingConflict = LandingConflict & { texts?: MergeInput[] };
 
 export interface LandingControls {
+	/** The landing's pull request is merged, as on the host (issue 1552). */
+	mergeLandingPullRequest(repository: string): void;
+	/** Closing this branch's pull request fails with `reason`; null: it works again. */
+	failLandedClose(branch: string, reason: string | null): void;
+	/** The branch, or its pull request, got commits the mass-merge did not have. */
+	moveLandedBranch(repository: string, branch: string, what?: "branch" | "pull-request"): void;
 	/** Which branches Git cannot merge by itself (`with` null: with main). */
 	setLandingConflicts(repository: string, conflicts: MockLandingConflict[]): void;
 	/** The check command `suggestLandingCheck` answers for a repository; "bun run test" without this. */
@@ -50,6 +57,9 @@ export interface MockLandingOptions {
 	/** The mock's own `newWorktree` and `createPullRequest`, standing in for Timber. */
 	create: Engine["newWorktree"];
 	pullRequest: Engine["createPullRequest"];
+	/** The mock's pull requests (issue 1552). */
+	pullRequests: Engine["readPullRequests"];
+	setPullRequestState(repository: string, number: number, state: "merged" | "closed"): void;
 	emit: EmitEngineEvent;
 	/** A repository's landing moved on. */
 	moved?(repository: string): void;
@@ -110,6 +120,11 @@ function builtOn(repository: Repository, chosen: ReadonlySet<string>, mainRef: s
 
 export function createMockLanding(options: MockLandingOptions): LandingCapabilities & LandingControls {
 	const worlds = new Map<string, World>();
+	const closeFailures = new Map<string, string>();
+	/** What the controls moved, as `repository branch`. */
+	const moved = { branch: new Set<string>(), "pull-request": new Set<string>() };
+	/** Each repository's landing pull request, as last told. */
+	const opened = new Map<string, number>();
 	let held = false;
 	let ids = 0;
 	/** The texts of merged files, by the object names told for them. */
@@ -246,6 +261,13 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		return { passed: !flaked && !broken, output: `1 test failed${names.length === 0 ? "" : ` with ${names.join(", ")}`}` };
 	}
 
+	/** What became of a branch of a merged landing since it was landed, as far as the mock can tell. */
+	function finishTrouble(repository: Repository, own: boolean, branch: string): FinishTrouble | null {
+		if (!own && !options.branches(repository).includes(branch)) return "gone";
+		if (moved.branch.has(`${repository.path} ${branch}`)) return "moved";
+		return uncommittedIn(repository.worktrees, branch) === null ? null : "uncommitted";
+	}
+
 	/** The pretend world's answers: the worktree is fine, main did not move, and setup passes. */
 	const steps: LandingSteps = {
 		repository: async path => options.repository(path) ?? null,
@@ -278,6 +300,19 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		pullRequest: request => options.pullRequest(request),
 		setUp: async () => null,
 		readMerge: async (landing, landed, file) => readMerge(landing, landed, file),
+		pullRequests: repository => options.pullRequests(repository),
+		finishFacts: async ({ landing }, repository) => ({
+			worktreeOf: branch => repository.worktrees.find(worktree => worktree.branch === branch)?.path ?? null,
+			trouble: branch => finishTrouble(repository, branch === landing.branch, branch),
+			// The sample pull requests have made-up heads: only the control moves one.
+			sameHead: branch => !moved["pull-request"].has(`${repository.path} ${branch}`),
+		}),
+		async closePullRequest(repository, branch, number) {
+			const why = closeFailures.get(branch);
+			if (why !== undefined) return why;
+			options.setPullRequestState(repository, number, "closed");
+			return null;
+		},
 	};
 
 	const runner = createLandingCore({
@@ -285,6 +320,8 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		// A mock lasts as long as its page: nothing is loaded again.
 		store: { load: () => [], save: () => {} },
 		changed(landing, repository) {
+			if (landing?.pullRequest) opened.set(repository, landing.pullRequest.number);
+			else opened.delete(repository);
 			options.emit("landingChanged", { repository, landing });
 			options.moved?.(repository);
 		},
@@ -300,6 +337,19 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		changeLanding: runner.change,
 		approveLanding: runner.approve,
 		readLandingMerge: runner.readMerge,
+		planLandingFinish: runner.planFinish,
+		closeLandedPullRequests: runner.closeLanded,
+		mergeLandingPullRequest(repository) {
+			const number = opened.get(repository);
+			if (number !== undefined) options.setPullRequestState(repository, number, "merged");
+		},
+		failLandedClose(branch, reason) {
+			if (reason === null) closeFailures.delete(branch);
+			else closeFailures.set(branch, reason);
+		},
+		moveLandedBranch(repository, branch, what = "branch") {
+			moved[what].add(`${repository} ${branch}`);
+		},
 		async suggestLandingCheck(repository) {
 			return options.repository(repository) === undefined ? null : world(repository).suggestion;
 		},

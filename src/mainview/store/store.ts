@@ -4406,6 +4406,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update,
 		showToast,
 		shown: () => landingShown(onScreen(state)),
+		cleanUpMerged: request => removals.cleanUp(request),
 	});
 
 	const readScorecard = (repository: string): Promise<ScorecardRecord | null> => engine.readScorecard(repository).catch(() => null);

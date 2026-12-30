@@ -15,9 +15,12 @@ import { landingShown, onScreen } from "../src/mainview/on-screen";
 import { settingsSearch } from "../src/mainview/settings-search-format";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeEnded, endedStates, legendOf, toneOf } from "../src/mainview/landing-states";
-import type { Landing, LandingPlan } from "../src/shared/landing";
+import { FINISH_ASKING, FINISH_LABEL, FINISH_MERGED_LINE, describeMerged } from "../src/mainview/landing-finish";
+import { LANDING_TEXT } from "../src/mainview/landing-format";
+import { type Landing, type LandingPlan, landingPullRequestCommand } from "../src/shared/landing";
 import { landingMergeSide } from "../src/shared/landing-merge-side";
 import { manualClock } from "./support/clock";
+import { barePullRequest } from "./support/pull-request";
 
 /**
  * The Landing screen (issue 1538) over the mock engine: the Settings switch,
@@ -143,6 +146,34 @@ describe("the Landing row and screen", () => {
 		expect(app.draw()).toContain("landing-phases");
 	});
 
+	test("finishing is offered only once the list says the landing's pull request is merged (issue 1552)", async () => {
+		const app = await started();
+		await planned(app);
+		await settled(app);
+		const ready = app.landing();
+		const approved = await app.store.approveLanding({ repository: REPOSITORY, id: ready.id, commit: ready.commit!, title: "T", body: "B", command: landingPullRequestCommand(ready, "T", "B") });
+		expect(approved.outcome).toBe("done");
+		const { pullRequest, worktree, branch } = app.landing();
+		// The list as the host would have it for the landing's worktree, in the state asked for.
+		const list = async (state: "open" | "merged") => {
+			app.engine.readPullRequests = async () => ({ ok: true, worktrees: [{ path: worktree!, branch, outcome: "found", pullRequest: barePullRequest(pullRequest!.number, state) }] });
+			app.engine.announcePullRequestsChange(REPOSITORY);
+			await settle();
+			return app.draw();
+		};
+		const open = await list("open");
+		expect(open).toContain(LANDING_TEXT.mainUnchanged);
+		expect(open).not.toContain(FINISH_LABEL);
+		const merged = await list("merged");
+		expect(merged).toContain(describeMerged(pullRequest!.number));
+		expect(merged).toContain(FINISH_MERGED_LINE);
+		expect(merged).toContain(`${FINISH_LABEL}\u2026`);
+		expect(merged).not.toContain(LANDING_TEXT.mainUnchanged);
+		// Pressing it opens the dialog, which asks what finishing would do before it shows any branch.
+		app.store.openDialog({ kind: "finish-landing", repository: REPOSITORY, id: app.landing().id });
+		expect(app.draw()).toContain(FINISH_ASKING);
+	});
+
 	test("run, ready, review, approve and opened, the same branches in List and Cards", async () => {
 		const app = await started();
 		app.engine.holdLanding(true);
@@ -174,7 +205,6 @@ describe("the Landing row and screen", () => {
 		await app.store.approveLanding({ repository: REPOSITORY, id: ready.id, commit: ready.commit!, title: "T", body: "B", command: "not the command" })
 			.then(answer => expect(answer.outcome).toBe("refused"));
 		app.engine.moveLandingMain(REPOSITORY);
-		const { landingPullRequestCommand } = await import("../src/shared/landing");
 		const request = { repository: REPOSITORY, id: ready.id, commit: ready.commit!, title: "T", body: "B", command: landingPullRequestCommand(ready, "T", "B") };
 		expect((await app.store.approveLanding(request)).outcome).toBe("moved");
 		const names = (refused: boolean) => landingActions(ready, "approve", { change: () => {}, show: () => {}, refused }).map(action => action.label);

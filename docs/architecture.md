@@ -7396,7 +7396,8 @@ interface calls it Mass-merge.
   worktrees (`src/mainview/engine/mock-landing.ts`), where a worktree's saved
   base says what a branch is built on. The window asks with `planLanding`,
   `readLanding`, `startLanding`, `changeLanding`, and `approveLanding`, and
-  hears `onLandingChanged` with the whole state. A phone may ask none of
+  hears `onLandingChanged` with the whole state. `planLandingFinish` and
+  `closeLandedPullRequests` finish it, below. A phone may ask none of
   these. `scripts/land.ts` does a whole landing from a terminal.
 - **The plan is read-only.** `git merge-tree --write-tree` predicts the
   conflicts of each branch with main, and of each pair on top of main. The
@@ -7485,8 +7486,38 @@ interface calls it Mass-merge.
   offered a new check. The worktree is looked at last, after the remote
   answered. Otherwise `timber pr` publishes the landing branch and
   opens one pull request.
-- **Not done.** Nothing merges the pull request, removes the landing worktree
-  (that is Timber's Done), or updates the landed branches.
+- **Finish (issue 1552).** Nothing merges the pull request. Once the host says
+  it is merged, the screen offers "Finish merged branches". Whether it is
+  merged is read from the pull request of the landing's worktree, as Clean up
+  merged reads it, so the offer goes when that worktree does.
+  `planLandingFinish`, in the landing runner for both engines (shapes and
+  words in `src/shared/landing-finish.ts`; the app looks at the branches in
+  `src/bun/landing-finish.ts`), reads the pull requests again, refuses
+  unless the landing's is merged, and answers one row per branch: each landed
+  one, each set aside, and the landing's own last. A row names the worktree
+  Done would remove and the branch's own open pull request, or why the branch
+  is left alone: it was set aside, it is not at the commit the landing took,
+  its worktree has uncommitted changes or an operation in progress, or its
+  pull request's head is another commit. It changes nothing.
+  - **Removing** is Timber's Done and nothing else. The dialog
+    (`LandingFinishDialog`) builds the session Clean up merged uses
+    (`createCleanUpSession`), which previews each worktree, and hands the
+    ticked ones to the same queue (`cleanUpMerged`). One rule differs
+    (`finishLossOf` in `src/mainview/landing-finish.ts`): a branch that was
+    never published is not a loss here, as its commits are on main through the
+    landing, while a preview at another commit than the landing took, or with
+    any modified or untracked file, is never Ready. Timber refuses a removal
+    whose worktree changed since its preview.
+  - **Closing** a branch's own pull request is `closeLandedPullRequests`.
+    Timber has no command for it, so the main process runs the GitHub CLI,
+    `gh pr close <number> --comment <text>`, as an executable with arguments
+    in the repository, with no prompt and a limit of 60 seconds
+    (`src/bun/landing-close.ts`). The command is shown before the press and is
+    a step of the landing before it runs. It plans again first, and closes
+    only what the plan still says and the command shown. A pull request on
+    another host stays open, and its row says so. A pull request that could
+    not be closed keeps its worktree, so that Finish can be pressed again.
+  - A phone may ask neither request.
 
 ## Arenas
 

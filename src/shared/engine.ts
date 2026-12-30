@@ -1,4 +1,5 @@
 import type { CrewMergeRequest } from "./crew-merge";
+import type { LandedCloseAnswer, LandedCloseRequest, LandingFinishPlanAnswer, LandingFinishRequest } from "./landing-finish";
 import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingMergeAnswer, LandingMergeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { RemovalRow } from "./removals";
@@ -2420,4 +2421,24 @@ export interface Engine extends EngineEventSubscriptions {
 	 * and nothing is run.
 	 */
 	suggestLandingCheck(repository: string): Promise<string | null>;
+	/**
+	 * What finishing a landing would do (issue 1552, ./landing-finish.ts), once
+	 * its pull request is merged: for its own branch, each branch it landed, and
+	 * each it set aside, the worktree Done would remove, the branch's own open
+	 * pull request that would be closed, or why it is left alone. A branch with
+	 * commits or uncommitted changes the mass-merge did not have is always left.
+	 * `refused` while the pull request is not merged, or when that cannot be
+	 * read. Read-only: it asks the host through Timber and changes nothing.
+	 * The window removes the worktrees with `previewDone` and `applyDone`.
+	 */
+	planLandingFinish(request: LandingFinishRequest): Promise<LandingFinishPlanAnswer>;
+	/**
+	 * Close the own open pull requests of landed branches, each with a comment
+	 * that links the landing's merged pull request, by the command shown
+	 * (`landedCloseCommand` in ./landing-finish.ts). Everything is read again
+	 * first: one that is not what `planLandingFinish` would say now is not
+	 * closed. One failure does not stop the others. Not safe to call again
+	 * blindly, though closing a closed pull request changes nothing.
+	 */
+	closeLandedPullRequests(request: LandedCloseRequest): Promise<LandedCloseAnswer>;
 }

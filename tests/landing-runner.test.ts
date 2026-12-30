@@ -85,6 +85,9 @@ function stepsOver(world: Pretend, instead: Partial<LandingSteps> = {}): Landing
 		pullRequest: async () => ({ outcome: "created", number: 7, url: "https://github.com/a/b/pull/7", base: "main", published: true, reviewers: [] }),
 		setUp: async () => null,
 		readMerge: async () => ({ outcome: "failed", message: "not read" }),
+		pullRequests: async () => ({ ok: false, message: "not read" }),
+		finishFacts: async () => ({ worktreeOf: () => null, trouble: () => null, sameHead: () => true }),
+		closePullRequest: async () => "not closed",
 		...instead,
 	};
 }

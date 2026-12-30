@@ -525,6 +525,8 @@ export type NewWorktreeMode = "new" | "existing" | "arena";
 
 /** The dialog open over the window. One at a time. */
 export type DialogRequest =
+	/** Finish a merged landing's branches (issue 1552). `id` is the landing's. */
+	| { kind: "finish-landing"; repository: string; id: string }
 	/**
 	 * `mode` picks what the dialog starts on: a new branch unless it says
 	 * otherwise. `selector` fills in Existing branch's field, as for a review

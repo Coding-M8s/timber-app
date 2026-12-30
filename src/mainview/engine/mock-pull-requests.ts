@@ -26,6 +26,8 @@ export interface PullRequestControls {
 export interface PullRequestOpening {
 	/** From now on, a worktree that has no pull request in the answer has this one. */
 	openedPullRequest(repository: string, worktree: string, pull: PullRequest): void;
+	/** From now on the pull request with this number is merged or closed, as when someone does it on the host. */
+	setPullRequestState(repository: string, number: number, state: "merged" | "closed"): void;
 }
 
 type SampleFields = Partial<Omit<PullRequest, "checks">> & { summary?: PullRequest["checks"]["summary"]; runs?: CheckRun[] };
@@ -193,6 +195,13 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 	const reads = new Map<string, number>();
 	// Pull requests the acted `timber pr` opened or found, by repository and then worktree path.
 	const opened = new Map<string, Map<string, PullRequest>>();
+	/** Pull requests merged or closed since, by repository and then number. */
+	const states = new Map<string, Map<number, PullRequest["state"]>>();
+	const withState = (repository: string, entry: PullRequestEntry): PullRequestEntry => {
+		if (entry.outcome !== "found") return entry;
+		const state = states.get(repository)?.get(entry.pullRequest.number);
+		return state === undefined ? entry : { ...entry, pullRequest: { ...entry.pullRequest, state } };
+	};
 	// The addresses merged by the app (issue 1554).
 	const merged = new Set<string>();
 	const withOpened = (repository: string, list: PullRequestList): PullRequestList => {
@@ -200,9 +209,9 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 		const mine = opened.get(repository);
 		return {
 			...list,
-			worktrees: list.worktrees.map(entry => {
+			worktrees: list.worktrees.map((entry): PullRequestEntry => {
 				const pull = entry.outcome === "none" ? mine?.get(entry.path) : undefined;
-				const found: PullRequestEntry = pull ? { path: entry.path, branch: entry.branch, outcome: "found", pullRequest: pull } : entry;
+				const found = withState(repository, pull ? { path: entry.path, branch: entry.branch, outcome: "found", pullRequest: pull } : entry);
 				return found.outcome === "found" && merged.has(found.pullRequest.url) ? { ...found, pullRequest: { ...found.pullRequest, state: "merged" } } : found;
 			}),
 		};
@@ -224,6 +233,9 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 			const mine = opened.get(repository) ?? new Map<string, PullRequest>();
 			mine.set(worktree, structuredClone(pull));
 			opened.set(repository, mine);
+		},
+		setPullRequestState(repository, number, state) {
+			states.set(repository, (states.get(repository) ?? new Map<number, PullRequest["state"]>()).set(number, state));
 		},
 		setPullRequests(repository, list) {
 			if (list === null) chosen.delete(repository);
