@@ -1,4 +1,5 @@
 import type { AppStore } from "./store/store";
+import { copyAndSay } from "./copy-and-say";
 import { type ContainerAction, type ContainersResult, type ListedContainer, type StrayContainer, containerActionsFor } from "../shared/containers";
 import { DEFAULT_PORT_ADDRESS } from "../shared/port-addresses";
 import { type NamedWorktree, portAddress } from "../shared/ports";
@@ -190,24 +191,6 @@ export interface ContainerMenuSubject {
 	entries: ContainerMenuEntry[];
 }
 
-/** The menu that is open, and where. */
-export interface OpenContainerMenu<Of extends { name: string } = ContainerMenuSubject> {
-	row: Of;
-	at: { left: number; top: number };
-	/** Opened under its button, by a key or a press on it, and not at the pointer. */
-	underButton: boolean;
-}
-
-/**
- * The menu to show when a row asks for its own: at the pointer, or under its
- * button when `at` is null. A browser may follow Shift+F10 with a contextmenu
- * event on the same row; the menu the key opened stays where it is.
- */
-export function openContainerMenu<Of extends { name: string }>(now: OpenContainerMenu<Of> | null, row: Of, at: OpenContainerMenu["at"] | null, button: OpenContainerMenu["at"]): OpenContainerMenu<Of> {
-	if (at === null) return { row, at: button, underButton: true };
-	return now?.underButton && now.row.name === row.name ? now : { row, at, underButton: false };
-}
-
 export interface ContainerMenuEntry {
 	label: string;
 	action: ContainerMenuAction;
@@ -227,8 +210,7 @@ export async function chooseFromContainerMenu(store: Pick<AppStore, "openLink" |
 	if (action.kind === "open") return void store.openLink(action.address);
 	if (action.kind === "ask") return store.openDialog({ kind: "container-action", repository, action: action.action, target: action.target });
 	if (action.kind === "act") return store.actOnContainers({ repository, action: action.action, containers: action.containers });
-	const copied = await store.copyText(action.text);
-	store.showToast(copied ? `Copied ${action.text}` : `Could not copy ${action.text}`, !copied);
+	await copyAndSay(store, action.text);
 }
 
 const removeEntry = ({ id }: ContainerRow, off: boolean): ContainerMenuEntry => ({

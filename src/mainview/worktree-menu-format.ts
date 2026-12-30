@@ -226,6 +226,24 @@ export function worktreeMenuChoice(repository: string, worktree: Worktree, id: W
 	return { kind: "done-worktree", repository, worktree: worktree.id };
 }
 
+/** The menu of a row that is open, and where. */
+export interface OpenRowMenu<Of extends { name: string }> {
+	row: Of;
+	at: { left: number; top: number };
+	/** Opened under its button, by a key or a press on it, and not at the pointer. */
+	underButton: boolean;
+}
+
+/**
+ * The menu to show when a row asks for its own: at the pointer, or under its
+ * button when `at` is null. A browser may follow Shift+F10 with a contextmenu
+ * event on the same row; the menu the key opened stays where it is.
+ */
+export function openRowMenu<Of extends { name: string }>(now: OpenRowMenu<Of> | null, row: Of, at: OpenRowMenu<Of>["at"] | null, button: OpenRowMenu<Of>["at"]): OpenRowMenu<Of> {
+	if (at === null) return { row, at: button, underButton: true };
+	return now?.underButton && now.row.name === row.name ? now : { row, at, underButton: false };
+}
+
 /** Whether a key opens a focused row's menu: the context menu key, or Shift+F10. */
 export function opensWorktreeMenu(event: { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
 	if (event.altKey || event.ctrlKey || event.metaKey) return false;

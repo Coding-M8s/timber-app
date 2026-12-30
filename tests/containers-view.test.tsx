@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { type ContainerRow, type ContainersPanelModel, chooseFromContainerMenu, containerMenu, containersPanelModel, describeSince, describeState, openContainerMenu, unexpectedCount } from "../src/mainview/containers-format";
+import { type ContainerRow, type ContainersPanelModel, chooseFromContainerMenu, containerMenu, containersPanelModel, describeSince, describeState, unexpectedCount } from "../src/mainview/containers-format";
+import { openRowMenu } from "../src/mainview/worktree-menu-format";
 import { chooseContainers, describeActionTitle, namedInWords, quickEntry, unlinkedMenu, worktreeMenu } from "../src/mainview/container-action-format";
 import { ContainerActionView, targetWorktree } from "../src/mainview/components/ContainerActionDialog";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -124,11 +125,11 @@ describe("the groups", () => {
 test("a menu opens at the pointer or under its button, and a contextmenu event after the key moves nothing", () => {
 	const row = (name: string) => ({ name }) as ContainerRow;
 	const [pointer, button] = [{ left: 5, top: 6 }, { left: 1, top: 2 }];
-	expect(openContainerMenu(null, row("a"), pointer, button)).toEqual({ row: row("a"), at: pointer, underButton: false });
-	const byKey = openContainerMenu(null, row("a"), null, button);
+	expect(openRowMenu(null, row("a"), pointer, button)).toEqual({ row: row("a"), at: pointer, underButton: false });
+	const byKey = openRowMenu(null, row("a"), null, button);
 	expect(byKey).toEqual({ row: row("a"), at: button, underButton: true });
-	expect(openContainerMenu(byKey, row("a"), pointer, button)).toBe(byKey);
-	expect(openContainerMenu(byKey, row("b"), pointer, button).row.name).toBe("b");
+	expect(openRowMenu(byKey, row("a"), pointer, button)).toBe(byKey);
+	expect(openRowMenu(byKey, row("b"), pointer, button).row.name).toBe("b");
 });
 
 test("choosing from the menu opens the address, or copies and says whether it was copied", async () => {

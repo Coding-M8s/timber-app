@@ -283,7 +283,9 @@ export function createMockHistory({ listed, repository, branches, now = Date.now
 			if (!found.ok) return found.refusal;
 			const { history, worktrees, known } = found;
 			const syncOf = (name: string) => worktrees.find(worktree => worktree.branch === name)?.sync ?? null;
-			const tipAt = (name: string) => history.commits.find(commit => commit.branches?.includes(name))?.at ?? now();
+			// One time for the whole read: branches with no commit of their own keep their order, as Git's do.
+			const read = now();
+			const tipAt = (name: string) => history.commits.find(commit => commit.branches?.includes(name))?.at ?? read;
 			const local: LocalBranch[] = known.filter(branch => branch.kind === "local").map(({ selector: name }) => ({ name, sync: syncOf(name), at: tipAt(name) }));
 			return { outcome: "read", branches: local.sort((one, other) => other.at - one.at) };
 		},

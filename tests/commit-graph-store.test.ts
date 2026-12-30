@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HISTORY_PAGE } from "../src/shared/commit-history";
 import { sectionFolded } from "../src/shared/layout";
+import { createMockHistory } from "../src/mainview/engine/mock-history";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { BRANCH_GRAPH, docsOf, shownDoc } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
@@ -178,6 +179,23 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(await store.readRepositoryCounts(FEATURE.id)).toMatchObject({ outcome: "read", counts: { localBranches: branches.branches.length } });
 		expect(await store.readRemotes(FEATURE.id)).toMatchObject({ outcome: "read", remotes: expect.any(Array) });
 		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRepositoryCounts"]);
+	});
+
+	test("branches with no commit of their own keep their order from one read to the next", async () => {
+		let time = Date.now();
+		const spare = ["one", "two", "three"].map(selector => ({ kind: "local" as const, selector }));
+		const history = createMockHistory({
+			listed: () => ({ ok: true, worktree: FEATURE }),
+			repository: () => sampleRepositories[0],
+			branches: () => spare,
+			now: () => (time += 1000),
+		});
+		const read = async () => {
+			const found = await history.readLocalBranches({ repository: sampleRepositories[0]!.path, worktree: FEATURE.path });
+			return found.outcome === "read" ? found.branches.map(branch => branch.name) : found.message;
+		};
+		expect(await read()).toEqual(["one", "two", "three"]);
+		expect(await read()).toEqual(["one", "two", "three"]);
 	});
 
 	test("remotes that could not be read say why, not that there are none", async () => {
