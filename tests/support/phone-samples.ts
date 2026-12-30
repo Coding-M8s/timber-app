@@ -70,6 +70,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	setHeaderColor: { target: { kind: "repository", path: "/work/sample" }, color: "#0a1b2c" },
 	openTerminal: { ...place, cols: 80, rows: 24, agent: "Claude" },
 	closeTerminal: "s1",
+	renameTerminal: { id: "s1", name: "Name" },
 	rebaseWorktree: { ...place, onto: "refs/heads/main" },
 	createPullRequest: { ...place, title: "Fix", body: "Why", base: null, draft: false, reviewers: [] },
 	previewDone: { repository: "/work/sample", path: place.worktree, options: { keepBranch: false, keepIgnored: true, base: null, review: "keep" } },

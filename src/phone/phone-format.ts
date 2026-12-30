@@ -4,6 +4,7 @@ import { type TerminalSession, describeTerminalExit } from "../shared/terminal";
 import { describeDiffNotice, splitPath } from "../mainview/changes-format";
 import { NESTED_REPOSITORY_LABEL, isNestedRepository, nestedRepositoryFolder, nestedRepositoryNoDiff } from "../shared/nested-repository";
 import { folderName } from "../mainview/format";
+import { fuzzy } from "../mainview/fuzzy";
 import { type ShownStatus, type ShownStatusKind, alertStatus, canBeSeen, countStatuses, hasStatusMark, summaryParts } from "../shared/session-status";
 import { seenIn, unseenStatuses } from "../mainview/seen-status";
 import { type SidebarTags, type Tag, tagOf, worktreeTagId } from "../shared/worktree-tags";
@@ -341,3 +342,25 @@ export function closeSessionNote(session: Pick<TerminalSession, "kind">): string
 
 /** Whether the x closes the session without asking: only a session that is not running, as the desktop's Dismiss does. */
 export const closesAtOnce = (session: Pick<TerminalSession, "state">): boolean => session.state.kind !== "running";
+
+/** A session the Workspace list's search found, and the listed worktree it is in. */
+export interface FoundSession {
+	session: TerminalSession;
+	repository: Repository;
+	worktree: Worktree;
+}
+
+/**
+ * The sessions of listed worktrees whose names hold the letters typed, best first (issue 1493), matched as the desktop's
+ * command palette matches: in order, apart or together, whatever the case and the spaces. Null while nothing is typed.
+ */
+export function findSessions(sessions: readonly TerminalSession[], repositories: readonly Repository[], typed: string): FoundSession[] | null {
+	const needle = typed.trim().toLowerCase().replace(/\s+/g, "");
+	if (needle === "") return null;
+	const places = new Map(repositories.flatMap(repository => repository.worktrees.map(worktree => [worktree.id, { repository, worktree }] as const)));
+	return sessions.flatMap(session => {
+		const place = places.get(session.worktree);
+		const match = place === undefined ? null : fuzzy(session.name, needle);
+		return place === undefined || match === null ? [] : [{ found: { session, ...place }, score: match.score }];
+	}).sort((a, b) => b.score - a.score).map(each => each.found);
+}

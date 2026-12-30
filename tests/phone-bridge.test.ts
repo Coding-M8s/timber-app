@@ -329,7 +329,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "renameTerminal", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -952,6 +952,7 @@ describe("removing a phone", () => {
 			...handlers,
 			openTerminal: async () => (called.push("openTerminal"), { outcome: "not-listed", message: "none" }),
 			closeTerminal: async id => void called.push(`closeTerminal ${id}`),
+			renameTerminal: async ({ id, name }) => (called.push(`renameTerminal ${id} ${name}`), null),
 		};
 		return { called, table };
 	}
@@ -1095,6 +1096,24 @@ describe("removing a phone", () => {
 		expect(called).toEqual([]);
 		expect(await client.ask("closeTerminal", "s1")).toMatchObject({ result: null });
 		expect(called).toEqual(["closeTerminal s1"]);
+	});
+
+	test("renameTerminal takes only a session's id and a name that is not empty (issue 1493)", async () => {
+		const { called, table } = counting();
+		const started = start({ handlers: table });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		for (const bad of [undefined, null, "s1", ["s1", "Name"], { id: "s1" }, { name: "Name" }, { id: "s1", name: "  " }, { id: "s1", name: "\u200b" }, { id: "s1", name: 3 }, { id: "s1", name: "Name", extra: 1 }]) {
+			expect([bad, await client.ask("renameTerminal", bad)]).toMatchObject([bad, { error: expect.any(String) }]);
+		}
+		expect(called).toEqual([]);
+		expect(await client.ask("renameTerminal", { id: "s1", name: "Name" })).toMatchObject({ result: null });
+		expect(called).toEqual(["renameTerminal s1 Name"]);
+		// A phone that was removed renames nothing, also before it has heard of its removal.
+		expect(started.bridge.revoke(held.deviceId)).toBe(true);
+		client.socket.send(client.channel!.seal({ id: 900, method: "renameTerminal", params: { id: "s1", name: "Again" } }));
+		expect((await client.ended).code).toBe(PHONE_CLOSE.revoked);
+		expect(called).toEqual(["renameTerminal s1 Name"]);
 	});
 
 	test("a text search reaches the handler with the request as checked, and an empty one is refused", async () => {

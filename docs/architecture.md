@@ -303,7 +303,7 @@ suite makes its own scene, since some cases write.
   (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
   stay with `tests/phone-bridge.test.ts`. The requests of the suites a
   phone may not ask (`readLocalBranches`, `readStashes`,
-  `readRepositoryCounts`, `renameTerminal`, and `shareBotOverview` among
+  `readRepositoryCounts`, `saveTerminalRecording`, and `shareBotOverview` among
   them) are the window build's there. The terminal suite also
   checks, for both builds, that a session's changes reach the save of the
   sessions and the phones' alerts (`HeardTerminalChanges`).
@@ -349,7 +349,7 @@ built handler set:
 - **The window's build** (`by: "window"`) answers every request a phone may
   ask (`PhoneEngineMethod`) and the window's `readLocalBranches`,
   `readStashes`, `readRepositoryCounts`,
-  `renameTerminal`, `shareBotOverview`, and `savePreferences`, plus the
+  `saveTerminalRecording`, `shareBotOverview`, and `savePreferences`, plus the
   glue of the window's messages that is a decision: `writeTerminal`,
   `attend` (the saved sessions, the alerts, what is watched, and the
   selected worktree's edits follow it, and a session coming forward is

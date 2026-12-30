@@ -276,6 +276,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("session c
 		await page.until(`document.querySelector(".session-rename") === null`, "Escape closed the rename field");
 	}, 30_000);
 
+	test("a rename field left as it was does not undo a name given meanwhile, such as from a phone (issue 1493)", async () => {
+		const id = await page.evaluate<string>(`document.querySelector(".session-chip.selected .session-chip-tab").id.replace(/^session-chip-/, "")`);
+		const name = `document.querySelector(".session-chip.selected .session-name")?.textContent`;
+		await page.evaluate(`void document.querySelector(".session-chip.selected .session-chip-tab").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+		await page.until(`document.activeElement?.classList.contains("session-rename")`, "the rename field showed");
+		await page.evaluate(`${ENGINE}.renameTerminal(${JSON.stringify(id)}, "from a phone")`);
+		await page.evaluate(`void document.activeElement.blur()`);
+		await page.until(`document.querySelector(".session-rename") === null && ${name} === "from a phone"`, "the chip kept the newer name");
+	}, 30_000);
+
 	test("a strip ends with +, with no help button after it, in one pane and in each pane of a split (issue 881)", async () => {
 		const afterAdd = `[...document.querySelectorAll(".session-chip-area")].map(area => [...area.querySelectorAll("button")].at(-1).className)`;
 		const helpButtons = `[...document.querySelectorAll(".sessions button")].filter(button => button.textContent.trim() === "?").length`;

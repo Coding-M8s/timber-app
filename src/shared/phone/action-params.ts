@@ -7,7 +7,7 @@ import { isIssueKeyOf } from "../issue-statuses";
 import { type IssueSearchRequest, SEARCH_TEXT_LIMIT } from "../issue-search";
 import { ISSUE_TRACKERS, isIssueLinkSelector } from "../issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
-import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, typedCommandProblem } from "../terminal";
+import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, cleanSessionName, typedCommandProblem } from "../terminal";
 import type { RebaseRequest } from "../timber-rebase";
 import { type HeaderTarget, type SetWorktreeTagRequest, type TagColor, isTagColor } from "../worktree-tags";
 import { isWorkflowName } from "../workflows";
@@ -65,6 +65,15 @@ export function readRepositoryParam(params: unknown): string {
 	if (typeof params !== "string" || params === "") throw new Error("The request needs the repository's path.");
 	if (params.length > MAX_PATH_LENGTH) throw new Error(`The request needs a path of at most ${MAX_PATH_LENGTH} characters.`);
 	return params;
+}
+
+/** A session's new name (issue 1493): its id, and a name `cleanSessionName` leaves something of. Throws when it is not exactly that. */
+export function readRenameTerminalParams(params: unknown): { id: string; name: string } {
+	const record = asRecord(params, "a session's name");
+	only(record, ["id", "name"], "a session's name");
+	const name = limited(record, "name", MAX_NAME_LENGTH);
+	if (cleanSessionName(name) === null) throw new Error("The request needs name as text that is not empty.");
+	return { id: path(record, "id"), name };
 }
 
 /** The head subject read of one worktree. Throws when it is not exactly that. */

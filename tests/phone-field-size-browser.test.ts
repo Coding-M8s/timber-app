@@ -28,7 +28,8 @@ const FIELDS = {
 	welcome: ["pairing-link"],
 	newBranch: ["start-from"],
 	existingBranch: ["branch-filter"],
-	files: ["file-search-field"],
+	// The Files tab's search and the Workspace list's search of sessions (issue 1493) are one component.
+	files: ["search-field"],
 	commit: ["commit-message"],
 	pullRequest: ["pr-title", "pr-body"],
 	startCommand: ["start-command"],
@@ -59,6 +60,8 @@ const FIELDS = {
 	planReview: ["plan-title", "plan-brief", "plan-issue-choice", "plan-branch", "plan-tracker", "plan-issue-key", "plan-issue-title", "plan-issue-body", "plan-comment"],
 	// The Review tab's round chooser, and the one box an answer and a note of your own are typed in (issue 1520).
 	review: ["review-round", "review-text"],
+	// The sheet that renames a session (issue 1493).
+	rename: ["Session name"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
@@ -168,6 +171,18 @@ test.skipIf(browserPath === null)("the Review tab's round chooser and text box a
 	await page.tap(`[data-worktree-path='${worktreeAt("feat/github-issue-lookup").path}'] .row-new-review`);
 	await page.until(`document.querySelector("[data-panel=review] textarea")`, "the review showed, with its question");
 	await expectFields(FIELDS.review);
+});
+
+test.skipIf(browserPath === null)("the Workspace list's search field and the rename sheet's field are 16px (issue 1493)", async () => {
+	const page = await openWorkspace();
+	await page.until(`document.querySelector("#session-search-field")`, "the search field showed");
+	await expectFields(["session-search-field", ...FIELDS.files]);
+	await page.tap(`[data-worktree-path='${worktreeAt("feat/github-issue-lookup").path}'] button[data-worktree]`);
+	await screen("worktree");
+	await page.until(`document.querySelector("[data-rename-session]")`, "the sessions showed");
+	await page.tap("[data-rename-session]");
+	await page.until(`document.querySelector("[data-sheet=rename-session]")`, "the rename sheet showed");
+	await expectFields(FIELDS.rename);
 });
 
 test.skipIf(browserPath === null)("Welcome's field is 16px", async () => {

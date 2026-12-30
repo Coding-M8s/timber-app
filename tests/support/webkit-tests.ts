@@ -177,6 +177,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-swipe-browser.test.ts": PHONE,
 	"tests/phone-tap-browser.test.ts": PHONE,
 	"tests/phone-tap-choice-browser.test.ts": PHONE,
+	"tests/phone-rename-browser.test.ts": PHONE,
 	"tests/phone-terminal-browser.test.ts": PHONE,
 	"tests/phone-terminal-dictation-browser.test.ts": PHONE,
 	"tests/phone-terminal-input-browser.test.ts": PHONE,

@@ -6506,7 +6506,16 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   they happen (issue 452; it read "Encrypted" after secure pairing, #451,
   and Confirm still says the connection is encrypted). The connection label
   is a 44px button, without growing the header, that opens the connection
-  log (issue 824) on every screen that shows it. First in the list, while an
+  log (issue 824) on every screen that shows it. Under the header, while a
+  listed worktree has a session, a search field (issue 1493): "Search sessions
+  by name", the Files tab's field (16px, 44px high), on the surface with a 1px
+  `line` underline. It stays in place while the list scrolls. While it holds
+  text, the sessions whose names match lie over the list, best first, matched
+  as the command palette matches: each a row with the session's icon, its whole
+  name, its status words, and "repository / worktree"; a tap opens its
+  Terminal screen. "No session has that name." when none does. Its x clears
+  the text, and the list is where it was. Sessions that sleep are not searched.
+  First in the list, while an
   agent runs and there is something to count (issue 815), a line sums up the agents in
   every listed worktree, folded repositories included, in 14px with 16px sides as the
   banner has: "1 needs you, 2 working, 1 done", the desktop's words, each count in its
@@ -7040,8 +7049,17 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   and under it its status in the desktop's words and color, such as
   "Working, 40%" or "Needs you: approval", or "Shell" for a plain shell,
   and a `text3` chevron on the right: tapping the row opens the session on
-  the Terminal screen (issue 450). Each row has an x beside its chevron that
-  closes the session (issue 813). A Done, Error, or crash nobody has seen has a
+  the Terminal screen (issue 450). A name too long for its line wraps, and the
+  row grows. Beside the chevron each row has a pencil, "Rename <name>", 44 by
+  44 (issue 1493), and after it an x that
+  closes the session (issue 813). At 360px or less, a row with "Mark read"
+  has its buttons on a line under it, so the name has room. The pencil opens a
+  sheet "Rename session" with the name in a field, selected, and Save and
+  Cancel. No command is shown, since none runs. Save is off, with the reason,
+  for an empty name ("A name cannot be empty.") and while not connected. A save
+  that was not sent says "The name was not saved", and one that got no answer
+  "The name may not have
+  been saved". Sleeping sessions have no pencil. A Done, Error, or crash nobody has seen has a
   "Mark read" button between the row and the x (issue 815: not inside the row, a
   44px target, `text2`, underlined, off while not connected); once read, on any
   device, the row says "Done, seen" in `text3`, the desktop's words. The plus
@@ -7277,7 +7295,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   answers or is not connected, and the pressed one until its new state is read;
   why it did not change shows in `error` above the list. Pull down to read again.
 - **Terminal** (issue 450): a header like the worktree's with a 44px back
-  chevron ("Back to <worktree>"), the session's name in 16px semibold, and
+  chevron ("Back to <worktree>"), the session's name in 16px semibold, a
+  button with a pencil after it that opens the Sessions tab's rename sheet
+  (issue 1493; 44px to the finger, without making the header taller), and
   under it "worktree · Agent" or "worktree · Shell" in 12px `text2` (a later
   issue puts the live status there), and on the right Stop, 36px high,
   outlined in `error` with its label in `error`, and after it the Branch
