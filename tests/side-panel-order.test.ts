@@ -18,8 +18,8 @@ const settle = () => Bun.sleep(5);
 describe("the saved order of the side panel's views", () => {
 	test("none saved is the app's own order, and a view it does not name goes at the end", () => {
 		expect(SIDE_PANEL_ORDER.full([])).toEqual([...SIDE_PANEL_RAIL_ORDER]);
-		expect(SIDE_PANEL_ORDER.full(["bots", "chops"])).toEqual(["bots", "chops", "files", "changes", "workflows"]);
-		expect(SIDE_PANEL_ORDER.full(["workflows", "bots", "chops", "changes", "files"])).toEqual(["workflows", "bots", "chops", "changes", "files"]);
+		expect(SIDE_PANEL_ORDER.full(["bots", "chops"])).toEqual(["bots", "chops", "files", "changes", "workflows", "containers"]);
+		expect(SIDE_PANEL_ORDER.full(["workflows", "bots", "chops", "changes", "files"])).toEqual(["workflows", "bots", "chops", "changes", "files", "containers"]);
 	});
 
 	test("a change must be views the app knows, each once", () => {
@@ -202,7 +202,7 @@ describe("the order in the store", () => {
 		expect(offeredSidePanelViews(store.getState())[0]).toBe("bots");
 		await saving;
 		expect(store.getState().shownFirst.sidePanelOrder).toBeUndefined();
-		expect(offeredSidePanelViews((await started(engine)).getState())).toEqual(["bots", "files", "changes", "chops", "workflows"]);
+		expect(offeredSidePanelViews((await started(engine)).getState())).toEqual(["bots", "files", "changes", "chops", "workflows", "containers"]);
 		await store.resetSidePanelOrder();
 		expect(store.getState().preferences.sidePanelOrder).toEqual([]);
 		expect(offeredSidePanelViews(store.getState())).toEqual([...SIDE_PANEL_RAIL_ORDER]);
@@ -212,9 +212,9 @@ describe("the order in the store", () => {
 		const store = await started();
 		await store.savePreferences({ useChops: false });
 		await store.arrangeSidePanel(["workflows", "files", "changes", "bots"]);
-		expect(offeredSidePanelViews(store.getState())).toEqual(["workflows", "files", "changes", "bots"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["workflows", "files", "changes", "bots", "containers"]);
 		await store.savePreferences({ useChops: true });
-		expect(offeredSidePanelViews(store.getState())).toEqual(["workflows", "files", "chops", "changes", "bots"]);
+		expect(offeredSidePanelViews(store.getState())).toEqual(["workflows", "files", "chops", "changes", "bots", "containers"]);
 	});
 
 	test("a save that fails puts the saved order back and says why", async () => {

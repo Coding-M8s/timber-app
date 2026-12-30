@@ -61,7 +61,8 @@ import type { SyncActionRequest } from "../shared/sync-actions";
 import { createWorktreeFileList } from "./worktree-file-list";
 import { createLineBlame } from "./line-blame";
 import { createPorts } from "./ports";
-import { createWorktreePaths } from "./worktree-paths";
+import { createContainers } from "./containers";
+import { createWorktreePaths, listWorktreePaths } from "./worktree-paths";
 import { overrideRepositoryPaths, readBranches } from "./git-engine";
 import { createSavedLayout } from "./layout";
 import { createIssueSearcher } from "./issue-search";
@@ -1269,6 +1270,7 @@ const engineParts: EngineCoreParts = {
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: gitRunner }),
 	readForcePush: createForcePushReader({ findRepository: path => repositories.find(path), runGit: gitRunner }),
+	readContainers: request => containers.read(request),
 	files: worktreeFiles,
 	find: listedFinders,
 	folders: worktreeFolders,
@@ -1374,6 +1376,7 @@ const sessionSleep = createSessionSleep({
 const startableAgents = async () => foundNames(await terminals.locateAgents());
 /** What Timber's settings say about waiting for setup in a listed repository, as the window reads it. */
 const readSetupWait = (repository: string) => readSetupWaitWith(request => timberSettings.read(request), repository);
+const containers = createContainers({ repositories: () => upkeep.targets().map(target => target.path), listWorktrees: path => listWorktreePaths(path), attention: () => core.attention() });
 const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: upkeep.targets }), leaders: () => terminals.leaders(), attention: () => core.attention() });
 
 

@@ -32,7 +32,8 @@ type Unanswered<Name extends RequestName> = (message: string, ...args: Parameter
  * so no caller wraps them. Actions are not here: what an unanswered action did
  * is unknown, so the store says so, rolls back, or shows a toast. Neither are
  * `readIssueStatuses` and `readWorktreeFile`, whose callers word or handle an
- * unanswered read each in their own way, nor `readReviewers` and `readPorts`.
+ * unanswered read each in their own way, nor `readReviewers`,
+ * `readPorts`, and `readContainers`.
  */
 export const UNANSWERED_READS = {
 	readIssue: message => issueLookupFailed(notHeard("the answer", message)),

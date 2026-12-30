@@ -45,6 +45,7 @@ const ICON_PATHS: Record<Exclude<PaletteIcon, "worktree">, ReactNode> = {
 	"changes": <><circle cx="7" cy="6" r="2" /><circle cx="7" cy="18" r="2" /><circle cx="17" cy="9" r="2" /><path d="M7 8v8M17 11c0 3-3 4-10 5" /></>,
 	"files": <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
 	"workflows": <><rect x="3" y="3" width="7" height="6" rx="1.5" /><rect x="14" y="15" width="7" height="6" rx="1.5" /><path d="M6.5 9v4a2.5 2.5 0 0 0 2.5 2.5h5M12 13l2 2.5-2 2.5" /></>,
+	"containers": <><path d="M12 3l8 4v10l-8 4-8-4V7z" /><path d="M4 7l8 4 8-4M12 11v10" /></>,
 	"bots": <><rect x="5" y="8" width="14" height="11" rx="2" /><path d="M12 4v4" /><circle cx="9.5" cy="13" r="1" /><circle cx="14.5" cy="13" r="1" /><path d="M10 16.5h4" /></>,
 	"chops": <><path d="M8 6h12" /><path d="M8 12h12" /><path d="M8 18h12" /><path d="M4 6h.01" /><path d="M4 12h.01" /><path d="M4 18h.01" /></>,
 	"search": <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,

@@ -35,5 +35,6 @@ export function terminalLeavesToApp(event: ChordKeys, state: AppState, mac: bool
 		|| takesChangesPanelKey(event, state, mac)
 		|| takesSidePanelKey(event, state, mac, "bots")
 		|| takesSidePanelKey(event, state, mac, "workflows")
+		|| takesSidePanelKey(event, state, mac, "containers")
 		|| workspaceShortcutOf(event, state, mac) !== null;
 }

@@ -3492,7 +3492,7 @@ cancels the event it used and is left alone.
 
 - **Title bar.** The logo, a breadcrumb of the selected repository and
   worktree, and the command palette button. The side panel's views open
-  from its rail (see "One side panel, five views").
+  from its rail (see "One side panel, six views").
 - **Sidebar.** The filter, Refresh, and New group, one collapsible section per
   repository with a "+" for a new worktree and a More menu, the repository
   groups, "Add repository" after the list, and the Settings cog fixed at the
@@ -3673,7 +3673,7 @@ cancels the event it used and is left alone.
   side panel's views; the others are [the file explorer](#the-file-explorer),
   [the Changes view](#the-changes-view), and the Bots view, and what they share (the frame,
   the keyboard as the panel shows, switches, and hides, and its edge) is in
-  `src/mainview/components/SidePanel.tsx`; see "One side panel, five views" below.
+  `src/mainview/components/SidePanel.tsx`; see "One side panel, six views" below.
   Its rail button (`aria-pressed`) calls `toggleSidePanel`, and Ctrl+Shift+K
   (Cmd+Shift+K, or the key set in Settings, Shortcuts) `toggleChopsPanel`, which asks
   the store and moves the keyboard: shown by the key, the panel takes focus
@@ -8941,7 +8941,7 @@ Comparing against a backup is a later step.
   (`selectChangedFile`). Its words and Ctrl+Shift+G are in
   `src/mainview/changes-panel-format.ts`, and the rest of the side panel is
   shared with the chops and the files (see
-  [the file explorer](#the-file-explorer), "One side panel, five views").
+  [the file explorer](#the-file-explorer), "One side panel, six views").
 - **Diff tabs.** `diffs` in the store holds the open diff tabs, by tab id:
   the worktree, the file, and whether it is a preview (`DiffTab` in the
   store's state). A kept one is saved with the pane layout by its file,
@@ -10666,9 +10666,9 @@ wrote and never mentioned can be found.
   `store.listWorktreeFiles`, quick open's list, once per worktree while it
   has text, and `filteredFileRows` turns it into the matching files under
   their folders, at most `MAX_FILTERED_FILES`.
-- **One side panel, five views** (issue 757). `chopsOpen` and `chopsWidth` in the
+- **One side panel, six views** (issue 757). `chopsOpen` and `chopsWidth` in the
   layout are the side panel's, whichever view it shows, and `sidePanel`
-  ("chops", "files", "changes", "bots", or "workflows", written only when it is not "chops") is
+  ("chops", "files", "changes", "bots", "workflows", or "containers", written only when it is not "chops") is
   the view. A layout saved before the Changes view reads as it was.
   `src/mainview/components/SidePanelRail.tsx` draws the rail, a vertical
   toolbar with a roving tab stop at the window's edge on the panel's side,
@@ -10677,7 +10677,7 @@ wrote and never mentioned can be found.
   move to the other side, Side panel settings, Hide). The order is the
   preference `sidePanelOrder` (issue 832), a list of views, empty by default
   for the app's own order, `SIDE_PANEL_RAIL_ORDER` in `src/shared/layout.ts`
-  (Files, Changes, Chops, Bots, Workflows). Its rules are pure in
+  (Files, Changes, Chops, Bots, Workflows, Containers). Its rules are pure in
   `src/shared/own-order.ts`, which the sections of the Changes view share
   (issue 1216): `full` puts a view the saved order does not name at the end,
   `salvage` drops one the app does not know, and `reorderShown` keeps the
@@ -10689,21 +10689,21 @@ wrote and never mentioned can be found.
   menu's moves are pure in `src/mainview/own-order-format.ts`. Its words,
   counts, ids, and keys are pure in `src/mainview/side-panel-format.ts`.
   The rail buttons call `toggleSidePanel(store, view, "rail")`, which keeps
-  the keyboard on the button; the keys Ctrl+Shift+E, G, K, B, and O (Cmd on
+  the keyboard on the button; the keys Ctrl+Shift+E, G, K, B, O, and H (Cmd on
   macOS, or as set), the palette's "Show ..." entries, and the diff's
   Review button call it from the keys, which give the panel the keyboard at
   the element marked `data-side-panel-focus` (`"state"` for Retry or an
   empty view's button, which wins) and remember what had it. Hidden while
   focus is inside, focus goes back there, or to the view's rail button.
   `showSidePanel` in the store shows a view and never hides it. With "Use
-  chops" off, the rail offers Files, Changes, Bots, and Workflows
+  chops" off, the rail offers Files, Changes, Bots, Workflows, and Containers
   (`offeredSidePanelViews`, `sidePanelView`); a panel left on the chops
   stays hidden then rather than showing the files unasked
   (`sidePanelShown`). A drawn terminal keeps each of these keys from its
   program only while it shows or hides a view (`takesFilesPanelKey`,
-  `takesChangesPanelKey`, and `takesSidePanelKey` for the bots and the
-  workflows), as for the chops key. `SidePanelShortcut` in `SidePanel.tsx`
-  listens for the bots' and the workflows' keys on the window.
+  `takesChangesPanelKey`, and `takesSidePanelKey` for the bots, the
+  workflows, and the containers), as for the chops key. `SidePanelShortcut` in `SidePanel.tsx`
+  listens for the bots', the workflows', and the containers' keys on the window.
   `SidePanelShell` is every view's frame: header with the title, a quiet
   context (the worktree or repository), the view's actions, and Close;
   then a toolbar, a pinned part above the body (`position: relative`,
@@ -11174,11 +11174,12 @@ same port. It only reads.
   whose folder is there (`src/bun/worktree-paths.ts`). Timber is not asked:
   a read comes with every reload of the repository, and `timber ls` reads
   the status of every worktree (issue 138).
-- **Docker.** `docker ps --all --no-trunc --filter
-  label=com.docker.compose.project.working_dir --format {{.ID}}`, then
+- **Docker.** `docker ps --all --no-trunc --format {{.ID}}`, then
   `docker inspect` of those ids with a format that prints only the name,
-  state, working directory and service labels, published ports, and wanted
-  port bindings (`DOCKER_INSPECT_FORMAT`). Never the whole record, which
+  image, state, start and finish time, working directory and service labels,
+  published ports, and wanted port bindings (`DOCKER_INSPECT_FORMAT`). One
+  reader, `src/bun/docker.ts`, asks for this and [the containers of a
+  repository](#containers-of-a-repository-issue-1619). Never the whole record, which
   holds each container's environment. Both run as an executable plus
   arguments, are stopped after 5 seconds, and only ids Docker printed reach
   the arguments. A container belongs to the deepest worktree of the
@@ -11199,19 +11200,22 @@ same port. It only reads.
   descriptors name, and which of those listen in `/proc/net/tcp` and
   `tcp6`. Only TCP listeners count. Elsewhere, or where `/proc` cannot be
   read, the sessions part is unknown with a quiet reason, never empty.
-- **Clashes.** Every Compose container on the machine claims the host ports
+- **Clashes.** Every container on the machine claims the host ports
   it publishes and the ones its bindings ask for, running or not, so a
   project that could not start because another holds its port counts. Every
   running session claims what it listens on. A host port claimed from more
   than one folder is a clash; the interface maps each folder to the deepest
   worktree it knows (`portClashMarks`) and drops a clash that falls in one
   worktree. Both worktrees are marked, each with the other's name; a folder
-  in no known worktree is named by its last segment.
+  in no known worktree is named by its last segment. When it is a container
+  that claims the port from there, or one Compose did not start, the name is
+  `stray: <last segment or container name>` (issue 1619).
 - **How often.** There is no timer. The interface asks when a worktree is
   selected, whenever its repository reloads (Refresh, a reported change, the
   window coming back), and when the list opens. The main process reads
   nothing while the window is hidden (`attend`), answers `hidden`, and reads
-  the same worktree at most once in 5 seconds (`PORTS_GAP_MILLISECONDS`):
+  the same worktree at most once in 5 seconds (`PORTS_GAP_MILLISECONDS`, by
+  `src/bun/spaced-reads.ts`):
   sooner requests get the last answer, and requests while a read runs share
   it. One read is `git worktree list`, two Docker calls, and one walk of
   `/proc`. On a Linux machine with 13 Compose containers and five
@@ -11245,6 +11249,39 @@ same port. It only reads.
   `timberMock.setSessionPorts(path, [{ name, hostPort }])` sets a worktree's
   session ports. Address... in the list saves a template in the mock's
   memory, by the same rules.
+
+## Containers of a repository (issue 1619)
+
+The side panel's Containers view lists every worktree's Docker containers and
+the machine's stray ones. It only reads.
+
+- **The capability.** `readContainers({ repository })` on the `Engine`
+  contract. The types and the placing rule (`placeContainers`) are in
+  `src/shared/containers.ts`, on the parsers of `src/shared/ports.ts`; the
+  main process side is `src/bun/containers.ts`. It answers `read` with every
+  worktree Git lists, those with no containers too, and the strays, or
+  `unavailable` with the Docker problem, `not-listed`, or `hidden`.
+- **What a stray is.** A container whose Compose working directory is in no
+  worktree of any repository in the app's list, or that has none. So each
+  read runs `git worktree list` for every repository in the list. One Git
+  cannot list is named in `unread`: its containers may be among the strays,
+  so nothing that acts on a stray may trust it then. A working directory
+  reached through a symbolic link is resolved first. Paths are compared as
+  text, which is not enough on Windows (issue 1641).
+- **How often.** The view asks when it shows, when the repository reloads,
+  and every `PORTS_GAP_MILLISECONDS` and a little while it is drawn. The main
+  process keeps the same rules as for ports: nothing while the window is
+  hidden, and one repository at most once in 5 seconds.
+- **In the interface.** `containers` in the store holds each repository's
+  last answer, and `strayContainers` the latest strays, which the rail
+  counts. `src/mainview/containers-format.ts` makes the words and groups.
+  `ContainersList` takes them and its callbacks as props, so the phone
+  (issue 1621) and the actions (issue 1620) can use it; `ContainersPanel`
+  reads and passes them.
+- **Trying it.** In `bun run dev:web` timber has a running stack, a stopped
+  one, a stray of a removed worktree, and one Compose did not start.
+  `timberMock.setDocker(...)` changes them as for ports, and
+  `timberMock.setStrayFolders([path])` says which strays' folders are there.
 
 ## Terminal sessions
 

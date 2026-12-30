@@ -1,7 +1,9 @@
 /**
  * The ports a worktree has open: what its Compose project's containers
  * publish, and what the processes of its sessions listen on. The types of
- * `Engine.readPorts`, and the pure parsers and rules behind it.
+ * `Engine.readPorts`, and the pure parsers and rules behind it. What Docker
+ * is asked and how its answer is read is here for `Engine.readContainers`
+ * too (./containers.ts).
  *
  * Everything here only reads. Docker is asked with `docker ps` and `docker
  * inspect`, and sessions are looked up in the Linux process table.
@@ -60,6 +62,14 @@ export interface PortClash {
 	hostPort: number;
 	protocol: PortProtocol;
 	folders: string[];
+	/** The containers among those that claim it, so a claim of a stray one can be said to be one. Left out when only sessions claim it. */
+	containers?: ClaimingContainer[];
+}
+
+/** A container that claims a host port: its name, and its Compose project's working directory, or null when Compose did not start it. */
+export interface ClaimingContainer {
+	name: string;
+	folder: string | null;
 }
 
 export type PortsResult =
@@ -77,15 +87,18 @@ export const DOCKER_MILLISECONDS = 5000;
 export const COMPOSE_WORKING_DIR = "com.docker.compose.project.working_dir";
 export const COMPOSE_SERVICE = "com.docker.compose.service";
 
-/** `docker ps`: the ids of every container of a Compose project, running or not. */
-export const DOCKER_PS_ARGUMENTS: readonly string[] = ["ps", "--all", "--no-trunc", "--filter", `label=${COMPOSE_WORKING_DIR}`, "--format", "{{.ID}}"];
+/** `docker ps`: the ids of every container on the machine, running or not, started by Compose or not. */
+export const DOCKER_PS_ARGUMENTS: readonly string[] = ["ps", "--all", "--no-trunc", "--format", "{{.ID}}"];
+
+/** One label as JSON, or null for a container with no labels at all, which `index` cannot look in. */
+const labelField = (label: string) => `{{with .Config.Labels}}{{json (index . "${label}")}}{{else}}null{{end}}`;
 
 /**
  * `docker inspect` writes one JSON object per container with only what is
  * needed here. Never the whole record: it holds the container's environment,
  * which often has secrets.
  */
-export const DOCKER_INSPECT_FORMAT = `{"name":{{json .Name}},"state":{{json .State.Status}},"workingDir":{{json (index .Config.Labels "${COMPOSE_WORKING_DIR}")}},"service":{{json (index .Config.Labels "${COMPOSE_SERVICE}")}},"ports":{{json .NetworkSettings.Ports}},"bindings":{{json .HostConfig.PortBindings}}}`;
+export const DOCKER_INSPECT_FORMAT = `{"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"startedAt":{{json .State.StartedAt}},"finishedAt":{{json .State.FinishedAt}},"workingDir":${labelField(COMPOSE_WORKING_DIR)},"service":${labelField(COMPOSE_SERVICE)},"ports":{{json .NetworkSettings.Ports}},"bindings":{{json .HostConfig.PortBindings}}}`;
 
 export function dockerInspectArguments(ids: readonly string[]): string[] {
 	return ["inspect", "--type", "container", "--format", DOCKER_INSPECT_FORMAT, ...ids];
@@ -97,33 +110,39 @@ export function parseContainerIds(output: string): string[] {
 }
 
 /** A published or wanted host port of a container. */
-interface Binding {
+export interface PortBinding {
 	hostPort: number;
 	containerPort: number;
 	protocol: PortProtocol;
 }
 
-export interface ComposeContainer {
+export interface DockerContainer {
 	name: string;
+	image: string;
 	/** Docker's word, such as `running`, `created`, or `exited`. */
 	state: string;
-	workingDir: string;
+	/** When it last started and last stopped, in milliseconds, or null when it never did. */
+	startedAt: number | null;
+	finishedAt: number | null;
+	/** The working directory of its Compose project, or null when Compose did not start it. */
+	workingDir: string | null;
+	/** The Compose service, or the container's name when it has none. */
 	service: string;
 	/** What the running container publishes now. Empty unless it runs. */
-	published: Binding[];
+	published: PortBinding[];
 	/** What the container asks for, running or not. A port Docker picks (`HostPort` empty) is left out. */
-	wanted: Binding[];
+	wanted: PortBinding[];
 }
 
-function bindingsOf(value: unknown): Binding[] {
+function bindingsOf(value: unknown): PortBinding[] {
 	if (value === null || typeof value !== "object") return [];
-	const found = new Map<string, Binding>();
+	const found = new Map<string, PortBinding>();
 	for (const [key, hosts] of Object.entries(value as Record<string, unknown>)) addBindings(found, key, hosts);
 	return [...found.values()].sort((a, b) => a.hostPort - b.hostPort || a.containerPort - b.containerPort);
 }
 
 /** Add the host ports one container port such as `8080/tcp` is bound to, by host port, protocol, and container port. */
-function addBindings(found: Map<string, Binding>, key: string, hosts: unknown): void {
+function addBindings(found: Map<string, PortBinding>, key: string, hosts: unknown): void {
 	const match = /^(\d+)\/(tcp|udp)$/.exec(key);
 	// "9000/tcp": null is a port the container exposes without publishing it.
 	if (!match || !Array.isArray(hosts)) return;
@@ -147,13 +166,13 @@ const validPort = (port: number) => Number.isInteger(port) && port > 0 && port <
 
 /**
  * The containers in `docker inspect` output written with
- * `DOCKER_INSPECT_FORMAT`. A line that is not such an object, or a container
- * with no working directory label, is skipped.
+ * `DOCKER_INSPECT_FORMAT`. A line that is not such an object, or that names
+ * no container, is skipped.
  */
-export function parseComposeContainers(output: string): ComposeContainer[] {
-	const containers: ComposeContainer[] = [];
+export function parseContainers(output: string): DockerContainer[] {
+	const containers: DockerContainer[] = [];
 	for (const line of output.split(/\r?\n/)) {
-		const record = composeRecordOf(line);
+		const record = recordOf(line);
 		const container = record === null ? null : containerOf(record);
 		if (container !== null) containers.push(container);
 	}
@@ -161,7 +180,7 @@ export function parseComposeContainers(output: string): ComposeContainer[] {
 }
 
 /** The JSON object on one line of `docker inspect` output, or null when the line is not one. */
-function composeRecordOf(line: string): Record<string, unknown> | null {
+function recordOf(line: string): Record<string, unknown> | null {
 	if (line.trim() === "") return null;
 	let record: unknown;
 	try {
@@ -172,34 +191,33 @@ function composeRecordOf(line: string): Record<string, unknown> | null {
 	return record !== null && typeof record === "object" ? record as Record<string, unknown> : null;
 }
 
-/** The container one `docker inspect` object describes, or null when it has no working directory label. */
-function containerOf(record: Record<string, unknown>): ComposeContainer | null {
-	const { name, state, workingDir, service, ports, bindings } = record;
-	if (typeof workingDir !== "string" || workingDir === "") return null;
-	const shownName = containerName(name);
+/** The container one `docker inspect` object describes, or null when it has no name. */
+function containerOf(record: Record<string, unknown>): DockerContainer | null {
+	const { state, workingDir, service, ports, bindings } = record;
+	const name = textOf(record.name)?.replace(/^\//, "");
+	if (name === undefined || name === "") return null;
 	return {
-		name: shownName ?? "",
-		state: containerState(state),
-		workingDir,
-		service: serviceName(service, shownName),
+		name,
+		image: textOf(record.image) ?? "",
+		state: textOf(state) ?? "unknown",
+		startedAt: momentOf(record.startedAt),
+		finishedAt: momentOf(record.finishedAt),
+		workingDir: textOf(workingDir),
+		service: textOf(service) ?? name,
 		published: state === "running" ? bindingsOf(ports) : [],
 		wanted: bindingsOf(bindings),
 	};
 }
 
-/** Docker's word for a container's state, or `unknown`. */
-function containerState(state: unknown): string {
-	return typeof state === "string" ? state : "unknown";
+/** A text that says something, or null. */
+function textOf(value: unknown): string | null {
+	return typeof value === "string" && value !== "" ? value : null;
 }
 
-/** A container's name without Docker's leading `/`, or null when it has none. */
-function containerName(name: unknown): string | null {
-	return typeof name === "string" ? name.replace(/^\//, "") : null;
-}
-
-/** The Compose service, or else the container's name, or else `container`. */
-function serviceName(service: unknown, name: string | null): string {
-	return typeof service === "string" && service !== "" ? service : name ?? "container";
+/** A time Docker wrote, in milliseconds, or null for none: Docker writes the year 1 for what never happened. */
+function momentOf(value: unknown): number | null {
+	const at = typeof value === "string" ? Date.parse(value) : NaN;
+	return at > 0 ? at : null;
 }
 
 /** Why Docker could not be asked, from what the `docker` command wrote on standard error. Wording follows Docker 29. */
@@ -265,43 +283,42 @@ export function worktreeHolding<T extends PlacedWorktree>(folder: string, worktr
 }
 
 /** The ports this worktree's running containers publish, by service and port. */
-export function dockerPortsOf(containers: readonly ComposeContainer[], worktree: PlacedWorktree, worktrees: readonly PlacedWorktree[]): DockerPort[] {
+export function dockerPortsOf(containers: readonly DockerContainer[], worktree: PlacedWorktree, worktrees: readonly PlacedWorktree[]): DockerPort[] {
 	const ports: DockerPort[] = [];
 	for (const container of containers) {
-		if (worktreeHolding(container.workingDir, worktrees)?.path !== worktree.path) continue;
+		if (container.workingDir === null || worktreeHolding(container.workingDir, worktrees)?.path !== worktree.path) continue;
 		for (const binding of container.published) ports.push({ service: container.service, container: container.name, ...binding });
 	}
 	return ports.sort((a, b) => a.hostPort - b.hostPort || a.service.localeCompare(b.service));
 }
 
-/** A host port someone holds or wants, and the folder it belongs to. */
-export interface PortClaim {
-	hostPort: number;
-	protocol: PortProtocol;
-	folder: string;
-}
+/** A host port someone holds or wants, and the folder it belongs to: null for a container Compose did not start, which its name stands for. */
+export type PortClaim = { hostPort: number; protocol: PortProtocol } & ({ folder: string; container?: string } | { folder: null; container: string });
 
 /**
  * Every container's claims: what a running one publishes, and what any one
  * asks for, so a project that could not start because another one holds its
  * port still counts.
  */
-export function dockerClaims(containers: readonly ComposeContainer[]): PortClaim[] {
-	return containers.flatMap(container => [...container.published, ...container.wanted].map(binding => ({ hostPort: binding.hostPort, protocol: binding.protocol, folder: container.workingDir })));
+export function dockerClaims(containers: readonly DockerContainer[]): PortClaim[] {
+	return containers.flatMap(container => [...container.published, ...container.wanted].map(({ hostPort, protocol }) => ({ hostPort, protocol, folder: container.workingDir, container: container.name })));
 }
 
-/** Host ports claimed from more than one folder, in port order. A folder claiming a port twice is one claim. */
+/** Host ports claimed from more than one place, in port order. A folder, or a container with none, that claims a port twice is one claim. */
 export function findClashes(claims: readonly PortClaim[]): PortClash[] {
-	const byPort = new Map<string, { hostPort: number; protocol: PortProtocol; folders: Set<string> }>();
+	const byPort = new Map<string, { hostPort: number; protocol: PortProtocol; folders: Set<string>; containers: Map<string, ClaimingContainer> }>();
 	for (const claim of claims) {
 		const key = `${claim.hostPort}/${claim.protocol}`;
-		const entry = byPort.get(key) ?? { hostPort: claim.hostPort, protocol: claim.protocol, folders: new Set<string>() };
-		entry.folders.add(trimEnd(claim.folder));
+		const entry = byPort.get(key) ?? { hostPort: claim.hostPort, protocol: claim.protocol, folders: new Set<string>(), containers: new Map<string, ClaimingContainer>() };
+		const folder = claim.folder === null ? null : trimEnd(claim.folder);
+		if (folder !== null) entry.folders.add(folder);
+		if (claim.container !== undefined) entry.containers.set(claim.container, { name: claim.container, folder });
 		byPort.set(key, entry);
 	}
 	return [...byPort.values()]
-		.filter(entry => entry.folders.size > 1)
-		.map(entry => ({ hostPort: entry.hostPort, protocol: entry.protocol, folders: [...entry.folders].sort() }))
+		.map(({ containers, folders, ...port }) => ({ ...port, folders: [...folders].sort(), containers: [...containers.values()].sort((a, b) => a.name.localeCompare(b.name)) }))
+		.filter(({ folders, containers }) => folders.length + containers.filter(container => container.folder === null).length > 1)
+		.map(({ containers, ...clash }) => containers.length === 0 ? clash : { ...clash, containers })
 		.sort((a, b) => a.hostPort - b.hostPort || a.protocol.localeCompare(b.protocol));
 }
 
@@ -341,29 +358,46 @@ export interface NamedWorktree extends PlacedWorktree {
 	label: string;
 }
 
+/** A clash as one of its worktrees sees it: the port, and who else claims it. */
+export interface PortClashMark {
+	hostPort: number;
+	protocol: PortProtocol;
+	others: string[];
+}
+
+/** How a clash names a stray container: by the last segment of its Compose folder, or by its own name when it has none. */
+const strayLabel = (folderOrName: string) => `stray: ${lastSegment(folderOrName)}`;
+
 /**
  * For each worktree in a clash, the ports it shares and the names of the
- * others that claim them. A folder in no known worktree is named by its last
- * segment. A clash whose folders all fall in one worktree is no clash.
+ * others that claim them. A container in no known worktree is a stray one,
+ * and said to be; a session's folder in none is named by its last segment.
+ * A clash whose claims all fall in one worktree is no clash.
  */
-export function portClashMarks(clashes: readonly PortClash[], worktrees: readonly NamedWorktree[]): Map<string, { hostPort: number; protocol: PortProtocol; others: string[] }[]> {
-	const marks = new Map<string, { hostPort: number; protocol: PortProtocol; others: string[] }[]>();
+export function portClashMarks(clashes: readonly PortClash[], worktrees: readonly NamedWorktree[]): Map<string, PortClashMark[]> {
+	const marks = new Map<string, PortClashMark[]>();
 	for (const clash of clashes) {
-		const owners = new Map<string, string>();
-		for (const folder of clash.folders) {
-			const holder = worktreeHolding(folder, worktrees);
-			const key = holder?.path ?? folder;
-			owners.set(key, holder?.label ?? lastSegment(folder));
-		}
-		if (owners.size < 2) continue;
-		for (const [path] of owners) {
-			const others = [...owners].filter(([other]) => other !== path).map(([, label]) => label);
-			const list = marks.get(path) ?? [];
-			list.push({ hostPort: clash.hostPort, protocol: clash.protocol, others });
-			marks.set(path, list);
+		const owners = clashOwners(clash, worktrees);
+		if (owners.length < 2) continue;
+		for (const { worktree } of owners) {
+			if (worktree === null) continue;
+			const others = owners.filter(owner => owner.worktree !== worktree).map(owner => owner.label);
+			marks.set(worktree, [...(marks.get(worktree) ?? []), { hostPort: clash.hostPort, protocol: clash.protocol, others }]);
 		}
 	}
 	return marks;
+}
+
+/** Who claims a clash's port: each worktree once, then what is in none. */
+function clashOwners({ folders, containers = [] }: PortClash, worktrees: readonly NamedWorktree[]): { worktree: string | null; label: string }[] {
+	const owners = new Map<string, { worktree: string | null; label: string }>();
+	for (const folder of folders) {
+		const holder = worktreeHolding(folder, worktrees);
+		const stray = containers.some(container => container.folder === folder);
+		owners.set(holder?.path ?? folder, holder ? { worktree: holder.path, label: holder.label } : { worktree: null, label: stray ? strayLabel(folder) : lastSegment(folder) });
+	}
+	const named = containers.filter(container => container.folder === null).map(container => ({ worktree: null, label: strayLabel(container.name) }));
+	return [...owners.values(), ...named];
 }
 
 function lastSegment(path: string): string {

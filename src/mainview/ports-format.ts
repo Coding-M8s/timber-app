@@ -1,9 +1,7 @@
 import type { Repository } from "../shared/model";
 import { type PortAddressResult, checkPortAddress } from "../shared/port-addresses";
-import { type NamedWorktree, type PortClash, type PortProtocol, type PortsResult, countPorts, portAddress, portClashMarks } from "../shared/ports";
+import { type NamedWorktree, type PortBinding, type PortClash, type PortClashMark, type PortProtocol, type PortsResult, countPorts, portAddress, portClashMarks } from "../shared/ports";
 import { worktreeLabel } from "./format";
-
-export type PortClashMark = { hostPort: number; protocol: PortProtocol; others: string[] };
 
 /** What the header item says, and its tooltip. Null before the first read, so nothing shows yet. */
 export function describePortsItem(result: PortsResult | undefined): { text: string; tooltip: string } | null {
@@ -17,6 +15,11 @@ export function describePortsItem(result: PortsResult | undefined): { text: stri
 	].filter((note): note is string => note !== null);
 	const said = count === 0 ? "No ports are open in this worktree." : `${text.charAt(0).toUpperCase()}${text.slice(1)} open in this worktree. Show them.`;
 	return { text, tooltip: [said, ...notes].join(" ") };
+}
+
+/** A container's port as the lists write it, such as `8080 -> 80`, or `5353 -> 53/udp`. */
+export function describeBinding({ hostPort, containerPort, protocol }: PortBinding): string {
+	return `${hostPort} -> ${containerPort}${protocol === "udp" ? "/udp" : ""}`;
 }
 
 /** One line of the list: what holds the port, the port, and the other worktrees that claim it too. */
@@ -47,7 +50,7 @@ export function portGroups(result: PortsResult | undefined, clashes: readonly Po
 			lines: result.docker.ports.map(port => ({
 				key: `docker ${port.container} ${port.hostPort}/${port.protocol} ${port.containerPort}`,
 				owner: port.service,
-				port: `${port.hostPort} -> ${port.containerPort}${port.protocol === "udp" ? "/udp" : ""}`,
+				port: describeBinding(port),
 				hostPort: port.hostPort,
 				alsoClaimedBy: others(port.hostPort, port.protocol),
 			})),

@@ -16,6 +16,17 @@ export function nestedRowsOf(state: NestingState & RankState, repository: Reposi
 	return { ...nested, top: inBlocks(nested.top, sidebarRank(state, repository.path)) };
 }
 
+/**
+ * Every worktree of a repository in the sidebar's order, whatever is
+ * collapsed or filtered there: each top-level row with its agent worktrees
+ * after it, then the arenas' attempts.
+ */
+export function sidebarOrderOf(state: NestingState & RankState, repository: Repository): Worktree[] {
+	const { top, children } = nestedRowsOf(state, repository);
+	const attempts = groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.flatMap(arena => arena.rows.map(row => row.worktree));
+	return [...top.flatMap(row => [row, ...(children.get(row.path) ?? [])]), ...attempts];
+}
+
 type NestingState = Pick<AppState, "arenas" | "agentParents">;
 
 /** Which rows sit under which, in the saved order: for what needs only the agent worktrees under a row. */

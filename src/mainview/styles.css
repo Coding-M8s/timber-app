@@ -30,6 +30,7 @@
 @import "./components/SoundPicker.css" layer(components);
 @import "./components/BotsPanel.css" layer(components);
 @import "./components/WorkflowsPanel.css" layer(components);
+@import "./components/ContainersPanel.css" layer(components);
 @import "./components/NewWorkflowForm.css" layer(components);
 @import "./components/FilesPanel.css" layer(components);
 @import "./components/NewFileBox.css" layer(components);

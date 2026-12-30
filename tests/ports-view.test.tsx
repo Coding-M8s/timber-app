@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { sampleContainers } from "../src/mainview/engine/mock-ports";
+import { mockContainer, sampleContainers } from "../src/mainview/engine/mock-ports";
 import { clashMarksOf, describePortClash, describePortsItem, portGroups } from "../src/mainview/ports-format";
 import { createAppStore } from "../src/mainview/store/store";
 import type { PortsResult } from "../src/shared/ports";
@@ -29,7 +29,7 @@ describe("the store's ports", () => {
 		await store.readPorts(TIMBER, LOOKUP.id);
 		const result = store.getState().ports[LOOKUP.path];
 		expect(describePortsItem(result)?.text).toBe("7 ports");
-		expect(store.getState().portClashes).toEqual([{ hostPort: 5432, protocol: "tcp", folders: [LOOKUP.path, SPIKE.path] }]);
+		expect(store.getState().portClashes).toMatchObject([{ hostPort: 5432, protocol: "tcp", folders: [LOOKUP.path, SPIKE.path] }]);
 		const marks = clashMarksOf(store.getState().portClashes, store.getState().repositories);
 		expect(describePortClash(marks.get(LOOKUP.path))).toBe("Port also claimed elsewhere: 5432 with spike/new-idea.");
 		expect(describePortClash(marks.get(SPIKE.path))).toBe("Port also claimed elsewhere: 5432 with feat/github-issue-lookup.");
@@ -99,6 +99,21 @@ describe("in the window", () => {
 		expect(markup).toContain(">7 ports</button>");
 		expect(markup.match(/>port clash</g)?.length).toBe(2);
 		expect(markup).toContain("Port also claimed elsewhere: 5432 with spike/new-idea.");
+	});
+
+	test("a clash with a stray container says so, in the list and in the row's tooltip", async () => {
+		const engine = createMockEngine();
+		engine.setDocker([
+			mockContainer(LOOKUP.path, "web", [[8080, 80]]),
+			mockContainer("/work/timber-worktrees/old-folder", "web", [[8080, 80]], { state: "exited" }),
+			mockContainer(null, "scratch", [[8080, 80]], { state: "exited" }),
+		]);
+		const store = await started(engine);
+		store.select(LOOKUP.id);
+		await store.readPorts(TIMBER, LOOKUP.id);
+		const marks = clashMarksOf(store.getState().portClashes, store.getState().repositories).get(LOOKUP.path)!;
+		expect(portGroups(store.getState().ports[LOOKUP.path], marks)[0]!.lines[0]!.alsoClaimedBy).toEqual(["stray: old-folder", "stray: scratch"]);
+		expect(render(store)).toContain("Port also claimed elsewhere: 8080 with stray: old-folder and stray: scratch.");
 	});
 
 	test("no clash, no warning", async () => {

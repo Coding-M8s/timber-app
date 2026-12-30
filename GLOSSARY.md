@@ -677,6 +677,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   branch (fetched first), a tag, or a commit. Timber is given its exact name
   (`BaseRead.argument` in src/shared/base-ref.ts). Arena (Beta) has the same
   field for every attempt's base; Timber reads that one itself.
+- **Stray container.** A Docker container in no worktree of any repository in
+  the app's list: its Compose folder is elsewhere or gone, or Compose did not
+  start it. The Containers view lists the machine's strays last.
+  `placeContainers` in src/shared/containers.ts.
 - **Sync base.** Bring a local Start from base up to its upstream from the
   field, with Git: a fast-forward, or, for a base with commits of its own,
   a base backup first and then a move, which Undo puts back. Not Pull, which

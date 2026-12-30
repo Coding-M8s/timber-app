@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	DOCKER_INSPECT_FORMAT, DOCKER_PS_ARGUMENTS, countPorts, describeDockerProblem, dockerClaims, dockerInspectArguments, dockerPortsOf, dockerProblemOf,
-	findClashes, isInside, parseComposeContainers, parseContainerIds, parseSocketTable, portClashMarks, socketInodeOf, worktreeHolding,
+	findClashes, isInside, parseContainers, parseContainerIds, parseSocketTable, portClashMarks, socketInodeOf, worktreeHolding,
 } from "../src/shared/ports";
 
 const line = (record: object) => JSON.stringify(record);
@@ -9,7 +9,8 @@ const line = (record: object) => JSON.stringify(record);
 /** What `docker inspect` prints with `DOCKER_INSPECT_FORMAT`, in the shape Docker 29 writes. */
 const inspected = [
 	line({
-		name: "/shop-web-1", state: "running", workingDir: "/w/shop-worktrees/GH-16", service: "web",
+		// Docker writes nanoseconds, and the year 1 for what never happened.
+		name: "/shop-web-1", image: "nginx:1.29", state: "running", startedAt: "2026-12-30T15:53:25.093548703Z", finishedAt: "0001-01-01T00:00:00Z", workingDir: "/w/shop-worktrees/GH-16", service: "web",
 		ports: { "80/tcp": [{ HostIp: "0.0.0.0", HostPort: "8008" }, { HostIp: "::", HostPort: "8008" }], "443/tcp": [{ HostIp: "0.0.0.0", HostPort: "4438" }] },
 		bindings: { "80/tcp": [{ HostIp: "", HostPort: "8008" }], "443/tcp": [{ HostIp: "", HostPort: "4438" }] },
 	}),
@@ -29,8 +30,8 @@ describe("reading Docker's answers", () => {
 		expect(parseContainerIds("03a0f7bb8ee7\n\nnot an id\n" + "a".repeat(64) + "\r\n")).toEqual(["03a0f7bb8ee7", "a".repeat(64)]);
 	});
 
-	test("asks only for Compose containers, and never for a container's environment", () => {
-		expect(DOCKER_PS_ARGUMENTS).toContain("label=com.docker.compose.project.working_dir");
+	test("asks for every container, and never for a container's environment", () => {
+		expect(DOCKER_PS_ARGUMENTS).not.toContain("--filter");
 		expect(DOCKER_PS_ARGUMENTS).toContain("--all");
 		expect(DOCKER_INSPECT_FORMAT).not.toContain("Env");
 		expect(DOCKER_INSPECT_FORMAT).not.toContain("{{json .}}");
@@ -38,9 +39,9 @@ describe("reading Docker's answers", () => {
 	});
 
 	test("published ports of a running container, IPv4 and IPv6 as one, exposed-only ports left out", () => {
-		const [web, minio, db] = parseComposeContainers(inspected);
+		const [web, minio, db] = parseContainers(inspected);
 		expect(web).toEqual({
-			name: "shop-web-1", state: "running", workingDir: "/w/shop-worktrees/GH-16", service: "web",
+			name: "shop-web-1", image: "nginx:1.29", state: "running", startedAt: Date.UTC(2026, 11, 30, 15, 53, 25, 93), finishedAt: null, workingDir: "/w/shop-worktrees/GH-16", service: "web",
 			published: [{ hostPort: 4438, containerPort: 443, protocol: "tcp" }, { hostPort: 8008, containerPort: 80, protocol: "tcp" }],
 			wanted: [{ hostPort: 4438, containerPort: 443, protocol: "tcp" }, { hostPort: 8008, containerPort: 80, protocol: "tcp" }],
 		});
@@ -50,8 +51,16 @@ describe("reading Docker's answers", () => {
 		expect(db!.wanted).toEqual([{ hostPort: 8008, containerPort: 5432, protocol: "tcp" }]);
 	});
 
-	test("lines that are not a container record, or have no working directory, are skipped", () => {
-		expect(parseComposeContainers("garbage\nnull\n" + line({ name: "/x", state: "running", workingDir: "", ports: {} }))).toEqual([]);
+	test("a container Compose did not start has no working directory, and goes by its name", () => {
+		const plain = { name: "/scratch", image: "redis:7", state: "exited", startedAt: "nonsense", finishedAt: "2026-12-30T10:00:00Z", workingDir: null, service: null, ports: {}, bindings: {} };
+		expect(parseContainers(line(plain))).toEqual([
+			{ name: "scratch", image: "redis:7", state: "exited", startedAt: null, finishedAt: Date.UTC(2026, 11, 30, 10), workingDir: null, service: "scratch", published: [], wanted: [] },
+		]);
+		expect(parseContainers(line({ ...plain, workingDir: "", service: "" }))[0]).toMatchObject({ workingDir: null, service: "scratch" });
+	});
+
+	test("lines that are not a container record, or name no container, are skipped", () => {
+		expect(parseContainers("garbage\nnull\n" + line({ state: "running", ports: {} }))).toEqual([]);
 	});
 
 	test("Docker's reasons, as Docker 29 words them", () => {
@@ -87,7 +96,7 @@ describe("which worktree a container belongs to", () => {
 	});
 
 	test("ports of another worktree's containers never show on this one", () => {
-		const containers = parseComposeContainers(inspected);
+		const containers = parseContainers(inspected);
 		expect(dockerPortsOf(containers, long, worktrees)).toEqual([]);
 		expect(dockerPortsOf(containers, short, worktrees).map(port => `${port.service} ${port.hostPort}->${port.containerPort}`)).toEqual([
 			"web 4438->443", "minio 5353->53", "web 8008->80", "minio 9208->9001",
@@ -98,8 +107,19 @@ describe("which worktree a container belongs to", () => {
 
 describe("ports claimed twice", () => {
 	test("a port wanted by a container that could not start clashes with the one holding it", () => {
-		const clashes = findClashes(dockerClaims(parseComposeContainers(inspected)));
-		expect(clashes).toEqual([{ hostPort: 8008, protocol: "tcp", folders: ["/w/shop-worktrees/GH-16", "/w/shop-worktrees/GH-169"] }]);
+		const clashes = findClashes(dockerClaims(parseContainers(inspected)));
+		expect(clashes).toEqual([{ hostPort: 8008, protocol: "tcp", folders: ["/w/shop-worktrees/GH-16", "/w/shop-worktrees/GH-169"], containers: [
+			{ name: "other-db-1", folder: "/w/shop-worktrees/GH-169" }, { name: "shop-web-1", folder: "/w/shop-worktrees/GH-16" },
+		] }]);
+	});
+
+	test("a container Compose did not start claims its ports by name, and two in one folder are still one claim", () => {
+		const claim = { hostPort: 5432, protocol: "tcp" } as const;
+		expect(findClashes([{ ...claim, folder: "/w/a", container: "a-db-1" }, { ...claim, folder: null, container: "scratch" }])).toEqual([
+			{ ...claim, folders: ["/w/a"], containers: [{ name: "a-db-1", folder: "/w/a" }, { name: "scratch", folder: null }] },
+		]);
+		expect(findClashes([{ ...claim, folder: "/w/a", container: "a-db-1" }, { ...claim, folder: "/w/a", container: "a-db-2" }])).toEqual([]);
+		expect(findClashes([{ ...claim, folder: null, container: "scratch" }, { ...claim, folder: null, container: "scratch" }])).toEqual([]);
 	});
 
 	test("one folder claiming a port twice, or on another protocol, is no clash", () => {
@@ -119,10 +139,14 @@ describe("ports claimed twice", () => {
 			{ hostPort: 5432, protocol: "tcp", folders: ["/w/a/compose", "/w/b"] },
 			{ hostPort: 6000, protocol: "tcp", folders: ["/w/a", "/w/a/sub"] },
 			{ hostPort: 7000, protocol: "tcp", folders: ["/w/a", "/srv/outside"] },
+			{ hostPort: 8000, protocol: "tcp", folders: ["/w/a", "/w/old-folder"], containers: [{ name: "a-web-1", folder: "/w/a" }, { name: "old-web-1", folder: "/w/old-folder" }] },
+			{ hostPort: 9000, protocol: "tcp", folders: ["/w/a"], containers: [{ name: "a-api-1", folder: "/w/a" }, { name: "scratch", folder: null }] },
 		], worktrees);
 		expect(marks.get("/w/a")).toEqual([
 			{ hostPort: 5432, protocol: "tcp", others: ["feat/b"] },
 			{ hostPort: 7000, protocol: "tcp", others: ["outside"] },
+			{ hostPort: 8000, protocol: "tcp", others: ["stray: old-folder"] },
+			{ hostPort: 9000, protocol: "tcp", others: ["stray: scratch"] },
 		]);
 		expect(marks.get("/w/b")).toEqual([{ hostPort: 5432, protocol: "tcp", others: ["feat/a"] }]);
 	});

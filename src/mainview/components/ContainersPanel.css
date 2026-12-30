@@ -1,0 +1,104 @@
+/* The Containers view of the side panel (issue 1619): one group per worktree, then the strays. Its port lines are the header's Ports item's (PortsItem.css). */
+.containers-group + .containers-group {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
+.containers-heading {
+	margin: 0 0 6px;
+	font-size: 13px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.containers-none,
+.containers-scope,
+.containers-folder {
+	margin: 0;
+	font-size: 12px;
+	color: var(--text-3);
+	overflow-wrap: anywhere;
+}
+
+.containers-strays .containers-heading {
+	margin-bottom: 2px;
+}
+
+.containers-stray-group {
+	margin-top: 10px;
+}
+
+.containers-folder {
+	margin-bottom: 6px;
+}
+
+.containers-items,
+.containers-ports {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.containers-items {
+	gap: 10px;
+}
+
+.containers-item-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
+	font-size: 12px;
+}
+
+.containers-item-title {
+	min-width: 0;
+	font-size: 12.5px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.containers-state {
+	color: var(--text-2);
+	white-space: nowrap;
+}
+
+/* The state's dot. Its word is always beside it. */
+.containers-state::before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-right: 5px;
+	border-radius: 50%;
+	background: var(--text-3);
+}
+
+.containers-state.running::before {
+	background: var(--ahead);
+}
+
+.containers-state.trouble::before {
+	background: var(--behind);
+}
+
+.containers-since,
+.containers-item-detail {
+	color: var(--text-3);
+}
+
+.containers-item-detail {
+	font-size: 11.5px;
+	overflow-wrap: anywhere;
+}
+
+.containers-ports li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 10px;
+	padding: 2px 0;
+}

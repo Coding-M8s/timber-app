@@ -50,19 +50,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 	const box = (selector: string) => page.evaluate<Box>(BOX(selector));
 	const sides = (sidebarSide: string, sidePanelSide: string) => page.evaluate(`${STORE}.savePreferences({ sidebarSide: ${JSON.stringify(sidebarSide)}, sidePanelSide: ${JSON.stringify(sidePanelSide)} })`);
 
-	test("the rail lists Files, Changes, Chops, Bots, and Workflows, as a vertical toolbar of one tab stop", async () => {
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.id)`)).toEqual(["files", "changes", "chops", "bots", "workflows"].map(view => `side-panel-rail-${view}`));
+	test("the rail lists Files, Changes, Chops, Bots, Workflows, and Containers, as a vertical toolbar of one tab stop", async () => {
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.id)`)).toEqual(["files", "changes", "chops", "bots", "workflows", "containers"].map(view => `side-panel-rail-${view}`));
 		expect(await page.evaluate<string | null>(`document.querySelector(".side-panel-rail").getAttribute("aria-orientation")`)).toBe("vertical");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("tabindex"))`)).toEqual(["0", "-1", "-1", "-1", "-1"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("tabindex"))`)).toEqual(["0", "-1", "-1", "-1", "-1", "-1"]);
 		await page.evaluate(`document.querySelector(${JSON.stringify(RAIL("files"))}).focus()`);
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-changes");
 		await page.press("End");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-workflows");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-containers");
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		await page.press("ArrowUp");
-		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-workflows");
+		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-containers");
 		await page.press("Home");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		// Turning chops off takes their button away.
@@ -77,7 +77,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await page.click(RAIL("bots"));
 		await page.until(SHOWN("bots"), "the bots showed");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-bots");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("aria-pressed"))`)).toEqual(["false", "false", "false", "true", "false"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".side-panel-rail-button")].map(button => button.getAttribute("aria-pressed"))`)).toEqual(["false", "false", "false", "true", "false", "false"]);
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(RAIL("bots"))}).getAttribute("aria-controls")`)).toBe("chops-panel");
 		await page.press("Enter");
 		await page.until(PANEL_HIDDEN, "the panel hid");
@@ -146,18 +146,18 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await page.dragTo(bots, { x: bots.x, y: (await box(RAIL("files"))).top + 2 });
 		await page.until(`document.querySelector("${RAIL("files")}").classList.contains("drop-before")`, "the line showed over Files");
 		expect(await page.evaluate<boolean>(`document.querySelector("${RAIL("bots")}").classList.contains("dragging")`)).toBe(true);
-		expect(await page.evaluate<string[]>(ORDER)).toEqual(["files", "changes", "chops", "bots", "workflows"]);
+		expect(await page.evaluate<string[]>(ORDER)).toEqual(["files", "changes", "chops", "bots", "workflows", "containers"]);
 		await page.release();
-		await orderIs(["bots", "files", "changes", "chops", "workflows"], "Bots went to the top");
+		await orderIs(["bots", "files", "changes", "chops", "workflows", "containers"], "Bots went to the top");
 		expect(await page.evaluate<boolean>(PANEL_HIDDEN)).toBe(true);
 		expect(await page.evaluate<boolean>(`document.querySelector(".side-panel-rail .dragging, .side-panel-rail .drop-before, .side-panel-rail .drop-after") === null`)).toBe(true);
-		await page.until(`${STORE}.getState().preferences.sidePanelOrder.join() === "bots,files,changes,chops,workflows"`, "the order was saved");
+		await page.until(`${STORE}.getState().preferences.sidePanelOrder.join() === "bots,files,changes,chops,workflows,containers"`, "the order was saved");
 		// Below every button it goes to the end.
 		const files = await middle("files");
 		await page.dragTo(files, { x: files.x, y: 600 });
-		await page.until(`document.querySelector("${RAIL("workflows")}").classList.contains("drop-after")`, "the line showed under Workflows");
+		await page.until(`document.querySelector("${RAIL("containers")}").classList.contains("drop-after")`, "the line showed under Containers");
 		await page.release();
-		await orderIs(["bots", "changes", "chops", "workflows", "files"], "Files went to the end");
+		await orderIs(["bots", "changes", "chops", "workflows", "containers", "files"], "Files went to the end");
 		// Up, Down, Home, and End go by the new order, and a shortcut shows its own view.
 		await page.evaluate(`document.querySelector("${RAIL("bots")}").focus()`);
 		for (const [key, view] of [["ArrowDown", "changes"], ["End", "files"], ["ArrowDown", "bots"], ["ArrowUp", "files"], ["Home", "bots"]] as const) {
@@ -180,7 +180,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		await page.until(`document.querySelector(".side-panel-rail .drop-after") === null`, "the line went");
 		await page.moveTo({ x: files.x, y: files.y });
 		await page.release();
-		expect(await page.evaluate<string[]>(ORDER)).toEqual(["files", "changes", "chops", "bots", "workflows"]);
+		expect(await page.evaluate<string[]>(ORDER)).toEqual(["files", "changes", "chops", "bots", "workflows", "containers"]);
 		expect(await page.evaluate<boolean>(PANEL_HIDDEN)).toBe(true);
 		await page.click(RAIL("files"));
 		await page.until(SHOWN("files"), "the next click showed the files");
@@ -195,14 +195,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 			await page.press("Enter");
 		};
 		await choose("Move down");
-		await orderIs(["changes", "files", "chops", "bots", "workflows"], "Files went down");
+		await orderIs(["changes", "files", "chops", "bots", "workflows", "containers"], "Files went down");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
-		expect(await page.evaluate<string>(`document.querySelector('.side-panel-rail [role="status"]').textContent`)).toBe("Files moved, 2 of 5");
+		expect(await page.evaluate<string>(`document.querySelector('.side-panel-rail [role="status"]').textContent`)).toBe("Files moved, 2 of 6");
 		await choose("Move down");
-		await orderIs(["changes", "chops", "files", "bots", "workflows"], "Files went down again");
+		await orderIs(["changes", "chops", "files", "bots", "workflows", "containers"], "Files went down again");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		await choose("Move up");
-		await orderIs(["changes", "files", "chops", "bots", "workflows"], "Files went up");
+		await orderIs(["changes", "files", "chops", "bots", "workflows", "containers"], "Files went up");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("side-panel-rail-files");
 		expect(await page.evaluate<string | null>(`document.querySelector("${RAIL("files")}").getAttribute("tabindex")`)).toBe("0");
 		await page.press("ArrowDown");
@@ -241,7 +241,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the side 
 		test(`at a ${MIN_CHOPS_WIDTH} pixel panel on the ${sidePanelSide}, nothing in the header, the toolbar, or the rail overlaps`, async () => {
 			await sides("left", sidePanelSide);
 			await page.evaluate(`${STORE}.resizeChopsPanel(${MIN_CHOPS_WIDTH})`);
-			for (const view of ["files", "changes", "chops", "bots", "workflows"]) {
+			for (const view of ["files", "changes", "chops", "bots", "workflows", "containers"]) {
 				await page.click(RAIL(view));
 				await page.until(SHOWN(view), `the ${view} showed`);
 				expect((await box("#chops-panel")).right - (await box("#chops-panel")).left).toBe(MIN_CHOPS_WIDTH);

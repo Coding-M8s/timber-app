@@ -19,8 +19,8 @@ import { SidePanelPlace, hideSidePanel, toggleSidePanel } from "./SidePanel";
 
 /*
  * The rail (issue 757): a strip of buttons at the window's edge on the side
- * panel's side, one for each view, Files, Changes, Chops, Bots, and Workflows. A
- * button shows its view, switches to it, or hides the panel when its view
+ * panel's side, one for each view, Files, Changes, Chops, Bots, Workflows, and
+ * Containers. A button shows its view, switches to it, or hides the panel when its view
  * shows already. It never goes away, so it is also what brings a hidden
  * panel back. It is one Tab stop; Up, Down, Home, and End move between its
  * buttons, and Shift+F10, the menu key, or a right-click opens its menu.
@@ -63,7 +63,16 @@ export const RAIL_ICONS: Readonly<Record<SidePanelView, ReactNode>> = {
 			<path d="M4 5.6v2.6c0 .9.7 1.6 1.6 1.6h4.2M8.6 8.4l1.4 1.4-1.4 1.4" />
 		</svg>
 	),
+	containers: (
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+			<path d="M8 1.8 13.6 4.7v6.6L8 14.2l-5.6-2.9V4.7z" />
+			<path d="M2.6 4.8 8 7.6l5.4-2.8M8 7.6v6.4" />
+		</svg>
+	),
 };
+
+/** The views whose count asks for the person, so it is amber. */
+const AMBER_COUNTS: readonly SidePanelView[] = ["bots", "containers"];
 
 /** How long the pointer rests on a button before its tooltip shows, in milliseconds. */
 const TOOLTIP_DELAY = 350;
@@ -176,7 +185,7 @@ function RailButton({ state, view, pressed, tabStop, mac, className, on }: { sta
 			onBlur={on.onLeave}
 		>
 			{RAIL_ICONS[view]}
-			{badge !== "" && <span className={view === "bots" ? "side-panel-rail-badge needs-you" : "side-panel-rail-badge"} aria-hidden="true">{badge}</span>}
+			{badge !== "" && <span className={AMBER_COUNTS.includes(view) ? "side-panel-rail-badge needs-you" : "side-panel-rail-badge"} aria-hidden="true">{badge}</span>}
 		</button>
 	);
 }

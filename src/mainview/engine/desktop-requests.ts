@@ -205,6 +205,7 @@ export const REQUEST_TIME_LIMITS = {
 	blameLine: 60_000,
 
 	readPorts: 30_000,
+	readContainers: 30_000,
 	listChops: 60_000,
 	// The main process reads the chops and the list first.
 	runChop: 60_000,

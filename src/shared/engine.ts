@@ -77,6 +77,7 @@ import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
 import type { ReviewSendOffer, SendReviewDecisionsRequest, SendReviewDecisionsResult } from "./review-send";
+import type { ContainersRequest, ContainersResult } from "./containers";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { SyncConfirmSetting } from "./sync-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
@@ -1923,6 +1924,15 @@ export interface Engine extends EngineEventSubscriptions {
 	 * gets the last answer (see ./ports.ts).
 	 */
 	readPorts(request: PortsRequest): Promise<PortsResult>;
+	/**
+	 * Every Docker container of a repository's worktrees, running or not, and
+	 * the machine's stray ones, which are in no worktree of any repository in
+	 * the list (see ./containers.ts), or why Docker could not be asked.
+	 * Read-only, and never a container's environment. Nothing is read while the
+	 * window is hidden (`attend`), and a repository at most once in
+	 * `PORTS_GAP_MILLISECONDS`: a request sooner gets the last answer.
+	 */
+	readContainers(request: ContainersRequest): Promise<ContainersResult>;
 	/**
 	 * The chops a repository in the list offers, the same in every one of its
 	 * worktrees: the person's saved chops merged with `.timber/chops.json` in

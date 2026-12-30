@@ -92,7 +92,7 @@ describe("reading a worktree's Docker ports", () => {
 			{ service: "web", container: "web-1", hostPort: 8008, containerPort: 80, protocol: "tcp" },
 			{ service: "api", container: "api-1", hostPort: 8009, containerPort: 80, protocol: "tcp" },
 		] });
-		expect(result.clashes).toEqual([{ hostPort: 8008, protocol: "tcp", folders: [linked, other].sort() }]);
+		expect(result.clashes).toMatchObject([{ hostPort: 8008, protocol: "tcp", folders: [linked, other].sort() }]);
 		expect(docker.calls()[0]).toStartWith("ps --all");
 		expect(docker.calls()[1]).toStartWith("inspect --type container --format");
 		expect(docker.calls()[1]).toEndWith("0123456789ab ba9876543210");

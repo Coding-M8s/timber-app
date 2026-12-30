@@ -16,6 +16,22 @@ export type ListedWorktrees =
 	| { ok: true; worktree: PlacedWorktree; worktrees: PlacedWorktree[] }
 	| { ok: false; message: string };
 
+/** A path with its links resolved, or null when it is not there. */
+function canonical(path: string): string | null {
+	try {
+		return realpathSync(path);
+	} catch {
+		return null;
+	}
+}
+
+/** The worktrees Git lists for a repository right now, without asking Timber, or null when it cannot. Git runs read-only (see ./read-git.ts). */
+export async function listWorktreePaths(repository: string, git = "git"): Promise<PlacedWorktree[] | null> {
+	const answer = await readGit(["worktree", "list", "--porcelain", "-z"], { git, cwd: repository, timeoutMs: LIST_MILLISECONDS, stderrBytes: 2048 });
+	if (!answer.started || answer.timedOut || answer.exitCode !== 0) return null;
+	return parseWorktreePaths(answer.stdout).map(path => ({ path: normalize(path), canonicalPath: canonical(path) }));
+}
+
 /**
  * The worktree to read ports for, and its repository's other worktrees,
  * without asking Timber: reads come on every reload of the repository, and
@@ -26,20 +42,12 @@ export type ListedWorktrees =
  */
 export function createWorktreePaths(options: { targets: () => readonly WatchTarget[]; git?: string }) {
 	const { targets, git = "git" } = options;
-	const canonical = (path: string) => {
-		try {
-			return realpathSync(path);
-		} catch {
-			return null;
-		}
-	};
 	return async (repository: string, worktree: string): Promise<ListedWorktrees> => {
 		const consequence = "No ports were read.";
 		if (!isAbsolute(worktree)) return { ok: false, message: `${worktree} is not a full path. ${consequence}` };
 		if (!targets().some(target => target.path === repository)) return { ok: false, message: `${repository} is not a repository in this app's list. ${consequence}` };
-		const answer = await readGit(["worktree", "list", "--porcelain", "-z"], { git, cwd: repository, timeoutMs: LIST_MILLISECONDS, stderrBytes: 2048 });
-		if (!answer.started || answer.timedOut || answer.exitCode !== 0) return { ok: false, message: `Git could not list the worktrees of ${repository}. ${consequence}` };
-		const worktrees = parseWorktreePaths(answer.stdout).map(path => ({ path: normalize(path), canonicalPath: canonical(path) }));
+		const worktrees = await listWorktreePaths(repository, git);
+		if (worktrees === null) return { ok: false, message: `Git could not list the worktrees of ${repository}. ${consequence}` };
 		const found = worktrees.find(candidate => candidate.path === normalize(worktree));
 		if (!found) return { ok: false, message: `Git lists no worktree at ${worktree} in ${repository}. ${consequence} Refresh the list.` };
 		try {

@@ -20,12 +20,12 @@ const held = (markup: string) => [...markup.matchAll(/aria-label="(Move [^"]+)"[
 describe("Side panel order in Settings, Layout", () => {
 	test("lists the rail's buttons in order, with the moves past an end held", async () => {
 		const { store, markup, listed } = await started();
-		expect(listed()).toEqual(["files", "changes", "chops", "bots", "workflows"]);
-		expect(held(markup())).toEqual(["Move Files up", "Move Workflows down"]);
+		expect(listed()).toEqual(["files", "changes", "chops", "bots", "workflows", "containers"]);
+		expect(held(markup())).toEqual(["Move Files up", "Move Containers down"]);
 		expect(markup()).toContain('aria-disabled="true">Reset to default');
-		await store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows"]);
-		expect(listed()).toEqual(["bots", "files", "changes", "chops", "workflows"]);
-		expect(held(markup())).toEqual(["Move Bots up", "Move Workflows down"]);
+		await store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows", "containers"]);
+		expect(listed()).toEqual(["bots", "files", "changes", "chops", "workflows", "containers"]);
+		expect(held(markup())).toEqual(["Move Bots up", "Move Containers down"]);
 		expect(markup()).toContain('aria-disabled="false">Reset to default');
 	});
 
@@ -33,7 +33,7 @@ describe("Side panel order in Settings, Layout", () => {
 		const { store, markup, listed } = await started();
 		expect(markup()).not.toContain("Chops is off");
 		await store.savePreferences({ useChops: false });
-		expect(listed()).toEqual(["files", "changes", "bots", "workflows"]);
+		expect(listed()).toEqual(["files", "changes", "bots", "workflows", "containers"]);
 		expect(markup()).toContain("Chops is off and keeps its place");
 	});
 });
