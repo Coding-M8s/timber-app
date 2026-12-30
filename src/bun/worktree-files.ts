@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { type FileHandle, lstat, open, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { relativePathProblem } from "../shared/file-changes";
 import { messageOf } from "../shared/error-message";
 import { MAX_IMAGE_BYTES } from "../shared/image-files";
@@ -197,6 +197,28 @@ export async function readPlainFile(real: string, path: string, gone: string, im
 		if (code === "EACCES" || code === "EPERM") return { outcome: "failed", message: `This app may not read ${path}.` };
 		return { outcome: "failed", message: `Could not read ${path}: ${messageOf(error)}` };
 	}
+}
+
+/**
+ * The plain file at exactly the path asked, read, as an `image` when told:
+ * never through a link, even one to another file of the worktree, since what
+ * is asked is a name Git listed, and Git compares a link's target, not the
+ * file it leads to. The real path is looked at again after the read.
+ */
+export async function readItself(findRepository: FindRepository | LaunchFinders, request: WorktreeFileRequest, image = false): Promise<WorktreeFileResult> {
+	const { path } = request;
+	const located = await locate(findRepository, request, NOT_READ);
+	if (!located.ok) return located.refusal;
+	const expected = join(located.root, ...path.split("/"));
+	if (located.real !== expected) return { outcome: "outside", path, message: `${path} is, or is inside, a link.` };
+	const read = await readPlainFile(located.real, path, `${path} is not in this worktree. It may have been moved or deleted.`, image);
+	if (read.outcome !== "read") return read;
+	try {
+		if ((await realpath(expected)) !== expected) return { outcome: "outside", path, message: `${path} changed while it was read.` };
+	} catch (error) {
+		return { outcome: "outside", path, message: `${path} could not be checked after the read: ${messageOf(error)}` };
+	}
+	return read;
 }
 
 /**

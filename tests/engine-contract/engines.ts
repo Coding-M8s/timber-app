@@ -59,7 +59,7 @@ import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeSce
  * `createEngineCore` (src/bun/engine-core.ts) and gets its case in a suite here.
  */
 export type ContractEngine = Pick<Engine,
-	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
+	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileImage" | "readCommitImage" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"

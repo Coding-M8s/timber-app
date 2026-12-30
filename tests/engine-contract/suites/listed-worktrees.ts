@@ -16,6 +16,7 @@ const committed = { kind: "added" as const, path: "tracked.txt", previousPath: n
 /** Each request the two engines can both be asked here, with what ends its refusal. */
 const requests: [name: string, consequence: string, ask: (engine: ContractEngine, target: Target) => Promise<unknown>][] = [
 	["readFileChanges", "No changes were read.", (engine, target) => engine.readFileChanges({ ...target, compare: "uncommitted" })],
+	["readFileImage", "No changes were read.", (engine, target) => engine.readFileImage({ ...target, compare: "uncommitted", file, side: "after" })],
 	["stageFiles", NOT_WRITTEN.stage, (engine, target) => engine.stageFiles({ ...target, files: [file], shown: indexCommand("stage", [file], true).args })],
 	["unstageFiles", NOT_WRITTEN.unstage, (engine, target) => engine.unstageFiles({ ...target, files: [file], shown: indexCommand("unstage", [file], true).args })],
 	["resolveConflict", NOT_RESOLVED, (engine, target) => engine.resolveConflict({ ...target, path: "tracked.txt", side: "theirs", version: "", shown: [["add", "--", "tracked.txt"]] })],
@@ -24,6 +25,7 @@ const requests: [name: string, consequence: string, ask: (engine: ContractEngine
 	["readCommitHistory", "The history was not read.", (engine, target) => engine.readCommitHistory({ ...target, scope: "branch", ref: null, tips: null, skip: 0 })],
 	["readCommitFiles", "Its files were not read.", (engine, target) => engine.readCommitFiles({ ...target, commit })],
 	["readCommitFileDiff", "The diff was not read.", (engine, target) => engine.readCommitFileDiff({ ...target, commit, file: committed })],
+	["readCommitImage", "The picture was not read.", (engine, target) => engine.readCommitImage({ ...target, commit, file: committed, side: "after" })],
 	["readLocalBranches", "The branches were not read.", (engine, target) => engine.readLocalBranches(target)],
 	["readStashes", "The stashes were not read.", (engine, target) => engine.readStashes(target)],
 	["readRepositoryCounts", "The repository's counts were not read.", (engine, target) => engine.readRepositoryCounts(target)],

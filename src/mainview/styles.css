@@ -126,6 +126,8 @@
 @import "./components/QuickOpenDialog.css" layer(components);
 @import "./components/SearchFilesDialog.css" layer(components);
 @import "./components/FileViewer.css" layer(components);
+@import "./components/Picture.css" layer(components);
+@import "./components/DiffImages.css" layer(components);
 @import "./components/TextEditor.css" layer(components);
 @import "./components/LineBlame.css" layer(components);
 @import "./components/MarkdownView.css" layer(components);

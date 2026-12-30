@@ -4,8 +4,8 @@ import type { Engine } from "../engine";
 import type { EngineRequestName } from "../rpc";
 import type { EngineEventSubscriptionName, EngineEventWire, PhoneEngineEventName } from "../engine-events";
 import type { TerminalOutput } from "../terminal";
-import { readChangesParams, readDiffParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
-import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams } from "./history-params";
+import { readChangesParams, readDiffParams, readFileImageParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
+import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams, readCommitImageParams } from "./history-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
 import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRenameTerminalParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readAnswerTerminalParams } from "./answer-params";
@@ -76,6 +76,11 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * `params` reads what a request carries: the one argument of the call, or
  * undefined for a call that takes none. A request whose params it does not
  * take is answered with an error, and its handler is never called.
+ *
+ * readFileImage and readCommitImage (issue 1528) are the window's own reads
+ * of one side of a changed picture, taken as the diff's request is, with the
+ * side: only a file of the changes, or of a commit's, and never a picture
+ * over the phone's size cap.
  *
  * readFileChanges, readFileDiff, and readChangedFile are the window's own
  * Changes reads, for the base or the uncommitted comparison and the areas
@@ -412,11 +417,14 @@ export const PHONE_METHODS = {
 	loadRepository: { kind: "engine", writes: false, wait: "answer", params: path },
 	readFileChanges: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readChangesParams, params) },
 	readFileDiff: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readDiffParams, params) },
+	// Issue 1528: one side of a changed picture, capped like readImageFile's (src/bun/phone-handlers.ts).
+	readFileImage: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readFileImageParams, params) },
 	readChangedFile: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readDiffParams, params) },
 	// Issue 818: the commits of a worktree's branch, the files of one, and one file's diff in it (./history-params.ts).
 	readCommitHistory: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitHistoryParams, params) },
 	readCommitFiles: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitFilesParams, params) },
 	readCommitFileDiff: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitFileDiffParams, params) },
+	readCommitImage: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readCommitImageParams, params) },
 	// Issue 450: a session's scrollback, typing into it, and following its output.
 	readTerminal: { kind: "engine", writes: false, wait: "answer", params: sessionId },
 	writeTerminal: { kind: "engine", writes: true, wait: "answer", params: typed },

@@ -9,6 +9,11 @@ import { type FileContent, MAX_FILE_BYTES, MAX_FILE_LINES, type WorktreeFileResu
  * window.
  */
 
+/** What a diff says of a side over the size limit (issue 1528). */
+export function diffPictureTooLarge(bytes: number): string {
+	return `Too large to show here. It is ${sizeWords(bytes)}; pictures up to ${sizeWords(MAX_IMAGE_BYTES)} are shown.`;
+}
+
 /** The last part of a path, as a file tab is named. */
 export function fileName(path: string): string {
 	return path.slice(path.lastIndexOf("/") + 1) || path;

@@ -1,3 +1,4 @@
+import type { DiffImageResult, DiffImageSide } from "../../shared/diff-images";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CommitSummary } from "../../shared/commit-history";
 import type { FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
@@ -42,7 +43,7 @@ export function CommitFilesScreen({ engine, repository, worktree, commit, status
 
 	if (opened !== null) {
 		return (
-			<DiffScreen key={`${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={diff.request} fixed={diff.read} backLabel="Back to files" target={opened} listed={files} onBack={close} onStep={setOpened} onGone={NOTHING} status={status} reloadTick={reloadTick} />
+			<DiffScreen key={`${opened.path}\0${opened.previousPath ?? ""}`} engine={engine} request={diff.request} fixed={diff.fixed} backLabel="Back to files" target={opened} listed={files} onBack={close} onStep={setOpened} onGone={NOTHING} status={status} reloadTick={reloadTick} />
 		);
 	}
 	return <CommitFiles commit={commit} view={view} spot={spot} status={status} onBack={onBack} onOpen={setOpened} />;
@@ -65,7 +66,13 @@ function useCommitDiffRead(engine: PhoneEngine, repository: string, worktree: st
 		if (file === null) return { outcome: "failed", message: `This commit did not change ${target.path}.` };
 		return engine.readCommitFileDiff({ repository, worktree, commit, file });
 	}, [engine, repository, worktree, commit, files]);
-	return { request, read };
+	// The pictures of an image of the commit (issue 1528).
+	const readImage = useCallback(async (target: FileChangeTarget, side: DiffImageSide): Promise<DiffImageResult> => {
+		const file = commitFileAsked(files, target);
+		if (file === null) return { outcome: "failed", message: `This commit did not change ${target.path}.` };
+		return engine.readCommitImage({ repository, worktree, commit, file, side });
+	}, [engine, repository, worktree, commit, files]);
+	return { request, fixed: { diff: read, image: readImage } };
 }
 
 /** The commit's head, then its files as the Changes list draws them, or the line that stands in their place. */

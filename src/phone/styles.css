@@ -1674,6 +1674,36 @@ button.status {
 	line-height: 1.5;
 }
 
+/* A changed picture's sides (DiffImages.tsx) scroll with the pane, each as tall as it is at the pane's width. */
+.diff-pane .diff-images {
+	height: auto;
+}
+
+.diff-pane .diff-reading {
+	margin: 0;
+	padding: 8px 20px 16px;
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.diff-pane .diff-picture-again {
+	min-height: 44px;
+	padding: 0 20px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: transparent;
+	color: var(--text);
+	font-family: "Geist", system-ui, sans-serif;
+	font-size: 15px;
+}
+
+.diff-pane .diff-picture,
+.diff-pane .diff-picture-box {
+	flex: none;
+}
+
 .diff-notice .empty,
 .diff-notice .repository-problem {
 	padding: 0;

@@ -1,0 +1,17 @@
+/* A picture (Picture.tsx): fit into its box, never larger than it is, centered on a checkerboard drawn from the theme, so a transparent one stays readable in a light or a dark theme. */
+.picture {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	background-color: var(--bg-main);
+	background-image: conic-gradient(color-mix(in srgb, var(--text) 14%, var(--bg-main)) 25%, transparent 0 50%, color-mix(in srgb, var(--text) 14%, var(--bg-main)) 0 75%, transparent 0);
+	background-size: 16px 16px;
+}
+
+.picture img {
+	display: block;
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+}

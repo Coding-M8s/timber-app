@@ -111,7 +111,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	preferences: Pick<SavedPreferences, "load" | "save">;
 	/** Uses one of an account's free resets (see ./agent-usage.ts). */
 	usage: Pick<UsageReader, "useReset">;
-	fileChanges: Pick<FileChanges, "read" | "diff" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
+	fileChanges: Pick<FileChanges, "read" | "diff" | "image" | "readChangedFile" | "stage" | "unstage" | "commit" | "resolveConflict" | "finishOperation" | "discard">;
 	terminals: Pick<TerminalSessions, "list" | "read" | "write" | "answer" | "paste" | "rename" | "close" | "sessionStarts" | "locateAgents" | "plan" | "chopsSaved">;
 	/** The window's own instances; the phones' are in `phone` (see ./engine-parts.ts). */
 	commitHistory: CommitHistory;
@@ -246,6 +246,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		readFileChanges: request => fileChanges.read(request),
 		readFileOverlaps: request => parts.fileOverlaps.read(request),
 		readFileDiff: request => fileChanges.diff(request),
+		readFileImage: request => fileChanges.image(request),
 		readChangedFile: request => fileChanges.readChangedFile(request),
 		stageFiles: request => fileChanges.stage(request),
 		unstageFiles: request => fileChanges.unstage(request),
@@ -256,6 +257,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		readCommitHistory: request => parts.commitHistory.read(request),
 		readCommitFiles: request => parts.commitHistory.files(request),
 		readCommitFileDiff: request => parts.commitHistory.fileDiff(request),
+		readCommitImage: request => parts.commitHistory.image(request),
 		readLocalBranches: request => parts.repositoryFacts.branches(request),
 		readStashes: request => parts.repositoryFacts.stashes(request),
 		readRepositoryCounts: request => parts.repositoryFacts.counts(request),

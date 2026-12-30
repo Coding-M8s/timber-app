@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { DiffImageResult, DiffImageSide } from "../../shared/diff-images";
 import { type FileChange, type FileChangeTarget, type FileChangesRequest, type FileDiff, type FileDiffResult, unchangedReadable } from "../../shared/file-changes";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import { type FileNeighbors, fileNeighbors } from "../diff-neighbors";
@@ -8,11 +9,19 @@ import type { SpotKeeper } from "../places";
 import { readFailed, useRead, useReadAgain } from "../use-read";
 import { useUnchangedLines } from "../use-unchanged-lines";
 import { DiffNav } from "./DiffNav";
+import { DiffPictures, type DiffPicturesProps } from "./DiffPictures";
 import { DiffPane } from "./DiffPane";
 import { Chevron, ConnectionStatus, HeaderButtons, Marks, type Status } from "./parts";
 
 /** How long "No longer changed" shows before the screen goes back to the list. */
 const NO_LONGER_CHANGED_MS = 1500;
+
+/** The reads of a diff that cannot change. Each the same function for as long as the diff is the same. */
+export interface FixedDiff {
+	diff: (target: FileChangeTarget) => Promise<FileDiffResult>;
+	/** One side of its picture (issue 1528). */
+	image: (target: FileChangeTarget, side: DiffImageSide) => Promise<DiffImageResult>;
+}
 
 export interface DiffScreenProps {
 	engine: PhoneEngine;
@@ -20,11 +29,11 @@ export interface DiffScreenProps {
 	request: FileChangesRequest;
 	target: FileChangeTarget;
 	/**
-	 * The read of a diff that cannot change, a commit's (issue 818), in place of the desktop's read of the list's
-	 * comparison: the same function for as long as the diff is the same. It is read again only after a read that failed,
+	 * The reads of a diff that cannot change, a commit's (issue 818), in place of the desktop's reads of the list's
+	 * comparison. It is read again only after a read that failed,
 	 * and its unchanged lines do not open, since its answer names no file on disk.
 	 */
-	fixed?: ((target: FileChangeTarget) => Promise<FileDiffResult>) | undefined;
+	fixed?: FixedDiff | undefined;
 	/** The files on the list now, for Previous file and Next file and for telling whether the file's unchanged lines can be read. Null before the list is read. */
 	listed: readonly FileChange[] | null;
 	onBack: () => void;
@@ -63,7 +72,8 @@ const NOTHING = () => undefined;
  * its answer kept steady. A `fixed` one is read again only with the workspace, after a read that failed.
  */
 function useDiffRead({ engine, request, target, fixed, reloadTick }: Pick<DiffScreenProps, "engine" | "request" | "target" | "fixed" | "reloadTick">) {
-	const run = useCallback(() => fixed === undefined ? engine.readFileDiff({ ...request, file: target }) : fixed(target), [engine, request, target, fixed]);
+	const readFixed = fixed?.diff;
+	const run = useCallback(() => readFixed === undefined ? engine.readFileDiff({ ...request, file: target }) : readFixed(target), [engine, request, target, readFixed]);
 	const [read, load, loadQuiet] = useRead(run);
 	useEffect(load, [load]);
 	// The workspace was read again, as after a reconnect, or the desktop says this worktree's files were edited: no strip, no jump.
@@ -125,7 +135,9 @@ export function DiffScreen({ engine, request, target, fixed, listed, onBack, onS
 				<Steps listed={listed} target={target} neighbors={neighbors} onStep={onStep} />
 			</header>
 			<DiffProblems kept={view.kept} unchanged={unchanged.problem} />
-			{view.showing ? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} line={line} /> : <DiffNotice view={view} />}
+			{view.showing
+				? <DiffPane path={target.path} sections={view.sections} foldable={foldable} unchanged={unchanged} spot={kept?.spot} line={line} />
+				: <NoLines binary={diff?.kind === "binary"} view={view} engine={engine} request={request} target={target} listed={listed} result={result} fixedImage={fixed?.image} reloadTick={reloadTick} />}
 		</main>
 	);
 }
@@ -145,6 +157,12 @@ function Steps({ listed, target, neighbors: given, onStep }: Pick<DiffScreenProp
 	if (onStep === undefined) return null;
 	const neighbors = given === undefined ? fileNeighbors(listed, target) : given;
 	return neighbors === null ? null : <DiffNav neighbors={neighbors} onStep={onStep} />;
+}
+
+/** What fills the screen when there are no lines: the pictures of a binary file that is an image (issue 1528), else one line. */
+function NoLines({ binary, view, ...pictures }: Omit<DiffPicturesProps, "fallback"> & { binary: boolean; view: DiffView }) {
+	const notice = <DiffNotice view={view} />;
+	return binary ? <DiffPictures {...pictures} fallback={notice} /> : notice;
 }
 
 /** The one line that stands where the lines would be. */

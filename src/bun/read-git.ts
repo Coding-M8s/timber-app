@@ -27,6 +27,8 @@ export interface ReadGitOptions {
 	signal?: AbortSignal;
 	/** Standard error is kept up to this many bytes, for a failure's message. Not read by default. */
 	stderrBytes?: number;
+	/** Standard output is answered as `bytes`, undecoded, for what is no text, such as a picture. `stdout` is then empty. */
+	binary?: boolean;
 	/** Given to Git on standard input, such as the paths for `--stdin`. Standard input is closed without it. */
 	input?: string;
 	/** Variables set on top of the usual ones, such as `GIT_LITERAL_PATHSPECS`. */
@@ -49,6 +51,8 @@ export type ReadGitRun =
 		/** Git was stopped because it took longer than `timeoutMs`. */
 		timedOut: boolean;
 		stdout: string;
+		/** What Git printed, undecoded, only with `binary`. */
+		bytes?: Uint8Array;
 		/** Git printed more than `limitBytes`, and only the start is kept. */
 		truncated: boolean;
 		/** The start of what Git wrote on standard error, or nothing without `stderrBytes`. */
@@ -132,7 +136,7 @@ async function readTail(stream: ReadableStream<Uint8Array>, limit: number, stops
 
 /** Run one read-only Git query. Nothing it printed is logged here. */
 export async function readGit(args: readonly string[], options: ReadGitOptions = {}): Promise<ReadGitRun> {
-	const { git = "git", cwd, timeoutMs, limitBytes = Number.POSITIVE_INFINITY, limitLines, stderrBytes, input, environment, asTerminal, signal } = options;
+	const { git = "git", cwd, timeoutMs, limitBytes = Number.POSITIVE_INFINITY, limitLines, stderrBytes, input, environment, asTerminal, signal, binary = false } = options;
 	let child: Bun.Subprocess<"ignore" | Blob, "pipe", "pipe" | "ignore">;
 	try {
 		child = Bun.spawn([git, ...args], {
@@ -173,7 +177,8 @@ export async function readGit(args: readonly string[], options: ReadGitOptions =
 			stderr instanceof ReadableStream ? readUpTo(stderr, stderrBytes ?? 0, () => {}, stops) : null,
 			child.exited,
 		]);
-		return { started: true, exitCode: child.exitCode, timedOut, stdout: decoder.decode(out.bytes), truncated: out.over, stderr: err === null ? "" : decoder.decode(err.bytes) };
+		const printed = binary ? { stdout: "", bytes: out.bytes } : { stdout: decoder.decode(out.bytes) };
+		return { started: true, exitCode: child.exitCode, timedOut, ...printed, truncated: out.over, stderr: err === null ? "" : decoder.decode(err.bytes) };
 	} finally {
 		clearTimeout(deadline);
 		signal?.removeEventListener("abort", stop);

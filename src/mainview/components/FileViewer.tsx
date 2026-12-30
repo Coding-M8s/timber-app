@@ -16,6 +16,7 @@ import type { FileEditMemory } from "../text-editor-format";
 import { type FileViewerLook, describeFileViewer, fileDiffEntry, fileViewerControls } from "./file-viewer-parts";
 import { DiskChangeNote, SaveProblem } from "./FileSaveNotes";
 import { MarkdownView } from "./MarkdownView";
+import { type Drawn, Picture, useDrawn } from "./Picture";
 import { EditorIcon, useOpenInEditor } from "./OpenInEditor";
 import { TextEditor } from "./TextEditor";
 import { StepButtons } from "./StepButtons";
@@ -50,14 +51,6 @@ interface FileViewerParts {
 	steps: FileSteps | null;
 	/** The file's entry in the Changes view's list, which Diff opens, and the comparison listed, or null. */
 	diff: { entry: FileChange; compared: Comparison | null } | null;
-}
-
-/** How a picture drew: its size in pixels, or that it could not be drawn. `address` names the picture, so a new one starts again. */
-interface Drawn {
-	address: string;
-	width: number;
-	height: number;
-	broken: boolean;
 }
 
 function modeControls({ store, id, view, look }: FileViewerParts) {
@@ -193,32 +186,24 @@ function fileNotices({ view, look }: FileViewerParts) {
 	);
 }
 
-/**
- * An image, fit into the panel and never drawn larger than it is, centered
- * on a checkerboard so a transparent one stays readable in any theme. Only
- * ever an `<img>` of its bytes, so an SVG's scripts never run and it loads
- * nothing from elsewhere.
- */
+/** The file's picture, view-only, when it is an image (see `Picture`). */
 function imageBody({ view, look, drawn, setDrawn }: FileViewerParts) {
 	const { image } = look;
 	if (image === null) return null;
-	const { address } = image;
 	return (
-		<div className="file-viewer-body file-image" tabIndex={0} aria-label={`${view.path}, picture`}>
-			{drawn?.broken ? (
-				<div className="diff-notice" role="status">
-					<p className="empty-title">Could not show the picture</p>
-					<p className="empty-text">{view.path} could not be drawn. It may still be being written, or be damaged; it shows again once it changes on disk.</p>
-				</div>
-			) : (
-				<img
-					src={address}
-					alt={view.path}
-					draggable={false}
-					onLoad={event => setDrawn({ address, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight, broken: false })}
-					onError={() => setDrawn({ address, width: 0, height: 0, broken: true })}
-				/>
-			)}
+		<div className="file-viewer-body file-image picture" tabIndex={0} aria-label={`${view.path}, picture`}>
+			<Picture
+				address={image.address}
+				alt={view.path}
+				drawn={drawn}
+				onDrawn={setDrawn}
+				broken={(
+					<div className="diff-notice" role="status">
+						<p className="empty-title">Could not show the picture</p>
+						<p className="empty-text">{view.path} could not be drawn. It may still be being written, or be damaged; it shows again once it changes on disk.</p>
+					</div>
+				)}
+			/>
 		</div>
 	);
 }
@@ -287,9 +272,7 @@ export function FileViewer({ repository, worktree, view }: { repository: string;
 		if (now && hasUnsavedEdits(now) && !now.saving) void store.saveFile(id);
 	};
 	const saveOver = () => void store.saveFile(id, { overwrite: true });
-	const [drawnAs, setDrawn] = useState<Drawn | null>(null);
-	// What drew is of the picture that shows now only: a new one, as after the file changed on disk, starts again.
-	const drawn = drawnAs !== null && drawnAs.address === look.image?.address ? drawnAs : null;
+	const [drawn, setDrawn] = useDrawn(look.image?.address);
 	const { preferences, changes } = useAppState();
 	const blame = preferences.showLineBlame && !view.outside ? { head: worktree.head } : null;
 	const steps = view.from === undefined ? null : fileSteps(view.from.order, view.from.path);

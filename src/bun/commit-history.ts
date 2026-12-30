@@ -4,7 +4,9 @@ import {
 	HISTORY_MILLISECONDS, commitFileDiffArguments, commitFileProblem, commitFilesArguments, commitMessageArguments, historyArguments, historyInput,
 	historyRequestProblem, parseCommitFiles, parseHistory, parseRefTips, parseWorktreeHeads, readCommitMessage, refTipsArguments, tipArguments,
 } from "../shared/commit-history";
-import { MAX_DIFF_BYTES, MAX_STATUS_BYTES, isCommitHash, readDiffOutput } from "../shared/file-changes";
+import { type CommitImageRequest, type DiffImageResult, diffImageSides } from "../shared/diff-images";
+import { MAX_DIFF_BYTES, MAX_STATUS_BYTES, isCommitHash, parseNameStatus, readDiffOutput } from "../shared/file-changes";
+import { readBlobImage } from "./diff-images";
 import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type ReadGitRun, readGit } from "./read-git";
 
@@ -30,6 +32,8 @@ export interface CommitHistory {
 	files(request: CommitFilesRequest): Promise<CommitFilesResult>;
 	/** One file's diff in a commit, against its first parent. */
 	fileDiff(request: CommitFileDiffRequest): Promise<CommitFileDiffResult>;
+	/** One side of a picture a commit changed (see `readCommitImage` in src/shared/engine.ts). */
+	image(request: CommitImageRequest): Promise<DiffImageResult>;
 }
 
 /** Why a run gave no answer, or null when it did. With `cutIsAnswer`, Git stopped at its byte limit answered the start. */
@@ -131,6 +135,30 @@ export function createCommitHistory({ findRepository, git = "git", timeoutMs = H
 		return { outcome: "read", file: null, diff: readDiffOutput(output(answer), answer.started && answer.truncated) };
 	}
 
+	/**
+	 * One side of a picture of a commit. The file must be one the commit
+	 * changed, as its list has it: any other file of its tree would otherwise
+	 * be readable.
+	 */
+	async function image(request: CommitImageRequest): Promise<DiffImageResult> {
+		const notRead = "The picture was not read.";
+		const { commit, file, worktree, side } = request;
+		if (typeof commit !== "string" || !isCommitHash(commit)) return { outcome: "failed", message: `That is not a commit's full hash. ${notRead}` };
+		const problem = commitFileProblem(file);
+		if (problem !== null) return { outcome: "failed", message: `${problem} ${notRead}` };
+		const found = await findListedWorktree(findRepository, request.repository, worktree, notRead);
+		if (!found.ok) return { outcome: "not-listed", message: found.message };
+		// A list cut short answers as a failure: only a file seen in it is read.
+		const names = await run(worktree, commitFilesArguments(commit, "--name-status"), MAX_STATUS_BYTES);
+		const unlisted = runProblem(names);
+		if (unlisted !== null) return { outcome: "failed", message: unlisted };
+		const changed = parseNameStatus(output(names)).find(each => each.kind === file.kind && each.path === file.path && each.previousPath === file.previousPath);
+		if (changed === undefined) return { outcome: "failed", message: `That is not a file the commit changed. ${notRead}` };
+		if (!diffImageSides(changed.kind).includes(side)) return { outcome: "absent" };
+		const path = side === "before" ? changed.previousPath ?? changed.path : changed.path;
+		return readBlobImage(`${commit}${side === "before" ? "^1" : ""}:${path}`, path, { git, cwd: worktree, timeoutMs });
+	}
+
 	/** Runs `work`, turning a throw into a failure. */
 	async function guarded<Result>(work: () => Promise<Result>, failed: (message: string) => Result): Promise<Result> {
 		try {
@@ -156,5 +184,6 @@ export function createCommitHistory({ findRepository, git = "git", timeoutMs = H
 		},
 		files: request => guarded(() => files(request), failed),
 		fileDiff: request => guarded(() => fileDiff(request), failed),
+		image: request => guarded(() => image(request), failed),
 	};
 }

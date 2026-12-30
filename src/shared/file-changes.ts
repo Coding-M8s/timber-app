@@ -760,8 +760,13 @@ export function unchangedReadable(file: FileChange, listed: readonly FileChange[
  * the last commit to the file on disk (`FileDiffRequest.withUnstaged`), or
  * null: the file has no unstaged edits, or it was deleted, there or in the
  * index, or turned into another type, so there is no text to put together.
+ *
+ * Also null for a binary file, told by its missing counts, on either side:
+ * it has no lines to put together, and its staged diff shows the index's
+ * version (issue 1528). Counts Git could not read are missing too, and such a
+ * file shows its two diffs apart.
  */
 export function unstagedOver(file: FileChange, listed: readonly FileChange[]): FileChange | null {
-	if (file.area !== "staged" || file.kind === "deleted" || file.kind === "type-changed") return null;
-	return listed.find(other => other.area === "unstaged" && other.kind === "modified" && other.path === file.path) ?? null;
+	if (file.area !== "staged" || file.kind === "deleted" || file.kind === "type-changed" || file.added === null) return null;
+	return listed.find(other => other.area === "unstaged" && other.kind === "modified" && other.path === file.path && other.added !== null) ?? null;
 }

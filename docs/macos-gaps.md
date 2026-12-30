@@ -37,3 +37,4 @@ Mac, and there may be more.
 | Status hooks for agents | [Status hooks](architecture.md#status-hooks) |
 | Opening a review link by clicking it | [Design](design.md) |
 | HTTPS for the phone through the Tailscale app | `src/bun/tailscale.ts` |
+| Pictures in diffs, on the desktop and on a paired phone (issue 1528) | [Design](design.md), `src/mainview/components/DiffImages.tsx` |
