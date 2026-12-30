@@ -78,15 +78,28 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 	const ROW = '[data-container="feat-github-issue-lookup-database-1"]';
 	const MENU = `document.querySelector('.worktree-menu')`;
 
-	test("⋯ shows on the row with the pointer, moving nothing, and its menu copies; right-click and Shift+F10 open it too", async () => {
-		const seen = () => page.evaluate<string>(`getComputedStyle(document.querySelector('${ROW} .containers-more')).opacity`);
-		const port = () => page.evaluate<number>(`document.querySelector('${ROW} .containers-port').getBoundingClientRect().left`);
+	/** Point at a line, and wait until its buttons slid in and take a press. */
+	const pointAt = async (line: string) => {
+		const at = await page.evaluate<{ x: number; y: number }>(`(() => { const line = document.querySelector('${line}'); line.scrollIntoView({ block: "center" }); const box = line.getBoundingClientRect(); return { x: box.left + 40, y: box.top + box.height / 2 }; })()`);
+		await page.moveTo(at);
+		await page.until(`(() => { const actions = document.querySelector('${line} .containers-actions'); return getComputedStyle(actions).opacity === "1" && actions.getAnimations().length === 0; })()`, "the buttons slid in");
+	};
+
+	test("Stop and ⋯ slide in on the row with the pointer, the ports ending the line without them; a click on the row, right-click, and Shift+F10 open its menu too", async () => {
+		/** How far the port ends from the row's end. */
+		const portGap = () => page.evaluate<number>(`document.querySelector('${ROW}').getBoundingClientRect().right - document.querySelector('${ROW} .containers-port').getBoundingClientRect().right`);
 		await page.moveTo({ x: 5, y: 5 });
-		await page.until(`getComputedStyle(document.querySelector('${ROW} .containers-more')).opacity === "0"`, "⋯ is hidden");
-		const at = await port();
+		await page.until(`document.querySelector('${ROW} .containers-actions').getBoundingClientRect().width === 0`, "the buttons are away");
+		expect(Math.round(await portGap())).toBe(6);
+		await pointAt(ROW);
+		expect(Math.round(await portGap())).toBe(62);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('${ROW} .containers-actions button')].map(button => button.dataset.action ?? "more")`)).toEqual(["stop", "more"]);
+		await page.click(`${ROW} .containers-title`);
+		await page.until(`${MENU} !== null`, "a click on the row opened the menu");
+		await page.press("Escape");
+		await page.until(`${MENU} === null`, "Escape closed it");
 		await page.click(`${ROW} .containers-more`);
 		await page.until(`${MENU} !== null`, "the menu opened");
-		expect([await seen(), await port()]).toEqual(["1", at]);
 		await page.evaluate(`[...document.querySelectorAll('.worktree-menu [role="menuitem"]')].find(item => item.textContent === "Copy link").click()`);
 		await page.until(`${STORE}.getState().toasts.some(toast => toast.text.startsWith("Copied http://localhost:"))`, "the copy was said");
 		await page.until(`document.activeElement === document.querySelector('${ROW} .containers-more')`, "⋯ has the keyboard again");
@@ -114,16 +127,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 	const press = (label: string) => page.evaluate(`[...document.querySelectorAll('.worktree-menu [role="menuitem"]')].find(item => item.querySelector(".session-menu-label").textContent === ${JSON.stringify(label)}).click()`);
 	const row = (name: string) => `document.querySelector('[data-container="${name}"]')`;
 
-	test("Stop in a row's menu shows its command, the row says Stopping…, and Docker's refusal shows under the group", async () => {
+	test("Stop on a row shows its command and runs at once, the row says Stopping…, and Docker's refusal shows under the group", async () => {
 		await page.evaluate(`window.release = window.timberTestEngine.holdContainerActions()`);
-		await page.click(`${ROW} .containers-more`);
-		await page.until(`${MENU} !== null`, "the menu opened");
-		expect(await page.evaluate<string>(`${MENU}.textContent`)).toMatch(/StopRuns docker stop [0-9a-f]{40}/);
-		await press("Stop");
+		await pointAt(ROW);
+		expect(await page.evaluate<string>(`document.querySelector('${ROW} .containers-quick').title`)).toMatch(/^Stop\nRuns docker stop [0-9a-f]{40}/);
+		await page.click(`${ROW} .containers-quick`);
 		await page.until(`${row("feat-github-issue-lookup-database-1")}.textContent.includes("Stopping…")`, "the row says so");
 		await page.evaluate(`window.release()`);
 		await page.until(`${row("feat-github-issue-lookup-database-1")}.querySelector(".containers-dot.running") === null`, "it stopped");
 		await page.evaluate(`window.timberTestEngine.failContainer("feat-github-issue-lookup-redis-1", "Error response from daemon: permission denied")`);
+		await pointAt('[data-container="feat-github-issue-lookup-redis-1"]');
 		await page.click('[data-container="feat-github-issue-lookup-redis-1"] .containers-more');
 		await page.until(`${MENU} !== null`, "the menu opened again");
 		await press("Restart");
@@ -132,7 +145,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 		await page.until(`document.querySelector(".containers-problem") === null`, "they are put away");
 	}, 30_000);
 
+	test("the button beside a worktree's name stops all, then starts all, and a key's press leaves the keyboard there", async () => {
+		const group = '[data-worktree="/work/timber-worktrees/feat-github-issue-lookup"]';
+		const running = (count: number) => `document.querySelectorAll('${group} .containers-dot.running').length === ${count}`;
+		await pointAt(`${group} .containers-head`);
+		await page.click(`${group} .containers-head .containers-quick`);
+		await page.until(running(0), "all stopped");
+		await page.until(`document.querySelector('${group} .containers-head .containers-quick').dataset.action === "start"`, "it starts them now");
+		await page.evaluate(`document.querySelector('${group} .containers-head .containers-quick').focus()`);
+		await page.press("Enter");
+		await page.until(`document.activeElement === document.querySelector('${group} .containers-heading')`, "the name has the keyboard");
+		await page.until(`document.querySelector('${group} .containers-head .containers-quick').dataset.action === "stop"`, "all started");
+	}, 30_000);
+
 	test("Remove stopped asks first, from Cancel, with the containers, the command, and that volumes are kept", async () => {
+		await pointAt(".containers-strays .containers-head");
 		await page.click(".containers-strays .containers-head .containers-more");
 		await page.until(`${MENU} !== null`, "the group's menu opened");
 		await press("Remove stopped…");

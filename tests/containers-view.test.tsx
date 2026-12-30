@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { type ContainerRow, type ContainersPanelModel, chooseFromContainerMenu, containerMenu, containersPanelModel, describeSince, describeState, openContainerMenu, unexpectedCount } from "../src/mainview/containers-format";
-import { chooseContainers, describeActionTitle, groupMenu, namedInWords } from "../src/mainview/container-action-format";
+import { chooseContainers, describeActionTitle, namedInWords, quickEntry, unlinkedMenu, worktreeMenu } from "../src/mainview/container-action-format";
 import { ContainerActionView, targetWorktree } from "../src/mainview/components/ContainerActionDialog";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { mockContainer } from "../src/mainview/engine/mock-ports";
@@ -100,20 +100,22 @@ describe("the groups", () => {
 		expect(unexpectedCount(strays, ["redisinsight", "long-gone"])).toBe(2);
 	});
 
-	test("a container's menu opens and copies each port, named when there are several, and copies its name", () => {
+	test("a container's menu acts on it, opens and copies each port, named when there are several, and copies its name", () => {
 		const menu = (hosts: number[], state = "running") => {
 			const row = asListed(containersPanelModel({ outcome: "read", unread: [], strays: [], worktrees: [{ path: "/w/a", canonicalPath: null, containers: [listed({ state, ports: hosts.map(hostPort => ({ hostPort, containerPort: 80, protocol: "tcp" })) })] }] }, { ...settings, worktrees })).groups[0]!.rows[0]!;
-			return containerMenu(row);
+			return containerMenu(row, "/w/a");
 		};
+		const act = (action: "stop" | "restart") => ({ action: { kind: "act" as const, action, containers: [{ id: ID, name: "shop-web-1", group: "/w/a" }] }, tooltip: `Runs docker ${action} ${ID}` });
 		expect(menu([8080])).toEqual([
+			{ label: "Stop", ...act("stop") },
+			{ label: "Restart", ...act("restart") },
 			{ label: "Open in browser", action: { kind: "open", address: "http://app.test:8080" } },
 			{ label: "Copy link", action: { kind: "copy", text: "http://app.test:8080" } },
-			{ label: "Copy container name", action: { kind: "copy", text: "shop-web-1" }, separatorAfter: true },
-			{ label: "Stop", action: { kind: "act", action: "stop", container: { id: ID, name: "shop-web-1" } }, note: `Runs docker stop ${ID}` },
-			{ label: "Restart", action: { kind: "act", action: "restart", container: { id: ID, name: "shop-web-1" } }, note: `Runs docker restart ${ID}` },
+			{ label: "Copy container name", action: { kind: "copy", text: "shop-web-1" } },
+			{ label: "Remove", action: { kind: "ask", action: "remove", target: { kind: "container", id: ID } }, disabled: true, tooltip: "Stop it first" },
 		]);
-		expect(menu([8080, 8443]).map(entry => entry.label)).toEqual(["Open 8080 in browser", "Open 8443 in browser", "Copy link to 8080", "Copy link to 8443", "Copy container name", "Stop", "Restart"]);
-		expect(menu([8080], "exited").map(entry => entry.label)).toEqual(["Copy container name", "Start", "Remove…"]);
+		expect(menu([8080, 8443]).map(entry => entry.label)).toEqual(["Stop", "Restart", "Open 8080 in browser", "Open 8443 in browser", "Copy link to 8080", "Copy link to 8443", "Copy container name", "Remove"]);
+		expect(menu([8080], "exited").map(entry => entry.label)).toEqual(["Start", "Copy container name", "Remove…"]);
 		expect(menu([8080], "exited").at(-1)).toMatchObject({ danger: true, action: { kind: "ask", action: "remove", target: { kind: "container", id: ID } } });
 		expect(menu([], "removing").map(entry => entry.label)).toEqual(["Copy container name"]);
 	});
@@ -139,8 +141,8 @@ test("choosing from the menu opens the address, or copies and says whether it wa
 		actOnContainers: async (request: object) => void did.push(JSON.stringify(request)),
 	}) as unknown as Parameters<typeof chooseFromContainerMenu>[0];
 	const entries = [{ label: "Open", action: { kind: "open" as const, address: "http://a" } }, { label: "Copy", action: { kind: "copy" as const, text: "b" } },
-		{ label: "Stop", action: { kind: "act" as const, action: "stop" as const, container: { id: ID, name: "web" } } }, { label: "Remove…", action: { kind: "ask" as const, action: "remove" as const, target: { kind: "unlinked" as const } } }];
-	const subject = { entries, group: "/w/a" };
+		{ label: "Stop", action: { kind: "act" as const, action: "stop" as const, containers: [{ id: ID, name: "web", group: "/w/a" }] } }, { label: "Remove…", action: { kind: "ask" as const, action: "remove" as const, target: { kind: "unlinked" as const } } }];
+	const subject = { entries };
 	await chooseFromContainerMenu(store(true), TIMBER, subject, "Open");
 	await chooseFromContainerMenu(store(true), TIMBER, subject, "Copy");
 	await chooseFromContainerMenu(store(false), TIMBER, subject, "Copy");
@@ -267,8 +269,30 @@ describe("acting on containers", () => {
 		// Nor on Windows, where a worktree's own may be listed there. One by itself still is.
 		expect(chosen(read(), "stop", { kind: "unlinked" }, on([], true))).toStartWith("Not on Windows yet");
 		expect(chosen(read(), "stop", { kind: "container", id: "4" }, on([], true))).toEqual(["old"]);
-		expect(groupMenu({ kind: "unlinked" }, [{ actions: ["stop", "restart"] }, { actions: ["start", "remove"] }], "why").map(({ label, note, disabled }) => [label, note, disabled])).toEqual([["Stop all…", "why", true], ["Remove stopped…", "why", true]]);
-		expect(groupMenu({ kind: "worktree", path: "/w/a", canonicalPath: null }, [{ actions: ["stop", "restart"] }], null).map(entry => entry.label)).toEqual(["Stop all…"]);
+		expect(unlinkedMenu([{ actions: ["stop", "restart"] }, { actions: ["start", "remove"] }], "why").map(({ label, note, disabled }) => [label, note, disabled])).toEqual([["Stop all…", "why", true], ["Remove stopped…", "why", true]]);
+	});
+
+	test("a worktree's button stops all while something runs and starts all otherwise, and a row's does so for itself", () => {
+		const [web, db] = [{ id: "1", name: "web", actions: ["stop", "restart"] as const }, { id: "2", name: "db", actions: ["start", "remove"] as const }];
+		const both = worktreeMenu("/w/a", [web, db]);
+		expect(both.map(({ label, tooltip }) => [label, tooltip])).toEqual([["Stop all", "Runs docker stop 1"], ["Start all", "Runs docker start 2"]]);
+		expect(quickEntry(both)?.entry.label).toBe("Stop all");
+		expect(quickEntry(worktreeMenu("/w/a", [db]))?.action).toBe("start");
+		// Nothing while an action runs on all of them, nor for those in no worktree, which ask first.
+		expect(worktreeMenu("/w/a", [{ ...web, actions: [] }])).toEqual([]);
+		expect(quickEntry(unlinkedMenu([web], null))).toBeNull();
+	});
+
+	test("a row in a worktree has Stop or Start and ⋯, with the command as the tooltip; one in none has only ⋯", async () => {
+		const { store, markup } = await shown();
+		const read = store.getState().containers[TIMBER];
+		if (read?.outcome !== "read") throw new Error("Not read");
+		const web = read.worktrees.find(worktree => worktree.path === LOOKUP)!.containers.find(container => container.service === "web")!;
+		expect(markup()).toContain(`data-action="stop" title="Stop\nRuns docker stop ${web.id}" aria-label="Stop: ${web.name}"`);
+		expect(markup()).toContain('aria-label="Start all: main"');
+		expect(markup()).toContain('aria-label="Stop all: feat/github-issue-lookup"');
+		expect(markup()).not.toContain('aria-label="Start: scratch-redis"');
+		expect(markup()).toContain('aria-label="Actions for scratch-redis"');
 	});
 
 	test("the words name containers, not ids", () => {

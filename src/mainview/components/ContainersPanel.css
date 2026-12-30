@@ -38,11 +38,11 @@
 	padding: 0 6px;
 }
 
-/* A heading with its ⋯, which goes over the whole line with the pointer. */
+/* A heading with its button, lit as one line. */
 .containers-head {
 	display: flex;
 	align-items: center;
-	padding-right: 4px;
+	padding-right: 6px;
 	border-radius: 6px;
 }
 
@@ -53,7 +53,6 @@
 
 .containers-head:hover,
 .containers-head.menu-open,
-button.containers-heading:hover,
 .containers-row:hover,
 .containers-row.menu-open {
 	background: var(--fill-hover);
@@ -97,8 +96,8 @@ button.containers-heading:hover,
 	min-height: 32px;
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	padding: 0 4px 0 9px;
+	gap: 4px;
+	padding: 0 6px 0 9px;
 	border-radius: 6px;
 }
 
@@ -111,7 +110,7 @@ button.containers-heading:hover,
 	flex: none;
 	width: 7px;
 	height: 7px;
-	margin-right: 3px;
+	margin-right: 5px;
 	border: 1.5px solid var(--text-3);
 	border-radius: 50%;
 }
@@ -146,16 +145,61 @@ button.containers-port:hover {
 	background: var(--fill-strong);
 }
 
-/* ⋯ shows while the row has the pointer or the keyboard. It keeps its place, so nothing moves under the pointer. */
-.containers-more {
+/*
+ * A line's buttons slide in at its end with the pointer or the keyboard, and
+ * the ports make room. They keep the keyboard's way in while they are out of
+ * sight.
+ */
+.containers-actions {
+	flex: none;
+	display: flex;
+	justify-content: flex-end;
+	gap: 4px;
+	max-width: 0;
+	margin-left: -4px;
+	overflow: hidden;
+	opacity: 0;
+	transition: max-width 0.14s ease, margin-left 0.14s ease, opacity 0.14s ease;
+}
+
+.containers-row:is(:hover, .menu-open, :has(:focus-visible)) .containers-actions,
+.containers-head:is(:hover, .menu-open, :has(:focus-visible)) .containers-actions {
+	max-width: 52px;
+	margin-left: 0;
+	opacity: 1;
+	animation: containers-actions-in 0.3s;
+}
+
+/* A press meant for a port, just as Stop slides under the pointer, stops nothing: it falls to the line, which opens its menu. */
+@keyframes containers-actions-in {
+	0%, 99% {
+		pointer-events: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.containers-actions {
+		transition: none;
+	}
+}
+
+/* With .icon-button, so its size wins over that rule, which comes later. */
+.containers-actions .containers-more,
+.containers-actions .containers-quick {
 	flex: none;
 	width: 24px;
 	height: 24px;
+	border-radius: 5px;
 }
 
-.containers-row:not(:hover, :focus-within, .menu-open) .containers-more,
-.containers-head:not(:hover, :focus-within, .menu-open) .containers-more {
-	opacity: 0;
+.containers-actions .icon-button:hover,
+.containers-more[aria-expanded="true"] {
+	background: var(--fill-strong);
+	color: var(--text);
+}
+
+.containers-actions .icon-button:focus-visible {
+	outline-offset: -2px;
 }
 
 .containers-unlinked {

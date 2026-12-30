@@ -306,13 +306,19 @@ change them here first when they change.
   containers may be among these. Docker that is missing, stopped, or not
   permitted is one quiet line, never a dialog. The view reads at once, and
   about every 5 seconds while it and the window show.
-- What the view does to containers (issue 1620). A running container's menu
-  has Stop and Restart, a stopped one's Start and Remove…, never one that
-  cannot work. Stop, Restart, and Start run at once, with the Docker command
-  under them in the menu, as Push does. A worktree's name has a ⋯ and a menu
-  too, with Start all… and Stop all…, and "Not linked to a worktree" has Stop
-  all… and Remove stopped…, which leave out those marked Expected. These,
-  Remove…, and the palette's "Stop containers", "Start containers", and
+- What the view does to containers (issue 1620). At rest a line is only a
+  name and its ports. With the pointer or the keyboard on it, Stop (or Start)
+  and ⋯ slide in at its end and the ports make room, in 0.14 seconds, or at
+  once with reduced motion. For the first 0.3 seconds they take no press, so
+  one meant for a port stops nothing. A worktree's name has one button, Stop
+  all while something runs and Start all otherwise; its right-click menu has
+  both. These, and Restart in the menu, run at once, and their tooltip is the
+  exact Docker command: an id is 64 characters, too long to stand under a menu
+  entry, so these entries are the only ones with a tooltip. The menu, which a
+  click on the line opens too, has Remove last, off with "Stop it first" while
+  the container runs. A container in no worktree has only ⋯ beside Expected,
+  and that group's own ⋯ has Stop all… and Remove stopped…, which leave out
+  those marked Expected. These two, Remove…, and the palette's "Stop containers", "Start containers", and
   "Remove stopped strays" (the one place the interface says stray) open a
   dialog with the containers and the exact command. Remove's starts on
   Cancel and says that volumes are kept. Nothing is forced: a running
