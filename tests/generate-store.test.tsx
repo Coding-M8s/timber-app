@@ -116,6 +116,32 @@ describe("generating a commit message", () => {
 		expect(render(store)).toContain("2 files were too large, so only their names were given.");
 	});
 
+	test.each([
+		["that ends with text", []],
+		["whose text would wait", ["index" as const]],
+	])("a run %s after its worktree left the list leaves nothing for one made again there", async (_name, changed) => {
+		const { engine, store } = await started();
+		engine.setGenerateSideEffects(changed);
+		engine.setGenerateDelay(30);
+		const running = store.generateCommitMessage();
+		engine.setRepositories(sampleRepositories.map(repository => ({ ...repository, worktrees: repository.worktrees.filter(worktree => worktree.id !== FEATURE.id) })));
+		await store.reloadRepository(TIMBER);
+		expect(store.getState().generations[FEATURE.id]?.commit?.running).toBe(true);
+		await running;
+		expect(store.getState().commitMessages[FEATURE.id]).toBeUndefined();
+		expect(store.getState().generations[FEATURE.id]?.commit).toBeUndefined();
+	});
+
+	test("a run that ends while its repository's folder cannot be read keeps its text", async () => {
+		const { engine, store } = await started();
+		engine.setGenerateDelay(30);
+		const running = store.generateCommitMessage();
+		engine.setRepositories(sampleRepositories.map(repository => repository.path === TIMBER ? { ...repository, available: false, worktrees: [] } : repository));
+		await store.reloadRepository(TIMBER);
+		await running;
+		expect(store.getState().commitMessages[FEATURE.id]).toBe(SAMPLE);
+	});
+
 	test("is disabled with the reason with nothing staged, during a merge, and while a commit runs", async () => {
 		const nothing = await started([change("unstaged", "src/total.ts")]);
 		expect(render(nothing.store)).toContain(`title="Nothing is staged. Stage the files to describe first." aria-disabled="true"`);

@@ -7,6 +7,7 @@ import { type MockFileChange, sampleNewFilePatch, samplePatch } from "../src/mai
 import { createAppStore } from "../src/mainview/store/store";
 import type { FileChange } from "../src/shared/file-changes";
 import { defaultLayout } from "../src/shared/layout";
+import type { Repository } from "../src/shared/model";
 
 const settle = async () => {
 	for (let round = 0; round < 5; round += 1) await Bun.sleep(0);
@@ -218,5 +219,76 @@ describe("committing from the Changes view", () => {
 		const markup = render(store);
 		expect(markup).toContain("Commit…</button>");
 		expect(markup).not.toContain(`class="commit-message"`);
+	});
+});
+
+/** The sample repositories with `change` made to the one that holds the feature worktree. */
+const withTimber = (change: (repository: Repository) => Partial<Repository>) => sampleRepositories.map(repository => repository.path === TIMBER ? { ...repository, ...change(repository) } : repository);
+const WITHOUT_FEATURE = withTimber(repository => ({ worktrees: repository.worktrees.filter(worktree => worktree.id !== FEATURE.id) }));
+/** A folder that cannot be read lists nothing, and does not say a read failed. */
+const UNAVAILABLE = withTimber(() => ({ available: false, worktrees: [] }));
+const FAILED = withTimber(() => ({ failure: "Git could not list the worktrees.", worktrees: [] }));
+
+async function relisted({ engine, store }: Awaited<ReturnType<typeof started>>, repositories: Repository[]) {
+	engine.setRepositories(repositories);
+	await store.reloadRepository(TIMBER);
+}
+
+/** A message typed, and the outcome of a commit that failed. */
+async function withOutcome() {
+	const made = await started();
+	made.engine.failCommits("lint: 2 problems");
+	made.store.setCommitMessage(FEATURE.id, "Add the rules");
+	await made.store.commitStaged();
+	return made;
+}
+
+const kept = (store: ReturnType<typeof createAppStore>) => ({ message: store.getState().commitMessages[FEATURE.id], run: store.getState().commitRuns[FEATURE.id] });
+const GONE = { message: undefined, run: undefined };
+
+describe("the message and outcome of a worktree that left the list", () => {
+	test("a worktree made again at the same path starts with an empty box and no old outcome", async () => {
+		const made = await withOutcome();
+		await relisted(made, WITHOUT_FEATURE);
+		expect(kept(made.store)).toEqual(GONE);
+		await relisted(made, sampleRepositories);
+		made.store.select(FEATURE.id);
+		await made.store.readChanges(TIMBER, FEATURE.id);
+		const markup = render(made.store);
+		expect(markup).toContain(`placeholder="Commit message"`);
+		expect(markup).not.toContain("Add the rules");
+		expect(markup).not.toContain("lint: 2 problems");
+	});
+
+	test("a running commit is kept until it ends", async () => {
+		const made = await started();
+		made.engine.setCommitDelay(30);
+		made.store.setCommitMessage(FEATURE.id, "Add the rules");
+		const running = made.store.commitStaged();
+		await relisted(made, WITHOUT_FEATURE);
+		expect(kept(made.store)).toMatchObject({ message: "Add the rules", run: { running: true } });
+		// Not made, so only leaving the list can clear the message.
+		expect((await running)?.outcome).toBe("refused");
+		expect(kept(made.store)).toEqual(GONE);
+	});
+
+	test("a repository that fails to read keeps them", async () => {
+		const made = await withOutcome();
+		const before = kept(made.store);
+		await relisted(made, FAILED);
+		expect(kept(made.store)).toEqual(before);
+	});
+
+	test("a repository whose folder cannot be read keeps them, until a good read without the worktree", async () => {
+		const made = await withOutcome();
+		const before = kept(made.store);
+		await relisted(made, UNAVAILABLE);
+		await relisted(made, FAILED);
+		expect(kept(made.store)).toEqual(before);
+		await relisted(made, sampleRepositories);
+		expect(kept(made.store)).toEqual(before);
+		await relisted(made, UNAVAILABLE);
+		await relisted(made, WITHOUT_FEATURE);
+		expect(kept(made.store)).toEqual(GONE);
 	});
 });
