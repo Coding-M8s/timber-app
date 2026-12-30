@@ -3,7 +3,7 @@ import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequ
 import { type DiscardPlan, type DiscardResult, discardCommand, discardPaths, fileDiscardable } from "../../shared/discard-files";
 import type { Engine } from "../../shared/engine";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, sameFileChange } from "../../shared/file-changes";
-import { type GitCommand, type IndexAction, type IndexWriteResult, canWriteIndex, describeGitCommand, indexCommand } from "../../shared/index-writes";
+import { type GitCommand, type IndexAction, type IndexWriteResult, describeGitCommand, fileIndexWritable, indexCommand } from "../../shared/index-writes";
 import { chosenComparison } from "../../shared/layout";
 import { markOutdated } from "../../shared/review";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
@@ -89,7 +89,7 @@ const writable = (view: ChangesView | null, files: readonly FileChangeTarget[]):
 export function indexWritePlan(view: ChangesView | null, action: IndexAction, files: readonly FileChangeTarget[]): IndexWritePlan | null {
 	if (!writable(view, files)) return null;
 	const targets = targetsOf(files);
-	if (!targets.every(file => canWriteIndex(action, file.area)) || !listed(view, targets)) return null;
+	if (!targets.every(file => fileIndexWritable(action, file)) || !listed(view, targets)) return null;
 	return { targets, command: shownIndexCommand(view, action, targets) };
 }
 

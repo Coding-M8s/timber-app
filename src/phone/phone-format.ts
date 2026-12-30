@@ -2,6 +2,7 @@ import { type DiffSection, type FileChange, type FileChangeTarget, type FileChan
 import type { Repository, Worktree } from "../shared/model";
 import { type TerminalSession, describeTerminalExit } from "../shared/terminal";
 import { describeDiffNotice, splitPath } from "../mainview/changes-format";
+import { NESTED_REPOSITORY_LABEL, isNestedRepository, nestedRepositoryFolder, nestedRepositoryNoDiff } from "../shared/nested-repository";
 import { folderName } from "../mainview/format";
 import { type ShownStatus, type ShownStatusKind, alertStatus, canBeSeen, countStatuses, hasStatusMark, summaryParts } from "../shared/session-status";
 import { seenIn, unseenStatuses } from "../mainview/seen-status";
@@ -215,9 +216,11 @@ export function countMarks(file: Pick<FileChange, "added" | "removed"> | null): 
 }
 
 /** A file row's name, and its folder and the path it was renamed from on one line, or null when it has neither. */
-export function fileRowText(file: Pick<FileChange, "path" | "previousPath">): { name: string; detail: string | null } {
-	const { name, folder } = splitPath(file.path);
-	const parts = [folder, file.previousPath !== null ? `from ${file.previousPath}` : ""].filter(part => part !== "");
+export function fileRowText(file: Pick<FileChange, "area" | "path" | "previousPath">): { name: string; detail: string | null } {
+	// A nested repository is a folder: named without Git's trailing slash, and said for what it is.
+	const nested = isNestedRepository(file);
+	const { name, folder } = splitPath(nested ? nestedRepositoryFolder(file.path) : file.path);
+	const parts = [folder, file.previousPath !== null ? `from ${file.previousPath}` : "", nested ? NESTED_REPOSITORY_LABEL : ""].filter(part => part !== "");
 	return { name, detail: parts.length > 0 ? parts.join(" \u00b7 ") : null };
 }
 
@@ -266,6 +269,10 @@ const noticeRole = (failed: boolean, gone: boolean): "alert" | "status" | undefi
 const sectionsOf = (diff: FileDiff): DiffSection[] => diff.kind === "text" ? diff.sections : [];
 
 export function diffView(result: FileDiffResult | null, problem: string | null, target: FileChangeTarget): DiffView {
+	// Git has no diff of a folder that is a checkout of its own: the screen says what it is, whatever the engine answered.
+	if (isNestedRepository(target)) {
+		return { gone: false, counts: [], notice: nestedRepositoryNoDiff(target.path).text, failed: false, loading: false, showing: false, kept: null, role: "status", sections: [] };
+	}
 	const read = result !== null && result.outcome === "read" ? result : null;
 	const resultNotice = result !== null ? diffNotice(result, target) : null;
 	const showing = read !== null && resultNotice === null;

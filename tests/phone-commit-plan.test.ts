@@ -33,6 +33,10 @@ describe("the Commit screen's rows and boxes", () => {
 		expect(rows.map(row => isTicked(row, none))).toEqual([true, false, false]);
 	});
 
+	test("a nested repository takes no box, as it is never staged (issue 1586)", () => {
+		expect(commitRows([untracked, file("untracked", "clone/")]).map(row => row.file.path)).toEqual(["src/c.ts"]);
+	});
+
 	test("a file in two groups has a row in each", () => {
 		const rows = commitRows([file("staged", "src/a.ts"), file("unstaged", "src/a.ts")]);
 		expect(rows.map(row => row.group)).toEqual(["Staged", "Unstaged"]);

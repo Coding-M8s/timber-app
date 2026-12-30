@@ -1,5 +1,6 @@
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitState, commitBlocker } from "../shared/commit-staged";
 import type { FileChange, FileChangeTarget, FileChangesResult } from "../shared/file-changes";
+import { isNestedRepository } from "../shared/nested-repository";
 import { type GitCommand, type IndexWriteRequest, describeGitCommand, indexActionOf, indexCommand } from "../shared/index-writes";
 import { messageOf } from "../shared/error-message";
 import type { Worktree } from "../shared/model";
@@ -32,10 +33,10 @@ export interface CommitRow {
 	group: string;
 }
 
-/** The rows, in the Changes tab's order. Base's "Changed" entries take no box, so they are left out. */
+/** The rows, in the Changes tab's order. Base's "Changed" entries take no box, and neither does a nested repository, which is never staged, so they are left out. */
 export function commitRows(files: readonly FileChange[]): CommitRow[] {
 	return groupFileChanges(files).flatMap(group => group.files
-		.filter(file => indexActionOf(file.area) !== null)
+		.filter(file => indexActionOf(file.area) !== null && !isNestedRepository(file))
 		.map(file => ({ key: fileKey(file), file, staged: file.area === "staged", group: AREA_TITLES[file.area] })));
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { AREA_TITLES, fileIndexAction, groupIndexAction, listStageAll, firstEntry } from "../src/mainview/changes-format";
+import { AREA_TITLES, describeFileArea, fileIndexAction, groupIndexAction, groupIndexWrite, listStageAll, firstEntry } from "../src/mainview/changes-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { type MockFileChange, answerMockIndexWrite, sampleNewFilePatch, samplePatch } from "../src/mainview/engine/mock-file-changes";
 import { createAppStore } from "../src/mainview/store/store";
@@ -51,11 +51,11 @@ const file = (store: ReturnType<typeof createAppStore>, area: FileChange["area"]
 
 describe("the words of Stage and Unstage", () => {
 	test("a file says Stage, Unstage, or Mark resolved, and a group the same for all; Base's Changed has none", () => {
-		expect(fileIndexAction({ area: "unstaged" })).toEqual({ action: "stage", label: "Stage" });
-		expect(fileIndexAction({ area: "untracked" })).toEqual({ action: "stage", label: "Stage" });
-		expect(fileIndexAction({ area: "conflicted" })).toEqual({ action: "stage", label: "Mark resolved" });
-		expect(fileIndexAction({ area: "staged" })).toEqual({ action: "unstage", label: "Unstage" });
-		expect(fileIndexAction({ area: "base" })).toBeNull();
+		expect(fileIndexAction({ area: "unstaged", path: "a.ts" })).toEqual({ action: "stage", label: "Stage" });
+		expect(fileIndexAction({ area: "untracked", path: "a.ts" })).toEqual({ action: "stage", label: "Stage" });
+		expect(fileIndexAction({ area: "conflicted", path: "a.ts" })).toEqual({ action: "stage", label: "Mark resolved" });
+		expect(fileIndexAction({ area: "staged", path: "a.ts" })).toEqual({ action: "unstage", label: "Unstage" });
+		expect(fileIndexAction({ area: "base", path: "a.ts" })).toBeNull();
 		expect(groupIndexAction("conflicted")?.label).toBe("Mark all resolved");
 		expect(groupIndexAction("untracked")?.label).toBe("Stage all");
 		expect(groupIndexAction("staged")?.label).toBe("Unstage all");
@@ -78,6 +78,68 @@ describe("the words of Stage and Unstage", () => {
 		const after = [change("staged", "added", "a.ts"), change("unstaged", "modified", "b.ts"), change("staged", "modified", "b.ts")];
 		expect(firstEntry(after, "b.ts")).toEqual(change("staged", "modified", "b.ts"));
 		expect(firstEntry(after, "gone.ts")).toBeUndefined();
+	});
+});
+
+describe("a nested repository in the list (issue 1586)", () => {
+	const NESTED = change("untracked", "untracked", "vendor/old-clone/");
+
+	/** The feature worktree with FILES and a nested repository, Changes shown. */
+	async function withNested() {
+		const engine = createMockEngine();
+		await engine.saveLayout(defaultLayout());
+		engine.setFileChanges(FEATURE.path, [...FILES, NESTED].map(mock));
+		const store = createAppStore(engine, () => () => {});
+		store.start();
+		await settle();
+		store.select(FEATURE.id);
+		store.showSidePanel("changes");
+		await store.readChanges(TIMBER, FEATURE.id);
+		return { engine, store };
+	}
+
+	test("has no Stage, and the group's and the list's Stage all leave it out", () => {
+		expect(fileIndexAction(NESTED)).toBeNull();
+		expect(describeFileArea(NESTED)).toBe("Nested repository");
+		expect(groupIndexWrite("untracked", [FILES[6]!, NESTED])?.files).toEqual([FILES[6]!]);
+		expect(groupIndexWrite("untracked", [NESTED])).toBeNull();
+		expect(listStageAll([...FILES, NESTED])?.label).toBe("Stage all: 4 files");
+		expect(listStageAll([NESTED])).toBeNull();
+	});
+
+	test("its row is a folder named without the slash, says what it is, and has no Stage or Discard", async () => {
+		const { store } = await withNested();
+		const markup = render(store);
+		expect(markup).toContain(`aria-label="vendor/old-clone, Nested repository, Untracked"`);
+		expect(markup).toContain(`title="vendor/old-clone is a Git checkout of its own inside this worktree, such as a clone or another worktree. Staging it would add it as a gitlink, not its files, so it is not staged from here."`);
+		expect(markup).toContain(`<span class="change-file-name">old-clone</span><span class="change-file-folder">vendor</span>`);
+		expect(markup).not.toContain("vendor/old-clone/\"");
+		expect(markup).not.toContain(`aria-label="Stage vendor/old-clone/"`);
+		expect(markup).not.toContain(`aria-label="Discard vendor/old-clone/"`);
+		// The group and the list each stage the one new file, never the folder.
+		expect(markup).toContain(`title="Runs git add -- notes/todo.md" aria-label="Stage all: 1 file in Untracked"`);
+		expect(markup).toContain(`title="Runs git add -- src/rules.ts src/total.ts docs/old.md notes/todo.md" aria-label="Stage all: 4 files"`);
+	});
+
+	test("the store will not stage it, and the engine refuses it with the reason, never as a path outside the worktree", async () => {
+		const { engine, store } = await withNested();
+		const listedNested = file(store, "untracked", NESTED.path);
+		expect(await store.writeIndex("stage", [listedNested])).toBeNull();
+		const answer = await engine.stageFiles({ repository: TIMBER, worktree: FEATURE.path, files: [NESTED], shown: ["add", "--", NESTED.path] });
+		expect(answer).toEqual({ outcome: "refused", message: "vendor/old-clone is a Git checkout of its own inside this worktree, such as a clone or another worktree. Staging it would add it as a gitlink, not its files, so it is not staged from here. Nothing was staged." });
+		expect(engine.indexWrites()).toEqual([]);
+	});
+
+	test("opening it shows what it is in place of a diff", async () => {
+		const { engine, store } = await withNested();
+		const answer = await engine.readFileDiff({ repository: TIMBER, worktree: FEATURE.path, compare: "uncommitted", file: NESTED });
+		expect(answer).toEqual({ outcome: "failed", message: "vendor/old-clone is a Git checkout of its own inside this worktree, such as a clone or another worktree. It has no diff here: open it on its own to see its changes." });
+		await store.selectChangedFile(file(store, "untracked", NESTED.path));
+		await settle();
+		const markup = render(store);
+		expect(markup).toContain(`<p class="empty-title">Nested repository</p>`);
+		expect(markup).not.toContain("Could not show the changes");
+		expect(markup).not.toContain("is not a path inside the worktree");
 	});
 });
 

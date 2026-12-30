@@ -131,8 +131,8 @@ describe("the Changes tab", () => {
 	test("lists conflicts, staged, unstaged, and untracked files apart, each with its letter", async () => {
 		const markup = render(await gallery());
 		const titles = [...markup.matchAll(/<h3 class="change-group-title">([^<]+)<span class="change-group-count">(\d+)<\/span><\/h3>/g)].map(match => `${match[1]} ${match[2]}`);
-		expect(titles).toEqual(["Merge conflicts 1", "Staged 4", "Unstaged 8", "Untracked 5"]);
-		expect(markup).toContain("1 conflicted, 4 staged, 8 unstaged, 5 untracked");
+		expect(titles).toEqual(["Merge conflicts 1", "Staged 4", "Unstaged 8", "Untracked 6"]);
+		expect(markup).toContain("1 conflicted, 4 staged, 8 unstaged, 6 untracked");
 		expect(markup).toContain('aria-label="src/tax/brackets.ts, Renamed from src/tax/bands.ts, Staged, 1 line added, 1 removed"');
 		expect(markup).toContain('aria-label="src/tax/zażółć.ts, Untracked, 2 lines added, 0 removed"');
 		for (const letter of ["!", "M", "R", "A", "D", "T", "U"]) expect(markup).toContain(`aria-hidden="true">${letter}</span>`);
@@ -295,7 +295,7 @@ describe("refreshing the Changes tab", () => {
 		const settled = bar(markup);
 		expect(settled).not.toContain("changes-spinner");
 		expect(settled).toContain(QUIET);
-		expect(settled).toContain('<span class="changes-count" role="status" title="1 conflicted, 4 staged, 8 unstaged, 5 untracked">1 conflicted, 4 staged, 8 unstaged, 5 untracked<span class="visually-hidden">, 6020 lines added, 11 removed</span></span>');
+		expect(settled).toContain('<span class="changes-count" role="status" title="1 conflicted, 4 staged, 8 unstaged, 6 untracked">1 conflicted, 4 staged, 8 unstaged, 6 untracked<span class="visually-hidden">, 6020 lines added, 11 removed</span></span>');
 		expect(markup).toMatch(/<button type="button" class="icon-button side-panel-refresh" aria-label="Refresh" title="[^"]+" aria-disabled="false">/);
 		expect(markup).toContain('<div class="change-groups">');
 	});
@@ -306,7 +306,7 @@ describe("refreshing the Changes tab", () => {
 		const markup = render(store);
 		const busy = bar(markup);
 		expect(busy).toContain(SPINNER);
-		expect(busy).toContain("1 conflicted, 4 staged, 8 unstaged, 5 untracked");
+		expect(busy).toContain("1 conflicted, 4 staged, 8 unstaged, 6 untracked");
 		// One live region says it; the counts' own does not change.
 		expect(busy.split(REFRESHING_CHANGES)).toHaveLength(2);
 		expect(busy).toContain(ANNOUNCED);
@@ -648,7 +648,7 @@ describe("comparing with the base", () => {
 		await store.compareChanges("base");
 		const markup = render(store);
 		const titles = [...markup.matchAll(/<h3 class="change-group-title">([^<]+)<span class="change-group-count">(\d+)<\/span><\/h3>/g)].map(match => `${match[1]} ${match[2]}`);
-		expect(titles).toEqual(["Merge conflicts 1", "Changed 13", "Untracked 5"]);
+		expect(titles).toEqual(["Merge conflicts 1", "Changed 13", "Untracked 6"]);
 		expect(markup).toContain(`>origin/main @ ${MOCK_BRANCH_POINT.slice(0, 7)}</span>`);
 		expect(markup).toContain('aria-label="src/tax/report.ts, Modified, Changed, 2 lines added, 1 removed"');
 		expect(markup).not.toContain("Base is not available");

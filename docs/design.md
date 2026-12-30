@@ -4263,7 +4263,7 @@ branch and opens one pull request after one approval. How it works is in
   filter, and its label says how many ("Stage all: 4 files"). It never
   takes Merge conflicts, which stay with that group's Mark all resolved,
   and it shows only while Unstaged or Untracked has a file through the
-  filter. When the counts do not fit beside it at the panel's narrowest,
+  filter. Neither Stage all takes a nested repository (below). When the counts do not fit beside it at the panel's narrowest,
   they end in an ellipsis, and their tooltip has them whole. Every button's tooltip is the command it
   runs, such as `git add -- src/a.ts`. The list reads again at once, and
   the keyboard stays on the file in its new group; a diff tab open on it
@@ -4288,6 +4288,18 @@ branch and opens one pull request after one approval. How it works is in
   that asked, the keyboard goes to the list, else to Continue, else to the
   panel. Base has none of this. An unsaved edit in an open file tab is kept:
   the tab then says the file changed on disk, as for any outside change.
+- **Nested repository (issue 1586):** a folder in the worktree that is a
+  Git checkout of its own, such as a clone or another worktree, is listed
+  once under Untracked, as Git lists it, with the folder icon and its folder's
+  name without the trailing slash; a screen reader hears "Nested repository"
+  for it. It has no Stage and no Discard, Space and Delete do nothing on it,
+  and the group's and the list's Stage all leave it out and count without
+  it, since `git add` would record it as a gitlink rather than its files.
+  Its tooltip says so. Opening it shows, in place of a diff, what it is and
+  that it has no diff here. The phone's Changes list shows it the same way,
+  with "Nested repository" beside its folder, and its Commit screen gives it
+  no box. A request that names it anyway is refused with that reason, never
+  as a path outside the worktree.
 - With Uncommitted, each file of Unstaged, Staged, and Untracked also has
   Discard, beside its Stage or Unstage, and each of those groups Discard
   all, after its Stage all or Unstage all, the order of a file's own
