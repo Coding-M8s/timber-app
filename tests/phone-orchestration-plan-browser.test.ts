@@ -56,6 +56,9 @@ describe.skipIf(browserPath === null)("the orchestrator and its plan on a phone"
 		pairing.setPermission("issues", false);
 		const parts = {
 			repositories: { includes: async (path: string) => (await engine.listRepositories()).some(each => each.path === path) },
+			// The phone's start of a session, which asks the record of removals (tests/phone-removing-start.test.ts).
+			wakes: { open: (request: Parameters<MockEngine["openTerminal"]>[0]) => engine.openTerminal(request) },
+			removals: { holds: () => false },
 			crewPlans: {
 				decide: async (decision: CrewPlanDecision) => {
 					await held;

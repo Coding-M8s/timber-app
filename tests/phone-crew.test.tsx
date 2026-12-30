@@ -77,11 +77,12 @@ function desktop(over: { on?: boolean; offer?: OrchestratorOffer | null; listed?
 		readCrewPlan: async () => null,
 		pauseCrew: async (request: unknown) => (note("pause", request), { outcome: "done" as const }),
 		planWithOrchestrator: async (request: unknown) => (note("plan", request), { outcome: "pasted" as const }),
-		openTerminal: async (request: unknown) => (note("open", request), { outcome: "failed" as const, message: "Recorded." }),
 	};
 	const parts: PhoneCrewParts = {
 		repositories: { includes: async () => over.repository ?? true },
 		listed: { allowsAll: async () => over.listed ?? true },
+		wakes: { open: async request => (note("open", request), { outcome: "failed" as const, message: "Recorded." }) },
+		removals: { holds: () => false },
 		crewPlans: {
 			decide: async (decision, whyNot) => (note("decide", [decision, whyNot?.()]), { outcome: "done" as const }),
 			decideAsk: async (decision, whyNot) => (note("task", [decision, whyNot?.()]), { outcome: "done" as const }),

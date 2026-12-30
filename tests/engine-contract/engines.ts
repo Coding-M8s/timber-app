@@ -606,7 +606,7 @@ function bunEngineBy(by: By): EngineFactory {
 		const chops = createChops({
 			findRepository: path => repositories.findRecent(path),
 			personal: async () => (await preferences.load()).chops,
-			openTerminal: (request, chop) => sessionParts.terminals.open(request, chop),
+			openTerminal: (request, chop, gate) => sessionParts.terminals.open(request, chop, undefined, gate),
 			sendPrompt: (id, repository, worktree, text, chop) => sessionParts.terminals.sendPrompt(id, repository, worktree, text, chop),
 			session: id => sessionParts.terminals.list().find(session => session.id === id) ?? null,
 			agents: async () => machineAgents,
@@ -625,7 +625,8 @@ function bunEngineBy(by: By): EngineFactory {
 		});
 		const parts = fakeEngineParts({
 			removals,
-			reads: { listChops: request => chops.list(request), runChop: request => chops.run(request) },
+			chops,
+			reads: { listChops: request => chops.list(request) },
 			...sessionParts,
 			phoneReports,
 			planLimits,

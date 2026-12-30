@@ -20,7 +20,8 @@ import type { WhyNot } from "./repository-list";
  * - What the window has running or waiting is only as it last said
  *   (`windowRemoving`). It refuses phones, never the window itself.
  * - A send of a review's decisions is refused for a worktree anyone removes or
- *   has waiting (`holds`, issue 1603).
+ *   has waiting (`holds`, issue 1603), and so is a phone's start of a session
+ *   there, or its run of a chop (issue 1623).
  * - Everything is in memory: quitting the app ends a run and loses its result.
  */
 

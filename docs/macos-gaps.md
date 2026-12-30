@@ -46,3 +46,4 @@ Mac, and there may be more.
 | The Containers view (issue 1619), with Docker Desktop | `src/bun/containers.ts`, `src/bun/docker.ts` |
 | Starting, stopping, restarting, and removing containers (issue 1620), with Docker Desktop | `src/bun/containers.ts`, `src/mainview/components/ContainerActionDialog.tsx` |
 | The menu of a branch in the Changes view (issue 1613): a right-click, a Control-click, Copy name, and Open in worktree | `src/mainview/components/FactsSection.tsx`, `src/mainview/branch-menu-format.ts` |
+| A phone's start of a session or chop refused for a worktree that is being removed (issue 1623) | `src/bun/phone-handlers.ts`, `src/bun/phone-crew.ts`, `run` in `src/bun/chops.ts` |

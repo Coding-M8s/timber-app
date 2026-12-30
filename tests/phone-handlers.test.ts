@@ -101,6 +101,7 @@ describe("the phone's handlers", () => {
 			setWorktreeTag: async request => (actionsAsked.push(["tag", request]), { outcome: "saved", tags: emptySidebarTags() }),
 			setHeaderColor: async (target, color) => (actionsAsked.push(["color", { target, color }]), { outcome: "saved", tags: emptySidebarTags() }),
 		},
+		chops: { run: async request => (chopsAsked.push(["run", request]), { outcome: "no-chop", message: "none" }) },
 		reads: {
 			listTags: async () => [...DEFAULT_TAGS],
 			readPullSetting: async () => ({ ask: false, skip: [] }),
@@ -109,7 +110,6 @@ describe("the phone's handlers", () => {
 			readSetupWait: async path => (actionsAsked.push(["wait", path]), path === listed.path ? { agent: true, workflows: {} } : null),
 			listWorkflows: async path => (workflowsAsked.push(["list", path]), { ok: true, workflows: [{ name: "review", description: null, agent: { kind: "command", command: "claude", args: ["--x"] } }] }),
 			listChops: async request => (chopsAsked.push(["list", request]), { outcome: "not-listed", message: "none" }),
-			runChop: async request => (chopsAsked.push(["run", request]), { outcome: "no-chop", message: "none" }),
 			readIssueTrackers: async path => (sourcesAsked.push(["trackers", path]), { ok: true, defaultTracker: "github", available: ["github"], githubRepository: "o/r", githubProject: null }),
 			listIssues: async request => (sourcesAsked.push(["list", request]), { ok: true, outcome: "found", issues: tracked, truncated: false, sprint: null }),
 			searchIssues: async request => (sourcesAsked.push(["search", request]), { ok: true, outcome: "found", issues: [], truncated: false }),
