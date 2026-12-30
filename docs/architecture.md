@@ -3338,10 +3338,10 @@ Every operation reports how it ended in the same way.
   `frameToKeep` to `store.keepDialogFrame`: the new place, and the size the
   dialog has, except along a side the drag left alone while the window is too
   small for the size it was given, so a size a small window cuts is not
-  saved. A press that moved nothing saves nothing. The store holds the latest
-  frames until their save answers, so quick changes to two kinds both stay and
-  a dialog opened again at once has its frame, and saves none before the
-  preferences were read. A double-click (`resetDialog`) counts when the
+  saved. A press that moved nothing saves nothing. The frames are a
+  [shown-first preference](#preferences-and-the-settings-dialog), so quick
+  changes to two kinds both stay and a dialog opened again at once has its
+  frame. A double-click (`resetDialog`) counts when the
   dialog's last press was a click on its title area (`clickedTitle`): the
   press took the pointer, so the event may name the dialog itself, and a
   click followed by a quick drag is a double-click to the browser.
@@ -3758,10 +3758,10 @@ cancels the event it used and is left alone.
   own section (`homeNames`), wherever the pointer is. `chopDropMark` says
   where the line that shows it is.
   `chopsPanelModel` arranges the rows from `shownChopOrder(state)`. The
-  panel saves through the store's `saveChopOrder`, which shows the new
-  order at once as `chopOrderAim` and calls `savePreferences({ chopOrder
-  })`, so quick moves build on each other; a failed latest save shows the
-  saved order again, and the live region says why. After a move, focus is
+  panel saves through the store's `saveChopOrder`, which holds the new
+  order as a [shown-first preference](#preferences-and-the-settings-dialog), so quick
+  moves build on each other; a failed latest save shows the saved order
+  again, and the live region says why. After a move, focus is
   sent back to the same control of the row (`data-chop-main`,
   `data-chop-actions`, or `data-chop-run`), since React draws a
   moved row anew. A rename keeps the chop's place and star: the panel's
@@ -3963,11 +3963,25 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   changes. The main process merges them with what was saved last, in turn
   with every other change to the file, so one section's Save never undoes
   another's. The answer carries every preference as saved, and the store
-  shows what the engine answered, never what it asked for. A change with a
-  part that cannot be read saves nothing and is a failure that names it. A
-  failed save changes nothing on screen. Each save is a latest read until a
+  shows what the engine answered, never what it asked for, except for a
+  shown-first preference while it waits. A change with a part that cannot be
+  read saves nothing and is a failure that names it. After a failed save,
+  the screen shows what was saved before. Each save is a latest read until a
   newer answer is shown (`src/mainview/store/latest-read.ts`), so an older
   answer that arrives last never replaces a newer one.
+- **Shown-first preferences.** The chop order, recent chops, side panel
+  order, Changes section order, dialog frames, and zoom are saved through one
+  module, `src/mainview/store/shown-first.ts`. It holds the pending value in
+  `state.shownFirst` until the latest save of that preference answers, so
+  quick changes build on each other, and reads go through `shownFirstValue`
+  (`shownChopOrder` and the helpers beside it). The zoom is held only to step
+  from: the window draws `preferences.zoom`. A failed latest save shows the
+  saved value again and is told once, in a toast, or for the chop order by
+  whoever asked, from the result. It saves nothing before the preferences were
+  first read, silently, nor after they could not be read, which it tells,
+  since each value is built from the defaults the window then holds; saving any
+  Settings section ends that. The plan limit colors are not one: they merge overlapping saves and show a failure
+  in their section.
 - **The dialog.** `src/mainview/components/SettingsDialog.tsx`, opened by the
   cog with `{ kind: "settings" }`, or at one section with `section`. The
   sections are listed down the side, in the order of `SETTINGS_SECTIONS`
@@ -4286,8 +4300,8 @@ every machine agrees. The rules are pure, in
   `chopRan` once a chop started, from the window or a phone, where its
   sound would play too, so a chop that waits for approval, failed, or was only
   copied or inserted is not in it. The window is the only one that writes
-  the list (`rememberRanChop` in the store), and not while the settings
-  could not be read. A save of the chops from the panel or Settings
+  the list (`rememberRanChop` in the store), as a shown-first preference,
+  so not while the settings could not be read. A save of the chops from the panel or Settings
   goes with `recentAfterChopsSaved`, which renames and drops names in it.
 - **The repository file** is `.timber/chops.json`, committed with the code,
   and read from the repository's main checkout (its primary checkout) only,
@@ -4554,8 +4568,9 @@ key cannot be a shortcut.
   Settings list either way (`stepZoom`), so the keys and the list agree, and
   a zoom between two of them goes to the nearest one that way. Each press
   saves the preference as Settings does, and a toast says the new zoom; at
-  either end the zoom stays and the toast still says it. Quick presses add
-  up before their saves answer. A failed save changes nothing. The window
+  either end the zoom stays and the toast still says it, unless a save of it
+  is still waiting. Quick presses add up before their saves answer. A failed
+  save changes nothing and a toast says why. The window
   hears the keys before anything in it, so they zoom from inside a terminal
   too and never reach its program; Ctrl+Shift+minus types an underscore and
   still reaches it, for programs that read it as undo. The webview has no
@@ -9669,9 +9684,9 @@ they were.
     `data-dragging` and `data-drop`, from which `ChangesList.css` fades the
     section and draws the line. The click that ends a drag is stopped on its
     way down, since engines send it to different parts of the heading.
-  - A move calls `store.arrangeChangesSections`, which shows the order at
-    once as `changesSectionOrderAim`, saves it, and on a failure puts the
-    saved order back with a toast. Sections are keyed by their name, so one
+  - A move calls `store.arrangeChangesSections`, which saves the order as a
+    [shown-first preference](#preferences-and-the-settings-dialog): shown at once, and on
+    a failure the saved order comes back with a toast. Sections are keyed by their name, so one
     keeps its fold and the keyboard as it moves.
 - **Trying it.** In `bun run dev:web` each worktree has 140 sample commits
   with a merged branch, a tag, a branch per linked worktree, an incoming
@@ -10587,8 +10602,8 @@ wrote and never mentioned can be found.
   place of a view that is not shown, such as Chops while off. The drag
   (`useOrderDrag` in `components/order-drag.ts`), the menu, and "Side panel order" in Settings,
   Layout (`SidePanelOrderField`) all call `store.arrangeSidePanel`, which
-  shows the new order at once as `sidePanelOrderAim`, saves it, and on a
-  failure puts the saved order back with a toast. Where a drag lands and the
+  saves the order as a [shown-first preference](#preferences-and-the-settings-dialog):
+  shown at once, and on a failure the saved order comes back with a toast. Where a drag lands and the
   menu's moves are pure in `src/mainview/own-order-format.ts`. Its words,
   counts, ids, and keys are pure in `src/mainview/side-panel-format.ts`.
   The rail buttons call `toggleSidePanel(store, view, "rail")`, which keeps

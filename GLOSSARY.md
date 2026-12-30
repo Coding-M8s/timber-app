@@ -233,6 +233,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Quick run.** `bun run test:change --quick`: the top of the picked list, up
   to 2 minutes of usual test time, plus the branch's new and changed tests. It
   is not a full check, and says what it left out (docs/test-change.md).
+- **Shown-first preference.** A preference whose new value the store holds
+  while it is saved, and shows in place of the saved one: chop order, recent
+  chops, side panel order, Changes section order, dialog frames, and zoom.
+  Zoom is the exception to showing: it is held only to step from, and shows
+  once saved. A failed save brings the saved value back and is told once, and
+  nothing saves before the preferences were read. `createShownFirst` in
+  src/mainview/store/shown-first.ts.
 - **Latest read.** The store's rule that an older answer never replaces a
   newer one. Each read takes a ticket when it asks, and its answer or error
   is out of date by one of two rules of thumb: keyed reads, such as a

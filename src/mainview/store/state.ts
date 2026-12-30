@@ -47,6 +47,7 @@ import type { TextMatch } from "../../shared/worktree-text-search";
 import type { JumpPlace } from "../jump-history";
 import type { ReviewNote } from "../../shared/review";
 import { SIDE_PANEL_ORDER } from "../../shared/side-panel-order";
+import { type ShownFirst, shownFirstValue } from "./shown-first";
 import { type ChangesSection, OWN_SECTION_ORDER } from "../../shared/changes-sections";
 import { type Layout, type SidePanelView, defaultLayout } from "../../shared/layout";
 import { type FileTreeState, emptyFileTree } from "../file-tree";
@@ -949,25 +950,11 @@ export interface AppState {
 	 */
 	agentSkill: AgentSkillView | null;
 	/**
-	 * The chop order the latest move or star in the chops panel asked for,
-	 * shown until its save answers, so quick moves add up. Null when none
-	 * waits: the saved `preferences.chopOrder` shows (`shownChopOrder`).
+	 * Preferences chosen and not yet answered by their save
+	 * (./shown-first.ts). Read them with `shownChopOrder` and the helpers
+	 * beside it, which fall back to the saved `preferences`.
 	 */
-	chopOrderAim: ChopArrangements | null;
-	/**
-	 * The recent chops with the chop that ran last, shown until their save
-	 * answers. Null when none waits: the saved `preferences.recentChops`
-	 * shows (`shownRecentChops`).
-	 */
-	recentChopsAim: RecentChops | null;
-	/**
-	 * The order of the side panel's views the latest move asked for, shown
-	 * until its save answers, so quick moves add up. Null when none waits: the
-	 * saved `preferences.sidePanelOrder` shows (`shownSidePanelOrder`).
-	 */
-	sidePanelOrderAim: readonly SidePanelView[] | null;
-	/** The same for the sections at the foot of the Changes view (issue 1216): the saved `preferences.changesSectionOrder` shows while it is null (`shownSectionOrder`). */
-	changesSectionOrderAim: readonly ChangesSection[] | null;
+	shownFirst: ShownFirst;
 	/**
 	 * Chops just saved under new names, and the chop list shown when they
 	 * were saved. While that list still shows, under the old names, the
@@ -1359,10 +1346,7 @@ export const initialState: AppState = {
 	retiredHook: null,
 	retiredHookLater: false,
 	agentSkill: null,
-	chopOrderAim: null,
-	recentChopsAim: null,
-	sidePanelOrderAim: null,
-	changesSectionOrderAim: null,
+	shownFirst: {},
 	chopRenaming: null,
 	lastChops: {},
 	preferencesAtStart: null,
@@ -1463,23 +1447,23 @@ export function offeredChops(state: AppState): AppState["chops"] {
 }
 
 /** The chop order the panel shows: the one a waiting save asked for, or the saved one. */
-export function shownChopOrder(state: Pick<AppState, "chopOrderAim" | "preferences">): ChopArrangements {
-	return state.chopOrderAim ?? state.preferences.chopOrder;
+export function shownChopOrder(state: Pick<AppState, "shownFirst" | "preferences">): ChopArrangements {
+	return shownFirstValue(state, "chopOrder");
 }
 
 /** The chops run lately in each repository: with the one a waiting save adds, or the saved ones. */
-export function shownRecentChops(state: Pick<AppState, "recentChopsAim" | "preferences">): RecentChops {
-	return state.recentChopsAim ?? state.preferences.recentChops;
+export function shownRecentChops(state: Pick<AppState, "shownFirst" | "preferences">): RecentChops {
+	return shownFirstValue(state, "recentChops");
 }
 
 /** Every view of the side panel in the person's order, offered now or not: the one a waiting save asked for, or the saved one. */
-export function shownSidePanelOrder(state: Pick<AppState, "sidePanelOrderAim" | "preferences">): readonly SidePanelView[] {
-	return SIDE_PANEL_ORDER.full(state.sidePanelOrderAim ?? state.preferences.sidePanelOrder);
+export function shownSidePanelOrder(state: Pick<AppState, "shownFirst" | "preferences">): readonly SidePanelView[] {
+	return SIDE_PANEL_ORDER.full(shownFirstValue(state, "sidePanelOrder"));
 }
 
 /** Every section of the Changes view in the person's order, hidden or not: the one a waiting save asked for, or the saved one. */
-export function shownSectionOrder(state: Pick<AppState, "changesSectionOrderAim" | "preferences">): readonly ChangesSection[] {
-	return OWN_SECTION_ORDER.full(state.changesSectionOrderAim ?? state.preferences.changesSectionOrder);
+export function shownSectionOrder(state: Pick<AppState, "shownFirst" | "preferences">): readonly ChangesSection[] {
+	return OWN_SECTION_ORDER.full(shownFirstValue(state, "changesSectionOrder"));
 }
 
 /** The views the side panel offers, in the order of its rail (`shownSidePanelOrder`): the chops only while they are in use. */

@@ -171,14 +171,14 @@ describe.skipIf(browserPath === null || process.platform === "win32")("tiles, re
 		await page.until(`document.querySelector('#chops-panel [data-chop-row="Lint"].drop-after') !== null`, "the line is after Lint");
 		await page.release();
 		await page.until(`${FAVORITES} === "Lint,Dev server"`, "Dev server was added after it");
-		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
+		await page.until(`${STORE}.getState().shownFirst.chopOrder === undefined`, "the order was saved");
 		// Sideways, before the first.
 		from = await page.middle(TILE("Dev server"));
 		to = await page.middle(TILE("Lint"));
 		await page.dragTo(from, { x: to.x - 30, y: to.y });
 		await page.release();
 		await page.until(`${FAVORITES} === "Dev server,Lint"`, "the tiles changed places");
-		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
+		await page.until(`${STORE}.getState().shownFirst.chopOrder === undefined`, "the order was saved");
 		from = await page.middle(TILE("Lint"));
 		to = await page.middle(`#chops-panel [data-chop-row="Logs"]`);
 		await page.dragTo(from, { x: to.x, y: to.y + 30 });

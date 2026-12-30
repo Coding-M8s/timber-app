@@ -169,13 +169,13 @@ describe("changeZoom", () => {
 		expect(store.getState().toasts.map(toast => toast.text)).toEqual(["Zoom 300%"]);
 	});
 
-	test("a failed save changes nothing and shows no toast", async () => {
+	test("a failed save changes nothing and says why", async () => {
 		const engine = createMockEngine();
 		const { store } = await startedStore(engine);
 		engine.failPreferenceSaves("disk full");
 		await store.changeZoom("in");
 		expect(store.getState().preferences.zoom).toBe(1);
-		expect(store.getState().toasts).toEqual([]);
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual(["Could not save the zoom. disk full"]);
 		engine.failPreferenceSaves(null);
 		await store.changeZoom("in");
 		expect(store.getState().preferences.zoom).toBe(1.1);

@@ -201,7 +201,7 @@ describe("the order in the store", () => {
 		const saving = store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows"]);
 		expect(offeredSidePanelViews(store.getState())[0]).toBe("bots");
 		await saving;
-		expect(store.getState().sidePanelOrderAim).toBeNull();
+		expect(store.getState().shownFirst.sidePanelOrder).toBeUndefined();
 		expect(offeredSidePanelViews((await started(engine)).getState())).toEqual(["bots", "files", "changes", "chops", "workflows"]);
 		await store.resetSidePanelOrder();
 		expect(store.getState().preferences.sidePanelOrder).toEqual([]);

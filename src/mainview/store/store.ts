@@ -70,7 +70,7 @@ import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, typ
 import type { SidebarFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
-import { type DialogFrames, type DialogKind, type Frame, sameFrame, withDialogFrame } from "../../shared/dialog-frames";
+import { type DialogKind, type Frame, sameFrame, withDialogFrame } from "../../shared/dialog-frames";
 import { type Preferences, defaultPreferences } from "../../shared/preferences";
 import type { ChopArrangements, ChopRename } from "../../shared/chop-order";
 import { withRecentChop } from "../../shared/recent-chops";
@@ -131,6 +131,7 @@ import { withTurnStarts } from "../turn-edits";
 import { createOrchestrationReads } from "./orchestration-reads";
 import { type LandingActions, createLandingReads } from "./landing-reads";
 import { type Ticket, latestRead, latestReads } from "./latest-read";
+import { createShownFirst, shownFirstValue } from "./shown-first";
 import { mergeOverlapping } from "./merge";
 import { savedSetting } from "./saved-setting";
 import { createSidebarArrangement } from "./sidebar-arrangement";
@@ -675,9 +676,9 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	/**
 	 * Save the order of the Changes view's sections once those shown are in
 	 * this order, for every worktree, as the `changesSectionOrder` preference
-	 * (issue 1216). A hidden one keeps its place. Shown at once
-	 * (`changesSectionOrderAim`); when the latest save fails, the saved order
-	 * shows again and a toast says why.
+	 * (issue 1216). A hidden one keeps its place. Shown first
+	 * (./shown-first.ts): at once, and when the latest save fails, the saved
+	 * order shows again and a toast says why.
 	 */
 	arrangeChangesSections(sections: readonly ChangesSection[]): Promise<void>;
 	/** Put the Changes view's sections back in the app's own order, saved and shown as `arrangeChangesSections` does. */
@@ -774,17 +775,18 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	/**
 	 * Save the order and favorites of the chops panel as the `chopOrder`
 	 * preference, with any other preferences `also` names in the same save.
-	 * Shown at once (`chopOrderAim`), so a move made before the save answers
-	 * builds on this one. When the latest save fails, the saved order shows
-	 * again, and the result gives the reason.
+	 * Shown first (./shown-first.ts): at once, so a move made before the save
+	 * answers builds on this one. When the latest save fails, the saved order
+	 * shows again, and the result gives the reason for the caller to say.
+	 * Nothing is saved while the preferences are not read.
 	 */
 	saveChopOrder(chopOrder: ChopArrangements, also?: Omit<Partial<Preferences>, "chopOrder">): Promise<SavePreferencesResult>;
 	/**
 	 * Save the rail's order once the views it offers are in this order, as the
 	 * `sidePanelOrder` preference. A view it does not offer, such as Chops
-	 * while chops are off, keeps its place. Shown at once
-	 * (`sidePanelOrderAim`); when the latest save fails, the saved order
-	 * shows again and a toast says why.
+	 * while chops are off, keeps its place. Shown first (./shown-first.ts):
+	 * at once, and when the latest save fails, the saved order shows again and
+	 * a toast says why.
 	 */
 	arrangeSidePanel(views: readonly SidePanelView[]): Promise<void>;
 	/** Put the rail's buttons back in the app's own order, saved and shown as `arrangeSidePanel` does. */
@@ -797,8 +799,9 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * Remember where a kind of dialog was left, or with null its default
 	 * again, as the `dialogFrames` preference. When the latest save fails,
 	 * what was saved before counts again and a toast says why. Nothing is
-	 * saved while remembering is off, nor while the preferences could not be
-	 * read, so the other kinds' frames in the file are never written over.
+	 * saved while remembering is off, nor while the preferences are not read
+	 * (./shown-first.ts), so the other kinds' frames in the file are never
+	 * written over.
 	 */
 	keepDialogFrame(kind: DialogKind, frame: Frame | null): Promise<void>;
 	/** Say that a save about to start renames these chops, so the chops panel keeps their places until the list is read again (`chopRenaming`). */
@@ -809,8 +812,9 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * Zoom one step in or out, or back to 100%, from the keyboard, and save it
 	 * as the zoom preference. Steps taken before a save answers count from
 	 * the zoom they asked for, so quick presses add up. A toast says the zoom,
-	 * also at either end, where it stays. A failed save changes nothing.
-	 * Never throws.
+	 * once it is saved, also at either end, where it stays. A failed save
+	 * changes nothing and a toast says why. Nothing is saved while the
+	 * preferences are not read (./shown-first.ts). Never throws.
 	 */
 	changeZoom(step: ZoomStep): Promise<void>;
 	/**
@@ -3053,39 +3057,25 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
-	const chopOrderSaves = latestRead();
+	const shownFirst = createShownFirst({
+		state: () => state,
+		update: patch => update(patch),
+		savePreferences,
+		tell: text => showToast(text, true),
+	});
 
-	async function saveChopOrder(chopOrder: ChopArrangements, also: Omit<Partial<Preferences>, "chopOrder"> = {}): Promise<SavePreferencesResult> {
-		const save = chopOrderSaves.begin();
-		update({ chopOrderAim: chopOrder });
-		const result = await savePreferences({ ...also, chopOrder });
-		if (save.latest()) update({ chopOrderAim: null });
-		return result;
-	}
+	const saveChopOrder = (chopOrder: ChopArrangements, also: Omit<Partial<Preferences>, "chopOrder"> = {}) => shownFirst.save("chopOrder", chopOrder, { also });
 
-	const recentChopSaves = latestRead();
-
-	/** Keep a chop that ran, from the window or a phone, among its repository's recent ones. With the preferences unread nothing is saved, so those in the file are never written over. */
+	/** Keep a chop that ran, from the window or a phone, among its repository's recent ones. */
 	async function rememberRanChop({ repository, chop }: { repository: string; chop: string }): Promise<void> {
-		if (state.preferencesAtStart === null || state.preferencesProblem !== null) return;
 		const before = shownRecentChops(state);
 		const recentChops = withRecentChop(before, repository, chop);
 		if (recentChops === before) return;
-		const save = recentChopSaves.begin();
-		update({ recentChopsAim: recentChops });
-		await savePreferences({ recentChops });
-		if (save.latest()) update({ recentChopsAim: null });
+		await shownFirst.save("recentChops", recentChops, { failure: "Could not remember the recent chop." });
 	}
 
-	const sidePanelOrderSaves = latestRead();
-
 	async function saveSidePanelOrder(sidePanelOrder: readonly SidePanelView[]): Promise<void> {
-		const save = sidePanelOrderSaves.begin();
-		update({ sidePanelOrderAim: sidePanelOrder });
-		const result = await savePreferences({ sidePanelOrder });
-		if (!save.latest()) return;
-		update({ sidePanelOrderAim: null });
-		if (result.outcome === "failed") showToast(`Could not save the order of the side panel's buttons. ${result.message}`, true);
+		await shownFirst.save("sidePanelOrder", sidePanelOrder, { failure: "Could not save the order of the side panel's buttons." });
 	}
 
 	async function setChangesSectionShown(section: ChangesSection, shown: boolean): Promise<void> {
@@ -3094,15 +3084,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (result.outcome === "failed") showToast(`Could not ${shown ? "show" : "hide"} ${title}. ${result.message}`, true);
 	}
 
-	const sectionOrderSaves = latestRead();
-
 	async function saveSectionOrder(changesSectionOrder: readonly ChangesSection[]): Promise<void> {
-		const save = sectionOrderSaves.begin();
-		update({ changesSectionOrderAim: changesSectionOrder });
-		const result = await savePreferences({ changesSectionOrder });
-		if (!save.latest()) return;
-		update({ changesSectionOrderAim: null });
-		if (result.outcome === "failed") showToast(`Could not save the order of the sections. ${result.message}`, true);
+		await shownFirst.save("changesSectionOrder", changesSectionOrder, { failure: "Could not save the order of the sections." });
 	}
 
 	const arrangeChangesSections = (sections: readonly ChangesSection[]) => saveSectionOrder(reorderShown(shownSectionOrder(state), sections));
@@ -3116,27 +3099,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const arrangeSidePanel = (views: readonly SidePanelView[]) => saveSidePanelOrder(reorderShown(shownSidePanelOrder(state), views));
 	const resetSidePanelOrder = () => saveSidePanelOrder([]);
 
-	/** The dialogs' frames the latest move, resize, or reset asked for, until its save answers. */
-	let dialogFramesAim: DialogFrames | null = null;
-	const dialogFrameSaves = latestRead();
-	const dialogFrames = () => dialogFramesAim ?? state.preferences.dialogFrames;
+	const dialogFrames = () => shownFirstValue(state, "dialogFrames");
 	const remembersDialogs = () => state.preferences.rememberDialogs;
 	const dialogFrame = (kind: DialogKind) => (remembersDialogs() ? dialogFrames()[kind] ?? null : null);
 
 	async function keepDialogFrame(kind: DialogKind, frame: Frame | null): Promise<void> {
-		if (state.preferencesAtStart === null || state.preferencesProblem !== null) return;
 		if (!remembersDialogs() || sameFrame(dialogFrame(kind), frame)) return;
-		dialogFramesAim = withDialogFrame(dialogFrames(), kind, frame);
-		const save = dialogFrameSaves.begin();
-		const result = await savePreferences({ dialogFrames: dialogFramesAim });
-		if (!save.latest()) return;
-		dialogFramesAim = null;
-		if (result.outcome === "failed") showToast(`Could not remember the dialog's size and place. ${result.message}`, true);
+		await shownFirst.save("dialogFrames", withDialogFrame(dialogFrames(), kind, frame), { failure: "Could not remember the dialog's size and place." });
 	}
 
-	/** The zoom the latest key asked for, until its save answers. */
-	let zoomAim: number | null = null;
-	const zoomSaves = latestRead();
 	let zoomToast = 0;
 
 	/** One toast for the zoom: a new one takes the place of the last, so quick presses do not pile up. */
@@ -3147,16 +3118,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function changeZoom(step: ZoomStep): Promise<void> {
-		const from = zoomAim ?? state.preferences.zoom;
+		const failure = "Could not save the zoom.";
+		// Asked before the step: unread preferences hold 100%, which is not the zoom to say.
+		if (shownFirst.refusal(failure) !== null) return;
+		const from = shownFirstValue(state, "zoom");
 		const zoom = stepZoom(from, step);
 		if (zoom === from) {
-			showZoom(zoom);
+			// A zoom still being saved is said when its save answers.
+			if (state.shownFirst.zoom === undefined) showZoom(zoom);
 			return;
 		}
-		zoomAim = zoom;
-		const save = zoomSaves.begin();
-		const result = await savePreferences({ zoom });
-		if (save.latest()) zoomAim = null;
+		const result = await shownFirst.save("zoom", zoom, { failure });
 		if (result.outcome === "saved") showZoom(zoom);
 	}
 

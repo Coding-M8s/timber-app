@@ -27,7 +27,7 @@ export const CHANGES_SECTIONS: Readonly<Record<ChangesSection, ChangesSectionTex
 };
 
 type SectionsState = Pick<AppState, "preferences" | "preferencesAtStart">;
-type OrderState = Pick<AppState, "preferences" | "changesSectionOrderAim">;
+type OrderState = Pick<AppState, "preferences" | "shownFirst">;
 
 /** Whether the Changes view shows a section. None before the saved preferences were read, so a hidden section never reads Git as the app starts. */
 export function changesSectionShown(state: SectionsState, section: ChangesSection): boolean {
