@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { shortcutChord } from "../../shared/shortcuts";
 import { menuIndexAfterKey } from "../agent-format";
 import { useAppState, useStore } from "../store/react";
@@ -7,18 +7,7 @@ import { WORKING_MENU_LABEL, describeWorking, describeWorkingButton, describeWor
 import { StatusGlyph } from "./StatusGlyph";
 import { typedAgentName } from "../terminal-format";
 import { chipKind, focusSoon, focusedItem, useSessionMenuClosing } from "./TerminalPanel";
-
-/** The clock while `ticking`, once a second, so the times in the open menu go on. Read again before the menu is first painted, so no time shows short. */
-function useNow(ticking: boolean): number {
-	const [now, setNow] = useState(() => Date.now());
-	useLayoutEffect(() => {
-		if (!ticking) return;
-		setNow(Date.now());
-		const timer = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(timer);
-	}, [ticking]);
-	return now;
-}
+import { useNow } from "./use-now";
 
 /**
  * The title bar's working agents (issue 561): "3 working" with the Working

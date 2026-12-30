@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { USAGE, main, readArguments } from "../scripts/land";
+import { USAGE, main, readArguments, timeLines } from "../scripts/land";
 import { type World, makeWorld } from "./support/landing";
 import { windows } from "./support/runtime";
 import { REAL_TIMBER_TIMEOUT_MS, git, realTimber } from "./support/timber";
@@ -19,6 +19,12 @@ async function land(world: World, ...args: string[]): Promise<{ code: number; pr
 }
 
 describe("scripts/land.ts", () => {
+	test("ends with how long it ran, and each step of a second or more", () => {
+		const at = "2026-01-01T00:00:00.000Z";
+		const steps = [{ at, text: "Combining the branches", took: 400 }, { at, text: "Running the check on abc", took: 61_250 }, { at, text: "The check passed", took: 0 }];
+		expect(timeLines({ steps, ran: 61_650 })).toEqual(["Ran 61.6 s.", "    61.3 s  Running the check on abc"]);
+	});
+
 	test("reads its arguments, and refuses what it cannot use", () => {
 		expect(readArguments(["repo", "a", "b", "--check", "make test", "--no-setup"])).toEqual({ repository: "repo", branches: ["a", "b"], check: "make test", merge: null, name: null, setup: false });
 		for (const wrong of [[], ["repo"], ["repo", "a", "--what"], ["repo", "a", "--name=-x"]]) expect(readArguments(wrong)).toBeNull();

@@ -6,7 +6,7 @@
 
 import { messageOf } from "./error-message";
 import {
-	describeSetAside, landingBranchName, landingPullRequestArguments, landingPullRequestBase, landingPullRequestCommand, landingWorktreeCommand,
+	addLandingStep, describeSetAside, landingBranchName, landingRests, landingPullRequestArguments, landingPullRequestBase, landingPullRequestCommand, landingWorktreeCommand,
 	type LandedBranch, type Landing, type LandingAnswer, type LandingApproveRequest, type LandingBranch, type LandingChangeRequest, type LandingConflict,
 	type LandingMergeAnswer, type LandingMergeRequest, type LandingPlanAnswer, type LandingPlanRequest, type LandingStartRequest, type MergedFile, type SetAside,
 } from "./landing";
@@ -29,6 +29,8 @@ export interface LandingMemory {
 	commits: Record<string, LandedBranch | null>;
 	/** How the check went, by what a commit holds. */
 	results: Record<string, boolean>;
+	/** What the check failed on once, while a search needed no more. A second run makes it a result. */
+	failedOnce: Record<string, true>;
 	/** Timber's setup scripts ran in the worktree. */
 	setUp: boolean;
 }
@@ -144,8 +146,6 @@ interface Live {
 	running: Promise<void>;
 }
 
-const STEP_LIMIT = 500;
-
 /** What each phase was doing, for a landing the app closed on. */
 const DOING: Partial<Record<Landing["phase"], string>> = {
 	planning: "checking the branches",
@@ -197,6 +197,14 @@ function orderOf({ branches, taking, conflicts, setAside, builtOn }: LandingFact
 /** What is set aside for good: by the plan or by the check, and not only by the stack it was combined with. */
 const forGood = ({ landing, memory }: StoredLanding): SetAside[] => landing.setAside.filter(entry => !memory.forNow.includes(entry.branch));
 
+/** What is known of the check on a content: its result, or false after one failed run when no more is asked. */
+function resultOf({ results, failedOnce }: LandingMemory, content: string, sure: boolean): boolean | undefined {
+	if (content in results) return results[content];
+	return failedOnce[content] && !sure ? false : undefined;
+}
+
+const SECOND_PASS = "It passed the second time: the failure was not the branches'.";
+
 /** Told of each branch as it is put on the landing, and of what became of it. */
 interface Watch {
 	start(branch: string): void;
@@ -224,26 +232,25 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		tell(live);
 	}
 
-	function step(live: Live, text: string, command?: string): void {
-		const { steps: said } = live.stored.landing;
-		said.push({ at: now().toISOString(), text, ...(command === undefined ? {} : { command }) });
-		said.splice(0, said.length - STEP_LIMIT);
+	function step(live: Live, text: string, command?: string, counted = true): void {
+		const { landing } = live.stored;
+		addLandingStep(landing, { at: now().toISOString(), text, ...(command === undefined ? {} : { command }) }, { rests: landingRests(landing.phase), counted });
 		tell(live);
 	}
 
-	function enter(live: Live, phase: Landing["phase"], message: string, command?: string): void {
+	function enter(live: Live, phase: Landing["phase"], message: string, command?: string, counted = true): void {
 		live.stored.landing.phase = phase;
 		live.stored.landing.message = message;
 		// A search follows a check that failed, which stays shown until the first combination is tried.
 		if (phase !== "searching") live.stored.landing.now = null;
-		step(live, message, command);
+		step(live, message, command, counted);
 	}
 
 	for (const stored of store.load()) {
 		const live: Live = { stored, abort: null, running: Promise.resolve() };
 		records.set(stored.landing.repository, live);
 		const doing = DOING[stored.landing.phase];
-		if (doing !== undefined) enter(live, "stopped", closedWhile(doing));
+		if (doing !== undefined) enter(live, "stopped", closedWhile(doing), undefined, false);
 	}
 
 	async function listed(path: string): Promise<Repository> {
@@ -320,26 +327,46 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		return run.passed;
 	}
 
-	/** Whether the check passes on a commit of these branches: run once more when it fails, and remembered by what it holds. */
-	async function passes(live: Live, commit: string, branches: string[], signal: AbortSignal): Promise<boolean> {
+	/** Runs the check on what has no result yet. Null: it failed once, and no more was asked. */
+	async function tried(live: Live, commit: string, content: string, signal: AbortSignal, sure: boolean): Promise<boolean | null> {
+		const { memory } = live.stored;
+		const second = memory.failedOnce[content] === true;
+		await move(live, commit);
+		if (await checkOnce(live, commit, signal)) {
+			if (second) step(live, SECOND_PASS);
+			return true;
+		}
+		if (second) return false;
+		if (!sure) {
+			memory.failedOnce[content] = true;
+			step(live, "The check failed. It runs once more only if this combination decides which branch breaks it.");
+			return null;
+		}
+		step(live, "The check failed. Running it once more.");
+		const passed = await checkOnce(live, commit, signal);
+		if (passed) step(live, SECOND_PASS);
+		return passed;
+	}
+
+	/**
+	 * Whether the check passes on a commit of these branches, remembered by what it holds. A failure runs once more,
+	 * so only two in a row count. Without `sure`, one failed run answers, and the second is left for when it is asked
+	 * for certain.
+	 */
+	async function passes(live: Live, commit: string, branches: string[], signal: AbortSignal, sure = true): Promise<boolean> {
 		const { landing, memory } = live.stored;
 		if (landing.check === "") return true;
 		const content = await steps.content(landing.repository, commit);
-		const known = memory.results[content];
+		const known = resultOf(memory, content, sure);
 		landing.now = { kind: "testing", branches, passed: known ?? null };
-		if (known !== undefined) {
+		const passed = known === undefined ? await tried(live, commit, content, signal, sure) : known;
+		landing.now = { kind: "testing", branches, passed: passed === true };
+		if (known !== undefined || passed === null) {
 			tell(live);
-			return known;
+			return passed === true;
 		}
-		await move(live, commit);
-		let passed = await checkOnce(live, commit, signal);
-		if (!passed) {
-			step(live, "The check failed. Running it once more.");
-			passed = await checkOnce(live, commit, signal);
-			if (passed) step(live, "It passed the second time: the failure was not the branches'.");
-		}
+		delete memory.failedOnce[content];
 		memory.results[content] = passed;
-		landing.now = { kind: "testing", branches, passed };
 		step(live, passed ? "The check passed" : "The check failed twice");
 		return passed;
 	}
@@ -400,12 +427,12 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 		const blame = await findBreaker({
 			branches: names,
 			dependsOn: new Map(Object.entries(memory.deps)),
-			probe: async chosen => {
+			probe: async (chosen, sure) => {
 				// Shown as a trial from its first merge on, with what it is about to try.
 				if (landing.check !== "") setNow(live, { kind: "testing", branches: [...chosen], passed: null });
 				const built = await build(live, chosen, signal);
 				if (keepingOut(built.dropped).length > 0) return null;
-				return passes(live, built.tip, built.landed.map(entry => entry.branch), signal);
+				return passes(live, built.tip, built.landed.map(entry => entry.branch), signal, sure);
 			},
 		});
 		setAside(live, [{ branch: blame.branch, reason: blame.with.length === 0 ? { kind: "breaks-alone" } : { kind: "breaks-together", with: blame.with } }]);
@@ -512,7 +539,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 	}
 
 	function begin(repository: string, start: Pick<LandingStartRequest, "branches" | "main" | "branch" | "check">): Live {
-		const memory: LandingMemory = { branches: start.branches.map(({ name, head }) => ({ name, head })), deps: {}, forNow: [], commits: {}, results: {}, setUp: false };
+		const memory: LandingMemory = { branches: start.branches.map(({ name, head }) => ({ name, head })), deps: {}, forNow: [], commits: {}, results: {}, failedOnce: {}, setUp: false };
 		const landing: Landing = {
 			id: newId(),
 			repository,
@@ -530,6 +557,7 @@ export function createLandingCore({ steps, store, changed, newId, now = () => ne
 			output: null,
 			pullRequest: null,
 			steps: [],
+			ran: 0,
 		};
 		const live: Live = { stored: { landing, memory }, abort: null, running: Promise.resolve() };
 		records.set(repository, live);

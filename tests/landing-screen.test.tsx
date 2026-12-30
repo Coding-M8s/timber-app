@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { landingActions, landingPage } from "../src/mainview/components/Landing";
+import { Ran, landingActions, landingPage } from "../src/mainview/components/Landing";
+import { LandingSteps } from "../src/mainview/components/LandingRun";
 import { LandingDiff } from "../src/mainview/components/LandingDiff";
 import { resolvedLabels } from "../src/mainview/components/LandingReview";
 import { squareAfterKey } from "../src/mainview/components/LandingCards";
@@ -193,6 +194,14 @@ describe("the Landing row and screen", () => {
 		await app.store.changeLanding({ repository: REPOSITORY, id: again.id, action: "forget" });
 		await settle();
 		expect(app.draw()).toContain("Finished worktrees");
+	});
+
+	test("Run shows how long each step took, and how long the landing ran", () => {
+		const steps = [{ at: "2026-01-01T10:00:00.000Z", text: "Combining", took: 185_000 }, { at: "2026-01-01T10:03:05.000Z", text: "Ready", took: 0 }];
+		const list = renderToStaticMarkup(<LandingSteps steps={steps} />);
+		expect(list).toContain('<span class="landing-took">3 min 5 s</span>');
+		expect(list).toContain('<span class="landing-took">under 1 s</span>');
+		expect(renderToStaticMarkup(<Ran landing={{ steps, ran: 185_000 } as Landing} />)).toContain("Ran 3 min 5 s");
 	});
 
 	test("stopped offers Continue, Again and Forget, and says what Forget keeps", async () => {

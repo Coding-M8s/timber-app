@@ -94,6 +94,8 @@ export interface HarnessOptions {
 	beforeCreate?: () => Promise<void>;
 	/** Runs the repository's real setup scripts; otherwise there are none to run. */
 	setUp?: boolean;
+	/** The clock the landing's steps are dated by. */
+	now?: () => Date;
 }
 
 export function harness(world: World, options: HarnessOptions = {}): Harness {
@@ -119,6 +121,7 @@ export function harness(world: World, options: HarnessOptions = {}): Harness {
 		setUp: options.setUp ? createLandingSetUp({ timber: status, environment }) : async () => null,
 		...(options.merge === undefined ? {} : { merge: options.merge }),
 		store: createLandingStore(options.store),
+		...(options.now === undefined ? {} : { now: options.now }),
 		changed: landing => {
 			told.push(landing);
 			if (landing) options.watch?.(landing, landings);

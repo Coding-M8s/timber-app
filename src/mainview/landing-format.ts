@@ -2,7 +2,7 @@
  * The words of the Landing screen (issue 1538), and which worktrees of a
  * repository can land. Pure: List, Cards, Settings and the tests read it.
  */
-import type { LandingPhase } from "../shared/landing";
+import type { Landing, LandingPhase, LandingStep } from "../shared/landing";
 import type { LandingColorKey } from "../shared/landing-colors";
 import type { Repository, Worktree } from "../shared/model";
 import { type PullRequestList, pullRequestOf } from "../shared/pull-requests";
@@ -196,4 +196,27 @@ export const describeBase = (main: { ref: string; commit: string }) =>
 
 export function describeOrderNote(conflicting: number, total: number): string {
 	return conflicting === 0 ? "no conflicts" : `the fewest conflicts: ${conflicting} of ${describeBranches(total)} meet one`;
+}
+
+/** "under 1 s", "12 s", "3 min 5 s", or "1 h 4 min". */
+export function describeTook(milliseconds: number): string {
+	const seconds = Math.floor(milliseconds / 1000);
+	if (seconds < 1) return "under 1 s";
+	if (seconds < 60) return `${seconds} s`;
+	const minutes = Math.floor(seconds / 60);
+	return minutes < 60 ? `${minutes} min ${seconds % 60} s` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** How long a step took, or has taken by `now`. */
+export const stepTook = (step: LandingStep, now: number): number => step.took ?? Math.max(0, now - Date.parse(step.at));
+
+/** How long the landing has run by `now`: what waits for the person is not counted. */
+export function landingRan({ steps, ran }: Pick<Landing, "steps" | "ran">, now: number): number {
+	const last = steps.at(-1);
+	return last === undefined || last.took !== undefined ? ran : ran + stepTook(last, now);
+}
+
+export function describeRan(landing: Pick<Landing, "steps" | "ran">, now: number): string {
+	const rests = landing.steps.at(-1)?.took !== undefined;
+	return `${rests ? "Ran" : "Running for"} ${describeTook(landingRan(landing, now))}`;
 }

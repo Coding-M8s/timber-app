@@ -43,6 +43,13 @@ describe("the mock's landings (issue 1537)", () => {
 		expect(landing.landed.map(entry => entry.branch)).toEqual(["spare/a", "spare/b"]);
 	});
 
+	test("each step of a finished landing has its time, and the resting last one none", async () => {
+		const { steps, ran } = await finished(mock());
+		expect(steps.every(step => step.took !== undefined)).toBe(true);
+		expect(steps.at(-1)!.took).toBe(0);
+		expect(ran).toBe(steps.reduce((sum, step) => sum + step.took!, 0));
+	});
+
 	test("a branch that breaks the check alone says so", async () => {
 		const engine = mock();
 		engine.breakLanding(REPOSITORY, "spare/b");

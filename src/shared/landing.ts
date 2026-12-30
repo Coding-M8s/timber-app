@@ -88,6 +88,8 @@ export interface LandingStep {
 	text: string;
 	/** The command that is about to run, shown before it does. */
 	command?: string;
+	/** Milliseconds until the next step began. Absent while it is the step that runs. */
+	took?: number;
 }
 
 export type LandingPhase =
@@ -135,6 +137,29 @@ export interface Landing {
 	output: string | null;
 	pullRequest: { number: number; url: string } | null;
 	steps: LandingStep[];
+	/** Milliseconds the steps that ended took together. */
+	ran: number;
+}
+
+const STEP_LIMIT = 500;
+
+const RESTING: ReadonlySet<LandingPhase> = new Set<LandingPhase>(["ready", "opened", "stopped", "failed"]);
+
+/** Whether nothing runs in this phase until the person acts. */
+export const landingRests = (phase: LandingPhase): boolean => RESTING.has(phase);
+
+/**
+ * Adds a step, ending the one before it, and keeps the newest. With `rests`, nothing runs after it. With
+ * `counted` false, the time since the step before is unknown, as when the app was closed, and counts as none.
+ */
+export function addLandingStep(landing: Pick<Landing, "steps" | "ran">, step: LandingStep, { rests = false, counted = true } = {}): void {
+	const last = landing.steps.at(-1);
+	if (last !== undefined && last.took === undefined) {
+		last.took = counted ? Math.max(0, Date.parse(step.at) - Date.parse(last.at)) : 0;
+		landing.ran += last.took;
+	}
+	landing.steps.push(rests ? { ...step, took: 0 } : step);
+	landing.steps.splice(0, landing.steps.length - STEP_LIMIT);
 }
 
 export interface LandingPlanRequest {

@@ -3317,7 +3317,8 @@ approval. How it works is in
   Beside them: the planned order, the conflicts Git cannot merge by itself, the
   check command, and the Timber command that will run.
 - **Run.** Each branch in order with its state, the steps with the commands
-  they ran, and what the last failed check printed.
+  they ran and how long each took, and what the last failed check printed.
+  The header says how long the mass-merge has run, without the waits for you.
 - **Review.** What was set aside and why, what was merged, and each conflict
   the merge decided: its rule, both sides, and the result, in the app's diff.
   In Cards the board takes the wider column, three tiles a row, so twenty
