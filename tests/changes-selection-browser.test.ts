@@ -171,8 +171,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("selecting
 		await marked(["Unstaged src/lines.ts", "Unstaged src/total.ts"]);
 		await page.evaluate(`${STORE}.reloadRepository(${STORE}.getState().repositories[0].path)`);
 		await marked(["Unstaged src/lines.ts", "Unstaged src/total.ts"]);
-		await page.evaluate(`(() => { const [main, feature] = ${STORE}.getState().repositories[0].worktrees; ${STORE}.select(main.id); setTimeout(() => ${STORE}.select(feature.id), 100); })()`);
+		// Each switch is waited for: one on a timer is missed by a slow runner.
+		const select = (index: number) => page.evaluate(`${STORE}.select(${STORE}.getState().repositories[0].worktrees[${index}].id)`);
+		await select(0);
 		await page.until(`document.querySelectorAll(".change-file").length !== ${FILES.length}`, "the other worktree shows");
+		await select(1);
 		await page.until(`document.querySelectorAll(".change-file").length === ${FILES.length}`, "the files are back");
 		await marked([]);
 	}, 30_000);
