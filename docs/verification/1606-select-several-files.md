@@ -53,3 +53,13 @@ audit ran again and pass.
 
 CI then failed one test of `changes-selection-browser`: it switched worktrees
 on a 100 ms timer, which a slow runner missed. It waits for each switch now.
+
+## After rebasing onto dialogs that fit their content (issue 1485)
+
+The Discard dialog says what happens to every group, and what else is lost,
+above the lists, which have no height of their own now. Seen with 5 files and
+with 45: the warnings stay in view and the body scrolls. 28 test files,
+`dialog-fit-browser` with them: 368 pass, 1 fail, the Rebase screen as above.
+In WebKit, `changes-selection-browser`, `discard-files-browser`, and
+`dialog-fit-browser`: 23 pass. Typecheck, both Fallow checks, and
+`check:build`: exit 0.
