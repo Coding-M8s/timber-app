@@ -44,6 +44,8 @@ all beside a worktree's name. Run again after that:
   92 pass, 0 fail.
 - `bun run test tests/containers-browser.test.ts`: 9 pass, 0 fail, and
   `bun run test:webkit tests/containers-browser.test.ts`: 9 pass, 0 fail.
+- `bun run test tests/screens-desktop-browser.test.ts`: 9 pass, 1 fail, the
+  Rebase screen as above.
 - `bunx tsc --noEmit`, `bun run typecheck:desktop`, and
   `bun run check:fallow:quick`: no errors.
 

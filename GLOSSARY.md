@@ -679,7 +679,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   field for every attempt's base; Timber reads that one itself.
 - **Stray container.** A Docker container in no worktree of any repository in
   the app's list: its Compose folder is elsewhere or gone, or Compose did not
-  start it. The code's word: the interface says "Not linked to a worktree".
+  start it. The code's word: the interface says "Not linked to a worktree",
+  but for the palette's "Remove stopped strays".
   One marked **Expected** is meant to be there, and the rail does not count it.
   `placeContainers` in src/shared/containers.ts.
 - **Sync base.** Bring a local Start from base up to its upstream from the
