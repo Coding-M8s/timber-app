@@ -1,4 +1,4 @@
-import { type ContainerAction, type ContainersResult, containerActionsFor } from "../shared/containers";
+import { type ContainerAction, type ContainersResult, containerActionsFor, describeContainerCommand } from "../shared/containers";
 import type { PlacedWorktree } from "../shared/ports";
 import type { ContainerMenuEntry } from "./containers-format";
 
@@ -40,11 +40,33 @@ export const NOTHING_TO_ACT_ON: Readonly<Record<ContainerAction, string>> = {
 	remove: "No stopped container is left to remove. A running one is stopped first.",
 };
 
-/** The menu entries of a group. One that no container of it can take is left out, and `blocked` turns them all off with why. */
-export function groupMenu(target: Exclude<ContainerActionTarget, { kind: "container" }>, rows: readonly { actions: readonly ContainerAction[] }[], blocked: string | null): ContainerMenuEntry[] {
-	const offered: readonly [ContainerAction, string][] = target.kind === "unlinked" ? [["stop", "Stop all…"], ["remove", "Remove stopped…"]] : [["start", "Start all…"], ["stop", "Stop all…"]];
+type ActionRow = Pick<ActedContainer, "id" | "name"> & { actions: readonly ContainerAction[] };
+
+/** An entry that acts at once. Its command is its tooltip, and that of the button on the row that does the same. */
+export function actEntry(label: string, action: ContainerAction, containers: readonly ActedContainer[]): ContainerMenuEntry {
+	return { label, action: { kind: "act", action, containers }, tooltip: `Runs ${describeContainerCommand(action, containers.map(container => container.id))}` };
+}
+
+/** The entry a row or a worktree's name has a button for: the first that acts at once, Stop while something runs and Start otherwise. Null for none. */
+export function quickEntry(entries: readonly ContainerMenuEntry[]): { entry: ContainerMenuEntry; action: ContainerAction } | null {
+	for (const entry of entries) if (entry.action.kind === "act") return { entry, action: entry.action.action };
+	return null;
+}
+
+/** The menu entries of a worktree's containers, which act at once. One that none of them can take is left out. */
+export function worktreeMenu(group: string, rows: readonly ActionRow[]): ContainerMenuEntry[] {
+	const offered: readonly [ContainerAction, string][] = [["stop", "Stop all"], ["start", "Start all"]];
+	return offered.flatMap(([action, label]) => {
+		const taken = rows.filter(row => row.actions.includes(action)).map(({ id, name }) => ({ id, name, group }));
+		return taken.length === 0 ? [] : [actEntry(label, action, taken)];
+	});
+}
+
+/** The menu entries of the containers in no worktree, which ask first. One that none of them can take is left out, and `blocked` turns them all off with why. */
+export function unlinkedMenu(rows: readonly Pick<ActionRow, "actions">[], blocked: string | null): ContainerMenuEntry[] {
+	const offered: readonly [ContainerAction, string][] = [["stop", "Stop all…"], ["remove", "Remove stopped…"]];
 	return offered.filter(([action]) => rows.some(row => row.actions.includes(action))).map(([action, label]) => ({
-		label, action: { kind: "ask", action, target },
+		label, action: { kind: "ask", action, target: { kind: "unlinked" } },
 		...(action === "remove" ? { danger: true as const } : {}),
 		...(blocked === null ? {} : { note: blocked, disabled: true as const }),
 	}));

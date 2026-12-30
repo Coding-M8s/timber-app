@@ -11,6 +11,8 @@ export type MenuEntry<Id extends string = WorktreeMenuItemId> = Omit<WorktreeMen
 	count?: MenuCount;
 	/** Drawn in red, as an entry that deletes something. */
 	danger?: true;
+	/** Shown when the pointer rests on it. Only for a command too long to stand under the entry, as a container's is; `description` says it to assistive technology. */
+	tooltip?: string;
 };
 
 export interface WorktreeMenuViewProps<Id extends string = WorktreeMenuItemId> {
@@ -44,7 +46,7 @@ function Swatch({ swatch }: { swatch: NonNullable<MenuEntry["swatch"]> }) {
  * How a worktree row's menu looks. Stateless, so it can be drawn without a
  * window. A disabled entry stays focusable, as menus do, and says why under it. A Push
  * that runs at once shows its command there.
- * No entry has a tooltip, which would cover the menu; what an entry does is
+ * No entry but a container's action has a tooltip, which would cover the menu; what an entry does is
  * its description, for assistive technology. An entry with a menu of its own
  * says so, and draws that menu beside it while it is open; an entry of a
  * choice of one, such as a tag, is a radio item that says whether it is chosen.
@@ -79,6 +81,7 @@ export function WorktreeMenuView<Id extends string = WorktreeMenuItemId>({ label
 							id={worktreeMenuItemId(idBase, index)}
 							className={entryClass(opens, item.danger === true)}
 							tabIndex={-1}
+							title={item.tooltip}
 							aria-disabled={item.disabled || undefined}
 							aria-checked={item.checked}
 							aria-haspopup={opens ? "menu" : undefined}

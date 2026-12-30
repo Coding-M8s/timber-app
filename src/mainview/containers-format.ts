@@ -1,8 +1,8 @@
 import type { AppStore } from "./store/store";
-import { type ContainerAction, type ContainersResult, type ListedContainer, type StrayContainer, containerActionsFor, describeContainerCommand } from "../shared/containers";
+import { type ContainerAction, type ContainersResult, type ListedContainer, type StrayContainer, containerActionsFor } from "../shared/containers";
 import { DEFAULT_PORT_ADDRESS } from "../shared/port-addresses";
 import { type NamedWorktree, portAddress } from "../shared/ports";
-import { type ContainerActionTarget, CONTAINER_ACTION_LABELS, actingWord, groupMenu, whyNotUnlinked } from "./container-action-format";
+import { type ActedContainer, type ContainerActionTarget, CONTAINER_ACTION_LABELS, actEntry, actingWord, unlinkedMenu, whyNotUnlinked, worktreeMenu } from "./container-action-format";
 import { describeAgo } from "./fetch-format";
 import { describeBinding } from "./ports-format";
 
@@ -101,7 +101,7 @@ export interface WorktreeGroup {
 	/** Whether it starts folded: none of its containers run. */
 	folded: boolean;
 	rows: ContainerRow[];
-	/** What its menu offers. */
+	/** What its menu offers, and first what the button beside its name does. */
 	menu: ContainerMenuEntry[];
 	/** Why the last action on its containers did not do all of it, in Docker's words, or null. */
 	problem: string | null;
@@ -173,13 +173,13 @@ function describeGroup(rows: readonly ContainerRow[]): string | null {
 
 /**
  * What an entry of a menu does: open or copy an address, copy the container's
- * name, act on one container at once, as the entry shows the command, or open
+ * name, act on containers at once, as the entry's tooltip shows the command, or open
  * the dialog that lists the containers and the command first.
  */
 export type ContainerMenuAction =
 	| { kind: "open"; address: string }
 	| { kind: "copy"; text: string }
-	| { kind: "act"; action: ContainerAction; container: { id: string; name: string } }
+	| { kind: "act"; action: ContainerAction; containers: readonly ActedContainer[] }
 	| { kind: "ask"; action: ContainerAction; target: ContainerActionTarget };
 
 /** What a menu is of: a container, or a group of them, whose `name` is its worktree's path, or empty for those in no worktree. */
@@ -187,8 +187,6 @@ export interface ContainerMenuSubject {
 	name: string;
 	/** Said in the menu's name, after "Actions for". */
 	label: string;
-	/** The worktree the containers are in, or null for none. */
-	group: string | null;
 	entries: ContainerMenuEntry[];
 }
 
@@ -213,40 +211,47 @@ export function openContainerMenu<Of extends { name: string }>(now: OpenContaine
 export interface ContainerMenuEntry {
 	label: string;
 	action: ContainerMenuAction;
-	/** Said under it: the command it runs at once, or why it is off. */
+	/** Said under it: why it is off. */
 	note?: string;
+	/** Shown when the pointer rests on it: the command it runs at once, or, in few words, why it is off. */
+	tooltip?: string;
 	disabled?: true;
 	danger?: true;
 	separatorAfter?: true;
 }
 
 /** Do what the entry of this label says, for a container or group of `repository`. It says whether a copy was made. */
-export async function chooseFromContainerMenu(store: Pick<AppStore, "openLink" | "copyText" | "showToast" | "openDialog" | "actOnContainers">, repository: string, { entries, group }: Pick<ContainerMenuSubject, "entries" | "group">, label: string): Promise<void> {
+export async function chooseFromContainerMenu(store: Pick<AppStore, "openLink" | "copyText" | "showToast" | "openDialog" | "actOnContainers">, repository: string, { entries }: Pick<ContainerMenuSubject, "entries">, label: string): Promise<void> {
 	const action = entries.find(entry => entry.label === label)?.action;
 	if (action === undefined) return;
 	if (action.kind === "open") return void store.openLink(action.address);
 	if (action.kind === "ask") return store.openDialog({ kind: "container-action", repository, action: action.action, target: action.target });
-	if (action.kind === "act") return store.actOnContainers({ repository, action: action.action, containers: [{ ...action.container, group }] });
+	if (action.kind === "act") return store.actOnContainers({ repository, action: action.action, containers: action.containers });
 	const copied = await store.copyText(action.text);
 	store.showToast(copied ? `Copied ${action.text}` : `Could not copy ${action.text}`, !copied);
 }
 
-/** An entry that acts on one container: Remove asks first, and the others show their command under them. */
-function actionEntry(action: ContainerAction, { id, name }: ContainerRow): ContainerMenuEntry {
-	const label = CONTAINER_ACTION_LABELS[action];
-	if (action === "remove") return { label: `${label}…`, action: { kind: "ask", action, target: { kind: "container", id } }, danger: true };
-	return { label, action: { kind: "act", action, container: { id, name } }, note: `Runs ${describeContainerCommand(action, [id])}` };
-}
+const removeEntry = ({ id }: ContainerRow, off: boolean): ContainerMenuEntry => ({
+	label: off ? "Remove" : "Remove…",
+	action: { kind: "ask", action: "remove", target: { kind: "container", id } },
+	...(off ? { disabled: true as const, tooltip: "Stop it first" } : { danger: true as const }),
+});
 
-/** What a container's menu offers. Its ports are named when it has several. */
-export function containerMenu(row: ContainerRow): ContainerMenuEntry[] {
+/**
+ * What a container's menu offers: what can be done to it, then its ports,
+ * named when it has several, and its name, then Remove, which is off while it
+ * can be stopped. `group` is the worktree it is in, or null for none.
+ */
+export function containerMenu(row: ContainerRow, group: string | null): ContainerMenuEntry[] {
 	const open = row.ports.filter(port => port.address !== null);
 	const one = open.length === 1;
+	const acts = row.actions.filter(action => action !== "remove");
 	return [
+		...acts.map(action => actEntry(CONTAINER_ACTION_LABELS[action], action, [{ id: row.id, name: row.name, group }])),
 		...open.map(({ hostPort, address }) => ({ label: one ? "Open in browser" : `Open ${hostPort} in browser`, action: { kind: "open" as const, address: address! } })),
 		...open.map(({ hostPort, address }) => ({ label: one ? "Copy link" : `Copy link to ${hostPort}`, action: { kind: "copy" as const, text: address! } })),
-		{ label: "Copy container name", action: { kind: "copy", text: row.name }, ...(row.actions.length > 0 ? { separatorAfter: true as const } : {}) },
-		...row.actions.map(action => actionEntry(action, row)),
+		{ label: "Copy container name", action: { kind: "copy", text: row.name } },
+		...(row.actions.length > 0 ? [removeEntry(row, !row.actions.includes("remove"))] : []),
 	];
 }
 
@@ -287,7 +292,7 @@ export function containersPanelModel(result: ContainersResult | undefined, parts
 			const at = rank(path, canonicalPath);
 			const rows = containers.map(container => containerRow(container, container.service, template, parts));
 			// One the sidebar has not read yet goes last, by its folder's name.
-			return { at: at < 0 ? worktrees.length : at, path, label: worktrees[at]?.label ?? lastSegment(path), note: describeGroup(rows), folded: rows.every(row => !row.running), rows, menu: groupMenu({ kind: "worktree", path, canonicalPath }, rows, null), problem: problems[path] ?? null };
+			return { at: at < 0 ? worktrees.length : at, path, label: worktrees[at]?.label ?? lastSegment(path), note: describeGroup(rows), folded: rows.every(row => !row.running), rows, menu: worktreeMenu(path, rows), problem: problems[path] ?? null };
 		})
 		.sort((one, other) => one.at - other.at)
 		.map(({ at: _at, ...group }) => group);
@@ -295,7 +300,7 @@ export function containersPanelModel(result: ContainersResult | undefined, parts
 	const unlinked = strays.filter(row => !expected.includes(row.name));
 	return {
 		kind: "listed", groups, note: describeUnread(result.unread, strays.length), unlinked,
-		menu: groupMenu({ kind: "unlinked" }, unlinked, whyNotUnlinked(result.unread, parts.windows)), problem: problems[""] ?? null,
+		menu: unlinkedMenu(unlinked, whyNotUnlinked(result.unread, parts.windows)), problem: problems[""] ?? null,
 		expected: strays.filter(row => expected.includes(row.name)),
 	};
 }

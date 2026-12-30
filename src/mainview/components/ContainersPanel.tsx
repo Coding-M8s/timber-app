@@ -37,7 +37,15 @@ function useContainersReading(store: AppStore, repository: Repository | null): v
 	}, [store, path]);
 }
 
-const underButton = (subject: ContainerMenuSubject) => underBox(containerMenuButton(subject.name)?.getBoundingClientRect());
+/** The narrowest a menu is drawn (see WorktreeMenu.css). */
+const MENU_WIDTH = 180;
+
+/** Where a menu opens without the pointer: under a worktree's name, or under ⋯ and ending where it ends, over the list. */
+function underButton(subject: ContainerMenuSubject): OpenContainerMenu["at"] {
+	const button = containerMenuButton(subject.name);
+	const box = button?.getBoundingClientRect();
+	return box && button!.classList.contains("containers-more") ? { left: box.right - MENU_WIDTH, top: box.bottom } : underBox(box);
+}
 
 /** The menu of a container or a group: drawn beside the panel's body, so the list does not cut it. */
 function useContainerMenu(store: AppStore, repository: string | null) {
@@ -46,7 +54,7 @@ function useContainerMenu(store: AppStore, repository: string | null) {
 	const menu: ReactNode = open !== null && repository !== null && (
 		<WorktreeMenu
 			label={`Actions for ${open.row.label}`}
-			items={open.row.entries.map(({ action: _action, label, note = null, disabled = false, ...look }) => ({ id: label, label, disabled, note, description: null, ...look }))}
+			items={open.row.entries.map(({ action: _action, label, note = null, disabled = false, ...look }) => ({ id: label, label, disabled, note, description: look.tooltip ?? null, ...look }))}
 			at={open.at}
 			onClose={focusBack => {
 				setOpen(null);
@@ -55,7 +63,10 @@ function useContainerMenu(store: AppStore, repository: string | null) {
 			onChoose={id => void chooseFromContainerMenu(store, repository, open.row, id)}
 		/>
 	);
-	return { show, menu, menuOf: open?.row.name ?? null };
+	const run = (subject: ContainerMenuSubject, label: string) => {
+		if (repository !== null) void chooseFromContainerMenu(store, repository, subject, label);
+	};
+	return { show, run, menu, menuOf: open?.row.name ?? null };
 }
 
 function ContainersBody({ store, state, repository, menu }: { store: AppStore; state: AppState; repository: Repository; menu: ReturnType<typeof useContainerMenu> }) {
@@ -74,6 +85,7 @@ function ContainersBody({ store, state, repository, menu }: { store: AppStore; s
 			model={model}
 			onOpen={address => void store.openLink(address)}
 			onMenu={menu.show}
+			onRun={menu.run}
 			menuOf={menu.menuOf}
 			onExpected={(name, expected) => store.setContainerExpected(name, expected)}
 			onDismiss={group => store.dismissContainerProblem(group)}

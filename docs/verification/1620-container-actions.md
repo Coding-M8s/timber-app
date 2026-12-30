@@ -34,6 +34,19 @@ The first push was refused: the measured audit scored the dialog's component,
 which only browser tests ran, over its limit. It is split now, with its look
 tested without a window.
 
+## The buttons on the lines
+
+The first version had the actions only in menus. It was redone after the mock
+chosen in issue 1619: Stop or Start beside ⋯ on a line, and Stop all or Start
+all beside a worktree's name. Run again after that:
+
+- `bun run test tests/containers-view.test.tsx tests/dialogs-parts.test.tsx tests/palette.test.ts tests/ports-view.test.tsx`:
+  92 pass, 0 fail.
+- `bun run test tests/containers-browser.test.ts`: 9 pass, 0 fail, and
+  `bun run test:webkit tests/containers-browser.test.ts`: 9 pass, 0 fail.
+- `bunx tsc --noEmit`, `bun run typecheck:desktop`, and
+  `bun run check:fallow:quick`: no errors.
+
 ## Real Docker
 
 `createContainers` and `createPorts` run by a script outside the app, on two
