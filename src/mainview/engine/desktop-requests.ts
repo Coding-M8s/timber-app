@@ -183,6 +183,7 @@ export const REQUEST_TIME_LIMITS = {
 	stageFiles: 120_000,
 	unstageFiles: 120_000,
 	discardFiles: 120_000,
+	stashFiles: 120_000,
 	// The main process waits its turn, then lets the hooks run for up to ten minutes before it stops Git.
 	commitStaged: 15 * 60_000,
 	resolveConflict: 120_000,

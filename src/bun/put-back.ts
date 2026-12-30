@@ -35,19 +35,28 @@ async function firstOnTheWay(worktree: string, path: string): Promise<{ at: stri
 	return { at: path, what: await standing(join(worktree, path)) };
 }
 
-/** Whether what stands there is named as lost: the file itself with another type, or a file that this discard names too. */
-const isNamed = (file: PutBack, at: string, what: Standing, discarded: ReadonlySet<string>): boolean =>
-	at === file.path ? file.named && what !== "folder" : what === "file" && discarded.has(at);
+/** What a write that puts files back names, and what its refusal ends with. */
+export interface PutBackRules {
+	consequence: string;
+	/** Whether a file or link at a named path is kept first, as a stash keeps it, so it may go. A folder never may. */
+	kept: boolean;
+}
 
-/** Why these files cannot be put back, or null when nothing unnamed stands where any of them goes. `discarded` are the paths the command names. */
-export async function putBackProblem(worktree: string, files: readonly PutBack[], discarded: ReadonlySet<string>): Promise<string | null> {
+const DISCARDING: PutBackRules = { consequence: NOT_DISCARDED, kept: false };
+
+/** Whether what stands there is named: the file itself with another type, or a file that this write names too. */
+const isNamed = (file: PutBack, at: string, what: Standing, named: ReadonlySet<string>, kept: boolean): boolean =>
+	at === file.path ? (file.named || kept) && what !== "folder" : what === "file" && named.has(at);
+
+/** Why these files cannot be put back, or null when nothing unnamed stands where any of them goes. `named` are the paths the command names. */
+export async function putBackProblem(worktree: string, files: readonly PutBack[], named: ReadonlySet<string>, { consequence, kept }: PutBackRules = DISCARDING): Promise<string | null> {
 	try {
 		for (const file of files) {
 			const { at, what } = await firstOnTheWay(worktree, file.path);
-			if (what !== null && !isNamed(file, at, what, discarded)) return `A ${what} now stands at ${at}, and putting ${file.path} back would remove it. Move or remove it first. ${NOT_DISCARDED}`;
+			if (what !== null && !isNamed(file, at, what, named, kept)) return `A ${what} now stands at ${at}, and putting ${file.path} back would remove it. Move or remove it first. ${consequence}`;
 		}
 		return null;
 	} catch (error) {
-		return `Could not look at what stands where a file goes back: ${messageOf(error)}. ${NOT_DISCARDED}`;
+		return `Could not look at what stands where a file goes back: ${messageOf(error)}. ${consequence}`;
 	}
 }

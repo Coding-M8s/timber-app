@@ -183,6 +183,7 @@ import { type GenerateKind, type GenerateTextResult, type GeneratedText, describ
 import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "../../shared/conflicts";
 import type { DiscardResult } from "../../shared/discard-files";
+import type { StashResult } from "../../shared/stash-files";
 import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, pathInWorktree, unsavedFileCount, shownTextForGit } from "../file-view-format";
 import {
@@ -982,6 +983,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * throws.
 	 */
 	discardFiles(files: readonly FileChangeTarget[]): Promise<DiscardResult | null>;
+	/**
+	 * Stash files of the Changes view's Uncommitted list, as `Engine.stashFiles`
+	 * does, with the commands the dialog shows, then read the list and Stashes
+	 * again. Null, with nothing sent, while another write runs.
+	 */
+	stashFiles(files: readonly FileChange[], message: string, shown: string[][]): Promise<StashResult | null>;
 	/**
 	 * The file the Changes list's keyboard goes to once the list was read
 	 * again after a stage, unstage, or discard: the file in its new group,
@@ -3789,6 +3796,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	}
 
+	/** Stash through the Changes view's write-then-read path; a file open in a file tab keeps its unsaved edits. */
+	function stashFiles(files: readonly FileChange[], message: string, shown: string[][]): Promise<StashResult | null> {
+		const worktreeId = state.changes?.worktree;
+		return changesView.stashFiles(files, message, shown, (worktreePath, paths) => {
+			update({ stashWrites: state.stashWrites + 1 });
+			if (worktreeId !== undefined) fileViewer.stashed(worktreeId, worktreePath, paths);
+		});
+	}
+
 	function setCommitMessage(worktreeId: string, text: string): void {
 		if ((state.commitMessages[worktreeId] ?? "") === text) return;
 		update({ commitMessages: { ...state.commitMessages, [worktreeId]: text } });
@@ -5988,6 +6004,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		selectChangedFile: (file, sticky) => selectChangedFile(file, sticky),
 		writeIndex,
 		discardFiles,
+		stashFiles,
 		takeKeyboard: changesView.takeKeyboard,
 		resolveConflict: request => changesView.resolveConflict(request, () => reloadOne(request.repository)),
 		finishOperation: request => changesView.finishOperation(request, () => reloadOne(request.repository)),

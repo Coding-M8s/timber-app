@@ -462,6 +462,19 @@ export function createFileViewer(host: FileViewerHost) {
 		}
 	}
 
+	/**
+	 * Git stashed `paths` in the worktree at `worktreePath`: the file tabs of
+	 * `worktreeId` that show one of them are read again. One with unsaved edits
+	 * keeps them, since they are not in the stash.
+	 */
+	function stashed(worktreeId: string, worktreePath: string, paths: readonly string[]): void {
+		const unsaved = Object.values(host.state().files).filter(hasUnsavedEdits);
+		discarded(worktreeId, worktreePath, paths.filter(path => !unsaved.some(open => open.worktree === worktreeId && open.path === path)));
+		for (const open of unsaved) {
+			if (open.worktree === worktreeId && open.worktreePath === worktreePath && paths.includes(open.path)) void read(open.id);
+		}
+	}
+
 	/** Write `text` over the open file `view` when it still holds `expected` (null: whatever it holds). Never throws. */
 	async function write(view: FileView, text: string, expected: string | null): Promise<WorktreeFileWriteResult> {
 		try {
@@ -543,5 +556,5 @@ export function createFileViewer(host: FileViewerHost) {
 		host.update({ files: { ...host.state().files, [id]: { ...afterSave(now, answer), ...also(now) } } });
 	}
 
-	return { read, readKept, change, editMemory, forgetGoneMemories, follow, heard, stop, load, discardEdits, changeDraft, discarded, save, toggleTask };
+	return { read, readKept, change, editMemory, forgetGoneMemories, follow, heard, stop, load, discardEdits, changeDraft, discarded, stashed, save, toggleTask };
 }

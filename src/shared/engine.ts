@@ -48,6 +48,7 @@ import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "./commit-history";
 import type { RemoteBranchesResult } from "./remote-branches";
+import type { StashRequest, StashResult } from "./stash-files";
 import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { Layout } from "./layout";
@@ -1721,6 +1722,17 @@ export interface Engine extends EngineEventSubscriptions {
 	 * every outcome.
 	 */
 	discardFiles(request: DiscardRequest): Promise<DiscardResult>;
+	/**
+	 * Stash files of the Uncommitted list, as `planStash` in ./stash-files.ts
+	 * says: a new stash of the picked files, staged, unstaged, and untracked,
+	 * saved with `git stash store`, then the files put back. A path goes
+	 * whole, so both groups of a file go. No other file changes, on disk or in
+	 * the index, and no other file is in the stash. Nothing runs during a
+	 * conflict or before the first commit, or unless `shown` is the commands.
+	 * `saved-not-cleared` says the stash was, or may have been, saved. Read
+	 * the changes and the stashes again after every outcome but `refused`.
+	 */
+	stashFiles(request: StashRequest): Promise<StashResult>;
 	/**
 	 * Commit what is staged in a worktree, on its current branch: `git commit
 	 * -F -` with `message` on standard input, so no editor opens. Never `-a`,

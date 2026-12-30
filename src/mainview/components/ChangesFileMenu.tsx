@@ -24,6 +24,12 @@ export function askDiscard(store: AppStore, view: ChangesView, files: readonly F
 	store.openDialog({ kind: "discard-files", repository: view.repository, worktree: view.worktree, files: targets(files) });
 }
 
+/** Open the Stash dialog for `files`: nothing while another write runs. */
+export function askStash(store: AppStore, view: ChangesView, files: readonly FileChange[]): void {
+	if (writesWait(store.getState(), view) || files.length === 0) return;
+	store.openDialog({ kind: "stash-files", repository: view.repository, worktree: view.worktree, files: targets(files) });
+}
+
 /**
  * The files selected in a worktree's Changes list (../changes-selection.ts).
  * Kept over the list, which goes while the filter matches nothing. Only
@@ -63,12 +69,13 @@ interface MenuOf {
 
 /** Do what an entry of the files' menu says. */
 export function chooseFromFileMenu(store: AppStore, view: ChangesView, files: readonly FileChange[], id: FileMenuId, clear: () => void): void {
-	const { stage, unstage, resolve, discard } = fileMenu(files, view).actions;
+	const { stage, unstage, resolve, stash, discard } = fileMenu(files, view).actions;
 	switch (id) {
 		case "open": return void store.selectChangedFile(files[0]!);
 		case "stage": return writeFiles(store, view, "stage", stage);
 		case "resolve": return writeFiles(store, view, "stage", resolve);
 		case "unstage": return writeFiles(store, view, "unstage", unstage);
+		case "stash": return askStash(store, view, stash);
 		case "discard": return askDiscard(store, view, discard);
 		case "clear": return clear();
 	}

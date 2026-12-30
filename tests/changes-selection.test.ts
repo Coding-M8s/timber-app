@@ -122,20 +122,28 @@ describe("what the selected files take", () => {
 });
 
 describe("the menu of files", () => {
-	const labels = (files: FileChange[]) => fileMenu(files, { hasCommit: true }).items.map(item => item.label);
+	const labels = (files: FileChange[]) => fileMenu(files, { hasCommit: true, files: ALL }).items.map(item => item.label);
+
+	test("Stash can run with no conflict and a commit, and says why not otherwise", () => {
+		const stash = (files: FileChange[], hasCommit: boolean) => fileMenu([TOTAL], { hasCommit, files }).items.find(item => item.id === "stash");
+		expect(stash([TOTAL], true)).toMatchObject({ disabled: false, note: null });
+		expect(stash([TOTAL, CONFLICT], true)).toMatchObject({ disabled: true, note: "Git cannot stash while a file is in conflict. Resolve the conflicts first." });
+		expect(stash([TOTAL], false)).toMatchObject({ disabled: true, note: "Git cannot stash before the first commit." });
+	});
 
 	test("one file's own menu", () => {
-		expect(labels([TOTAL])).toEqual(["Open diff", "Stage", "Discard…"]);
-		expect(labels([STAGED])).toEqual(["Open diff", "Unstage", "Discard…"]);
-		expect(labels([CONFLICT])).toEqual(["Open diff", "Mark resolved"]);
+		expect(labels([TOTAL])).toEqual(["Open diff", "Stage", "Stash…", "Discard…"]);
+		expect(labels([STAGED])).toEqual(["Open diff", "Unstage", "Stash…", "Discard…"]);
+		// The list these are read from has a conflict, so Stash is there and says why it cannot run.
+		expect(labels([CONFLICT])).toEqual(["Open diff", "Mark resolved", "Stash…"]);
 		expect(labels([NESTED])).toEqual(["Open diff"]);
-		expect(fileMenu([TOTAL], { hasCommit: true }).label).toBe("Actions for src/total.ts");
+		expect(fileMenu([TOTAL], { hasCommit: true, files: ALL }).label).toBe("Actions for src/total.ts");
 	});
 
 	test("the selected files' menu says how many files each entry takes, and its tooltip every command", () => {
-		const menu = fileMenu(ALL, { hasCommit: true });
+		const menu = fileMenu(ALL, { hasCommit: true, files: ALL });
 		expect(menu.label).toBe("Actions for 6 files");
-		expect(menu.items.map(item => item.label)).toEqual(["Stage 3 files", "Unstage 1 file", "Mark 1 file resolved", "Discard 4 files…", "Clear selection"]);
+		expect(menu.items.map(item => item.label)).toEqual(["Stage 3 files", "Unstage 1 file", "Mark 1 file resolved", "Stash 5 files…", "Discard 4 files…", "Clear selection"]);
 		expect(menu.items.find(item => item.id === "stage")?.tooltip).toBe("Runs git add -- src/rules.ts src/total.ts notes/todo.md");
 		expect(menu.items.find(item => item.id === "discard")?.tooltip)
 			.toBe("Runs git restore --worktree -- src/rules.ts src/total.ts, then git clean -f -- notes/todo.md, then git restore --staged --worktree --source=HEAD -- src/rules.ts");
