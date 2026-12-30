@@ -1,5 +1,5 @@
 import type { SyncState } from "../shared/model";
-import { DONE_PREVIEW_MINUTES, type DonePreview, type DoneReviewKeptReason, type DoneReviewOutcome } from "../shared/timber-done";
+import { DONE_PREVIEW_MINUTES, type DonePreview, type DoneReviewKeptReason, type DoneReviewOutcome, type ReviewLeft } from "../shared/timber-done";
 
 /**
  * The wording of the Done dialog. Pure. It only puts into words what Timber's
@@ -105,19 +105,13 @@ export function withReviewOutcome(toast: string, outcome: DoneReviewOutcome | nu
 	return outcome ? `${toast}. ${describeReviewOutcome(outcome)}` : toast;
 }
 
-/** A removed worktree of a run whose review was not cleaned up as asked. */
-export interface ReviewLeft {
-	/** The worktree's name in the list. */
-	label: string;
-	outcome: Extract<DoneReviewOutcome, { kind: "kept" | "failed" }>;
-}
-
 /**
  * What the toast of a run adds about reviews (issue 1183), or null for none:
  * each that was to be deleted and was not, with why, and each whose ref in
- * this repository was left behind.
+ * this repository was left behind. `sidebar` false, as the phone passes, leaves
+ * out where the desktop keeps a failure.
  */
-export function describeReviewsLeft(left: readonly ReviewLeft[]): string | null {
+export function describeReviewsLeft(left: readonly ReviewLeft[], sidebar = true): string | null {
 	const list = (items: readonly ReviewLeft[]) => items.map(({ label, outcome }) => {
 		const why = outcome.kind === "kept" ? describeKept(outcome) : outcome.diagnostic;
 		return why === null ? label : `${label} (${why.replace(/\.$/, "")})`;
@@ -128,7 +122,7 @@ export function describeReviewsLeft(left: readonly ReviewLeft[]): string | null 
 		...(onRemote.length > 0 ? [`${onRemote.length === 1 ? "Review" : "Reviews"} not deleted: ${list(onRemote)}.`] : []),
 		...(localOnly.length > 0 ? [`Local review data left behind: ${list(localOnly)}.`] : []),
 		// Only a failure leaves a record in the sidebar.
-		...(left.some(({ outcome }) => outcome.kind === "failed") ? ["The sidebar shows what Timber said."] : []),
+		...(sidebar && left.some(({ outcome }) => outcome.kind === "failed") ? ["The sidebar shows what Timber said."] : []),
 	];
 	return parts.length === 0 ? null : parts.join(" ");
 }

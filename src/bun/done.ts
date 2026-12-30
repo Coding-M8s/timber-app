@@ -60,6 +60,8 @@ export interface Done {
 	 * is run.
 	 */
 	apply(request: DoneApplyRequest, whyNot?: WhyNot): Promise<DoneApplyResult>;
+	/** Whether the kept preview of this id says the removal may delete the branch's review. False once it is used up. */
+	mayDeleteReview(preview: string): boolean;
 }
 
 /** A preview waiting for the person's answer. */
@@ -69,6 +71,7 @@ interface HeldPreview {
 	repository: string;
 	path: string;
 	expiresAt: number;
+	mayDeleteReview: boolean;
 }
 
 /**
@@ -183,7 +186,7 @@ export function createDone(dependencies: DoneDependencies): Done {
 		}
 
 		const bytes = new TextEncoder().encode(JSON.stringify(reading.approval));
-		const id = hold({ bytes, repository, path, expiresAt: reading.approval.expiresAt });
+		const id = hold({ bytes, repository, path, expiresAt: reading.approval.expiresAt, mayDeleteReview: reading.preview.review !== null });
 		return { outcome: "previewed", id, preview: reading.preview };
 	}
 
@@ -231,5 +234,5 @@ export function createDone(dependencies: DoneDependencies): Done {
 		return run.stopped === undefined ? readDoneApply(run) : refused(`${run.stopped} Nothing was run, and this preview is used up.`);
 	}
 
-	return { preview, apply };
+	return { preview, apply, mayDeleteReview: id => held.get(id)?.mayDeleteReview === true };
 }

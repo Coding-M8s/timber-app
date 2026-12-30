@@ -62,6 +62,19 @@ export function doneReviewChoice(entry: PullRequestEntry | null, always: boolean
 	return { offered: true, merged, on: always || merged };
 }
 
+/**
+ * What becomes of the review of a worktree on `branch` with the author's
+ * switch on: what its own Done dialog would start with. A pull request read
+ * for another branch than the worktree has says nothing of its review, so that
+ * is kept. `always` is as for `doneReviewChoice`; false, as the phone passes,
+ * never gives `delete`.
+ */
+export function reviewOptionFor(entry: PullRequestEntry | null, branch: string | null, always: boolean): DoneReviewOption {
+	if (branch === null || entry?.branch !== branch) return "keep";
+	const choice = doneReviewChoice(entry, always);
+	return choice.offered ? doneReviewOption(choice.on, choice.merged, false) : "keep";
+}
+
 /** How long Timber accepts a preview, as its contract says. The preview's own `expiresAt` is what counts. */
 export const DONE_PREVIEW_MINUTES = 10;
 
@@ -352,6 +365,25 @@ export function readDoneReviewOutcome(record: Fields | null | undefined): DoneRe
 		return { kind: "failed", ref: retained.ref ?? ref, diagnostic: retained.diagnostic ?? diagnostic, localOnly: true, ...(told?.kind === "kept" ? { kept: told } : {}) };
 	}
 	return told;
+}
+
+/** A removed worktree of a run whose review was not cleaned up as asked. */
+export interface ReviewLeft {
+	/** The worktree's name in the list. */
+	label: string;
+	outcome: Extract<DoneReviewOutcome, { kind: "kept" | "failed" }>;
+}
+
+/**
+ * What to tell of one removal's review (issue 1183): that it, or its ref in
+ * this repository, could not be deleted, or that Timber kept it. A kept one is
+ * news only when `asked`: the preview said it may be deleted.
+ */
+export function reviewsNotDone(label: string, review: DoneReviewOutcome | null | undefined, asked: boolean): ReviewLeft[] {
+	const left: ReviewLeft[] = review?.kind === "failed" ? [{ label, outcome: review }] : [];
+	const kept = review?.kind === "failed" ? review.kept : review;
+	if (kept?.kind === "kept" && asked) left.push({ label, outcome: kept });
+	return left;
 }
 
 /** How one run of `timber __ide-done apply` ended, from its result, with the review's outcome when the record tells one. */

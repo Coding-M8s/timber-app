@@ -3,9 +3,10 @@ import { type CleanUpSession, type CleanUpSessionState, createCleanUpSession, re
 import type { Repository, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { PhonePermissions } from "../shared/phone/settings";
-import type { PullRequestList } from "../shared/pull-requests";
+import { type PullRequestList, pullRequestOf } from "../shared/pull-requests";
 import type { StartRemovals } from "../shared/removals";
 import type { Schedule } from "../shared/schedule";
+import { reviewOptionFor } from "../shared/timber-done";
 import { unsavedOnPhone } from "../shared/unsaved-text";
 import { doneOff } from "./done-format";
 import { type HeldDrafts, heldEdits } from "./use-held-edits";
@@ -13,9 +14,10 @@ import { type HeldDrafts, heldEdits } from "./use-held-edits";
 /**
  * The phone's Clean up merged (issue 1263), without React. The rows, their
  * previews, and what is Ready or Skipped are the desktop's own
- * (`createCleanUpSession`). Remove hands the ticked rows to the desktop, which
- * removes them one at a time (issue 1346, src/bun/removals.ts). No rule about
- * what may be removed is here.
+ * (`createCleanUpSession`), with its "Delete my reviews for everyone" switch,
+ * only ever for the person's own merged pull requests (issue 1531). Remove
+ * hands the ticked rows to the desktop, which removes them one at a time
+ * (issue 1346, src/bun/removals.ts). No rule about what may be removed is here.
  */
 
 export const CLEAN_UP_NOT_CONNECTED = "Not connected to Timber, so nothing can be removed.";
@@ -83,6 +85,8 @@ export function createPhoneCleanUp({ drafts, changed, send, now = Date.now, sche
 	let sent = false;
 	let disposed = false;
 	let unticked: ReadonlySet<string> = new Set();
+	/** The person turned "Delete my reviews for everyone" off, which rows made again keep. */
+	let reviewsOff = false;
 	/** The paths the last press leaves out, since their rows said why. */
 	let left: ReadonlySet<string> = new Set();
 
@@ -96,7 +100,11 @@ export function createPhoneCleanUp({ drafts, changed, send, now = Date.now, sche
 
 	function drop(): void {
 		if (session === null) return;
-		unticked = session.getState().unticked;
+		const state = session.getState();
+		const { deletesReviews } = state;
+		unticked = state.unticked;
+		// Null: these rows had no switch, so nothing was chosen on them.
+		if (deletesReviews !== null) reviewsOff = !deletesReviews;
 		session.stop();
 		session = null;
 	}
@@ -111,6 +119,7 @@ export function createPhoneCleanUp({ drafts, changed, send, now = Date.now, sche
 	function open(): void {
 		const bound = ready();
 		if (bound === null) return;
+		const pullRequests = world!.pullRequests;
 		const made = createCleanUpSession({
 			repository: world!.repository.path,
 			candidates: candidates(),
@@ -125,12 +134,15 @@ export function createPhoneCleanUp({ drafts, changed, send, now = Date.now, sche
 				send({ repository: world!.repository.path, worktrees });
 			},
 			unticked: [...unticked],
+			// Never "Always" on a phone, so no review of a pull request that has not merged is deleted here.
+			reviewOf: worktree => reviewOptionFor(pullRequestOf(pullRequests, worktree.path), worktree.branch, false),
 			now,
 			...(schedule === undefined ? {} : { schedule }),
 		});
 		session = made;
 		made.subscribe(tell);
-		made.start();
+		// Turning the switch off asks for the previews itself.
+		if (!(reviewsOff && made.setDeletesReviews(false))) made.start();
 	}
 
 	/** Keeps the list of the engine that answers now, and takes none from before it for its own. */
@@ -163,6 +175,7 @@ export function createPhoneCleanUp({ drafts, changed, send, now = Date.now, sche
 		},
 		tick: (path: string, ticked: boolean): void => session?.tick(path, ticked),
 		tickAll: (ticked: boolean): void => session?.tickAll(ticked),
+		deleteReviews: (on: boolean): void => void session?.setDeletesReviews(on),
 		refresh: (): void => session?.refresh(),
 		/** Why the row of this worktree cannot be removed from this phone, or null. */
 		blocked: (path: string): string | null => world === null ? null : editsIn(path),

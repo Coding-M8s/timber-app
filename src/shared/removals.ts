@@ -5,6 +5,8 @@
  * that no worktree is removed twice.
  */
 
+import type { ReviewLeft } from "./timber-done";
+
 /** A worktree that waits to be removed or is being removed. */
 export interface RemovalRow {
 	/** The path of the repository's primary checkout. */
@@ -28,6 +30,8 @@ export interface EndedRemovals {
 	removed: number;
 	/** Each worktree that was not removed, by its name in the list, with why. */
 	failures: { label: string; problem: string }[];
+	/** Each review that was to be deleted and was not, or whose ref in the repository was left behind, by its worktree's name in the list. */
+	reviews: ReviewLeft[];
 }
 
 /** What a phone is told: every removal that waits or runs, and the ends of its own that it has not dismissed. */

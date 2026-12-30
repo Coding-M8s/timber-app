@@ -13,9 +13,13 @@ export interface PhoneRemovalsView {
 	ended: readonly EndedRemovals[];
 	/** Why the last Remove started nothing, or may not have. */
 	problem: string | null;
+	/** What this phone's Done said of a review that was not deleted (issue 1531), until dismissed. */
+	notes: readonly string[];
 	start: (request: StartRemovals) => void;
 	dismiss: (id: string) => void;
 	dismissProblem: () => void;
+	note: (text: string) => void;
+	dismissNote: (at: number) => void;
 }
 
 /**
@@ -30,6 +34,7 @@ export function useRemovals(engine: PhoneEngine | null, desktop: string | null, 
 	page.current = { repositories, onRead };
 	const [drawn, draw] = useState(0);
 	const [problem, setProblem] = useState<string | null>(null);
+	const [notes, setNotes] = useState<readonly string[]>([]);
 	const find = (path: string) => page.current.repositories?.find(repository => repository.path === path);
 	const of = useRef(desktop);
 	if (desktop !== null && desktop !== of.current) {
@@ -37,6 +42,7 @@ export function useRemovals(engine: PhoneEngine | null, desktop: string | null, 
 			held.current = NO_REMOVALS;
 			dismissed.current = new Set();
 			setProblem(null);
+			setNotes([]);
 		}
 		of.current = desktop;
 	}
@@ -87,5 +93,8 @@ export function useRemovals(engine: PhoneEngine | null, desktop: string | null, 
 			void engine?.dismissRemovals(id).catch(() => undefined);
 		},
 		dismissProblem: () => setProblem(null),
+		notes,
+		note: text => setNotes(held => [...held, text]),
+		dismissNote: at => setNotes(held => held.filter((_, index) => index !== at)),
 	};
 }

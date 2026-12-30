@@ -1,6 +1,7 @@
 import { REMOVAL_OUTPUT_LIMIT, failureText } from "../shared/failure-text";
 import { worktreeLabel } from "../shared/worktree-label";
 import type { EndedRemovals, PhoneRemovalCalls, PhoneRemovals, StartRemovals } from "../shared/removals";
+import { doneRemovedWorktree, reviewsNotDone } from "../shared/timber-done";
 import { setCommandStyle } from "../shared/command-style";
 import type { Engine } from "../shared/engine";
 import type { Repository, Worktree } from "../shared/model";
@@ -282,15 +283,19 @@ export function demoRemovals(engine: Pick<Engine, "applyDone" | "listRepositorie
 	async function run({ repository, worktrees }: StartRemovals): Promise<void> {
 		const listed = (await engine.listRepositories()).find(each => each.path === repository);
 		const failures: EndedRemovals["failures"] = [];
+		const reviews: EndedRemovals["reviews"] = [];
 		for (const { path, preview } of worktrees) {
 			tell({ ...state, active: state.active.map(row => row.repository === repository && row.path === path ? { ...row, status: "removing" } : row) });
 			const result = await engine.applyDone({ repository, path, preview });
 			const worktree = listed?.worktrees.find(each => each.path === path);
-			if (result.outcome !== "removed") failures.push({ label: worktree ? worktreeLabel(worktree) : path, problem: failureText(result.failure, REMOVAL_OUTPUT_LIMIT) });
+			const label = worktree ? worktreeLabel(worktree) : path;
+			if (result.outcome !== "removed" && !doneRemovedWorktree(result)) failures.push({ label, problem: failureText(result.failure, REMOVAL_OUTPUT_LIMIT) });
+			// The mock records a kept review only for one it was asked to delete.
+			reviews.push(...reviewsNotDone(label, result.review, true));
 			tell({ ...state, active: without(repository, path) });
 		}
 		runs += 1;
-		const end: EndedRemovals = { id: `demo-removals-${runs}`, repository, name: listed?.name ?? repository, removed: worktrees.length - failures.length, failures };
+		const end: EndedRemovals = { id: `demo-removals-${runs}`, repository, name: listed?.name ?? repository, removed: worktrees.length - failures.length, failures, reviews };
 		tell({ ...state, ended: [...state.ended, end] });
 	}
 	return {

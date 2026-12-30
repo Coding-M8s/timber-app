@@ -93,6 +93,36 @@ describe.skipIf(browserPath === null)("Clean up merged on a phone", () => {
 		}
 	});
 
+	test("the switch that deletes reviews, in Clean up merged and in Done, is 44px high and fits 320 pixels wide", async () => {
+		const row = (name: string) => phone.evaluate<[boolean, boolean, boolean]>(`(row => {
+			const box = row.getBoundingClientRect();
+			return [box.height >= 44, box.left >= 0 && box.right <= innerWidth && row.scrollWidth <= row.clientWidth, document.documentElement.scrollWidth <= innerWidth];
+		})(document.querySelector("[data-switch=${name}]"))`);
+		await openSheet();
+		await phone.turn("upright", true);
+		expect(await row("delete-reviews")).toEqual([true, true, true]);
+		// Off, every preview is asked again and keeps the review.
+		await phone.tap("[data-switch=delete-reviews] input");
+		await phone.until(`document.querySelector("[data-commands=preview]").textContent.includes("--keep-review") && !document.querySelector("[data-loading]")`, "the previews were asked again");
+		expect(await phone.evaluate<boolean>(`document.querySelector("[data-review]") === null`)).toBe(true);
+		await phone.evaluate("history.back()");
+		await phone.until(`document.querySelector("[data-sheet]") === null`, "the sheet closed");
+		await phone.evaluate(`window.cleanUpTest.done("feat/coupons")`);
+		await phone.until(`document.querySelector("[data-switch=delete-review]") && document.querySelector("[data-removals]")`, "Done showed its switch");
+		expect(await row("delete-review")).toEqual([true, true, true]);
+		await phone.tap("[data-switch=delete-review] input");
+		await phone.until(`document.querySelector("[data-commands=preview]").textContent.includes("--keep-review")`, "the preview was asked again");
+	});
+
+	test("a note of a review not deleted shows above the list until it is dismissed, each by itself", async () => {
+		const notes = () => phone.evaluate<string[]>(`[...document.querySelectorAll("[data-removal-notice=review] p")].map(note => note.textContent)`);
+		await phone.evaluate(`window.cleanUpTest.note("first"); window.cleanUpTest.note("second")`);
+		await phone.until(`document.querySelectorAll("[data-removal-notice=review]").length === 2`, "both notes showed");
+		await phone.tap("[data-removal-notice=review] [data-action=dismiss-removal]");
+		await phone.until(`document.querySelectorAll("[data-removal-notice=review]").length === 1`, "one note went");
+		expect(await notes()).toEqual(["second"]);
+	});
+
 	test("the back gesture closes it", async () => {
 		await openSheet();
 		await phone.evaluate("history.back()");

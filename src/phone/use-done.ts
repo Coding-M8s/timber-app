@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { DonePreview } from "../shared/timber-done";
-import { type DoneChoices, NO_DONE_CHOICES, runApply, runPreview } from "./done-format";
+import { type DoneChoices, NO_DONE_CHOICES, doneNotice, runApply, runPreview } from "./done-format";
 
 /**
  * Where the Done sheet stands (issue 458). A preview can be applied once: after an apply that did not remove the
@@ -21,8 +21,12 @@ export interface DoneTarget {
 	engine: Pick<PhoneEngine, "previewDone" | "applyDone">;
 	repository: string;
 	path: string;
-	/** The worktree is gone: the page leaves its screens and reads the repository again. */
-	onRemoved: () => void;
+	/** The worktree's name in the list, for what is told of its review. */
+	label: string;
+	/** Whether the sheet shows the switch for deleting the review, which starts on. */
+	reviewOffered: boolean;
+	/** The worktree is gone: the page leaves its screens, reads the repository again, and says `notice`, of a review not deleted. */
+	onRemoved: (notice: string | null) => void;
 	/** Whether the desktop can be asked now. */
 	connected: boolean;
 	/** Told whether the apply runs, which the phone's back gesture waits for. False again when the sheet closes. */
@@ -38,6 +42,8 @@ export interface DoneSnapshot {
 export interface DoneControllerOptions {
 	repository: string;
 	path: string;
+	label: string;
+	reviewOffered: boolean;
 	/** The engine and the removal callback as they are now: read at each use, so a new render's are the ones used. */
 	latest: () => Pick<DoneTarget, "engine" | "onRemoved">;
 	changed: (snapshot: DoneSnapshot) => void;
@@ -47,8 +53,8 @@ export interface DoneControllerOptions {
  * The plain core of one Done sheet, without React. It asks for a preview when started and whenever a keep box changes
  * or Preview again is pressed; an answer to an earlier ask is dropped. Apply sends the id of the preview on screen, once.
  */
-export function createDoneController({ repository, path, latest, changed }: DoneControllerOptions) {
-	let choices = NO_DONE_CHOICES;
+export function createDoneController({ repository, path, label, reviewOffered, latest, changed }: DoneControllerOptions) {
+	let choices: DoneChoices = { ...NO_DONE_CHOICES, deleteReview: reviewOffered };
 	let state: DoneState = { kind: "previewing" };
 	let ticket = 0;
 	let open = true;
@@ -79,7 +85,7 @@ export function createDoneController({ repository, path, latest, changed }: Done
 		// Said also when the sheet is gone: the list can lose the worktree, and its screen with it, before this answer comes.
 		if (end.outcome === "removed") {
 			show({ kind: "removed" });
-			latest().onRemoved();
+			latest().onRemoved(doneNotice(label, shown, end.review));
 		} else if (mine === ticket) show({ kind: "stopped", problem: end.problem, preview: shown });
 	};
 
@@ -91,6 +97,7 @@ export function createDoneController({ repository, path, latest, changed }: Done
 		},
 		keepBranch: (keepBranch: boolean): void => choose({ keepBranch }),
 		keepIgnored: (keepIgnored: boolean): void => choose({ keepIgnored }),
+		deleteReview: (deleteReview: boolean): void => choose({ deleteReview: reviewOffered && deleteReview }),
 		again: (): void => void preview(choices),
 		apply: (): void => void apply(),
 		/** A sheet that is gone hears no answer. */
@@ -105,11 +112,13 @@ export function createDoneController({ repository, path, latest, changed }: Done
  * The state of one Done sheet: `createDoneController`, drawn. When the connection goes, the preview on screen is asked
  * for again and refused at once, so nothing can be removed; when it comes back, a new one takes its place.
  */
-export function useDone({ engine, repository, path, connected, onRemoved, onRunning }: DoneTarget) {
-	const [snapshot, setSnapshot] = useState<DoneSnapshot>({ choices: NO_DONE_CHOICES, state: { kind: "previewing" } });
+export function useDone({ engine, repository, path, label, reviewOffered, connected, onRemoved, onRunning }: DoneTarget) {
+	const [snapshot, setSnapshot] = useState<DoneSnapshot>({ choices: { ...NO_DONE_CHOICES, deleteReview: reviewOffered }, state: { kind: "previewing" } });
+	// As the sheet opened: the worktree's name and pull request can change under it.
+	const [opened] = useState({ label, reviewOffered });
 	const latest = useRef({ engine, onRemoved, onRunning });
 	latest.current = { engine, onRemoved, onRunning };
-	const controller = useMemo(() => createDoneController({ repository, path, latest: () => latest.current, changed: setSnapshot }), [repository, path]);
+	const controller = useMemo(() => createDoneController({ repository, path, ...opened, latest: () => latest.current, changed: setSnapshot }), [repository, path, opened]);
 	useEffect(() => controller.start(), [controller, connected, engine]);
 	useEffect(() => controller.dispose, [controller]);
 
@@ -119,5 +128,5 @@ export function useDone({ engine, repository, path, connected, onRemoved, onRunn
 		return () => latest.current.onRunning(false);
 	}, [running]);
 
-	return { ...snapshot, keepBranch: controller.keepBranch, keepIgnored: controller.keepIgnored, again: controller.again, apply: controller.apply };
+	return { ...snapshot, reviewOffered: opened.reviewOffered, keepBranch: controller.keepBranch, keepIgnored: controller.keepIgnored, deleteReview: controller.deleteReview, again: controller.again, apply: controller.apply };
 }

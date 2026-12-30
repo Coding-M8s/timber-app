@@ -430,6 +430,7 @@ describe("with a stand-in for Timber", () => {
 			ran: () => existsSync(join(dirname(timber.path), "notes.json")),
 			preview: (options: Partial<DoneOptions> = {}) => done.preview({ ...request, options: { ...RECORDED_OPTIONS, ...options } }),
 			apply: (id: string, whyNot?: () => string | null) => done.apply({ ...request, preview: id }, whyNot),
+			mayDeleteReview: done.mayDeleteReview,
 		};
 	}
 
@@ -465,6 +466,18 @@ describe("with a stand-in for Timber", () => {
 			expect(notes.approvalMode).toBe(0o600);
 		}
 		expect(existsSync(notes.approvalFile!)).toBe(false);
+	});
+
+	test("a kept preview says whether its removal may delete the review, until it is used up (issue 1531)", async () => {
+		const record = JSON.parse(here(recordedDone.previews.dirty));
+		for (const [review, may] of [[null, false], [{ remote: "origin", ref: "refs/timber/reviews/x", when: "merged-author" }, true]] as const) {
+			const { preview, apply, mayDeleteReview } = standIn({ result: here(recordedDone.results.removed), stdout: JSON.stringify({ ...record, review }) });
+			const result = await preview();
+			const id = result.outcome === "previewed" ? result.id : "";
+			expect(mayDeleteReview(id)).toBe(may);
+			await apply(id);
+			expect(mayDeleteReview(id)).toBe(false);
+		}
 	});
 
 	test("the options become flags of the preview", async () => {

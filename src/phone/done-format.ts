@@ -3,8 +3,8 @@ import type { SyncState, Worktree } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { PERMISSION_REFUSED, type PhonePermissions } from "../shared/phone/settings";
 import type { TerminalSession } from "../shared/terminal";
-import { type DoneApplyResult, type DoneOptions, type DonePreview, DONE_PREVIEW_MINUTES, describeDoneApply, describeDonePreview } from "../shared/timber-done";
-import { DONE_PREVIEW_COMMAND_LABEL, DONE_REVIEW_STAYS, describeBranchEffect, describeIgnoredEffect, describeUnpublishedCommits } from "../mainview/done-format";
+import { type DoneApplyResult, type DoneOptions, type DonePreview, type DoneReviewOutcome, DONE_PREVIEW_MINUTES, describeDoneApply, describeDonePreview, doneRemovedWorktree, doneReviewOption, reviewsNotDone } from "../shared/timber-done";
+import { DONE_PREVIEW_COMMAND_LABEL, DONE_REVIEW_STAYS, describeBranchEffect, describeDone, describeIgnoredEffect, describeRemoteEffect, describeReviewsLeft, describeUnpublishedCommits } from "../mainview/done-format";
 import { describeDoneSessionsWarning } from "../mainview/terminal-format";
 import { failureText } from "../shared/failure-text";
 import { worktreeName } from "./phone-format";
@@ -26,16 +26,21 @@ export function doneSessions(sessions: readonly Pick<TerminalSession, "worktree"
 /** The sheet's title. */
 export const doneTitle = (worktree: Worktree): string => `Done with ${worktreeName(worktree)}`;
 
-/** The choices the sheet's two boxes make, as the preview is asked: Timber's own base, and the review kept. */
+/** The choices the sheet's boxes make, as the preview is asked. `deleteReview` is only ever on where the switch is offered. */
 export interface DoneChoices {
 	keepBranch: boolean;
 	keepIgnored: boolean;
+	deleteReview: boolean;
 }
 
-export const NO_DONE_CHOICES: DoneChoices = { keepBranch: false, keepIgnored: false };
+export const NO_DONE_CHOICES: DoneChoices = { keepBranch: false, keepIgnored: false, deleteReview: false };
 
-/** The preview's options, as it is asked and as its command is shown: the phone's choices, with Timber's own base and the review kept. */
-export const doneOptionsOf = (choices: DoneChoices): DoneOptions => ({ ...choices, base: null, review: "keep" });
+/**
+ * The preview's options, as it is asked and as its command is shown: the phone's choices, with Timber's own base. The
+ * switch is only offered for a merged pull request, so on asks for Timber's own rule, never `--delete-review`.
+ */
+export const doneOptionsOf = ({ keepBranch, keepIgnored, deleteReview }: DoneChoices): DoneOptions =>
+	({ keepBranch, keepIgnored, base: null, review: doneReviewOption(deleteReview, true, keepBranch) });
 
 /** The preview command as it is shown. */
 export const donePreviewCommand = (path: string, choices: DoneChoices): string => describeDonePreview(path, doneOptionsOf(choices));
@@ -50,8 +55,9 @@ export function doneNote(preview: DonePreview): string {
 	return `Timber removes this worktree's folder${branch}. Timber listed what goes below. The preview runs out after ${DONE_PREVIEW_MINUTES} minutes${until}.`;
 }
 
-/** The line about the review, as the desktop's dialog says it. */
-export const DONE_REVIEW_LINE = DONE_REVIEW_STAYS;
+/** The line about the review, as the desktop's dialog says it: what the preview says where the switch is offered, else that it stays. */
+export const doneReviewLine = (preview: DonePreview, offered: boolean): string =>
+	offered ? describeRemoteEffect(preview, !preview.options.keepReview) : DONE_REVIEW_STAYS;
 
 /** The label over the preview command, as the desktop's dialog words it. */
 export const DONE_PREVIEW_LABEL = DONE_PREVIEW_COMMAND_LABEL;
@@ -90,23 +96,29 @@ export function removalList(preview: DonePreview): Removal[] {
 	return list;
 }
 
-/** Why a removal did not end: Timber's words for a failure, the bridge's or the connection's for an error. */
+/** Why a removal did not end, in Timber's words. A worktree that is gone though only its review could not be deleted did end. */
 export function applyProblem(result: DoneApplyResult): string | null {
-	return result.outcome === "removed" ? null : failureText(result.failure);
+	return result.outcome === "removed" || doneRemovedWorktree(result) ? null : failureText(result.failure);
 }
 
-/** What the sheet got for an apply: the worktree is gone, or the reason it is not. */
-export type DoneEnd = { outcome: "removed" } | { outcome: "stopped"; problem: string };
+/** What the sheet got for an apply: the worktree is gone, with what became of its review, or the reason it is not. */
+export type DoneEnd = { outcome: "removed"; review: DoneReviewOutcome | null } | { outcome: "stopped"; problem: string };
 
 /** Applies the preview once, and tells how it ended. A rejected promise, such as the bridge's refusal, is a stop in its own words. */
 export async function runApply(engine: Pick<PhoneEngine, "applyDone">, repository: string, path: string, preview: string): Promise<DoneEnd> {
 	try {
 		const result = await engine.applyDone({ repository, path, preview });
 		const problem = applyProblem(result);
-		return problem === null ? { outcome: "removed" } : { outcome: "stopped", problem };
+		return problem === null ? { outcome: "removed", review: result.review ?? null } : { outcome: "stopped", problem };
 	} catch (error) {
 		return { outcome: "stopped", problem: messageOf(error) };
 	}
+}
+
+/** What is told after a removal whose review was not deleted as asked, or null. The sheet is gone by then, so it names the worktree. */
+export function doneNotice(label: string, preview: DonePreview, review: DoneReviewOutcome | null): string | null {
+	const left = describeReviewsLeft(reviewsNotDone(label, review, preview.review !== null), false);
+	return left === null ? null : `${describeDone(label, preview)}. ${left}`;
 }
 
 /** What a preview asked for came to: one to show, or why none was made. */

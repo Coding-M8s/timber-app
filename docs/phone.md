@@ -3458,13 +3458,26 @@ safety rule: it shows what the desktop answers, and Timber and Git decide.
 - **Done.** The Branch sheet's last row, in the error color with "Remove this
   worktree through Timber" under it, and not on the primary checkout. Its sheet
   runs `timber __ide-done preview` at once, as the desktop's Done does, with
-  Timber's own base and the review kept. It lists what the preview says goes: the
+  Timber's own base and the review as its switch says (below). It lists what the preview says goes: the
   folder, the local branch unless it is kept, and each modified, untracked, and
   ignored file. For a worktree on a detached HEAD it says so, with the commit, as
   the desktop does: "No local branch is deleted". It does not know of commits made
-  there that are on no branch. The remote branch, the pull request, and the review stay. "Keep
+  there that are on no branch. The remote branch and the pull request stay. "Keep
   the branch" and "Keep ignored files" each ask for a new preview when changed.
   Both commands are shown before they run.
+- **The review** (issue 1531). When the signed-in login opened the worktree's
+  pull request and it merged, the sheet has the desktop's switch "Delete the
+  review for everyone", which starts on. Deleting a review is permanent and
+  removes every reviewer's decisions. On, the preview passes no review flag, so
+  Timber's own rule applies: it deletes the review only when your pull request
+  merged the branch's last commit. Off, or with "Keep the branch" on, it is
+  `--keep-review`. Anyone else's pull request, one that has not merged, an
+  author not known, or a pull request read for another branch gets no switch,
+  and the review is kept: deleting that one is for the desktop. The pull
+  request is read as the sheet opens. A review that was to go and did not is
+  said above the Workspace list after the removal, by worktree, until it is
+  dismissed; the message is the page's own, so reloading the page loses it. A
+  worktree whose review the remote would not delete is removed all the same.
 - **What stays as it was shown.** The list, the note, and the command are the
   preview's, and change only with another preview. "Remove worktree" names that
   preview, and Timber removes exactly what it described: it refuses when the
@@ -3537,9 +3550,9 @@ safety rule: it shows what the desktop answers, and Timber and Git decide.
   started in the worktree since. The phone goes to Workspace, also from a terminal and from a
   worktree opened from its arena, and that is the place it opens at next.
 - **What a phone sends.** `previewDone` takes exactly `{ repository, path,
-  options: { keepBranch, keepIgnored, base: null, review: "keep" } }`
-  (`src/shared/phone/done-params.ts`): another base or another end for the review
-  is refused. `applyDone` takes exactly `{ repository, path, preview }`, and
+  options: { keepBranch, keepIgnored, base: null, review } }`, where `review` is
+  `"keep"` or `"default"` (`src/shared/phone/done-params.ts`): another base, or
+  `"delete"`, is refused. `applyDone` takes exactly `{ repository, path, preview }`, and
   `discardFiles` the request of `stageFiles`. All three are writes, so none is
   shared with another call in flight. On the page a preview waits 60 seconds, as
   the window's does; an apply and a discard wait as long as a Pull.
@@ -3581,8 +3594,16 @@ Discard from phones", and every removal is the phone's Done.
   previews at a time and 32 at most, and the same Ready and Skipped with the
   same reasons. So a worktree that would lose files or commits is Skipped, and
   one that waits or is being removed has no row. There is no "Open Done" on a
-  Skipped row: the worktree's Done is in its Branch sheet. Every preview keeps
-  the review, and the bridge refuses any other choice.
+  Skipped row: the worktree's Done is in its Branch sheet.
+- **Reviews** (issue 1531). "Delete my reviews for everyone", with the
+  desktop's words, shows when a listed worktree has a review it could delete,
+  and starts on. Only the reviews of your own merged pull requests are offered:
+  the desktop's "Delete my review on Done" at "Always" changes nothing here,
+  since every candidate merged. On, those rows pass no review flag, as Done
+  does; every other row, and every row once it is off, is `--keep-review`.
+  Changing it asks for every preview again, and Remove waits for them. A row
+  whose review may be deleted says so, and so does the sheet's foot. "Off"
+  stays through a lost connection while the sheet is open.
 - **Before anything is removed** the sheet shows each preview command and, for
   the ticked rows, each `apply` command. Ready rows are ticked at first, with
   Select all and Select none. A Ready row says how many sessions end with it,
@@ -3618,7 +3639,7 @@ shows another app, or is disconnected, and while the bridge is stopped.
   removed" or "Removing…", and Done in its Branch sheet is off with the reason.
 - **The end** is one message per run on the Workspace list, such as "Removed 2
   of 3 merged worktrees from timber.", with each worktree that was not removed
-  and why. It stays until it is dismissed, and is there when the phone is back,
+  and why, and each review that was not deleted as asked (issue 1531). It stays until it is dismissed, and is there when the phone is back,
   also when the run ended meanwhile. Only the phone that asked gets it.
 - **Stopping.** Turning off "Allow Done and Discard from phones" or "Let phones
   connect", or removing the phone, ends what has not started. A removal that

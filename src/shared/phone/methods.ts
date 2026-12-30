@@ -304,8 +304,8 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * Done, in its two steps, and discardFiles its own Discard, each with the
  * `removal` permission. previewDone takes a repository, a worktree's path, and
  * the keep-branch and keep-ignored choices, with Timber's own base and the
- * review kept (./done-params.ts); applyDone takes the id of a preview it was
- * handed; discardFiles takes the request of stageFiles, with `shown`.
+ * review kept or left to Timber's own rule (./done-params.ts); applyDone
+ * takes the id of a preview it was handed; discardFiles takes the request of stageFiles, with `shown`.
  * previewDone changes nothing but is marked as a write on purpose: the bridge
  * shares equal reads in flight, which would give two callers one single-use
  * preview.

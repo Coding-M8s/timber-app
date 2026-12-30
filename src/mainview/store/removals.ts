@@ -6,9 +6,9 @@ import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import type { Repository, TimberFailure, Worktree } from "../../shared/model";
 import { BEING_REMOVED_ALREADY, type RemovalRow, removalOf } from "../../shared/removals";
-import { type DoneApplyRequest, type DoneApplyResult, type DonePreview, doneRemovedWorktree } from "../../shared/timber-done";
+import { type DoneApplyRequest, type DoneApplyResult, type DonePreview, type ReviewLeft, doneRemovedWorktree, reviewsNotDone } from "../../shared/timber-done";
 import { describeCleanUpEnded } from "../clean-up-format";
-import { type ReviewLeft, describeDone, describeRemovalFailed, describeReviewOutcome, describeReviewsLeft, withReviewOutcome } from "../done-format";
+import { describeDone, describeRemovalFailed, describeReviewOutcome, describeReviewsLeft, withReviewOutcome } from "../done-format";
 import { worktreeLabel } from "../format";
 import { describePickedEnded } from "../sidebar-picks";
 import type { CleanUpItem } from "./clean-up-session";
@@ -38,14 +38,11 @@ interface RemovalTally {
 	reviewsLeft: ReviewLeft[];
 }
 
-/** Count how one removal of a run ended. A review Timber kept is news only when its preview, `shown`, said it may be deleted. */
+/** Count how one removal of a run ended, with what there is to tell of its review, by what its preview, `shown`, said. */
 function countRemoval(tally: RemovalTally, label: string, result: DoneApplyResult, shown: DonePreview): void {
 	if (doneRemovedWorktree(result)) tally.removed++;
 	else tally.failed.push(label);
-	const { review } = result;
-	if (review?.kind === "failed") tally.reviewsLeft.push({ label, outcome: review });
-	const kept = review?.kind === "failed" ? review.kept : review;
-	if (kept?.kind === "kept" && shown.review !== null) tally.reviewsLeft.push({ label, outcome: kept });
+	tally.reviewsLeft.push(...reviewsNotDone(label, result.review, shown.review !== null));
 }
 
 /** Every removal but the one of the worktree at this registered path in this repository. */

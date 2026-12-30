@@ -5,7 +5,7 @@ import { messageOf } from "../shared/error-message";
 import { REMOVAL_OUTPUT_LIMIT, failureText } from "../shared/failure-text";
 import type { Repository } from "../shared/model";
 import type { EndedRemovals, PhoneRemovals, RemovalRow, StartRemovals, StartRemovalsResult } from "../shared/removals";
-import type { DoneApplyRequest, DoneApplyResult } from "../shared/timber-done";
+import { type DoneApplyRequest, type DoneApplyResult, type DoneReviewOutcome, doneRemovedWorktree, reviewsNotDone } from "../shared/timber-done";
 import type { WhyNot } from "./repository-list";
 
 /**
@@ -33,6 +33,8 @@ const NO_LONGER_PAIRED = "This phone is no longer paired.";
 export interface RemovalSources {
 	/** A phone's Done of one worktree (./phone-removal.ts), with every check it makes. `whyNot` is asked right before Timber starts. */
 	apply(request: DoneApplyRequest, whyNot: WhyNot): Promise<DoneApplyResult>;
+	/** Whether the preview of this id says the removal may delete the branch's review. Asked before `apply` uses the preview up. */
+	mayDeleteReview(preview: string): boolean;
 	/** Whether this phone is still paired. */
 	paired(deviceId: string): boolean;
 	/** Why no phone's removal may start now, such as the permission being off, or null. */
@@ -68,6 +70,7 @@ interface Run {
 	left: number;
 	removed: number;
 	failures: { path: string; problem: string }[];
+	reviews: { path: string; review: DoneReviewOutcome; asked: boolean }[];
 }
 
 interface Item {
@@ -120,6 +123,7 @@ export function createRemovals(sources: RemovalSources): Removals {
 			name: listed?.name ?? run.repository,
 			removed: run.removed,
 			failures: run.failures.map(({ path, problem }) => ({ label: label(path), problem })),
+			reviews: run.reviews.flatMap(({ path, review, asked }) => reviewsNotDone(label(path), review, asked)),
 		};
 		ended.set(run.deviceId, [...ended.get(run.deviceId) ?? [], end].slice(-MAX_ENDED));
 		tellPhones();
@@ -134,13 +138,16 @@ export function createRemovals(sources: RemovalSources): Removals {
 		if (run.left === 0) void finish(run);
 	}
 
-	/** Removes the item's worktree: null, or why it was not removed. */
+	/** Removes the item's worktree: null, or why it was not removed. What became of its review is kept for the run's end. */
 	async function remove({ run, path, preview }: Item): Promise<string | null> {
 		const reason = whyNot(run.deviceId);
 		if (reason !== null) return reason;
 		try {
+			const asked = sources.mayDeleteReview(preview);
 			const result = await sources.apply({ repository: run.repository, path, preview }, () => whyNot(run.deviceId));
-			return result.outcome === "removed" ? null : failureText(result.failure, REMOVAL_OUTPUT_LIMIT);
+			if (result.review) run.reviews.push({ path, review: result.review, asked });
+			// A review the remote would not delete fails the run of a worktree that is gone (`doneRemovedWorktree`).
+			return result.outcome === "removed" || doneRemovedWorktree(result) ? null : failureText(result.failure, REMOVAL_OUTPUT_LIMIT);
 		} catch (error) {
 			return `The removal did not answer, so what it did is unknown: ${messageOf(error)}`;
 		}
@@ -177,7 +184,7 @@ export function createRemovals(sources: RemovalSources): Removals {
 			const stopped = whyNot(deviceId);
 			if (stopped !== null) return { outcome: "refused", message: stopped };
 			if (queue.length + worktrees.length > MAX_WAITING_REMOVALS) return { outcome: "refused", message: `The desktop has ${queue.length} removals waiting already. Try again when some have ended.` };
-			const run: Run = { id: randomUUID(), deviceId, repository, listed: sources.describe(repository).catch(() => null), left: worktrees.length, removed: 0, failures: [] };
+			const run: Run = { id: randomUUID(), deviceId, repository, listed: sources.describe(repository).catch(() => null), left: worktrees.length, removed: 0, failures: [], reviews: [] };
 			for (const { path, preview } of worktrees) {
 				if (held(repository, path, "phone")) {
 					run.failures.push({ path, problem: BEING_REMOVED_ALREADY });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { describeCleanUpCount } from "../../mainview/clean-up-format";
+import { describeReviewsLeft } from "../../mainview/done-format";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PhonePermissions } from "../../shared/phone/settings";
@@ -11,8 +12,8 @@ import type { PhoneRemovalsView } from "../use-removals";
 
 /*
  * The phone's removals on the Workspace list (issue 1346): the button on a
- * repository's header, what a row says while its worktree goes, and how each
- * press of Remove ended.
+ * repository's header, what a row says while its worktree goes, how each
+ * press of Remove ended, and which reviews were not deleted.
  */
 
 const REMOVAL_WORDS: Record<RemovalRow["status"], string> = { waiting: "Waiting to be removed", removing: "Removing…" };
@@ -72,7 +73,7 @@ export function cleanUpButton({ repository, pullRequests, removals, permissions,
 
 /** How each press of Remove ended, and why one started nothing, each until dismissed. */
 export function RemovalNotices({ removals }: { removals: PhoneRemovalsView }) {
-	const { ended, problem, dismiss, dismissProblem } = removals;
+	const { ended, problem, notes, dismiss, dismissProblem, dismissNote } = removals;
 	return (
 		<>
 			{problem !== null && (
@@ -81,6 +82,12 @@ export function RemovalNotices({ removals }: { removals: PhoneRemovalsView }) {
 					<button type="button" className="button-second keep-dismiss" data-action="dismiss-removal" onClick={dismissProblem}>Dismiss</button>
 				</div>
 			)}
+			{notes.map((note, at) => (
+				<div key={at} className="keep-notice" data-removal-notice="review">
+					<p className="sheet-note sheet-warning" role="status">{note}</p>
+					<button type="button" className="button-second keep-dismiss" data-action="dismiss-removal" onClick={() => dismissNote(at)}>Dismiss</button>
+				</div>
+			))}
 			{ended.map(run => (
 				<div key={run.id} className="keep-notice" data-removal-notice="ended">
 					<div role="status">
@@ -95,6 +102,7 @@ export function RemovalNotices({ removals }: { removals: PhoneRemovalsView }) {
 								))}
 							</ul>
 						)}
+						{run.reviews.length > 0 && <p className="sheet-note sheet-warning" data-reviews="true">{describeReviewsLeft(run.reviews, false)}</p>}
 					</div>
 					<button type="button" className="button-second keep-dismiss" data-action="dismiss-removal" onClick={() => dismiss(run.id)}>Dismiss</button>
 				</div>

@@ -1108,7 +1108,7 @@ describe("removing a phone", () => {
 
 	/** The three calls of issue 458, each with the request the page sends, and a table whose handlers count their calls. */
 	const removals: [string, unknown][] = [
-		["previewDone", { repository: "/work/sample", path: "/work/sample-worktrees/a", options: { ...doneOptionsOf({ keepBranch: false, keepIgnored: false }) } }],
+		["previewDone", { repository: "/work/sample", path: "/work/sample-worktrees/a", options: { ...doneOptionsOf({ keepBranch: false, keepIgnored: false, deleteReview: false }) } }],
 		["applyDone", { repository: "/work/sample", path: "/work/sample-worktrees/a", preview: "p1" }],
 		["discardFiles", { repository: "/work/sample", worktree: "/work/sample-worktrees/a", files: [{ area: "unstaged", path: "a.txt", previousPath: null }], shown: ["restore", "--", "a.txt"] }],
 	];
@@ -3374,6 +3374,7 @@ describe("Clean up merged from a phone, queued on the desktop (issue 1346)", () 
 				applied.push(path);
 				finish.push(() => done({ outcome: "removed", review: null }));
 			}),
+			mayDeleteReview: () => false,
 			paired: id => pairing.device(id) !== null,
 			whyStopped: () => pairing.permissions().removal ? null : PERMISSION_REFUSED.removal,
 			describe: async () => null,

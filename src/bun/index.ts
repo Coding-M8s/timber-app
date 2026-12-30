@@ -1877,6 +1877,7 @@ const watchPhones = () => watching.phone((phoneSwitch.bridge()?.connectedIds().s
  */
 const removals = createRemovals({
 	apply: (request, whyNot) => applyForPhone(phoneRemovalSources(engineParts), request, whyNot),
+	mayDeleteReview: preview => done.mayDeleteReview(preview),
 	paired: deviceId => phonePairing.device(deviceId) !== null,
 	whyStopped: () => !phonePairing.enabled() ? "Let phones connect is off on the desktop." : phonePairing.permissions().removal ? null : PERMISSION_REFUSED.removal,
 	describe: repository => repositories.find(repository),

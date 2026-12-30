@@ -3,7 +3,7 @@ import {
 	CLEAN_UP_EXPIRY_NOTE, CLEAN_UP_IGNORED_NOTE, CLEAN_UP_LABEL, describeCleanUpCommands, describeCleanUpSessionsTotal, describeCleanUpSubmit, describeCleanUpTitle, describeReadyEffect,
 	describeReadySessions,
 } from "../../mainview/clean-up-format";
-import { DONE_REMOTE_NOTE } from "../../mainview/done-format";
+import { CLEAN_UP_DELETES_REVIEWS_NOTE, CLEAN_UP_REVIEW_SWITCH_HINT, CLEAN_UP_REVIEW_SWITCH_LABEL, DONE_REMOTE_NOTE, DONE_REVIEW_STAYS, describeReviewEffect } from "../../mainview/done-format";
 import { worktreeLabel } from "../../mainview/format";
 import { type CleanUpRow, type CleanUpSessionState, cleanUpOptions, previewedRows, readyRows, tickedRows } from "../../mainview/store/clean-up-session";
 import type { Repository, Worktree } from "../../shared/model";
@@ -14,11 +14,10 @@ import { describeDonePreview } from "../../shared/timber-done";
 import type { RemovalRow, StartRemovals } from "../../shared/removals";
 import type { CleanUpStanding } from "../clean-up";
 import type { PhoneRemovalsView } from "../use-removals";
-import { DONE_REVIEW_LINE } from "../done-format";
 import { useBackCloses } from "../use-back-closes";
 import { useCleanUp } from "../use-clean-up";
 import type { HeldDrafts } from "../use-held-edits";
-import { DangerButton } from "./DoneSheet";
+import { DangerButton, SwitchRow } from "./DoneSheet";
 
 /** The row of a repository's sheet that opens Clean up merged (issue 1263). Off, it says why, as Remove repository under it does. */
 export function CleanUpMergedRow({ off, busy, onChoose }: { off: string | null; busy: boolean; onChoose: () => void }) {
@@ -74,6 +73,7 @@ export function CleanUpHost({ engine, repository, pullRequests, sessions, drafts
 			blocked={controller.blocked}
 			onTick={controller.tick}
 			onTickAll={controller.tickAll}
+			onDeletesReviews={controller.deleteReviews}
 			onRefresh={controller.refresh}
 			onReadAgain={onReadAgain}
 			onRemove={blocked => {
@@ -109,6 +109,8 @@ export interface CleanUpViewProps {
 	blocked: (path: string) => string | null;
 	onTick: (path: string, ticked: boolean) => void;
 	onTickAll: (ticked: boolean) => void;
+	/** "Delete my reviews for everyone" was turned on or off. */
+	onDeletesReviews: (on: boolean) => void;
 	onRefresh: () => void;
 	onReadAgain: () => void;
 	/** Remove every ticked Ready row but those at these paths. */
@@ -161,7 +163,7 @@ function ReadAgain({ onPress }: { onPress: () => void }) {
 type ChoosingProps = Omit<StandingProps, "onReadAgain" | "standing"> & { session: CleanUpSessionState };
 
 /** The rows to choose among, what Remove does, the commands, and Remove. */
-function Choosing({ session, runningIn, blocked, onTick, onTickAll, onRefresh, onRemove }: ChoosingProps) {
+function Choosing({ session, runningIn, blocked, onTick, onTickAll, onDeletesReviews, onRefresh, onRemove }: ChoosingProps) {
 	const ready = readyRows(session);
 	// A worktree with edits on this phone stays Ready, as on the desktop, but its box is off and Remove leaves it.
 	const held = new Map(ready.flatMap(row => {
@@ -175,6 +177,7 @@ function Choosing({ session, runningIn, blocked, onTick, onTickAll, onRefresh, o
 	return (
 		<>
 			{loading > 0 && <p className="sheet-note" role="status" data-loading="true">Asking Timber what removing {loading === 1 ? "1 worktree" : `${loading} worktrees`} would do. Nothing is removed by asking.</p>}
+			{session.deletesReviews !== null && <SwitchRow name="delete-reviews" label={CLEAN_UP_REVIEW_SWITCH_LABEL} detail={CLEAN_UP_REVIEW_SWITCH_HINT} checked={session.deletesReviews} onChange={onDeletesReviews} />}
 			<ReadyHead count={ready.length} onTickAll={onTickAll} />
 			<ul className="clean-up-rows" aria-label="Ready">
 				{ready.map(row => (
@@ -183,7 +186,7 @@ function Choosing({ session, runningIn, blocked, onTick, onTickAll, onRefresh, o
 			</ul>
 			<Skipped session={session} />
 			<p className="sheet-note">{CLEAN_UP_IGNORED_NOTE}</p>
-			<p className="sheet-note">{DONE_REMOTE_NOTE} {DONE_REVIEW_LINE}</p>
+			<p className="sheet-note" data-note="reviews">{ticked.some(row => row.preview.review !== null) ? CLEAN_UP_DELETES_REVIEWS_NOTE : `${DONE_REMOTE_NOTE} ${DONE_REVIEW_STAYS}`}</p>
 			<p className="sheet-note">{CLEAN_UP_EXPIRY_NOTE}</p>
 			<Commands label="Previewed with" name="preview">{previewedRows(session).map(row => describeDonePreview(row.worktree.path, cleanUpOptions(row.review))).join("\n")}</Commands>
 			{loading === 0 && <button type="button" className="button-second" data-action="preview-again" onClick={onRefresh}>Preview again</button>}
@@ -217,11 +220,18 @@ function ReadyItem({ row, ticked, held, sessions, onTick }: { row: Extract<Clean
 			</label>
 			<span className="clean-up-detail mono">{row.worktree.path}</span>
 			<span className="clean-up-detail">{describeReadyEffect(row.worktree)}</span>
+			<ReadyReview row={row} />
 			{row.warning !== null && <span className="clean-up-warning">{row.warning}</span>}
 			{sessions !== null && <span className="clean-up-warning">{sessions}</span>}
 			{held !== null && <span className="clean-up-warning" data-held="true">{held}</span>}
 		</li>
 	);
+}
+
+/** What a Ready row says of its review, in the desktop's words: a warning when it may be deleted, a plain line when Timber keeps it though asked. */
+function ReadyReview({ row }: { row: Extract<CleanUpRow, { kind: "ready" }> }) {
+	const effect = describeReviewEffect(row.preview, row.review !== "keep");
+	return effect === null ? null : <span className={row.preview.review === null ? "clean-up-detail" : "clean-up-warning"} data-review="true">{effect}</span>;
 }
 
 function Skipped({ session }: { session: CleanUpSessionState }) {

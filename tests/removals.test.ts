@@ -32,6 +32,7 @@ function registry() {
 			whyNot = asked;
 			finish.push(result => result instanceof Error ? broke(result) : done(result));
 		}),
+		mayDeleteReview: preview => preview === `p:${first}`,
 		paired: device => !state.revoked.has(device),
 		whyStopped: () => state.stopped,
 		describe: async () => repository,
@@ -63,6 +64,20 @@ describe("the queue of a phone's removals", () => {
 		expect(ended).toMatchObject([{ repository: repository.path, name: repository.name, removed: 1 }]);
 		expect(ended[0]!.failures.map(failure => failure.problem)).toEqual(["It changed since the preview.", "The removal did not answer, so what it did is unknown: no answer"]);
 		expect(ended[0]!.failures.map(failure => failure.label)).toEqual(repository.worktrees.slice(2, 4).map(worktree => worktree.branch!));
+	});
+
+	test("a worktree that is gone though its review was not deleted counts as removed, and a kept review is told only when its preview named one", async () => {
+		const queue = registry();
+		queue.removals.start("phone", ask(first, second, third));
+		const review = { kind: "failed", ref: "refs/timber/reviews/x", diagnostic: "The remote refused." } as const;
+		const kept = { kind: "kept", reason: "different-commit", diagnostic: null } as const;
+		await queue.end({ outcome: "removed", review: kept });
+		await queue.end({ outcome: "removed", review: kept });
+		await queue.end({ ...failed("Review cleanup failed."), review });
+		const [end] = queue.removals.read("phone").ended;
+		expect([end!.removed, end!.failures]).toEqual([3, []]);
+		const [one, , three] = repository.worktrees.slice(1, 4).map(worktree => worktree.branch!);
+		expect(end!.reviews).toEqual([{ label: one!, outcome: kept }, { label: three!, outcome: review }]);
 	});
 
 	test("each phone reads its own ends, and dismisses them by id; what waits or runs is told to every phone", async () => {
@@ -204,6 +219,7 @@ describe("a queue that is not stopped by what goes wrong around it", () => {
 				applied.push(path);
 				return removed;
 			},
+			mayDeleteReview: () => false,
 			paired: () => true,
 			whyStopped: () => null,
 			describe: async () => {

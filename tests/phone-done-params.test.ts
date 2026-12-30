@@ -12,8 +12,14 @@ describe("a phone's preview of Done (issue 458)", () => {
 		expect(readDonePreviewParams({ ...preview, options: { ...preview.options, keepBranch: false, keepIgnored: true } }).options).toEqual({ keepBranch: false, keepIgnored: true, base: null, review: "keep" });
 	});
 
+	test("takes a review left to Timber's own rule (issue 1531), never one deleted whatever Timber says", () => {
+		const left = { ...preview, options: { ...preview.options, review: "default" } };
+		expect(readDonePreviewParams(left)).toEqual(left as never);
+		expect(() => readDonePreviewParams({ ...preview, options: { ...preview.options, review: "delete" } })).toThrow();
+	});
+
 	test("takes exactly what the page sends, for each choice", async () => {
-		for (const choices of [{ keepBranch: false, keepIgnored: false }, { keepBranch: true, keepIgnored: true }]) {
+		for (const choices of [{ keepBranch: false, keepIgnored: false, deleteReview: false }, { keepBranch: true, keepIgnored: true, deleteReview: false }, { keepBranch: false, keepIgnored: false, deleteReview: true }]) {
 			const sent: unknown[] = [];
 			const engine = { previewDone: async (request: unknown) => (sent.push(JSON.parse(JSON.stringify(request))), { outcome: "failed", failure: { command: null, diagnostic: "none", output: null } }) } as unknown as PhoneEngine;
 			await runPreview(engine, "/r", "/r-worktrees/a", choices);

@@ -6,10 +6,10 @@ import { MAX_ARGUMENT_CHARACTERS, describeGitCommand } from "../src/shared/index
 import { discardCommand } from "../src/shared/discard-files";
 import { type DonePreview, describeDoneApply, describeDonePreview } from "../src/shared/timber-done";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { DONE_REVIEW_STAYS } from "../src/mainview/done-format";
+import { DONE_REVIEW_KEEP_BRANCH_HINT, DONE_REVIEW_STAYS, DONE_REVIEW_SWITCH_HINT, DONE_REVIEW_SWITCH_LABEL } from "../src/mainview/done-format";
 import { DISCARD_TOO_LARGE, armedLabel, discardNotes, discardSheet, discardOffer, discardTitle, discardableGroups, heldDraftsNote, runDiscard } from "../src/phone/discard-plan";
 import { DONE_PREVIEW_COMMAND_LABEL, describeIgnoredEffect, describeUnpublishedCommits } from "../src/mainview/done-format";
-import { NO_DONE_CHOICES, applyProblem, doneCautions, doneNote, doneSessions, doneTitle, removalList, runApply, runPreview } from "../src/phone/done-format";
+import { NO_DONE_CHOICES, applyProblem, doneCautions, doneNote, doneNotice, doneOptionsOf, doneSessions, doneTitle, removalList, runApply, runPreview } from "../src/phone/done-format";
 import { unsavedOnPhone } from "../src/shared/unsaved-text";
 import { shownDiscard } from "../src/phone/use-discarding";
 import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
@@ -18,7 +18,7 @@ import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import { DiscardSheet } from "../src/phone/screens/DiscardSheet";
 import { DoneView } from "../src/phone/screens/DoneSheet";
 import { ChangesPanel } from "../src/phone/screens/ChangesPanel";
-import type { DoneState } from "../src/phone/use-done";
+import { type DoneState, createDoneController } from "../src/phone/use-done";
 
 /** The Done and Discard sheets of issue 458: their pure plans, the runs, and how each state draws, in Bun. The taps are in tests/phone-actions-browser.test.ts. */
 
@@ -44,7 +44,7 @@ describe("the Done plan", () => {
 		expect(list.filter(item => item.kind === "modified").map(item => item.name)).toEqual(changes.modified);
 		expect(list.filter(item => item.kind === "untracked").map(item => item.name)).toEqual(changes.untracked);
 		expect(list.filter(item => item.kind === "ignored").map(item => item.name)).toEqual(preview.ignored);
-		const keptBranch = removalList((await previewOf({ keepBranch: true, keepIgnored: false })).preview);
+		const keptBranch = removalList((await previewOf({ keepBranch: true, keepIgnored: false, deleteReview: false })).preview);
 		expect(keptBranch.map(item => item.kind)).not.toContain("local branch");
 		// Timber refuses a preview that keeps ignored files while there are some, so an ignored path is listed only when they go.
 		const keptIgnored = removalList({ ...preview, options: { ...preview.options, discardIgnored: false } });
@@ -63,7 +63,7 @@ describe("the Done plan", () => {
 	test("a preview is asked with the two choices only, and a failure or a rejection is its reason, never a preview to apply", async () => {
 		const asked: unknown[] = [];
 		const engine = { previewDone: async (request: unknown) => { asked.push(request); return { outcome: "failed", failure: { command: null, diagnostic: "Refused.", output: { text: "More.", truncated: false } } }; } } as unknown as PhoneEngine;
-		expect(await runPreview(engine, "/r", "/r/w", { keepBranch: true, keepIgnored: false })).toEqual({ outcome: "failed", problem: "Refused.\nMore." });
+		expect(await runPreview(engine, "/r", "/r/w", { keepBranch: true, keepIgnored: false, deleteReview: false })).toEqual({ outcome: "failed", problem: "Refused.\nMore." });
 		expect(asked).toEqual([{ repository: "/r", path: "/r/w", options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } }]);
 		const rejecting = { previewDone: () => Promise.reject(new Error("Done and Discard from phones are off.")) } as unknown as PhoneEngine;
 		expect(await runPreview(rejecting, "/r", "/r/w", NO_DONE_CHOICES)).toEqual({ outcome: "failed", problem: "Done and Discard from phones are off." });
@@ -72,7 +72,7 @@ describe("the Done plan", () => {
 	test("an apply names the preview, and a failure, a refusal, or a rejection is a stop with its reason", async () => {
 		const sent: unknown[] = [];
 		const answer = (result: unknown) => ({ applyDone: async (request: unknown) => { sent.push(request); return result; } }) as unknown as PhoneEngine;
-		expect(await runApply(answer({ outcome: "removed", review: null }), "/r", "/r/w", "p1")).toEqual({ outcome: "removed" });
+		expect(await runApply(answer({ outcome: "removed", review: null }), "/r", "/r/w", "p1")).toEqual({ outcome: "removed", review: null });
 		expect(sent).toEqual([{ repository: "/r", path: "/r/w", preview: "p1" }]);
 		const failed = { outcome: "failed", ran: false, failure: { command: null, diagnostic: "The app no longer holds that preview.", output: null } } as const;
 		expect(await runApply(answer(failed), "/r", "/r/w", "p1")).toEqual({ outcome: "stopped", problem: "The app no longer holds that preview." });
@@ -83,7 +83,7 @@ describe("the Done plan", () => {
 });
 
 describe("the Done sheet draws", () => {
-	const draw = (state: DoneState, choices = NO_DONE_CHOICES, more: { ending?: string; edits?: string } = {}) => renderToStaticMarkup(<DoneView worktree={linked} ending={more.ending ?? null} edits={more.edits ?? null} onDiscardEdits={ignore} done={{ choices, state, keepBranch: ignore, keepIgnored: ignore, again: ignore, apply: ignore }} onCancel={ignore} />);
+	const draw = (state: DoneState, choices = NO_DONE_CHOICES, more: { ending?: string; edits?: string } = {}) => renderToStaticMarkup(<DoneView worktree={linked} ending={more.ending ?? null} edits={more.edits ?? null} onDiscardEdits={ignore} done={{ choices, state, reviewOffered: false, keepBranch: ignore, keepIgnored: ignore, deleteReview: ignore, again: ignore, apply: ignore }} onCancel={ignore} />);
 
 	test("a preview: the list, the review line, both boxes, the apply command, and Remove worktree in the error style", async () => {
 		const { id, preview } = await previewOf();
@@ -104,10 +104,10 @@ describe("the Done sheet draws", () => {
 	});
 
 	test("the boxes show the choices, and a running removal turns everything off", async () => {
-		const { id, preview } = await previewOf({ keepBranch: true, keepIgnored: false });
-		const markup = draw({ kind: "ready", id, preview }, { keepBranch: true, keepIgnored: false });
+		const { id, preview } = await previewOf({ keepBranch: true, keepIgnored: false, deleteReview: false });
+		const markup = draw({ kind: "ready", id, preview }, { keepBranch: true, keepIgnored: false, deleteReview: false });
 		expect(markup).toMatch(/<input type="checkbox" checked=""/);
-		const applying = draw({ kind: "applying", id, preview }, { keepBranch: true, keepIgnored: false });
+		const applying = draw({ kind: "applying", id, preview }, { keepBranch: true, keepIgnored: false, deleteReview: false });
 		expect(applying).toContain("Removing…");
 		expect(applying.match(/disabled/g)?.length).toBe(4);
 	});
@@ -120,7 +120,7 @@ describe("the Done sheet draws", () => {
 	});
 
 	test("a refused preview shows the reason, both keep boxes, the preview command, and Preview again, and no way to remove", () => {
-		const choices = { keepBranch: false, keepIgnored: true };
+		const choices = { keepBranch: false, keepIgnored: true, deleteReview: false };
 		const markup = draw({ kind: "refused", problem: "Timber refused: there are ignored files." }, choices);
 		expect(markup).toContain('role="alert"');
 		expect(markup).toContain("there are ignored files");
@@ -166,7 +166,7 @@ describe("the Done sheet draws", () => {
 		const line = "No local branch is deleted: the worktree is on a detached HEAD at 0123456.";
 		expect(doneCautions(detached, { branch: null, sync: null })).toEqual([line, ...said]);
 		expect(draw({ kind: "ready", id, preview: detached })).toContain(line);
-		const markup = renderToStaticMarkup(<DoneView worktree={{ ...linked, sync }} ending={null} edits={null} onDiscardEdits={ignore} done={{ choices: NO_DONE_CHOICES, state: { kind: "ready", id, preview }, keepBranch: ignore, keepIgnored: ignore, again: ignore, apply: ignore }} onCancel={ignore} />);
+		const markup = renderToStaticMarkup(<DoneView worktree={{ ...linked, sync }} ending={null} edits={null} onDiscardEdits={ignore} done={{ choices: NO_DONE_CHOICES, state: { kind: "ready", id, preview }, reviewOffered: false, keepBranch: ignore, keepIgnored: ignore, deleteReview: ignore, again: ignore, apply: ignore }} onCancel={ignore} />);
 		expect(markup).toContain('data-note="caution"');
 		expect(markup).toContain("Commits that are only on this branch are deleted with it.");
 		const plain = draw({ kind: "ready", id, preview: unknown });
@@ -360,5 +360,88 @@ describe("the Discard sheet and the Discard buttons draw", () => {
 		expect(draw(false)).not.toContain("data-discard");
 		expect(draw(false).split(PERMISSION_REFUSED.removal)).toHaveLength(2);
 		expect(draw(true, "base")).not.toContain("data-discard");
+	});
+});
+
+describe("Done deleting your own review (issue 1531)", () => {
+	const choices = { ...NO_DONE_CHOICES, deleteReview: true };
+	const asked = async (options = doneOptionsOf(choices)) => {
+		const answer = await createMockEngine(sampleRepositories).previewDone({ repository: repository.path, path: linked.path, options });
+		if (answer.outcome !== "previewed") throw new Error("The mock gave no preview.");
+		return answer;
+	};
+	const draw = (state: DoneState, chosen = choices, reviewOffered = true) => renderToStaticMarkup(<DoneView worktree={linked} ending={null} edits={null} onDiscardEdits={ignore} done={{ choices: chosen, state, reviewOffered, keepBranch: ignore, keepIgnored: ignore, deleteReview: ignore, again: ignore, apply: ignore }} onCancel={ignore} />);
+
+	test("on asks for Timber's own rule, off and a kept branch keep the review, and --delete-review is never asked", () => {
+		expect(doneOptionsOf(choices).review).toBe("default");
+		expect(doneOptionsOf({ ...choices, keepBranch: true }).review).toBe("keep");
+		expect(doneOptionsOf(NO_DONE_CHOICES).review).toBe("keep");
+	});
+
+	test("the switch starts on with the line of what goes, and a kept branch turns it off and says so", async () => {
+		const { id, preview } = await asked();
+		const on = draw({ kind: "ready", id, preview });
+		expect(on).toContain(DONE_REVIEW_SWITCH_LABEL);
+		expect(on).toContain(DONE_REVIEW_SWITCH_HINT.replaceAll("'", "&#x27;"));
+		expect(on).toMatch(/data-switch="delete-review"><input type="checkbox" checked=""/);
+		expect(on).toContain("is deleted for everyone");
+		expect(on).not.toContain(DONE_REVIEW_STAYS);
+		const kept = draw({ kind: "ready", ...await asked(doneOptionsOf({ ...choices, keepBranch: true })) }, { ...choices, keepBranch: true });
+		expect(kept).toContain(DONE_REVIEW_KEEP_BRANCH_HINT);
+		expect(kept).toMatch(/data-switch="delete-review"><input type="checkbox" disabled=""/);
+		const none = draw({ kind: "ready", id, preview }, NO_DONE_CHOICES, false);
+		expect(none).not.toContain('data-switch="delete-review"');
+		expect(none).toContain(DONE_REVIEW_STAYS);
+	});
+
+	test("a change asks for a new preview with nothing to remove meanwhile, and the switch comes back as it was after the branch is no longer kept", async () => {
+		const reviews: string[] = [];
+		const applied: string[] = [];
+		const engine = {
+			previewDone: async (request: { options: { review: string } }) => (reviews.push(request.options.review), new Promise(() => {})),
+			applyDone: async () => applied.push("applied"),
+		} as unknown as PhoneEngine;
+		const controller = createDoneController({ repository: "/r", path: "/r/w", label: "w", reviewOffered: true, latest: () => ({ engine, onRemoved: ignore }), changed: ignore });
+		controller.start();
+		controller.keepBranch(true);
+		controller.keepBranch(false);
+		controller.deleteReview(false);
+		controller.apply();
+		expect(reviews).toEqual(["default", "keep", "default", "keep"]);
+		expect(applied).toEqual([]);
+	});
+
+	test("the sheet hands the notice to the page with the removal, and none for a plain one", async () => {
+		const { id, preview } = await asked();
+		const review = { kind: "failed", ref: "refs/timber/reviews/x", diagnostic: null } as const;
+		for (const [result, said] of [[{ outcome: "removed", review }, "Review not deleted: feat-x."], [{ outcome: "removed", review: null }, null]] as const) {
+			const told: (string | null)[] = [];
+			const engine = { previewDone: async () => ({ outcome: "previewed", id, preview }), applyDone: async () => result } as unknown as PhoneEngine;
+			const controller = createDoneController({ repository: "/r", path: "/r/w", label: "feat-x", reviewOffered: true, latest: () => ({ engine, onRemoved: notice => void told.push(notice) }), changed: ignore });
+			controller.start();
+			await new Promise(resolve => setTimeout(resolve, 0));
+			controller.apply();
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect(told).toHaveLength(1);
+			if (said === null) expect(told[0]).toBeNull();
+			else expect(told[0]).toContain(said);
+		}
+	});
+
+	test("a review that could not be deleted still ends the removal, and the notice names the worktree", async () => {
+		const { preview } = await asked();
+		const review = { kind: "failed", ref: "refs/timber/reviews/x", diagnostic: "The remote refused." } as const;
+		const result = { outcome: "failed", ran: true, review, failure: { command: null, diagnostic: "Review cleanup failed.", output: null } } as const;
+		const engine = { applyDone: async () => result } as unknown as PhoneEngine;
+		expect(await runApply(engine, "/r", "/r/w", "p1")).toEqual({ outcome: "removed", review });
+		const { review: _review, ...plain } = result;
+		expect(applyProblem(plain)).toBe("Review cleanup failed.");
+		const notice = doneNotice("feat-x", preview, review)!;
+		expect(notice).toContain("Review not deleted: feat-x (The remote refused).");
+		expect(notice).not.toContain("sidebar");
+		expect(doneNotice("feat-x", preview, { kind: "deleted" })).toBeNull();
+		expect(doneNotice("feat-x", preview, null)).toBeNull();
+		expect(doneNotice("feat-x", preview, { kind: "kept", reason: "different-commit", diagnostic: null })).toContain("Review not deleted: feat-x");
+		expect(doneNotice("feat-x", { ...preview, review: null }, { kind: "kept", reason: "setting", diagnostic: null })).toBeNull();
 	});
 });
