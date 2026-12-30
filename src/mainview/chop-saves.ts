@@ -45,7 +45,7 @@ let lastDeleted: DeletedChop | null = null;
 async function undoDelete(store: AppStore, deleted: DeletedChop, onBack: () => void): Promise<void> {
 	const state = store.getState();
 	const { chop, repository } = deleted;
-	const blocked = chopEditBlockedReason(state.preferencesProblem);
+	const blocked = chopEditBlockedReason(state);
 	const back = blocked !== null ? { ok: false as const, problem: blocked } : withChopBack(savedNow(state), listedNow(state, repository), deleted);
 	const failed = (why: string) => store.showToast(`${chop.name} was not brought back: ${why}`, true, undoAction(store, deleted, onBack));
 	if (!back.ok) return failed(back.problem);
@@ -68,7 +68,7 @@ export function deleteChop(store: AppStore, repository: string, target: ChopTarg
 	return inTurn(async () => {
 		const state = store.getState();
 		const failed = (why: string) => store.showToast(`${target.name} was not deleted: ${why}`, true);
-		const blocked = chopEditBlockedReason(state.preferencesProblem);
+		const blocked = chopEditBlockedReason(state);
 		if (blocked !== null) return failed(blocked);
 		const chops = chopsWithout(state.preferences.chops, target);
 		const deleted = deletedChop(savedNow(state), listedNow(state, repository) ?? [], repository, target, lastDeleted);

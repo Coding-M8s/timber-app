@@ -3,7 +3,7 @@ import type { AgentSetting } from "../../../shared/agent";
 import { CHOP_DESCRIPTION_LIMIT, CHOP_KINDS, CHOP_TEXT_LIMIT, type ChopKind, type ChopList, type ListedChop, type PersonalChop, chopKindWord } from "../../../shared/chops";
 import { SESSION_NAME_LIMIT } from "../../../shared/terminal";
 import {
-	CHOPS_SECTION_TEXT, type ChopDraft, type ChopDraftChange, type ChopsSwitches, addChopDraft, chopAgentOptions, chopRenamesUndone, chopsSectionChange, chopsSectionSave, chopDraftsOf, chopScopeOptions, chopsDraftModel, describeChopSource, describeChopsFile,
+	CHOPS_NOT_READ_YET, CHOPS_SECTION_TEXT, type ChopDraft, type ChopDraftChange, type ChopsSwitches, addChopDraft, chopAgentOptions, chopRenamesUndone, chopsSectionChange, chopsSectionSave, chopDraftsOf, chopScopeOptions, chopsDraftModel, describeChopSource, describeChopsFile,
 	describeOverride, editChopDraft, isBlankChopDraft, removeChopDraft,
 } from "../../chop-format";
 import { useAppState, useStore } from "../../store/react";
@@ -25,6 +25,8 @@ export interface ChopsSectionViewProps {
 	switches: ChopsSwitches;
 	/** Whether the section's Save has something it can save: the switch, the rows, or both. */
 	canSave: boolean;
+	/** Why nothing here can be edited now, or null. */
+	locked?: string | null;
 	repositories: readonly { path: string; name: string }[];
 	agents: readonly AgentSetting[];
 	/** Null when no worktree is selected. */
@@ -197,8 +199,20 @@ function ChopSwitch({ label, hint, hintId, checked, onChange }: { label: string;
 	);
 }
 
+/** Why nothing in the section can be edited now, or nothing. */
+function LockedNote({ locked }: { locked: string | null }) {
+	if (locked === null) return null;
+	return <p className="dialog-note" role="status">{locked}</p>;
+}
+
+/** Said when the person has no chops. While locked the rows are made from the defaults, so no rows says nothing. */
+function NoOwnChops({ drafts, locked }: { drafts: readonly ChopDraft[]; locked: string | null }) {
+	if (locked !== null || drafts.length > 0) return null;
+	return <p className="dialog-note">You have no chops of your own.</p>;
+}
+
 /** Settings, Chops as drawn from its data, so it can be tested without a window. */
-export function ChopsSectionView({ drafts, saved, switches, canSave, repositories, agents, repository, save, onSwitch, onAdd, onEdit, onRemove, onSave, onReadAgain }: ChopsSectionViewProps) {
+export function ChopsSectionView({ drafts, saved, switches, canSave, locked = null, repositories, agents, repository, save, onSwitch, onAdd, onEdit, onRemove, onSave, onReadAgain }: ChopsSectionViewProps) {
 	const idPrefix = useId();
 	const model = chopsDraftModel(drafts, saved);
 	const addId = `${idPrefix}-add`;
@@ -216,7 +230,8 @@ export function ChopsSectionView({ drafts, saved, switches, canSave, repositorie
 	};
 
 	return (
-		<SettingsSection title="Chops" description={CHOPS_SECTION_TEXT.description} save={save} canSave={canSave} onSave={onSave}>
+		<SettingsSection title="Chops" description={CHOPS_SECTION_TEXT.description} save={save} canSave={canSave} onSave={onSave} locked={locked !== null}>
+			<LockedNote locked={locked} />
 			<SettingsGroup title="Behaviour" description={CHOPS_SECTION_TEXT.behaviour}>
 				<SettingsRows>
 					<ChopSwitch label="Use chops" hint={CHOPS_SECTION_TEXT.useChopsHint} hintId={`${idPrefix}-use-hint`} checked={switches.useChops} onChange={useChops => onSwitch({ useChops })} />
@@ -227,7 +242,7 @@ export function ChopsSectionView({ drafts, saved, switches, canSave, repositorie
 				<div className="chop-actions">
 					<button type="button" id={addId} className="button quiet" onClick={add}>Add a chop</button>
 				</div>
-				{drafts.length === 0 && <p className="dialog-note">You have no chops of your own.</p>}
+				<NoOwnChops drafts={drafts} locked={locked} />
 				<ul className="settings-cards chop-cards" aria-label="Your chops">
 					{drafts.map((draft, index) => (
 						<ChopCard
@@ -261,7 +276,9 @@ export function ChopsSectionView({ drafts, saved, switches, canSave, repositorie
  * the section's Save, and the chops the selected worktree's repository
  * shares in its main checkout, read-only. The store reads those for the
  * selected repository (`ChopsKeeper`), again when the file changes, and on
- * "Read again".
+ * "Read again". Nothing can be edited before the saved settings are read,
+ * since the rows are then made from the defaults. After a read that failed
+ * it can: saving here is how a person recovers.
  */
 export function ChopsSection() {
 	const store = useStore();
@@ -278,7 +295,8 @@ export function ChopsSection() {
 	const savedSwitches: ChopsSwitches = { useChops: state.preferences.useChops, playChopSounds: state.preferences.playChopSounds };
 	const switches: ChopsSwitches = { ...savedSwitches, ...chosen };
 	const pending = chopsSectionChange(chopsDraftModel(drafts, saved), saved, switches, savedSwitches);
-	const canSave = pending !== null;
+	const locked = state.preferencesAtStart === null ? CHOPS_NOT_READ_YET : null;
+	const canSave = locked === null && pending !== null;
 
 	const selected = selectedWorktree(state);
 	const repositoryPath = selected?.repository.path ?? null;
@@ -300,6 +318,7 @@ export function ChopsSection() {
 			saved={saved}
 			switches={switches}
 			canSave={canSave}
+			locked={locked}
 			repositories={state.repositories}
 			agents={state.preferences.agents}
 			repository={selected === null ? null : { repositoryName: selected.repository.name, list: view }}

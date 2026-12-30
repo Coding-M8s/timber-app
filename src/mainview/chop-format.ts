@@ -556,8 +556,16 @@ export function chopFormNotes(form: ChopForm, list: ChopList | null | undefined,
 	return notes;
 }
 
-/** Why the panel cannot change chops now, or null: the saved settings could not be read, so saving would write the defaults over them. */
-export function chopEditBlockedReason(preferencesProblem: string | null): string | null {
+/** Why no chop can be changed before the first read of the saved settings answers. */
+export const CHOPS_NOT_READ_YET = "The saved settings have not been read yet, so chops cannot be changed here.";
+
+/**
+ * Why the panel cannot change chops now, or null. Until the saved settings are
+ * read, and when they could not be, the window holds the defaults, so saving
+ * would write them over the saved chops.
+ */
+export function chopEditBlockedReason({ preferencesAtStart, preferencesProblem }: Pick<AppState, "preferencesAtStart" | "preferencesProblem">): string | null {
+	if (preferencesAtStart === null) return CHOPS_NOT_READ_YET;
 	return preferencesProblem === null ? null : "The saved settings could not be read, so chops cannot be changed here. Open Settings to see why.";
 }
 
