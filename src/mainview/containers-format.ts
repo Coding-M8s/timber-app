@@ -1,13 +1,15 @@
 import type { AppStore } from "./store/store";
-import type { ContainersResult, ListedContainer, StrayContainer } from "../shared/containers";
+import { type ContainerAction, type ContainersResult, type ListedContainer, type StrayContainer, containerActionsFor, describeContainerCommand } from "../shared/containers";
 import { DEFAULT_PORT_ADDRESS } from "../shared/port-addresses";
 import { type NamedWorktree, portAddress } from "../shared/ports";
+import { type ContainerActionTarget, CONTAINER_ACTION_LABELS, actingWord, groupMenu, whyNotUnlinked } from "./container-action-format";
 import { describeAgo } from "./fetch-format";
 import { describeBinding } from "./ports-format";
 
 /**
  * What the Containers view shows (issue 1619): the words of a container's
- * state, how long it has been so, and the groups. Pure, so the view and, later,
+ * state, how long it has been so, the groups, and the menus. What is done to
+ * containers, in words, is in ./container-action-format.ts. Pure, so the view and, later,
  * the phone draw the same.
  */
 
@@ -67,13 +69,17 @@ export interface ContainerPort {
 
 /** One container of the view. */
 export interface ContainerRow {
+	/** The id Docker gave it, which an action names it by. */
+	id: string;
 	/** The container's name, which no other on the machine has. */
 	name: string;
 	/** What it is called in the list: the Compose service, or its name. */
 	title: string;
 	running: boolean;
 	state: { word: string; tone: StateTone };
-	/** The state's word when the dot alone does not say it: neither running nor stopped. */
+	/** What can be done to it now. Nothing while an action runs on it. */
+	actions: readonly ContainerAction[];
+	/** What is being done to it, such as "Stopping…", or else the state's word when the dot alone does not say it: neither running nor stopped. */
 	note: string | null;
 	/** Everything else about it, a line each. */
 	tooltip: string;
@@ -95,6 +101,10 @@ export interface WorktreeGroup {
 	/** Whether it starts folded: none of its containers run. */
 	folded: boolean;
 	rows: ContainerRow[];
+	/** What its menu offers. */
+	menu: ContainerMenuEntry[];
+	/** Why the last action on its containers did not do all of it, in Docker's words, or null. */
+	problem: string | null;
 }
 
 export type ContainersPanelModel =
@@ -110,6 +120,10 @@ export type ContainersPanelModel =
 		expected: UnlinkedRow[];
 		/** Why some of the containers in no worktree may be in one, or null. */
 		note: string | null;
+		/** What the menu of those in no worktree offers. */
+		menu: ContainerMenuEntry[];
+		/** Why the last action on them did not do all of it, or null. */
+		problem: string | null;
 	};
 
 function containerPorts({ state, ports }: ListedContainer, template: string | null): ContainerPort[] {
@@ -121,15 +135,18 @@ function containerPorts({ state, ports }: ListedContainer, template: string | nu
 	}));
 }
 
-function containerRow(container: ListedContainer, title: string, template: string | null, now: number): ContainerRow {
+function containerRow(container: ListedContainer, title: string, template: string | null, { now, acting }: Pick<ModelParts, "now" | "acting">): ContainerRow {
+	const doing = acting[container.id];
 	const state = describeState(container.state);
 	const since = describeSince(container, now);
 	return {
+		id: container.id,
 		name: container.name,
 		title,
 		running: container.state === "running",
 		state,
-		note: container.state === "running" || container.state === "exited" ? null : state.word,
+		actions: doing === undefined ? containerActionsFor(container.state) : [],
+		note: doing !== undefined ? actingWord(doing) : container.state === "running" || container.state === "exited" ? null : state.word,
 		tooltip: [container.name, container.image, since === null ? state.word : `${state.word}, ${since}`, ...container.ports.map(describeBinding)].join("\n"),
 		ports: containerPorts(container, template),
 	};
@@ -142,9 +159,9 @@ export function describeUnlinked({ folder, state }: Pick<StrayContainer, "folder
 	return folder.exists ? `Started from ${lastSegment(folder.path)}${stopped}` : `Its worktree was deleted${stopped}`;
 }
 
-function unlinkedRow(stray: StrayContainer, now: number): UnlinkedRow {
+function unlinkedRow(stray: StrayContainer, parts: Pick<ModelParts, "now" | "acting">): UnlinkedRow {
 	// At the default address: it is of no repository, so no repository's own address is its.
-	const row = containerRow(stray, stray.name, DEFAULT_PORT_ADDRESS, now);
+	const row = containerRow(stray, stray.name, DEFAULT_PORT_ADDRESS, parts);
 	return { ...row, reason: describeUnlinked(stray), tooltip: stray.folder === null ? row.tooltip : `${row.tooltip}\n${stray.folder.path}` };
 }
 
@@ -154,12 +171,30 @@ function describeGroup(rows: readonly ContainerRow[]): string | null {
 	return running === 0 ? "stopped" : `${running} of ${rows.length} running`;
 }
 
-/** An entry of a container's menu: an address to open or copy, or the container's name to copy. */
-export type ContainerMenuAction = { kind: "open"; address: string } | { kind: "copy"; text: string };
+/**
+ * What an entry of a menu does: open or copy an address, copy the container's
+ * name, act on one container at once, as the entry shows the command, or open
+ * the dialog that lists the containers and the command first.
+ */
+export type ContainerMenuAction =
+	| { kind: "open"; address: string }
+	| { kind: "copy"; text: string }
+	| { kind: "act"; action: ContainerAction; container: { id: string; name: string } }
+	| { kind: "ask"; action: ContainerAction; target: ContainerActionTarget };
 
-/** The container menu that is open, and where. */
-export interface OpenContainerMenu {
-	row: ContainerRow;
+/** What a menu is of: a container, or a group of them, whose `name` is its worktree's path, or empty for those in no worktree. */
+export interface ContainerMenuSubject {
+	name: string;
+	/** Said in the menu's name, after "Actions for". */
+	label: string;
+	/** The worktree the containers are in, or null for none. */
+	group: string | null;
+	entries: ContainerMenuEntry[];
+}
+
+/** The menu that is open, and where. */
+export interface OpenContainerMenu<Of extends { name: string } = ContainerMenuSubject> {
+	row: Of;
 	at: { left: number; top: number };
 	/** Opened under its button, by a key or a press on it, and not at the pointer. */
 	underButton: boolean;
@@ -170,7 +205,7 @@ export interface OpenContainerMenu {
  * button when `at` is null. A browser may follow Shift+F10 with a contextmenu
  * event on the same row; the menu the key opened stays where it is.
  */
-export function openContainerMenu(now: OpenContainerMenu | null, row: ContainerRow, at: OpenContainerMenu["at"] | null, button: OpenContainerMenu["at"]): OpenContainerMenu {
+export function openContainerMenu<Of extends { name: string }>(now: OpenContainerMenu<Of> | null, row: Of, at: OpenContainerMenu["at"] | null, button: OpenContainerMenu["at"]): OpenContainerMenu<Of> {
 	if (at === null) return { row, at: button, underButton: true };
 	return now?.underButton && now.row.name === row.name ? now : { row, at, underButton: false };
 }
@@ -178,15 +213,29 @@ export function openContainerMenu(now: OpenContainerMenu | null, row: ContainerR
 export interface ContainerMenuEntry {
 	label: string;
 	action: ContainerMenuAction;
+	/** Said under it: the command it runs at once, or why it is off. */
+	note?: string;
+	disabled?: true;
+	danger?: true;
+	separatorAfter?: true;
 }
 
-/** Do what the entry of this label says. It says whether a copy was made. */
-export async function chooseFromContainerMenu(store: Pick<AppStore, "openLink" | "copyText" | "showToast">, entries: readonly ContainerMenuEntry[], label: string): Promise<void> {
+/** Do what the entry of this label says, for a container or group of `repository`. It says whether a copy was made. */
+export async function chooseFromContainerMenu(store: Pick<AppStore, "openLink" | "copyText" | "showToast" | "openDialog" | "actOnContainers">, repository: string, { entries, group }: Pick<ContainerMenuSubject, "entries" | "group">, label: string): Promise<void> {
 	const action = entries.find(entry => entry.label === label)?.action;
 	if (action === undefined) return;
 	if (action.kind === "open") return void store.openLink(action.address);
+	if (action.kind === "ask") return store.openDialog({ kind: "container-action", repository, action: action.action, target: action.target });
+	if (action.kind === "act") return store.actOnContainers({ repository, action: action.action, containers: [{ ...action.container, group }] });
 	const copied = await store.copyText(action.text);
 	store.showToast(copied ? `Copied ${action.text}` : `Could not copy ${action.text}`, !copied);
+}
+
+/** An entry that acts on one container: Remove asks first, and the others show their command under them. */
+function actionEntry(action: ContainerAction, { id, name }: ContainerRow): ContainerMenuEntry {
+	const label = CONTAINER_ACTION_LABELS[action];
+	if (action === "remove") return { label: `${label}…`, action: { kind: "ask", action, target: { kind: "container", id } }, danger: true };
+	return { label, action: { kind: "act", action, container: { id, name } }, note: `Runs ${describeContainerCommand(action, [id])}` };
 }
 
 /** What a container's menu offers. Its ports are named when it has several. */
@@ -196,7 +245,8 @@ export function containerMenu(row: ContainerRow): ContainerMenuEntry[] {
 	return [
 		...open.map(({ hostPort, address }) => ({ label: one ? "Open in browser" : `Open ${hostPort} in browser`, action: { kind: "open" as const, address: address! } })),
 		...open.map(({ hostPort, address }) => ({ label: one ? "Copy link" : `Copy link to ${hostPort}`, action: { kind: "copy" as const, text: address! } })),
-		{ label: "Copy container name", action: { kind: "copy", text: row.name } },
+		{ label: "Copy container name", action: { kind: "copy", text: row.name }, ...(row.actions.length > 0 ? { separatorAfter: true as const } : {}) },
+		...row.actions.map(action => actionEntry(action, row)),
 	];
 }
 
@@ -209,8 +259,25 @@ function describeUnread(unread: readonly string[], unlinked: number): string | n
 	return `The worktrees of ${names} could not be listed, so ${unread.length === 1 ? "its" : "their"} containers may be among these.`;
 }
 
-/** What the view shows of a read. `worktrees` are the repository's, in the sidebar's order and with its names; `template` is where its ports open; `expected` names the containers marked so. */
-export function containersPanelModel(result: ContainersResult | undefined, { worktrees, template, expected, now }: { worktrees: readonly NamedWorktree[]; template: string | null; expected: readonly string[]; now: number }): ContainersPanelModel {
+export interface ModelParts {
+	/** The repository's worktrees, in the sidebar's order and with its names. */
+	worktrees: readonly NamedWorktree[];
+	/** Where the repository's ports open. */
+	template: string | null;
+	/** The names of the containers marked Expected. */
+	expected: readonly string[];
+	now: number;
+	/** Whether this is Windows (see `whyNotUnlinked`). */
+	windows: boolean;
+	/** The action running on each container, by its id. */
+	acting: Readonly<Record<string, ContainerAction>>;
+	/** What went wrong in each group, by its worktree's path, or empty for those in no worktree. */
+	problems: Readonly<Record<string, string>>;
+}
+
+/** What the view shows of a read. */
+export function containersPanelModel(result: ContainersResult | undefined, parts: ModelParts): ContainersPanelModel {
+	const { worktrees, template, expected, problems } = parts;
 	if (result === undefined || result.outcome === "hidden") return { kind: "reading" };
 	if (result.outcome !== "read") return { kind: "problem", message: result.message };
 	const rank = (path: string, canonicalPath: string | null) => worktrees.findIndex(worktree => worktree.path === path || (canonicalPath !== null && worktree.canonicalPath === canonicalPath));
@@ -218,16 +285,17 @@ export function containersPanelModel(result: ContainersResult | undefined, { wor
 		.filter(worktree => worktree.containers.length > 0)
 		.map(({ path, canonicalPath, containers }) => {
 			const at = rank(path, canonicalPath);
-			const rows = containers.map(container => containerRow(container, container.service, template, now));
+			const rows = containers.map(container => containerRow(container, container.service, template, parts));
 			// One the sidebar has not read yet goes last, by its folder's name.
-			return { at: at < 0 ? worktrees.length : at, path, label: worktrees[at]?.label ?? lastSegment(path), note: describeGroup(rows), folded: rows.every(row => !row.running), rows };
+			return { at: at < 0 ? worktrees.length : at, path, label: worktrees[at]?.label ?? lastSegment(path), note: describeGroup(rows), folded: rows.every(row => !row.running), rows, menu: groupMenu({ kind: "worktree", path, canonicalPath }, rows, null), problem: problems[path] ?? null };
 		})
 		.sort((one, other) => one.at - other.at)
 		.map(({ at: _at, ...group }) => group);
-	const strays = result.strays.map(stray => unlinkedRow(stray, now));
+	const strays = result.strays.map(stray => unlinkedRow(stray, parts));
+	const unlinked = strays.filter(row => !expected.includes(row.name));
 	return {
-		kind: "listed", groups, note: describeUnread(result.unread, strays.length),
-		unlinked: strays.filter(row => !expected.includes(row.name)),
+		kind: "listed", groups, note: describeUnread(result.unread, strays.length), unlinked,
+		menu: groupMenu({ kind: "unlinked" }, unlinked, whyNotUnlinked(result.unread, parts.windows)), problem: problems[""] ?? null,
 		expected: strays.filter(row => expected.includes(row.name)),
 	};
 }

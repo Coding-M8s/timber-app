@@ -111,6 +111,42 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 		await page.until(`document.querySelector("${BUTTON} .side-panel-rail-badge") !== null`, "Undo brought the count back");
 	}, 30_000);
 
+	const press = (label: string) => page.evaluate(`[...document.querySelectorAll('.worktree-menu [role="menuitem"]')].find(item => item.querySelector(".session-menu-label").textContent === ${JSON.stringify(label)}).click()`);
+	const row = (name: string) => `document.querySelector('[data-container="${name}"]')`;
+
+	test("Stop in a row's menu shows its command, the row says Stopping…, and Docker's refusal shows under the group", async () => {
+		await page.evaluate(`window.release = window.timberTestEngine.holdContainerActions()`);
+		await page.click(`${ROW} .containers-more`);
+		await page.until(`${MENU} !== null`, "the menu opened");
+		expect(await page.evaluate<string>(`${MENU}.textContent`)).toMatch(/StopRuns docker stop [0-9a-f]{40}/);
+		await press("Stop");
+		await page.until(`${row("feat-github-issue-lookup-database-1")}.textContent.includes("Stopping…")`, "the row says so");
+		await page.evaluate(`window.release()`);
+		await page.until(`${row("feat-github-issue-lookup-database-1")}.querySelector(".containers-dot.running") === null`, "it stopped");
+		await page.evaluate(`window.timberTestEngine.failContainer("feat-github-issue-lookup-redis-1", "Error response from daemon: permission denied")`);
+		await page.click('[data-container="feat-github-issue-lookup-redis-1"] .containers-more');
+		await page.until(`${MENU} !== null`, "the menu opened again");
+		await press("Restart");
+		await page.until(`document.querySelector(".containers-problem p")?.textContent === "Error response from daemon: permission denied"`, "Docker's words show");
+		await page.click(".containers-problem .button");
+		await page.until(`document.querySelector(".containers-problem") === null`, "they are put away");
+	}, 30_000);
+
+	test("Remove stopped asks first, from Cancel, with the containers, the command, and that volumes are kept", async () => {
+		await page.click(".containers-strays .containers-head .containers-more");
+		await page.until(`${MENU} !== null`, "the group's menu opened");
+		await press("Remove stopped…");
+		await page.until(`document.querySelector("dialog .dialog-command") !== null`, "the dialog listed them");
+		const seen = await page.evaluate<{ text: string; command: string; focus: string; page: number }>(`(() => { const dialog = document.querySelector("dialog[open]"); return { text: dialog.textContent, command: dialog.querySelector(".dialog-command").textContent, focus: document.activeElement.textContent, page: document.documentElement.scrollHeight }; })()`);
+		expect(seen.text).toContain("scratch-redis");
+		expect(seen.text).toContain("Volumes are kept");
+		expect(seen.command).toMatch(/^docker rm [0-9a-f]{40}$/);
+		expect([seen.focus, seen.page]).toEqual(["Cancel", 640]);
+		expect(await page.evaluate(`${row("scratch-redis")} !== null`)).toBe(true);
+		await page.click("dialog[open] .dialog-buttons .button:last-child");
+		await page.until(`${row("scratch-redis")} === null`, "it was removed");
+	}, 30_000);
+
 	test("reads again every few seconds while it shows, and not once it is hidden", async () => {
 		await page.click(BUTTON);
 		await page.until(PANEL_HIDDEN, "the panel hid");

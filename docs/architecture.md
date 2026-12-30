@@ -11175,7 +11175,7 @@ same port. It only reads.
   a read comes with every reload of the repository, and `timber ls` reads
   the status of every worktree (issue 138).
 - **Docker.** `docker ps --all --no-trunc --format {{.ID}}`, then
-  `docker inspect` of those ids with a format that prints only the name,
+  `docker inspect` of those ids with a format that prints only the id, name,
   image, state, start and finish time, working directory and service labels,
   published ports, and wanted port bindings (`DOCKER_INSPECT_FORMAT`). One
   reader, `src/bun/docker.ts`, asks for this and [the containers of a
@@ -11254,7 +11254,8 @@ same port. It only reads.
 ## Containers of a repository (issue 1619)
 
 The side panel's Containers view lists every worktree's Docker containers and
-the machine's stray ones. It only reads.
+the machine's stray ones, and starts, stops, restarts, and removes them
+(issue 1620).
 
 - **The capability.** `readContainers({ repository })` on the `Engine`
   contract. The types and the placing rule (`placeContainers`) are in
@@ -11273,12 +11274,33 @@ the machine's stray ones. It only reads.
   and every `PORTS_GAP_MILLISECONDS` and a little while it is drawn. The main
   process keeps the same rules as for ports: nothing while the window is
   hidden, and one repository at most once in 5 seconds.
+- **Acting on them (issue 1620).** `actOnContainers({ repository, action, ids })`
+  runs one `docker start`, `stop`, `restart`, or `rm` with whole ids and no
+  option, built in one place for the window and the main process
+  (`containerActionArguments` and `describeContainerCommand`). So there is no
+  shell, no `-f`, and no `-v` or `--volumes`. The main process keeps the ids
+  each repository's last read listed and refuses the whole request, asking
+  Docker nothing, when one of them was not. No Compose file is read, so a
+  stray whose folder is gone works too. Docker takes each container by itself:
+  `done` are the ids it printed, and `message` is what it wrote on standard
+  error about the others. Docker is stopped after 5 minutes, as `docker stop`
+  alone gives a container 10 seconds or more, and the window waits 6. When an
+  action ends, the spaced reads of the containers and the ports are forgotten
+  (`forget` in `src/bun/spaced-reads.ts`), so the next read is new and a
+  removed container's port clash is gone. It runs in a hidden window too.
+- **Which containers.** `chooseContainers` in
+  `src/mainview/container-action-format.ts` picks a group's, by their state
+  (`containerActionsFor`), and `whyNotUnlinked` says when all those in no
+  worktree cannot be acted on at once. `ContainerActionDialog` reads first,
+  as the palette may open it with nothing read yet, and then keeps its list,
+  so a later read never changes what the person agrees to. In the store,
+  `containerActions` holds the action running on each container until the read
+  after it, and `containerProblems` what failed in each group.
 - **In the interface.** `containers` in the store holds each repository's
   last answer, and `strayContainers` the latest strays. The interface never
   says "stray" but "Not linked to a worktree". `src/mainview/containers-format.ts`
   makes the words, the groups, the rail's count (`unexpectedCount`), and what
-  a container's menu offers (`containerMenu`), which issue 1620 adds its
-  actions to. `ContainersList` takes them and its callbacks as props, so the
+  a container's menu offers (`containerMenu`). `ContainersList` takes them and its callbacks as props, so the
   phone (issue 1621) can use it; `ContainersPanel` reads, passes them, and
   draws the menu with `WorktreeMenu`. The names marked Expected are
   `expectedContainers` in the saved layout (`src/shared/layout.ts`), so a
@@ -11287,6 +11309,9 @@ the machine's stray ones. It only reads.
   one, a stray of a removed worktree, and one Compose did not start.
   `timberMock.setDocker(...)` changes them as for ports, and
   `timberMock.setStrayFolders([path])` says which strays' folders are there.
+  `timberMock.failContainer(name, text)` has Docker refuse a container, and
+  `timberMock.holdContainerActions()` keeps actions running until the function
+  it answers is called.
 
 ## Terminal sessions
 

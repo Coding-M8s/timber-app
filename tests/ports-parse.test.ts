@@ -10,17 +10,17 @@ const line = (record: object) => JSON.stringify(record);
 const inspected = [
 	line({
 		// Docker writes nanoseconds, and the year 1 for what never happened.
-		name: "/shop-web-1", image: "nginx:1.29", state: "running", startedAt: "2026-12-30T15:53:25.093548703Z", finishedAt: "0001-01-01T00:00:00Z", workingDir: "/w/shop-worktrees/GH-16", service: "web",
+		id: "a1".repeat(32), name: "/shop-web-1", image: "nginx:1.29", state: "running", startedAt: "2026-12-30T15:53:25.093548703Z", finishedAt: "0001-01-01T00:00:00Z", workingDir: "/w/shop-worktrees/GH-16", service: "web",
 		ports: { "80/tcp": [{ HostIp: "0.0.0.0", HostPort: "8008" }, { HostIp: "::", HostPort: "8008" }], "443/tcp": [{ HostIp: "0.0.0.0", HostPort: "4438" }] },
 		bindings: { "80/tcp": [{ HostIp: "", HostPort: "8008" }], "443/tcp": [{ HostIp: "", HostPort: "4438" }] },
 	}),
 	line({
-		name: "/shop-minio-1", state: "running", workingDir: "/w/shop-worktrees/GH-16", service: "minio",
+		id: "b2".repeat(32), name: "/shop-minio-1", state: "running", workingDir: "/w/shop-worktrees/GH-16", service: "minio",
 		ports: { "9000/tcp": null, "9001/tcp": [{ HostIp: "0.0.0.0", HostPort: "9208" }], "53/udp": [{ HostIp: "0.0.0.0", HostPort: "5353" }] },
 		bindings: null,
 	}),
 	line({
-		name: "/other-db-1", state: "created", workingDir: "/w/shop-worktrees/GH-169", service: "db",
+		id: "c3".repeat(32), name: "/other-db-1", state: "created", workingDir: "/w/shop-worktrees/GH-169", service: "db",
 		ports: {}, bindings: { "5432/tcp": [{ HostIp: "", HostPort: "8008" }], "6379/tcp": [{ HostIp: "", HostPort: "" }] },
 	}),
 ].join("\n");
@@ -41,7 +41,7 @@ describe("reading Docker's answers", () => {
 	test("published ports of a running container, IPv4 and IPv6 as one, exposed-only ports left out", () => {
 		const [web, minio, db] = parseContainers(inspected);
 		expect(web).toEqual({
-			name: "shop-web-1", image: "nginx:1.29", state: "running", startedAt: Date.UTC(2026, 11, 30, 15, 53, 25, 93), finishedAt: null, workingDir: "/w/shop-worktrees/GH-16", service: "web",
+			id: "a1".repeat(32), name: "shop-web-1", image: "nginx:1.29", state: "running", startedAt: Date.UTC(2026, 11, 30, 15, 53, 25, 93), finishedAt: null, workingDir: "/w/shop-worktrees/GH-16", service: "web",
 			published: [{ hostPort: 4438, containerPort: 443, protocol: "tcp" }, { hostPort: 8008, containerPort: 80, protocol: "tcp" }],
 			wanted: [{ hostPort: 4438, containerPort: 443, protocol: "tcp" }, { hostPort: 8008, containerPort: 80, protocol: "tcp" }],
 		});
@@ -52,15 +52,16 @@ describe("reading Docker's answers", () => {
 	});
 
 	test("a container Compose did not start has no working directory, and goes by its name", () => {
-		const plain = { name: "/scratch", image: "redis:7", state: "exited", startedAt: "nonsense", finishedAt: "2026-12-30T10:00:00Z", workingDir: null, service: null, ports: {}, bindings: {} };
+		const plain = { id: "d4".repeat(32), name: "/scratch", image: "redis:7", state: "exited", startedAt: "nonsense", finishedAt: "2026-12-30T10:00:00Z", workingDir: null, service: null, ports: {}, bindings: {} };
 		expect(parseContainers(line(plain))).toEqual([
-			{ name: "scratch", image: "redis:7", state: "exited", startedAt: null, finishedAt: Date.UTC(2026, 11, 30, 10), workingDir: null, service: "scratch", published: [], wanted: [] },
+			{ id: plain.id, name: "scratch", image: "redis:7", state: "exited", startedAt: null, finishedAt: Date.UTC(2026, 11, 30, 10), workingDir: null, service: "scratch", published: [], wanted: [] },
 		]);
 		expect(parseContainers(line({ ...plain, workingDir: "", service: "" }))[0]).toMatchObject({ workingDir: null, service: "scratch" });
 	});
 
-	test("lines that are not a container record, or name no container, are skipped", () => {
-		expect(parseContainers("garbage\nnull\n" + line({ state: "running", ports: {} }))).toEqual([]);
+	test("lines that are not a container record, or name no container or no id, are skipped", () => {
+		expect(parseContainers("garbage\nnull\n" + line({ id: "e5".repeat(32), state: "running", ports: {} }))).toEqual([]);
+		expect(parseContainers([line({ name: "/a" }), line({ name: "/a", id: "--force" })].join("\n"))).toEqual([]);
 	});
 
 	test("Docker's reasons, as Docker 29 words them", () => {

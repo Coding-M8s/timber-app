@@ -16,6 +16,7 @@ import { RunChopDialog } from "./RunChopDialog";
 import { QuickOpenDialog } from "./QuickOpenDialog";
 import { SearchFilesDialog } from "./SearchFilesDialog";
 import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from "./BackupDialogs";
+import { ContainerActionDialog } from "./ContainerActionDialog";
 import { ConflictDialog } from "./ConflictDialog";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { DoneDialog } from "./DoneDialog";
@@ -44,7 +45,7 @@ import { SyncActionDialog } from "./SyncActionDialog";
 import { UnsavedFileDialog } from "./UnsavedFileDialog";
 
 /** A dialog that runs in a repository's folder, so the repository has to be listed and there. */
-const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "remove-leftover", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "plan-orchestrator", "new-issue", "set-up-timber"] as const satisfies readonly DialogRequest["kind"][];
+const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "remove-leftover", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "plan-orchestrator", "new-issue", "set-up-timber", "container-action"] as const satisfies readonly DialogRequest["kind"][];
 
 type RepositoryDialogRequest = Extract<DialogRequest, { kind: (typeof REPOSITORY_DIALOG_KINDS)[number] }>;
 
@@ -106,6 +107,9 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 		case "set-up-timber":
 			// Timber reads and saves the repository's settings in its folder, so it has to be listed and there.
 			return <SetupWizardDialog key={[repository.path, dialog.scope].join("\n")} repository={repository} initialScope={dialog.scope} />;
+		case "container-action":
+			// It acts on what the repository's read lists. A key per action and target, so another one starts from nothing.
+			return <ContainerActionDialog key={JSON.stringify(dialog)} request={dialog} />;
 	}
 }
 

@@ -47,6 +47,7 @@ import type { AgentSetting } from "../../src/shared/agent";
 import type { Engine } from "../../src/shared/engine";
 import type { Repository, Worktree } from "../../src/shared/model";
 import type { MultiplexerSetting } from "../../src/shared/multiplexer";
+import { PORTS_GAP_MILLISECONDS } from "../../src/shared/ports";
 import { SPEECH_MODEL } from "../../src/shared/speech";
 import { createSpeechService, followSpeechSwitch } from "../../src/shared/speech-service";
 import type { TerminalChange } from "../../src/shared/terminal";
@@ -54,6 +55,7 @@ import type { WorkflowList } from "../../src/shared/workflows";
 import { fakeEngineParts } from "../support/engine-parts";
 import { createPhoneReports, phoneReportsFolder } from "../../src/bun/phone-reports";
 import { LEFTOVER, bunStandIn, git, isolatedEnvironment } from "../support/timber";
+import { DOCKER_SCRIPT, containerId } from "../support/docker";
 import { quietWatcher } from "../support/upkeep";
 import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeScene, removeScene, sceneFingerprint } from "./scene";
 
@@ -66,7 +68,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileImage" | "readCommitImage" | "readFileOverlaps" | "stageFiles" | "unstageFiles"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
@@ -133,6 +135,8 @@ export interface PretendContainer {
 	/** Its Compose project's folder, or null when Compose did not start it. */
 	workingDir: string | null;
 	port: number;
+	/** What Docker says when it is asked to act on it, which it does not do. */
+	stuck?: string;
 }
 
 export interface LandingDriver {
@@ -352,7 +356,10 @@ export const mockEngine: EngineFactory = async scene => {
 			if (applied.outcome !== "removed") throw new Error(JSON.stringify(applied));
 		},
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
-		setContainers: containers => engine.setDocker(containers.map(({ name, state, workingDir, port }) => mockContainer(workingDir, name, [[port, 80]], { name, state, image: "nginx:1.29" }))),
+		setContainers: containers => {
+			engine.setDocker(containers.map(({ name, state, workingDir, port }) => mockContainer(workingDir, name, [[port, 80]], { name, state, image: "nginx:1.29" })));
+			for (const { name, stuck } of containers) engine.failContainer(name, stuck === undefined ? null : `Error response from daemon: ${stuck}`);
+		},
 		async edit(worktree, path, text) {
 			const saved = await engine.writeWorktreeFile({ repository: scene.primary, worktree, path, text, expected: null });
 			if (saved.outcome !== "saved") throw new Error(JSON.stringify(saved));
@@ -368,21 +375,14 @@ export const mockEngine: EngineFactory = async scene => {
 	};
 };
 
-/** Asked `ps`, one id when there are containers; asked `inspect`, the records of `inspect.txt` beside it. */
-const DOCKER_SCRIPT = `
-const fs = require("node:fs");
-const records = fs.readFileSync(require("node:path").join(folder, "inspect.txt"), "utf8");
-process.stdout.write(process.argv[2] === "ps" ? (records === "" ? "" : "0123456789ab\\n") : records);
-`;
-
 /** A stand-in `docker` for the main process's engine: this machine's own is never asked. */
 function contractDocker(scene: Scene): { path: string; setContainers: RunningEngine["setContainers"] } {
 	const folder = join(scene.app, "docker");
 	mkdirSync(folder);
-	const setContainers = (containers: readonly PretendContainer[]) => writeFileSync(join(folder, "inspect.txt"), containers.map(({ name, state, workingDir, port }) => {
+	const setContainers = (containers: readonly PretendContainer[]) => writeFileSync(join(folder, "inspect.txt"), containers.map(({ name, state, workingDir, port, stuck }) => {
 		const ports = { "80/tcp": [{ HostIp: "", HostPort: String(port) }] };
 		return JSON.stringify({
-			name: `/${name}`, image: "nginx:1.29", state, startedAt: "2026-12-30T10:00:00Z", finishedAt: "0001-01-01T00:00:00Z", workingDir, service: workingDir === null ? null : name,
+			id: containerId(name), stuck, name: `/${name}`, image: "nginx:1.29", state, startedAt: "2026-12-30T10:00:00Z", finishedAt: "0001-01-01T00:00:00Z", workingDir, service: workingDir === null ? null : name,
 			ports: state === "running" ? ports : {}, bindings: ports,
 		});
 	}).join("\n"));
@@ -527,7 +527,10 @@ function bunEngineBy(by: By): EngineFactory {
 			changed: () => {},
 		});
 		const docker = contractDocker(scene);
+		// Past the gap at every look, as a suite sets other containers right after a read.
+		let clock = 0;
 		const containers = createContainers({
+			now: () => (clock += PORTS_GAP_MILLISECONDS),
 			repositories: () => upkeep.targets().map(target => target.path), listWorktrees: path => listWorktreePaths(path), docker: () => docker.path,
 			attention: () => ({ visible: true, focused: true, selected: null, session: null }),
 		});
@@ -656,6 +659,7 @@ function bunEngineBy(by: By): EngineFactory {
 			readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
 			readForcePush: createForcePushReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
 			readContainers: request => containers.read(request),
+			actOnContainers: request => containers.act(request),
 			// The saved agents as the terminals have them, so what each runs is answered beside whether it was found.
 			preferences: { ...preferences, load: async () => ({ ...await preferences.load(), agents: machineAgents }) },
 			// For the model lists alone: no suite runs an arena.
@@ -781,7 +785,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

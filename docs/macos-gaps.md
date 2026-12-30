@@ -44,3 +44,4 @@ Mac, and there may be more.
 | Worktrees grouped by tag in the sidebar (issue 1526): dragging, Alt+Up and Alt+Down, and a paired phone | `src/shared/row-blocks.ts`, [Design](design.md) |
 | Recording the README's demo | `scripts/record-readme-demo.ts` |
 | The Containers view (issue 1619), with Docker Desktop | `src/bun/containers.ts`, `src/bun/docker.ts` |
+| Starting, stopping, restarting, and removing containers (issue 1620), with Docker Desktop | `src/bun/containers.ts`, `src/mainview/components/ContainerActionDialog.tsx` |

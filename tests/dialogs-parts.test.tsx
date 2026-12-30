@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ElementType, ReactElement } from "react";
+import { ContainerActionDialog } from "../src/mainview/components/ContainerActionDialog";
 import { ApproveBotDialog } from "../src/mainview/components/ApproveBotDialog";
 import { ApproveChopDialog } from "../src/mainview/components/ApproveChopDialog";
 import { ArenaCompareDialog } from "../src/mainview/components/ArenaCompareDialog";
@@ -90,6 +91,7 @@ describe("the dialog for a request", () => {
 			[{ kind: "check-out-pull-request", repository: R, issue: { url: "u" } }, CheckOutPullRequestDialog, `${R}\nu`],
 			[{ kind: "start-work", repository: R, issue: { url: "u" } }, StartWorkDialog, `${R}\nu`],
 			[{ kind: "new-issue", repository: R, tracker: "jira" }, NewIssueDialog, `${R}\njira`],
+			[{ kind: "container-action", repository: R, action: "stop", target: { kind: "unlinked" } }, ContainerActionDialog, JSON.stringify({ kind: "container-action", repository: R, action: "stop", target: { kind: "unlinked" } })],
 			[{ kind: "set-up-timber", repository: R }, SetupWizardDialog, `${R}\n`],
 			[{ kind: "set-up-timber", repository: R, scope: "machine" }, SetupWizardDialog, `${R}\nmachine`],
 		];

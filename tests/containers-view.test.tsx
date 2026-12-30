@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { type ContainerRow, type ContainersPanelModel, chooseFromContainerMenu, containerMenu, containersPanelModel, describeSince, describeState, openContainerMenu, unexpectedCount } from "../src/mainview/containers-format";
+import { chooseContainers, describeActionTitle, groupMenu, namedInWords } from "../src/mainview/container-action-format";
+import { ContainerActionView, targetWorktree } from "../src/mainview/components/ContainerActionDialog";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { mockContainer } from "../src/mainview/engine/mock-ports";
 import { paletteEntries } from "../src/mainview/palette";
@@ -10,14 +12,15 @@ import { createAppStore } from "../src/mainview/store/store";
 import type { ListedContainer } from "../src/shared/containers";
 import { readLayout } from "../src/shared/layout";
 
-/* The Containers view of the side panel (issue 1619), without a window. The browser's half is containers-browser.test.ts. */
+/* The Containers view of the side panel (issue 1619) and what it does to containers (issue 1620), without a window. The browser's half is containers-browser.test.ts. */
 
 const TIMBER = "/work/timber";
 const [MAIN, ...REST] = sampleRepositories[0]!.worktrees;
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 11, 30, 12);
+const ID = "a1".repeat(32);
 
-const listed = (more: Partial<ListedContainer> = {}): ListedContainer => ({ name: "shop-web-1", service: "web", image: "nginx", state: "running", startedAt: NOW - 3 * 60 * MINUTE, finishedAt: null, ports: [], ...more });
+const listed = (more: Partial<ListedContainer> = {}): ListedContainer => ({ id: ID, name: "shop-web-1", service: "web", image: "nginx", state: "running", startedAt: NOW - 3 * 60 * MINUTE, finishedAt: null, ports: [], ...more });
 
 function asListed(model: ContainersPanelModel) {
 	if (model.kind !== "listed") throw new Error(`Not listed: ${JSON.stringify(model)}`);
@@ -53,7 +56,7 @@ describe("a container in words", () => {
 });
 
 describe("the groups", () => {
-	const settings = { template: "http://app.test:{port}", expected: [] as string[], now: NOW };
+	const settings = { template: "http://app.test:{port}", expected: [] as string[], now: NOW, windows: false, acting: {}, problems: {} };
 	const worktrees = [{ path: "/w/b", canonicalPath: "/real/b", label: "feat/b" }, { path: "/w/a", canonicalPath: null, label: "main" }];
 
 	test("one per worktree that has containers, in the sidebar's order, matched by either path, and one it does not know last", () => {
@@ -105,10 +108,14 @@ describe("the groups", () => {
 		expect(menu([8080])).toEqual([
 			{ label: "Open in browser", action: { kind: "open", address: "http://app.test:8080" } },
 			{ label: "Copy link", action: { kind: "copy", text: "http://app.test:8080" } },
-			{ label: "Copy container name", action: { kind: "copy", text: "shop-web-1" } },
+			{ label: "Copy container name", action: { kind: "copy", text: "shop-web-1" }, separatorAfter: true },
+			{ label: "Stop", action: { kind: "act", action: "stop", container: { id: ID, name: "shop-web-1" } }, note: `Runs docker stop ${ID}` },
+			{ label: "Restart", action: { kind: "act", action: "restart", container: { id: ID, name: "shop-web-1" } }, note: `Runs docker restart ${ID}` },
 		]);
-		expect(menu([8080, 8443]).map(entry => entry.label)).toEqual(["Open 8080 in browser", "Open 8443 in browser", "Copy link to 8080", "Copy link to 8443", "Copy container name"]);
-		expect(menu([8080], "exited").map(entry => entry.label)).toEqual(["Copy container name"]);
+		expect(menu([8080, 8443]).map(entry => entry.label)).toEqual(["Open 8080 in browser", "Open 8443 in browser", "Copy link to 8080", "Copy link to 8443", "Copy container name", "Stop", "Restart"]);
+		expect(menu([8080], "exited").map(entry => entry.label)).toEqual(["Copy container name", "Start", "Remove…"]);
+		expect(menu([8080], "exited").at(-1)).toMatchObject({ danger: true, action: { kind: "ask", action: "remove", target: { kind: "container", id: ID } } });
+		expect(menu([], "removing").map(entry => entry.label)).toEqual(["Copy container name"]);
 	});
 });
 
@@ -128,13 +135,19 @@ test("choosing from the menu opens the address, or copies and says whether it wa
 		openLink: async (address: string) => void did.push(`open ${address}`),
 		copyText: async (text: string) => (did.push(`copy ${text}`), copies),
 		showToast: (text: string) => void did.push(text),
+		openDialog: (request: { kind: string }) => void did.push(`dialog ${request.kind}`),
+		actOnContainers: async (request: object) => void did.push(JSON.stringify(request)),
 	}) as unknown as Parameters<typeof chooseFromContainerMenu>[0];
-	const entries = [{ label: "Open", action: { kind: "open" as const, address: "http://a" } }, { label: "Copy", action: { kind: "copy" as const, text: "b" } }];
-	await chooseFromContainerMenu(store(true), entries, "Open");
-	await chooseFromContainerMenu(store(true), entries, "Copy");
-	await chooseFromContainerMenu(store(false), entries, "Copy");
-	await chooseFromContainerMenu(store(true), entries, "Gone");
-	expect(did).toEqual(["open http://a", "copy b", "Copied b", "copy b", "Could not copy b"]);
+	const entries = [{ label: "Open", action: { kind: "open" as const, address: "http://a" } }, { label: "Copy", action: { kind: "copy" as const, text: "b" } },
+		{ label: "Stop", action: { kind: "act" as const, action: "stop" as const, container: { id: ID, name: "web" } } }, { label: "Remove…", action: { kind: "ask" as const, action: "remove" as const, target: { kind: "unlinked" as const } } }];
+	const subject = { entries, group: "/w/a" };
+	await chooseFromContainerMenu(store(true), TIMBER, subject, "Open");
+	await chooseFromContainerMenu(store(true), TIMBER, subject, "Copy");
+	await chooseFromContainerMenu(store(false), TIMBER, subject, "Copy");
+	await chooseFromContainerMenu(store(true), TIMBER, subject, "Gone");
+	await chooseFromContainerMenu(store(true), TIMBER, subject, "Stop");
+	await chooseFromContainerMenu(store(true), TIMBER, subject, "Remove…");
+	expect(did).toEqual(["open http://a", "copy b", "Copied b", "copy b", "Could not copy b", JSON.stringify({ repository: TIMBER, action: "stop", containers: [{ id: ID, name: "web", group: "/w/a" }] }), "dialog container-action"]);
 });
 
 describe("the view", () => {
@@ -216,5 +229,133 @@ describe("the rail and the palette", () => {
 		expect(entry()).toMatchObject({ label: "Hide containers", shortcut: "Ctrl+Shift+H" });
 		store.toggleSidePanel("containers");
 		expect(entry().label).toBe("Show containers");
+	});
+});
+
+describe("acting on containers", () => {
+	const LOOKUP = "/work/timber-worktrees/feat-github-issue-lookup";
+	const listing = { ...listed({ id: "1", name: "web" }) };
+	const read = (more: object = {}) => ({
+		outcome: "read" as const, unread: [] as string[],
+		worktrees: [{ path: "/w/a", canonicalPath: null, containers: [listing, listed({ id: "2", name: "db", state: "exited" })] }, { path: "/w/b", canonicalPath: null, containers: [listed({ id: "3", name: "other" })] }],
+		strays: [{ ...listed({ id: "4", name: "old" }), folder: null }, { ...listed({ id: "5", name: "gone", state: "exited" }), folder: null }, { ...listed({ id: "6", name: "redisinsight" }), folder: null }, { ...listed({ id: "7", name: "kept", state: "exited" }), folder: null }],
+		...more,
+	});
+	const on = (expected: string[], windows = false) => ({ expected, windows });
+	const chosen = (...asked: Parameters<typeof chooseContainers>) => {
+		const choice = chooseContainers(...asked);
+		return choice.ok ? choice.containers.map(container => container.name) : choice.message;
+	};
+
+	test("a group's action takes only its own containers in a state for it, and never one marked Expected", () => {
+		const worktree = { kind: "worktree", path: "/w/a", canonicalPath: null } as const;
+		expect(chosen(read(), "stop", worktree, on([]))).toEqual(["web"]);
+		expect(chosen(read(), "start", worktree, on([]))).toEqual(["db"]);
+		expect(chosen(read(), "stop", { kind: "unlinked" }, on(["redisinsight", "kept"]))).toEqual(["old"]);
+		expect(chosen(read(), "remove", { kind: "unlinked" }, on(["redisinsight", "kept"]))).toEqual(["gone"]);
+		// Git may list it by another path than Timber does.
+		const linked = read({ worktrees: [{ path: "/link/a", canonicalPath: "/w/a", containers: [listing] }] });
+		expect(chosen(linked, "stop", { ...worktree, canonicalPath: "/w/a" }, on([]))).toEqual(["web"]);
+		// Its own menu still acts on one marked Expected.
+		expect(chosen(read(), "stop", { kind: "container", id: "6" }, on(["redisinsight"]))).toEqual(["redisinsight"]);
+		expect(chosen(read(), "remove", { kind: "container", id: "1" }, on([]))).toBe("No stopped container is left to remove. A running one is stopped first.");
+		expect(chosen({ outcome: "unavailable", problem: "stopped", message: "Docker is not running." }, "stop", worktree, on([]))).toBe("Docker is not running.");
+	});
+
+	test("while a repository could not be listed, no group of those in no worktree is acted on, as one may be its", () => {
+		expect(chosen(read({ unread: ["/w/unmounted"] }), "remove", { kind: "unlinked" }, on([]))).toBe("The worktrees of /w/unmounted could not be listed, so a container here may belong to one of them.");
+		// Nor on Windows, where a worktree's own may be listed there. One by itself still is.
+		expect(chosen(read(), "stop", { kind: "unlinked" }, on([], true))).toStartWith("Not on Windows yet");
+		expect(chosen(read(), "stop", { kind: "container", id: "4" }, on([], true))).toEqual(["old"]);
+		expect(groupMenu({ kind: "unlinked" }, [{ actions: ["stop", "restart"] }, { actions: ["start", "remove"] }], "why").map(({ label, note, disabled }) => [label, note, disabled])).toEqual([["Stop all…", "why", true], ["Remove stopped…", "why", true]]);
+		expect(groupMenu({ kind: "worktree", path: "/w/a", canonicalPath: null }, [{ actions: ["stop", "restart"] }], null).map(entry => entry.label)).toEqual(["Stop all…"]);
+	});
+
+	test("the words name containers, not ids", () => {
+		expect(namedInWords(`cannot remove container "${ID}": it runs`, [{ id: ID, name: "web" }])).toBe('cannot remove container "web": it runs');
+		expect(describeActionTitle("remove", { kind: "unlinked" }, null, [])).toBe("Remove stopped containers not linked to a worktree");
+		expect(describeActionTitle("stop", { kind: "worktree", path: "/w/a", canonicalPath: null }, "feat/a", [])).toBe("Stop the containers of feat/a");
+	});
+
+	test("the dialog lists the containers and the exact command, and says volumes are kept only for Remove", () => {
+		const view = (action: "stop" | "remove", choice: ReturnType<typeof chooseContainers> | null) => renderToStaticMarkup(
+			<ContainerActionView action={action} target={{ kind: "worktree", path: "/w/a", canonicalPath: null }} worktree="feat/a" choice={choice} onRun={() => {}} onClose={() => {}} />);
+		const choice = { ok: true as const, containers: [{ id: ID, name: "web", group: "/w/a" }] };
+		const stop = view("stop", choice);
+		for (const text of ["Stop the containers of feat/a", "<li>web</li>", `>docker stop ${ID}</pre>`, "Stop 1 container"]) expect(stop).toContain(text);
+		expect(stop).not.toContain("Volumes are kept");
+		expect(view("remove", choice)).toContain("Volumes are kept");
+		// Nothing can run while it reads, or with nothing to act on.
+		for (const [html, text] of [[view("stop", null), "Reading the containers"], [view("stop", { ok: false, message: "No container runs." }), "No container runs."]] as const) {
+			expect(html).toContain(text);
+			expect(html).not.toContain("dialog-command");
+			expect(html).toMatch(/type="submit"[^>]*disabled/);
+		}
+	});
+
+	test("the dialog names a worktree as the sidebar does, by either of its paths", () => {
+		const name = (target: Parameters<typeof targetWorktree>[1]["target"]) => targetWorktree(sampleRepositories, { repository: TIMBER, target });
+		expect(name({ kind: "worktree", path: MAIN!.path, canonicalPath: null })).toBe("main");
+		expect(name({ kind: "worktree", path: "/elsewhere", canonicalPath: null })).toBeNull();
+		expect(name({ kind: "unlinked" })).toBeNull();
+	});
+
+	test("the row says what runs on it until the read after it, and what failed shows under its group until it is dismissed", async () => {
+		const engine = createMockEngine();
+		const { store, markup } = await shown(engine);
+		const choice = chooseContainers(store.getState().containers[TIMBER], "stop", { kind: "worktree", path: LOOKUP, canonicalPath: null }, on([]));
+		if (!choice.ok) throw new Error(choice.message);
+		const redis = choice.containers.find(container => container.name.includes("redis"))!;
+		engine.failContainer(redis.name, `Error response from daemon: cannot stop container: ${redis.id}: permission denied`);
+		const release = engine.holdContainerActions();
+		const running = store.actOnContainers({ repository: TIMBER, action: "stop", containers: choice.containers });
+		expect(markup().match(/Stopping…/g)).toHaveLength(choice.containers.length);
+		// Asked again meanwhile, nothing more is sent.
+		await store.actOnContainers({ repository: TIMBER, action: "restart", containers: [redis] });
+		release();
+		await running;
+		expect(markup()).not.toContain("Stopping…");
+		expect(markup()).toContain(`<div class="containers-problem" role="alert"><p>Error response from daemon: cannot stop container: ${redis.name}: permission denied</p>`);
+		expect(markup()).toContain("1 of 5 running");
+		expect(store.getState().toasts).toEqual([]);
+		store.dismissContainerProblem(LOOKUP);
+		expect(markup()).not.toContain("containers-problem");
+	});
+
+	test("with the view hidden a toast says what was done, or what failed", async () => {
+		const engine = createMockEngine();
+		const { store } = await shown(engine);
+		store.toggleSidePanel("containers");
+		const choice = chooseContainers(store.getState().containers[TIMBER], "remove", { kind: "unlinked" }, on([]));
+		if (!choice.ok) throw new Error(choice.message);
+		await store.actOnContainers({ repository: TIMBER, action: "remove", containers: choice.containers });
+		engine.actOnContainers = async () => Promise.reject(new Error("timed out"));
+		await store.actOnContainers({ repository: TIMBER, action: "stop", containers: [{ id: ID, name: "x", group: null }] });
+		expect(store.getState().toasts.map(toast => toast.text)).toEqual(["Removed 1 container", "The app did not hear back about the containers: timed out"]);
+		expect(store.getState().containerActions).toEqual({});
+	});
+
+	test("removing a stray takes its port clash away", async () => {
+		const engine = createMockEngine();
+		engine.setDocker([mockContainer(LOOKUP, "web", [[8080, 80]]), mockContainer("/work/timber-worktrees/gone", "web", [[8080, 80]], { state: "exited" })]);
+		const { store } = await shown(engine);
+		await store.readPorts(TIMBER, MAIN!.id);
+		expect(store.getState().portClashes.map(clash => clash.hostPort)).toEqual([8080]);
+		const choice = chooseContainers(store.getState().containers[TIMBER], "remove", { kind: "unlinked" }, on([]));
+		if (!choice.ok) throw new Error(choice.message);
+		await store.actOnContainers({ repository: TIMBER, action: "remove", containers: choice.containers });
+		expect(store.getState().portClashes).toEqual([]);
+	});
+
+	test("the palette opens the dialog for the selected worktree, and says why not with none selected", async () => {
+		const { store } = await shown();
+		const entries = () => paletteEntries(store.getState()).filter(entry => ["Stop containers", "Start containers", "Remove stopped strays"].includes(entry.label));
+		expect(entries().map(entry => entry.action)).toEqual([
+			{ kind: "dialog", request: { kind: "container-action", repository: TIMBER, action: "stop", target: { kind: "worktree", path: MAIN!.path, canonicalPath: MAIN!.canonicalPath } } },
+			{ kind: "dialog", request: { kind: "container-action", repository: TIMBER, action: "start", target: { kind: "worktree", path: MAIN!.path, canonicalPath: MAIN!.canonicalPath } } },
+			{ kind: "dialog", request: { kind: "container-action", repository: TIMBER, action: "remove", target: { kind: "unlinked" } } },
+		]);
+		const idle = createAppStore(createMockEngine([]), () => () => {});
+		expect(paletteEntries(idle.getState()).filter(entry => entry.label.endsWith("containers") && entry.section === "worktree").every(entry => entry.disabledReason !== null)).toBe(true);
 	});
 });

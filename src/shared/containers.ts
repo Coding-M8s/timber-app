@@ -2,10 +2,12 @@
  * Every Docker container of a repository's worktrees, running or not, and the
  * stray ones: the types of `Engine.readContainers`, and the rule that places
  * each container. What Docker is asked is in ./ports.ts, which reads the same
- * answer. Everything here only reads.
+ * answer. Then what `Engine.actOnContainers` does to them (issue 1620): its
+ * types, and the one place its Docker command is built.
  */
 
-import { type DockerContainer, type DockerProblem, type PlacedWorktree, type PortBinding, worktreeHolding } from "./ports";
+import { describeCommandLine } from "./command-line";
+import { type DockerContainer, type DockerProblem, type PlacedWorktree, type PortBinding, isContainerId, worktreeHolding } from "./ports";
 
 export interface ContainersRequest {
 	/** The path of the repository's primary checkout, as in the app's list. */
@@ -14,6 +16,8 @@ export interface ContainersRequest {
 
 /** A container as the Containers view shows it. */
 export interface ListedContainer {
+	/** The id Docker gave it, which is what an action names it by. */
+	id: string;
 	/** The container's name, which no other container on the machine has. */
 	name: string;
 	/** The Compose service, or the container's name when it has none. */
@@ -61,8 +65,8 @@ export type ContainersResult =
 	/** The window is hidden, so nothing was read. */
 	| { outcome: "hidden" };
 
-const listed = ({ name, service, image, state, startedAt, finishedAt, published, wanted }: DockerContainer): ListedContainer =>
-	({ name, service, image, state, startedAt, finishedAt, ports: state === "running" ? published : wanted });
+const listed = ({ id, name, service, image, state, startedAt, finishedAt, published, wanted }: DockerContainer): ListedContainer =>
+	({ id, name, service, image, state, startedAt, finishedAt, ports: state === "running" ? published : wanted });
 
 const byName = (one: { service: string; name: string }, other: { service: string; name: string }) => one.service.localeCompare(other.service) || one.name.localeCompare(other.name);
 
@@ -88,3 +92,48 @@ export function placeContainers(
 		strays: strays.sort((one, other) => Number(one.folder === null) - Number(other.folder === null) || (one.folder?.path ?? "").localeCompare(other.folder?.path ?? "") || byName(one, other)),
 	};
 }
+
+export type ContainerAction = "start" | "stop" | "restart" | "remove";
+
+export interface ContainersActionRequest {
+	/** The path of the repository's primary checkout, whose last read listed the containers. */
+	repository: string;
+	action: ContainerAction;
+	/** The ids of the containers, as that read gave them. */
+	ids: readonly string[];
+}
+
+export type ContainersActionResult =
+	/**
+	 * Docker ran. `done` are the ids it says it acted on, and `message` is what
+	 * it said about the others, in its own words, or null when none failed.
+	 */
+	| { outcome: "ran"; done: string[]; message: string | null }
+	/** Nothing ran, with why. */
+	| { outcome: "refused"; message: string };
+
+/** Said when an action names a container the last read did not list. */
+export const CONTAINERS_CHANGED = "The containers changed since they were listed, so nothing was done. Try again.";
+
+const DOCKER_COMMANDS: Readonly<Record<ContainerAction, string>> = { start: "start", stop: "stop", restart: "restart", remove: "rm" };
+
+/**
+ * Docker's arguments for an action: the command and whole ids, with no option.
+ * So nothing is forced, and `rm` leaves the volumes. Null when there is
+ * nothing to act on, or a text is no id.
+ */
+export function containerActionArguments(action: ContainerAction, ids: readonly string[]): string[] | null {
+	return ids.length > 0 && ids.every(isContainerId) ? [DOCKER_COMMANDS[action], ...ids] : null;
+}
+
+/** The command an action runs, as the interface shows it first. */
+export const describeContainerCommand = (action: ContainerAction, ids: readonly string[]) => describeCommandLine(["docker", DOCKER_COMMANDS[action], ...ids]);
+
+/** What can be done to a container in a state of Docker's. A running one is stopped before it can be removed, so nothing is forced. */
+export function containerActionsFor(state: string): readonly ContainerAction[] {
+	return STATE_ACTIONS.get(state) ?? [];
+}
+
+const RUNS: readonly ContainerAction[] = ["stop", "restart"];
+const STOPPED: readonly ContainerAction[] = ["start", "remove"];
+const STATE_ACTIONS: ReadonlyMap<string, readonly ContainerAction[]> = new Map([["running", RUNS], ["paused", RUNS], ["restarting", RUNS], ["created", STOPPED], ["exited", STOPPED], ["dead", ["remove"]]]);

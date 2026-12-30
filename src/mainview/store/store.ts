@@ -176,6 +176,8 @@ import { fillUnchanged } from "../diff-unchanged";
 import { filterFiles, listedOrder, steppedFile } from "../changes-format";
 import { type CommitResult, commitBlocker } from "../../shared/commit-staged";
 import { commitStateOf } from "../commit-format";
+import type { ContainerAction } from "../../shared/containers";
+import { type ActedContainer, describeActed, namedInWords } from "../container-action-format";
 import { commitBlockerOf, generatorOf, pullRequestBlockerOf } from "../generate-format";
 import { type GenerateKind, type GenerateTextResult, type GeneratedText, describeGenerateCommand, generateCommand } from "../../shared/generate-text";
 import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
@@ -189,7 +191,7 @@ import {
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
 	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
-	reconcileSelection, keptMain, botsPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownRecentChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
+	reconcileSelection, keptMain, botsPanelShown, containersPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownRecentChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
@@ -1131,6 +1133,17 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * nothing. The latest read of each repository wins. Never throws.
 	 */
 	readContainers(repository: string): Promise<void>;
+	/**
+	 * Start, stop, restart, or remove containers the repository's last read
+	 * listed, then read them and the selected worktree's ports again.
+	 * Meanwhile `containerActions` names them. What Docker said of one that
+	 * failed goes to `containerProblems` under its group, and into a toast when
+	 * the Containers view does not show the repository, as does what was done.
+	 * A container an action already runs on is left out. Never throws.
+	 */
+	actOnContainers(request: { repository: string; action: ContainerAction; containers: readonly ActedContainer[] }): Promise<void>;
+	/** Put away what went wrong in a group of containers: a worktree's path, or empty for those in no worktree. */
+	dismissContainerProblem(group: string): void;
 	/**
 	 * Open the diff of a file of `changes` in a diff tab of its worktree's
 	 * panes, show it, and read the diff (issue 746). A diff open already shows
@@ -3478,6 +3491,44 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			...(answer.outcome === "read" ? { strayContainers: answer.strays } : {}),
 			...(answer.outcome === "unavailable" ? { strayContainers: [] } : {}),
 		});
+	}
+
+	/** Ask the engine for the action, and answer what went wrong, or null. */
+	async function askForAction(repository: string, action: ContainerAction, containers: readonly ActedContainer[]): Promise<string | null> {
+		try {
+			const result = await engine.actOnContainers({ repository, action, ids: containers.map(container => container.id) });
+			return result.message === null ? null : namedInWords(result.message, containers);
+		} catch (error) {
+			return notHeard("back about the containers", error);
+		}
+	}
+
+	/** The ports of the selected worktree again, so a clash with a container that is gone goes. */
+	async function readSelectedPorts(): Promise<void> {
+		if (state.selection) await readPorts(state.selection.repository, state.selection.worktree);
+	}
+
+	async function actOnContainers({ repository, action, containers: asked }: Parameters<AppStore["actOnContainers"]>[0]): Promise<void> {
+		const containers = asked.filter(container => state.containerActions[container.id] === undefined);
+		if (containers.length === 0) return;
+		const groups = new Set(containers.map(container => container.group ?? ""));
+		const without = <Value>(record: Record<string, Value>, keys: Iterable<string>) => {
+			const gone = new Set(keys);
+			return Object.fromEntries(Object.entries(record).filter(([key]) => !gone.has(key)));
+		};
+		update({
+			containerActions: { ...state.containerActions, ...Object.fromEntries(containers.map(container => [container.id, action])) },
+			containerProblems: without(state.containerProblems, groups),
+		});
+		const problem = await askForAction(repository, action, containers);
+		// Read before the rows stop saying so, so none goes back to how it was for a moment.
+		await Promise.all([readContainers(repository), readSelectedPorts()]);
+		update({
+			containerActions: without(state.containerActions, containers.map(container => container.id)),
+			...(problem === null ? {} : { containerProblems: { ...state.containerProblems, ...Object.fromEntries([...groups].map(group => [group, problem])) } }),
+		});
+		if (containersPanelShown(state) && state.selection?.repository === repository) return;
+		showToast(problem ?? describeActed(action, containers.length), problem !== null);
 	}
 
 	const chopsReads = latestRead();
@@ -5907,6 +5958,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		insertChop,
 		readPorts,
 		readContainers,
+		actOnContainers,
+		dismissContainerProblem(group) {
+			const { [group]: _put, ...containerProblems } = state.containerProblems;
+			update({ containerProblems });
+		},
 		selectChangedFile: (file, sticky) => selectChangedFile(file, sticky),
 		writeIndex,
 		discardFiles,

@@ -2801,6 +2801,7 @@ export function createMockEngine(
 			// Git lists the worktrees also while Timber cannot, so a pretend Timber failure hides none here.
 			return portReader.readContainers(repository, current);
 		},
+		actOnContainers: request => portReader.actOnContainers(request),
 		...portReader.controls,
 		setFileChanges(path, files) {
 			if (files === null) fileChangeLists.delete(path);

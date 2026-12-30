@@ -3,8 +3,9 @@ import { portAddressOf } from "../../shared/port-addresses";
 import { PORTS_GAP_MILLISECONDS } from "../../shared/ports";
 import type { Repository } from "../../shared/model";
 import { sidebarOrderOf } from "../agent-worktree-rows";
-import { CONTAINERS_CLOSE_LABEL, CONTAINERS_NO_WORKTREE, type ContainerRow, type OpenContainerMenu, chooseFromContainerMenu, containerMenu, containersPanelModel, openContainerMenu } from "../containers-format";
+import { CONTAINERS_CLOSE_LABEL, CONTAINERS_NO_WORKTREE, type ContainerMenuSubject, type OpenContainerMenu, chooseFromContainerMenu, containersPanelModel, openContainerMenu } from "../containers-format";
 import { worktreeLabel } from "../format";
+import { isWindows } from "../platform";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -17,7 +18,7 @@ import { WorktreeMenu } from "./WorktreeMenu";
 /*
  * The side panel's Containers view (issue 1619): the Docker containers of
  * every worktree of the selected worktree's repository, running or not, and
- * those in none. It only reads.
+ * those in none, with the menus that act on them (issue 1620).
  */
 
 /** A little over the engine's gap, so each read is a new one. */
@@ -36,23 +37,22 @@ function useContainersReading(store: AppStore, repository: Repository | null): v
 	}, [store, path]);
 }
 
-const underButton = (row: ContainerRow) => underBox(containerMenuButton(row.name)?.getBoundingClientRect());
+const underButton = (subject: ContainerMenuSubject) => underBox(containerMenuButton(subject.name)?.getBoundingClientRect());
 
-/** A container's menu: drawn beside the panel's body, so the list does not cut it. */
-function useContainerMenu(store: AppStore) {
+/** The menu of a container or a group: drawn beside the panel's body, so the list does not cut it. */
+function useContainerMenu(store: AppStore, repository: string | null) {
 	const [open, setOpen] = useState<OpenContainerMenu | null>(null);
-	const show = (row: ContainerRow, at: OpenContainerMenu["at"] | null) => setOpen(now => openContainerMenu(now, row, at, underButton(row)));
-	const entries = open === null ? [] : containerMenu(open.row);
-	const menu: ReactNode = open !== null && (
+	const show = (subject: ContainerMenuSubject, at: OpenContainerMenu["at"] | null) => setOpen(now => openContainerMenu(now, subject, at, underButton(subject)));
+	const menu: ReactNode = open !== null && repository !== null && (
 		<WorktreeMenu
-			label={`Actions for ${open.row.name}`}
-			items={entries.map(({ label }) => ({ id: label, label, disabled: false, note: null, description: null }))}
+			label={`Actions for ${open.row.label}`}
+			items={open.row.entries.map(({ action: _action, label, note = null, disabled = false, ...look }) => ({ id: label, label, disabled, note, description: null, ...look }))}
 			at={open.at}
 			onClose={focusBack => {
 				setOpen(null);
 				if (focusBack) containerMenuButton(open.row.name)?.focus();
 			}}
-			onChoose={id => void chooseFromContainerMenu(store, entries, id)}
+			onChoose={id => void chooseFromContainerMenu(store, repository, open.row, id)}
 		/>
 	);
 	return { show, menu, menuOf: open?.row.name ?? null };
@@ -64,7 +64,7 @@ function ContainersBody({ store, state, repository, menu }: { store: AppStore; s
 		() => sidebarOrderOf({ arenas, agentParents, sidebarTags, layout, preferences }, repository).map(worktree => ({ path: worktree.path, canonicalPath: worktree.canonicalPath, label: worktreeLabel(worktree) })),
 		[arenas, agentParents, sidebarTags, layout, preferences, repository],
 	);
-	const model = containersPanelModel(state.containers[repository.path], { worktrees, template: portAddressOf(state.portAddresses, repository.path), expected: layout.expectedContainers, now: Date.now() });
+	const model = containersPanelModel(state.containers[repository.path], { worktrees, template: portAddressOf(state.portAddresses, repository.path), expected: layout.expectedContainers, now: Date.now(), windows: isWindows(), acting: state.containerActions, problems: state.containerProblems });
 	if (model.kind === "reading") return <PanelLoading label="Reading the containers" rows={6} />;
 	if (model.kind === "problem") return <p className="containers-none" role="status">{model.message}</p>;
 	return (
@@ -76,6 +76,7 @@ function ContainersBody({ store, state, repository, menu }: { store: AppStore; s
 			onMenu={menu.show}
 			menuOf={menu.menuOf}
 			onExpected={(name, expected) => store.setContainerExpected(name, expected)}
+			onDismiss={group => store.dismissContainerProblem(group)}
 		/>
 	);
 }
@@ -87,7 +88,7 @@ export function ContainersPanel() {
 	useSidePanelFocus("containers");
 	const repository = selectedWorktree(state)?.repository ?? null;
 	useContainersReading(store, repository);
-	const menu = useContainerMenu(store);
+	const menu = useContainerMenu(store, repository?.path ?? null);
 	return (
 		<SidePanelShell view="containers" className="containers-panel" bodyClassName="containers-panel-body" titleId={titleId} context={repository?.name ?? null} closeLabel={CONTAINERS_CLOSE_LABEL} extra={menu.menu}>
 			{repository === null

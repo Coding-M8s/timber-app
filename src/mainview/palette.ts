@@ -2,6 +2,9 @@ import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
 import { OPEN_REVIEW_LINK_LABEL } from "./review-link-format";
 import { type Fuzzy, fuzzy } from "./fuzzy";
 import { QUICK_OPEN_KEYWORDS, QUICK_OPEN_PALETTE_LABEL, quickOpenBlockedReason } from "./quick-open-format";
+import type { ContainerAction } from "../shared/containers";
+import type { PlacedWorktree } from "../shared/ports";
+import type { ContainerActionTarget } from "./container-action-format";
 import { SEARCH_FILES_KEYWORDS, SEARCH_FILES_LABEL } from "./search-files-format";
 import { type ChopAction, type ChopEntry, RUN_CHOP_LABEL, chopAction, chopEntries, runChopLabel, runChopShortcut } from "./chop-format";
 import { type EditorAction, OPEN_IN_EDITOR, describeEditorAction } from "./editor-format";
@@ -291,6 +294,7 @@ function idleEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	for (const chop of chopEntries(offeredChops(state)?.list)) {
 		entries.push(actionEntry(inWorktree(chopIcon(chop), null), `chop:${chop.name}`, runChopLabel(chop.name, chopAction(chop.kind, state.preferences.agents.length)), "", none, idle, [chop.title, "chop", chop.kind]));
 	}
+	for (const { id, label, keywords } of CONTAINER_ENTRIES) entries.push(actionEntry(inWorktree("containers", null), id, label, "", none, idle, keywords));
 	entries.push(actionEntry(inRepository("new", null), "new", "New worktree", "", none, idle, ["create", "branch"], "", shortcutKeys(state.preferences.shortcuts, "new-worktree", mac)));
 	entries.push(actionEntry(inRepository("branch", null), "open", "Open existing branch", "", none, idle, ["worktree", "checkout"]));
 	entries.push(actionEntry(inRepository("arena", null), "arena", NEW_ARENA_LABEL, "", none, idle, ["attempts", "agents", "compare"]));
@@ -306,6 +310,7 @@ function selectedEntries(state: AppState, selection: Selection, mac: boolean): P
 		...chopRunEntries(state, selection),
 		...syncEntries(state, selection),
 		...worktreeToolEntries(state, selection, mac),
+		...containerEntries(selection),
 		...repositoryActionEntries(state, selection, mac),
 	];
 }
@@ -449,6 +454,19 @@ function worktreeToolEntries(state: AppState, { repository, worktree }: Selectio
 			{ kind: "collapse-folders", worktree: worktree.id }, COLLAPSE_KEYWORDS));
 	}
 	return entries;
+}
+
+/** What the palette does to containers (issue 1620). `where` names them in the hint, given the worktree's name. */
+const CONTAINER_ENTRIES: readonly { id: string; label: string; action: ContainerAction; keywords: readonly string[]; where: (name: string) => string; target: (worktree: PlacedWorktree) => ContainerActionTarget }[] = [
+	{ id: "stop-containers", label: "Stop containers", action: "stop", keywords: ["docker", "compose", "down"], where: name => `the running containers of ${name}`, target: ({ path, canonicalPath }) => ({ kind: "worktree", path, canonicalPath }) },
+	{ id: "start-containers", label: "Start containers", action: "start", keywords: ["docker", "compose", "up"], where: name => `the stopped containers of ${name}`, target: ({ path, canonicalPath }) => ({ kind: "worktree", path, canonicalPath }) },
+	{ id: "remove-stopped-strays", label: "Remove stopped strays", action: "remove", keywords: ["docker", "containers", "not linked to a worktree", "clean up", "prune"], where: () => "the stopped containers not linked to a worktree of any repository", target: () => ({ kind: "unlinked" }) },
+];
+
+/** Stop containers, Start containers, and Remove stopped strays. Each opens its dialog, which reads the containers first, so none is off: they are read only while the Containers view shows. */
+function containerEntries({ repository, worktree }: Selection): PaletteEntry[] {
+	return CONTAINER_ENTRIES.map(({ id, label, action, keywords, where, target }) => actionEntry(inWorktree("containers", repository), id, label, `Lists ${where(worktreeLabel(worktree))} and shows the Docker command before it runs.`, null,
+		{ kind: "dialog", request: { kind: "container-action", repository: repository.path, action, target: target(worktree) } }, keywords));
 }
 
 /** Whether the repository is being fetched, by the timer or by a fetch someone asked for. */

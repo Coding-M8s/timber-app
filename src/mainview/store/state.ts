@@ -38,7 +38,8 @@ import type { ChopList, ListedChop } from "../../shared/chops";
 import type { ListedBot } from "../../shared/bots";
 import type { BotWorktree } from "../../shared/bots";
 import type { BotsView } from "./bots-state";
-import type { ContainersResult, StrayContainer } from "../../shared/containers";
+import type { ContainerAction, ContainersResult, StrayContainer } from "../../shared/containers";
+import type { ContainerActionTarget } from "../container-action-format";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import type { CommitFile, CommitFileDiffResult, CommitSummary, HistoryScope } from "../../shared/commit-history";
@@ -706,7 +707,13 @@ export type DialogRequest =
 	 * __app-issue-create`. `repository` is the path of the primary checkout;
 	 * `tracker` is the board's tracker when the dialog opened.
 	 */
-	| { kind: "new-issue"; repository: string; tracker: IssueTracker };
+	| { kind: "new-issue"; repository: string; tracker: IssueTracker }
+	/**
+	 * List the containers an action takes and its Docker command, and run it
+	 * once the person agreed (issue 1620). `repository` is the path of the
+	 * primary checkout whose read lists them.
+	 */
+	| { kind: "container-action"; repository: string; action: ContainerAction; target: ContainerActionTarget };
 
 /** The sections of the Settings dialog, in the order they are listed. */
 export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "speech", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
@@ -1166,6 +1173,10 @@ export interface AppState {
 	containers: Record<string, ContainersResult>;
 	/** The machine's stray containers, from the latest read of any repository. None while Docker cannot be read. */
 	strayContainers: StrayContainer[];
+	/** The action running on each container, by its id, until the read after it (issue 1620). */
+	containerActions: Record<string, ContainerAction>;
+	/** Why the last action on a group of containers did not do all of it, by the group's worktree path, or empty for those in no worktree. */
+	containerProblems: Record<string, string>;
 	/** Null when no dialog is open. */
 	dialog: DialogRequest | null;
 	/**
@@ -1402,6 +1413,8 @@ export const initialState: AppState = {
 	portClashes: [],
 	containers: {},
 	strayContainers: [],
+	containerActions: {},
+	containerProblems: {},
 	dialog: null,
 	fetches: {},
 	pullRequests: {},
