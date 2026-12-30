@@ -26,8 +26,8 @@ export interface DirectInputParts extends Pick<WaitingReturnParts, "files" | "in
 	returned(): void;
 	/** Letters are typed while dictation listens: end it, and take the words heard so far, which go in before them. */
 	heard(): string;
-	/** Something was typed: the cursor belongs in view. */
-	typed(): void;
+	/** Something was typed. `sent` for a Return that sends it, which goes to the newest line; all else keeps the person's place (issue 1491). */
+	typed(sent?: boolean): void;
 	held(held: Held): void;
 	/** A line for the person, or null. */
 	tell(note: string | null): void;
@@ -119,7 +119,7 @@ export function createDirectInput(parts: DirectInputParts): DirectInput {
 			else out.send("\r");
 			before = "";
 			field.startOver();
-			parts.typed();
+			parts.typed(true);
 		},
 	});
 

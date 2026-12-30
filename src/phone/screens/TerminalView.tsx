@@ -7,16 +7,16 @@ import { phoneTerminalColors } from "../appearance";
 import { watchFingers } from "../fingers";
 import { fittingColumns } from "../sideways";
 import { createMirror, type Mirror } from "../mirror";
-import { createWrappedPane, heldWhile } from "../terminal-wrapped";
+import { type Reading, createWrappedPane, heldWhile } from "../terminal-wrapped";
 import { createHold } from "../terminal-hold";
 import { type TerminalScreenRows, screenLooks, screenRows } from "../../shared/agent-question";
 import type { TappedLink } from "../terminal-select";
 import { type TerminalSelection, watchSelecting } from "../terminal-selecting";
 import { type SpotKeeper, spotOf, unkeptSpot } from "../places";
-import { FIRST_PLACE, type Place, afterScroll, atLastLines, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, settledTop, sideRest, topShowing } from "../terminal-place";
+import { FIRST_PLACE, type Place, afterScroll, atLastLines, cellInView, lastLinesBottom, lastLinesRow, mayMovePane, mayPutBack, placeDrawn, settledTop, sideRest, topShowing } from "../terminal-place";
 import { createCursorWatch, CURSOR_LOOK, linkAfter, tapAfter, wakeCursor } from "../terminal-cursor";
-import { type Arrows, tapTo } from "../cursor-move";
-import { programCellAt, watchCaret } from "../terminal-tap-move";
+import { type Arrows, tapTo, typedText } from "../cursor-move";
+import { programCellAt, readDrawn, watchCaret } from "../terminal-tap-move";
 import { countEmojiIn } from "../terminal-emoji";
 import { isZoomed } from "../keyboard";
 import { NO_PINCH, watchPinch } from "../terminal-pinch";
@@ -26,6 +26,7 @@ import { type Swipe, watchSwipe } from "../terminal-swipe";
 import { type ProgramCell, clickAt, watchWheelForm } from "../terminal-wheel";
 import { createTextSizing, type TextSizing } from "../terminal-sizing";
 import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
+import { createTypedLine } from "../typed-line";
 
 /**
  * The Terminal screen's xterm (issue 450): output only. The pseudo terminal has the desktop's size, which the phone
@@ -33,7 +34,7 @@ import { DEFAULT_SIZE, type TextSizeChoice } from "../text-size";
  * shows it with the prose wrapped again at the phone's width (see ../mirror.ts). Tables, boxes, and diffs keep their
  * rows, so its pane scrolls both ways, and it keeps the last lines in view while the person has not scrolled away from
  * them (see terminal-place.ts), through output, a turn, the keyboard, and a new
- * text size (issue 811, see terminal-sizing.ts). A finger scrolls the pane and xterm's history as one (issue 1160, see
+ * text size (issue 811, see terminal-sizing.ts). Typing does not move a pane scrolled away (issue 1491). A finger scrolls the pane and xterm's history as one (issue 1160, see
  * terminal-swipe.ts).
  * Nothing typed into xterm is sent: `onData` is never wired, so a snapshot
  * drawn again never answers a program's queries a second time, and every
@@ -60,8 +61,12 @@ export interface TerminalDrawing {
 	screen(): TerminalScreenRows | null;
 	/** Hear each time output was drawn. Answers how to stop hearing. */
 	onDrawn(listener: () => void): () => void;
-	/** Something was typed at the cursor (issue 949): go to the last lines, and keep the cursor in view as it moves until the person scrolls. */
-	typed(): void;
+	/**
+	 * Something was typed at the cursor (issue 949). At the last lines, keep the cursor in view as it moves until the person
+	 * scrolls. Away from them the view stays where it is (issue 1491), and `taps.onTypedLine` shows what is typed; a
+	 * Return that was `sent` goes to the newest line.
+	 */
+	typed(sent?: boolean): void;
 	/** Go to the newest line, and follow the output from there (issue 1160). */
 	toNewest(): void;
 }
@@ -85,6 +90,8 @@ export interface TerminalTaps {
 	onWheel?: ((bytes: string) => void) | undefined;
 	/** The newest line went out of view as the person scrolled, or came back (issue 1160). */
 	onAway(away: boolean): void;
+	/** What is being typed while its row is out of view, or null once there is nothing to show (issue 1491). */
+	onTypedLine(line: string | null): void;
 }
 
 export interface TerminalViewProps {
@@ -270,9 +277,29 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			};
 			const caret = createCursorWatch({ terminal: shown, scroller, screen: () => hostElement.querySelector(".xterm-screen")!, mayMove: () => mayMovePane({ selecting, now: false, fingerDown: fingers.down() || swipe?.active() === true, rows: shown.rows }), hush, rest: left => resting(left, true) });
 			const atNewest = () => shown.buffer.active.viewportY >= shown.buffer.active.baseY;
+			const cursorInView = () => {
+				const { baseY, viewportY, cursorX: col, cursorY } = shown.buffer.active;
+				return cellInView({ row: baseY + cursorY - viewportY, col }, screenOf().getBoundingClientRect(), shown, scroller.getBoundingClientRect());
+			};
+			// Typed while away from the last lines (issue 1491).
+			const typedLine = createTypedLine({ following: () => place.following, inView: cursorInView, text: () => typedText(readDrawn(program)), tell: line => selected.current.taps.onTypedLine(line) });
+			// The line at the top of a pane that does not follow. Output that scrolls the program's screen would take it up
+			// a row each time, so it is put back after each part that is drawn (issue 1491).
+			let anchor: Reading | null = null;
+			const holdAt = () => {
+				anchor = shown.buffer.active.type === "normal" ? wrapped.reading(scroller.scrollTop, place.following) : null;
+			};
+			const putBack = () => {
+				if (anchor === null || !mayPutBack({ following: place.following, normal: shown.buffer.active.type === "normal", atNewest: atNewest(), fingerHolds: fingerHolds(), pinching: pinch.active() })) return;
+				const next = wrapped.readOn(anchor, place);
+				if (next === place) return;
+				place = next;
+				settle();
+			};
 			let away = false;
-			/** Tells the screen when the newest line goes out of view or comes back. */
+			/** Tells the screen when the newest line goes out of view or comes back, and what of the typing to show. */
 			const tellAway = () => {
+				typedLine.show();
 				// On the alternate screen there is no history, and only the program knows where its newest line is.
 				const now = !place.following && shown.buffer.active.type === "normal";
 				if (away === now) return;
@@ -287,6 +314,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				caret.off();
 				const { bottom, below } = measure();
 				place = afterScroll(scroller, bottom, below, atNewest());
+				holdAt();
 				keepSpot.current();
 				tellAway();
 			};
@@ -334,7 +362,8 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				moving.moves.heard();
 				const to = owed;
 				owed = null;
-				if (to !== null) {
+				if (to === null) putBack();
+				else {
 					wrapped.goBack(to.line);
 					place = { following: false, top: to.top };
 					settle();
@@ -344,6 +373,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				if (to === null) followNewest();
 				follow();
 				caret.show();
+				holdAt();
 				tellAway();
 			};
 			// New output moves only a pane that follows: one scrolled up may still be gliding, and a set would stop it.
@@ -394,6 +424,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 				const rows = rowsInPane();
 				if (turned || rows !== paneRows) redraw.current();
 				paneRows = rows;
+				typedLine.show();
 			});
 			observer.observe(scroller);
 			observer.observe(hostElement);
@@ -414,6 +445,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 			const hold = createHold({
 				// A full reset (RIS) written in the same stream, so a write still queued in xterm is drawn before it, not after.
 				clear() {
+					anchor = null;
 					// After a reconnect the same output is drawn again: a place up in the scrollback is put back after it.
 					if (spotNow()?.line !== undefined) owed ??= spotNow();
 					mirror.clear();
@@ -426,10 +458,13 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					});
 				},
 				resize(cols, rows) {
+					// Other columns renumber the program's rows, so the line held is read again once they show.
+					anchor = null;
 					mirror.resize(cols, rows, () => {
 						wrapped.clip();
 						if (fitting()) text.refit();
 						else settle();
+						holdAt();
 					});
 				},
 			});
@@ -443,6 +478,7 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					followNewest();
 					settle();
 					rest();
+					holdAt();
 					tellAway();
 				});
 			};
@@ -513,12 +549,17 @@ export function TerminalView({ theme, textSize, onTextSize, onReady, onSelect, t
 					drawnListeners.add(listener);
 					return () => void drawnListeners.delete(listener);
 				},
-				typed() {
+				typed(sent = false) {
 					moving.moves.sent();
-					toNewest();
-					caret.on();
-					settle();
-					caret.show();
+					if (sent || place.following) {
+						toNewest();
+						caret.on();
+						settle();
+						caret.show();
+						return;
+					}
+					caret.off();
+					typedLine.typed();
 				},
 				toNewest() {
 					toNewest();

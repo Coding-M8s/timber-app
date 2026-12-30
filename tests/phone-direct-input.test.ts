@@ -14,7 +14,7 @@ const settled = async () => {
 };
 
 function made({ agent = true, applicationCursor = false } = {}) {
-	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, heard: "", kept: "", value: FILLER, now: 1000, late: null as string | null };
+	const state = { items: [] as Attachment[], picking: false, sending: false, takes: true, note: null as string | null, held: null as string | null, heard: "", kept: "", value: FILLER, now: 1000, late: null as string | null, typed: [] as boolean[] };
 	const sent: string[] = [];
 	let timers: { at: number; run: () => void }[] = [];
 	const input = createDirectInput({
@@ -42,7 +42,7 @@ function made({ agent = true, applicationCursor = false } = {}) {
 			state.heard = "";
 			return heard;
 		},
-		typed: () => undefined,
+		typed: sent => void state.typed.push(sent === true),
 		held: held => void (state.held = held),
 		tell: note => void (state.note = note),
 		kept: () => state.kept,
@@ -73,6 +73,21 @@ function made({ agent = true, applicationCursor = false } = {}) {
 		},
 	};
 }
+
+test("only a Return that sends says so: every other key and Alt+Return leave the person where they read (issue 1491)", () => {
+	const { state, input, type, wait } = made();
+	type("hi");
+	input.press("alt");
+	input.press("enter");
+	input.press("up");
+	input.paste("more");
+	expect(state.typed.length).toBeGreaterThan(3);
+	expect(state.typed).not.toContain(true);
+	state.typed.length = 0;
+	wait(1000);
+	input.press("enter");
+	expect(state.typed).toEqual([true]);
+});
 
 describe("a tap that moves the cursor (issue 1161)", () => {
 	test("sends its arrows as one write, in the form the program asked for, and what is typed after is new", () => {

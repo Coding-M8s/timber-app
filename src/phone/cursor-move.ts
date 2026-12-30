@@ -71,6 +71,22 @@ export function lineAround({ rows, wrapped, cursor }: Drawn): Typing {
 	return { kind: "line", first, last, left: 0 };
 }
 
+/**
+ * The text before the cursor in what is being typed (issue 1491), for the line shown while its own row is out of view.
+ * In an agent's prompt the rows are read from the box, so the rule above it is never taken for text; elsewhere they are
+ * the rows the terminal wrapped.
+ */
+export function typedText(drawn: Drawn): string {
+	const { rows, cursor } = drawn;
+	const { kind, first, left } = boxAround(drawn) ?? lineAround(drawn);
+	const box = kind === "box";
+	return rows.slice(first, cursor.row + 1).map((cells, at) => {
+		const last = first + at === cursor.row;
+		const text = cells.slice(box && at > 0 ? left : 0, last ? cursor.col : undefined).filter(cell => cell.width > 0).map(cell => cell.text || " ").join("");
+		return box && !last ? text.trimEnd() : text;
+	}).join(box ? " " : "");
+}
+
 const isBefore = (one: CellPlace, other: CellPlace): boolean => one.row < other.row || (one.row === other.row && one.col < other.col);
 
 interface Letter {

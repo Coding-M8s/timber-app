@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { browserPath } from "./support/browser";
 import { passClock } from "./support/page-clock";
-import { print, written, phone, useSession, openSession, openWorkspace, openTerminal, MIDDLE, frames, pinchRedraws, setUpPhonePinch } from "./support/phone-pinch";
+import { print, written, phone, bridge, terminals, session, useSession, openSession, openWorkspace, openTerminal, MIDDLE, frames, pinchRedraws, setUpPhonePinch } from "./support/phone-pinch";
 
 /* Issue 1160 end to end: one finger that swipes on the phone's terminal. What it runs on: ./support/phone-pinch.ts. */
 
@@ -261,5 +261,114 @@ describe.skipIf(browserPath === null)("one finger that swipes (issue 1160)", () 
 		expect(agent).toBeGreaterThanOrEqual(3 * shell);
 		expect(wrapped).toBeLessThanOrEqual(agent * 0.7);
 		expect(wrapped).toBeGreaterThan(shell / 2);
+	});
+
+	const BAR = `document.querySelector(".terminal-typed-line")`;
+	const barText = () => phone!.evaluate<string | null>(`${BAR}?.textContent ?? null`);
+	const barShows = (end: string) => phone!.until(`${BAR}?.textContent.endsWith(${JSON.stringify(end)})`, "the typed line showed");
+	const scrolledTo = () => phone!.evaluate<number>(`document.querySelector(".terminal-pane").scrollTop`);
+	/** Types as the phone's keyboard does. The stand-in program echoes nothing: a test prints what it would. */
+	async function typeKeys(text: string): Promise<void> {
+		const before = written.length;
+		await phone!.evaluate(`document.querySelector("#terminal-typing").focus({ preventScroll: true })`);
+		await phone!.type(text);
+		while (written.length === before) await Bun.sleep(10);
+		await frames();
+	}
+
+	test("typing while up in the history keeps the place and shows what is typed, and a Return goes to the newest line (issue 1491)", async () => {
+		await openLines();
+		print("\r\n$ ");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("$ ")`, "the prompt showed");
+		// At the newest line typing shows no bar.
+		await typeKeys("a");
+		print("a");
+		await frames();
+		expect(await barText()).toBeNull();
+		for (let count = 0; count < 3; count += 1) await drag(250);
+		await phone!.until(NEWEST, "the button showed");
+		const at = await topLine();
+		await typeKeys("b");
+		print("b");
+		await barShows("$ ab");
+		expect(await topLine()).toBe(at);
+		expect(await phone!.evaluate(`[${NEWEST}.getAttribute("aria-label"), ${NEWEST}.getBoundingClientRect().width > 300]`)).toEqual(["Go to the newest line", true]);
+		await phone!.tap(".terminal-newest");
+		await phone!.until(lastShows("$ ab"), "the newest line showed");
+		await phone!.until(`${BAR} === null && ${NEWEST} === null`, "the bar went");
+
+		// Scrolling back down by hand takes the bar away too.
+		for (let count = 0; count < 3; count += 1) await drag(250);
+		await typeKeys("c");
+		await barShows("$ ab");
+		for (let count = 0; count < 4; count += 1) await drag(-250);
+		await phone!.until(`${BAR} === null`, "the bar went");
+
+		for (let count = 0; count < 3; count += 1) await drag(250);
+		await phone!.until(NEWEST, "the button showed");
+		await phone!.tap(`[data-key=enter]`);
+		await phone!.until(lastShows("$ ab"), "the Return went to the newest line");
+		await phone!.until(`${NEWEST} === null`, "the button went");
+	});
+
+	test("a pane panned up in the program's screen stays put while typing and while its prompt grows a row (issue 1491)", async () => {
+		await openLines(60);
+		// Big enough that the program's 30 rows are taller than the pane.
+		await pinchRedraws(100, 220);
+		await drag(150);
+		await phone!.until(NEWEST, "the button showed");
+		const at = await topLine();
+		await typeKeys("a");
+		await barShows("line-60");
+		expect(await topLine()).toBe(at);
+		print("\r\nmore of the prompt");
+		await barShows("more of the prompt");
+		await frames();
+		expect(await topLine()).toBe(at);
+		await phone!.tap(".terminal-newest");
+		await phone!.until(lastShows("more of the prompt"), "the newest line showed");
+		await phone!.until(`${BAR} === null`, "the bar went");
+	});
+
+	test("on a full screen typing does not move the pane, and the bar shows only while the cursor is out of it (issue 1491)", async () => {
+		await openLines(40);
+		await pinchRedraws(100, 220);
+		print(`\x1b[?1049h\x1b[2J\x1b[H${Array.from({ length: 30 }, (_, line) => `full-${line + 1}`).join("\r\n")}\x1b[2;1H`);
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("full-30")`, "the program drew");
+		for (let count = 0; count < 3; count += 1) await drag(250);
+		const at = await scrolledTo();
+		// The cursor is on the second row, still in the pane.
+		await typeKeys("a");
+		expect(await barText()).toBeNull();
+		expect(await scrolledTo()).toBe(at);
+		print("\x1b[30;1H> typed");
+		await barShows("> typed");
+		expect(await scrolledTo()).toBe(at);
+		await phone!.tap(".terminal-newest");
+		await phone!.until(lastShows("> typed"), "the last lines showed");
+		await phone!.until(`${BAR} === null`, "the bar went");
+	});
+
+	test("a panned pane does not jump into old history when the desktop's columns change (issue 1491)", async () => {
+		// Lines long enough that another width reflows them, and so renumbers the program's rows.
+		await openLines(60);
+		print(Array.from({ length: 300 }, (_, line) => `\r\nlong-${line + 1} ${"wide ".repeat(18)}`).join(""));
+		await phone!.until(lastShows("long-300"), "the long lines showed");
+		await pinchRedraws(100, 220);
+		await drag(150);
+		await phone!.until(NEWEST, "the button showed");
+		const topLong = `Number(/long-(\\d+)/.exec(${"`"}\${[...document.querySelectorAll(".xterm-rows > div")].filter(row => row.getBoundingClientRect().top >= document.querySelector(".terminal-pane").getBoundingClientRect().top - 1).map(row => row.textContent).join(" ")}${"`"})?.[1])`;
+		const at = await phone!.evaluate<number>(topLong);
+		expect(at).toBeGreaterThan(200);
+		const height = () => phone!.evaluate<number>(`document.querySelector(".xterm-screen").getBoundingClientRect().height`);
+		const before = await height();
+		terminals.resize(session, 80, 30);
+		bridge!.resized(session);
+		await phone!.until(`document.querySelector(".xterm-screen").getBoundingClientRect().height !== ${before}`, "the phone drew the new size");
+		await Bun.sleep(500);
+		print("x-after-resize");
+		await phone!.until(`document.querySelector(".xterm-rows").textContent.includes("x-after-resize")`, "the output was drawn");
+		await frames();
+		expect(Math.abs(await phone!.evaluate<number>(topLong) - at)).toBeLessThanOrEqual(2);
 	});
 });
