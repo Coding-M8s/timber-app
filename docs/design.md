@@ -6407,7 +6407,10 @@ They move nothing under them, and both go while text is selected:
 - "Fit to width" in 13px, 8px under the terminal's top, from a pinch until it is
   tapped or a size is chosen with "Aa".
 - A 44px circle with a 20px arrow down in `text`, "Go to the newest line", 8px over the
-  terminal's bottom, while the newest line is out of view.
+  terminal's bottom, while the newest line is out of view. While something typed is out
+  of view too (issue 1491), the circle widens to a bar, 12px from both sides: the text
+  before the cursor in 13px mono, its end showing, a 2px caret in `text`, then the arrow.
+  A tap anywhere on it goes to the newest line, and the keyboard stays.
 
 Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
 

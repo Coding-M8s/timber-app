@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type DrawnCell, type Drawn, type Known, type Prompt, type CellPlace, arrowsTo, nowKnown, tapTo, typingIn } from "../src/phone/cursor-move";
+import { type DrawnCell, type Drawn, type Known, type Prompt, type CellPlace, arrowsTo, nowKnown, tapTo, typedText, typingIn } from "../src/phone/cursor-move";
 
 /*
  * Issue 1161: which arrow keys take a program's cursor to a tap. The prompts are drawn as Claude Code 2.1.355 and Codex
@@ -177,5 +177,20 @@ describe("in the prompt of Claude Code or Codex", () => {
 		expect(tapped(AGENT, [drawn(["  two", "  three|", RULE])], { row: 0, col: 3 })).toBe("not in text");
 		expect(tapped(AGENT, [prompt("❯ hello|")], { row: 0, col: 2 })).toBeNull();
 		expect(tapped({ ...AGENT, bracketed: false }, [prompt("❯ hello|")], { row: 2, col: 3 })).toBe("not in text");
+	});
+});
+
+describe("the text shown while what is typed is out of view (issue 1491)", () => {
+	test("is the prompt's rows up to the cursor, without the rule above that fills its row", () => {
+		expect(typedText(drawn(["talk", RULE, "❯ hel|lo", RULE], [2]))).toBe("❯ hel");
+		expect(typedText(drawn([RULE, "❯ a first row  ", "  and the se|cond", RULE]))).toBe("❯ a first row and the se");
+		expect(typedText(drawn([RULE, "› |{Ask anything}", RULE]))).toBe("› ");
+	});
+
+	test("is elsewhere the line up to the cursor, over the rows the terminal wrapped, wide characters once", () => {
+		const long = `$ echo ${"a".repeat(COLS - 7)}`;
+		expect(typedText(drawn(["before", long, "bb|b"], [2]))).toBe(`${long}bb`);
+		expect(typedText(drawn(["$ echo 日本 hi|"]))).toBe("$ echo 日本 hi");
+		expect(typedText(drawn(["$ ls", "|"]))).toBe("");
 	});
 });

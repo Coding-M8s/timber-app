@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, scaledScroll, settledTop } from "../src/phone/terminal-place";
+import { AT_END, FIRST_PLACE, afterScroll, atLastLines, endTop, lastLinesBottom, lastLinesRow, mayMovePane, placeDrawn, scaledScroll, settledTop, cellInView, mayPutBack } from "../src/phone/terminal-place";
+import { createTypedLine } from "../src/phone/typed-line";
 
 describe("the last lines of the Terminal screen", () => {
 	test("end at the lower of the cursor's row and the last row with text", () => {
@@ -68,4 +69,43 @@ describe("whether the pane may be moved", () => {
 	test("not before xterm has rows", () => {
 		expect(mayMovePane({ ...free, rows: 0 })).toBe(false);
 	});
+});
+
+test("a cell is in view only whole in the pane, and not in the history below the screen (issue 1491)", () => {
+	const screen = { left: 0, top: -40, right: 100, bottom: 160 };
+	const pane = { left: 0, top: 0, right: 80, bottom: 100 };
+	const inView = (row: number, col: number) => cellInView({ row, col }, screen, { rows: 10, cols: 10 }, pane);
+	expect(inView(2, 0)).toBe(true);
+	expect(inView(6, 7)).toBe(true);
+	// Panned past, under the pane, and off to the side.
+	expect([inView(1, 0), inView(7, 0), inView(2, 8)]).toEqual([false, false, false]);
+	// A row under the screen is in the history below it, however much room the pane has.
+	expect(cellInView({ row: 10, col: 0 }, screen, { rows: 10, cols: 10 }, { ...pane, bottom: 500 })).toBe(false);
+});
+
+test("the top line is put back only where output takes lines up under a pane that does not follow (issue 1491)", () => {
+	const state = { following: false, normal: true, atNewest: true, fingerHolds: false, pinching: false };
+	expect(mayPutBack(state)).toBe(true);
+	for (const other of [{ following: true }, { normal: false }, { atNewest: false }, { fingerHolds: true }, { pinching: true }]) expect(mayPutBack({ ...state, ...other })).toBe(false);
+});
+
+test("what is typed shows while its row is out of view, told once a change, and goes once the pane follows (issue 1491)", () => {
+	const state = { following: false, inView: false, text: "$ a" };
+	const told: (string | null)[] = [];
+	const line = createTypedLine({ following: () => state.following, inView: () => state.inView, text: () => state.text, tell: each => void told.push(each) });
+	// Nothing was typed yet.
+	line.show();
+	line.typed();
+	line.show();
+	state.text = "$ ab";
+	line.show();
+	state.inView = true;
+	line.show();
+	state.inView = false;
+	line.show();
+	state.following = true;
+	line.show();
+	state.following = false;
+	line.show();
+	expect(told).toEqual(["$ a", "$ ab", null, "$ ab", null]);
 });

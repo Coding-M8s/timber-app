@@ -34,7 +34,7 @@ export let print: (text: string) => void;
 /** Everything written to the pseudo terminals. */
 export const written: string[] = [];
 
-let bridge: PhoneBridge | null = null;
+export let bridge: PhoneBridge | null = null;
 export let phone: PhonePage | null = null;
 
 /** Makes this session the one `openTerminal` goes into, until the test ends. */

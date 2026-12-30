@@ -5797,7 +5797,8 @@ gestures work for everyone.
   drag matches it.
 - **Reading back.** New output leaves the view where it is. A round button with an
   arrow at the bottom right, "Go to the newest line", shows while the newest line is
-  out of view; a tap goes there and follows again. Typing does too. A program that was
+  out of view; a tap goes there and follows again. Typing keeps the place since
+  [Issue 1491](#issue-1491-typing-keeps-your-place). A program that was
   scrolled itself, or is on the alternate screen, has no such button: only it knows
   where its newest line is. While text is selected its wheel is not turned, since output waits.
 - **Back to the fitted size.** After a pinch a "Fit to width" button shows at the top
@@ -6309,3 +6310,52 @@ text, the header went from 135px to 91px and the chat from 16 rows to 19.
 
 Checked in headless Chrome only, with a stand-in keyboard and safe area. Not
 tried on a real iPhone.
+
+## Issue 1491: typing keeps your place
+
+Typing while scrolled up used to jump to the bottom, so the part being answered went
+out of view.
+
+### What jumped
+
+Tried with Claude Code 2.1.358, Codex 0.179.0, and bash, against a stand-in for the
+model's API:
+
+| Session | Who holds the history | Typing jumped because of | Sending jumps because of |
+| --- | --- | --- | --- |
+| Claude Code, full screen | Claude Code | Timber, the pane | Claude Code |
+| Codex, full screen (its default) | Codex | Timber, the pane | Codex |
+| Claude Code classic, `codex --no-alt-screen`, a shell | Timber | Timber | Timber |
+
+Neither agent moves its own chat for a letter or a paste. The jump was Timber's: in its
+history it went to the newest line, and on a full screen it moved the pane, which a swipe
+had taken to the top of the agent's screen before turning the agent's wheel.
+
+### What typing does now
+
+- **The view stays.** Letters, row keys, a paste, dictated words, files, and kept words
+  move nothing while the pane is away from the last lines. At the last lines it is as
+  before: the cursor is kept in view. Output that scrolls the program's screen, as when
+  the prompt grows a row, leaves the top line where it was.
+- **What is typed shows.** While the cursor's cell is out of the pane, the round button
+  widens to a bar over the terminal's bottom with the text before the cursor, its end
+  first (`typedText` in `src/phone/cursor-move.ts`). It shows only what the program drew,
+  so a password that is not echoed is not shown. A tap on it goes to the newest line.
+- **A Return that sends goes to the newest line**, as both agents do themselves. Alt and
+  Return breaks a line and keeps the place.
+- **No switch.** Nothing to choose.
+
+### Limits
+
+- A full-screen agent jumps to its latest message when a message is sent. That is the
+  agent's own, and Timber cannot work around it without changing the agent's settings,
+  which it does not. Claude Code has an "Auto-scroll" setting in `/config` for those who
+  want it off. None was found for Codex.
+- A full-screen agent whose input grows a row moves its own rows.
+- On a full screen the bar takes the pane to the agent's input line, not its chat to the
+  newest message: the agent's own "Jump to bottom" or "Back to bottom" takes a tap for that.
+- The bar shows one line of the prompt. A list an agent opens for `/` or `@` stays out of
+  view until the bar is tapped.
+
+Checked in headless Chrome with a stand-in program. Not tried on a real iPhone
+([record](verification/1491-phone-typing-keeps-place.md)).

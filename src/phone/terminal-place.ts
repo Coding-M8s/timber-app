@@ -102,3 +102,26 @@ export const mayMovePane = (state: { selecting: boolean; now: boolean; fingerDow
 
 /** A scroll position kept in proportion when what it scrolls over is scaled from `from` to `to` (a row's height, a cell's width; issue 811). Left as it was when either is not measured. */
 export const scaledScroll = (scroll: number, from: number, to: number): number => from > 0 && to > 0 ? scroll * to / from : scroll;
+
+/** A box on the page, as `getBoundingClientRect` gives it. */
+interface Box {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+}
+
+/** Whether a cell of xterm's screen is whole in the pane: not under it, in the history below, nor panned past (issue 1491). */
+export function cellInView(cell: { row: number; col: number }, screen: Box, size: { rows: number; cols: number }, pane: Box): boolean {
+	const [width, height] = [(screen.right - screen.left) / size.cols, (screen.bottom - screen.top) / size.rows];
+	const left = screen.left + Math.min(cell.col, size.cols - 1) * width;
+	const top = screen.top + cell.row * height;
+	return cell.row < size.rows && top >= pane.top - 1 && top + height <= pane.bottom + 1 && left >= pane.left - 1 && left + width <= pane.right + 1;
+}
+
+/**
+ * Whether the line at the top of a pane may be put back after output (issue 1491): one that does not follow, at the end of
+ * the program's own buffer, where output takes lines up under it, with no finger or pinch on it. In the history xterm holds the line itself.
+ */
+export const mayPutBack = (state: { following: boolean; normal: boolean; atNewest: boolean; fingerHolds: boolean; pinching: boolean }): boolean =>
+	!state.following && state.normal && state.atNewest && !state.fingerHolds && !state.pinching;

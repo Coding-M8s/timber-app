@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { messageOf } from "../../shared/error-message";
 import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -169,14 +169,15 @@ interface ShownTerminalProps {
 /** The terminal, and over it the buttons back to the fitted size and to the newest line (issue 1160), which go while text is selected. */
 function ShownTerminal({ switches, spot, theme, size, drawing, onReady, selection, taps }: ShownTerminalProps) {
 	const [away, setAway] = useState(false);
+	const [typed, setTyped] = useState<string | null>(null);
 	return (
 		<>
 			{!selection.selecting && size.pinchedHere && <FitButton fit={size.useFit} />}
 			<TerminalView
 				switches={switches} spot={spot} theme={theme} textSize={size.choice} onTextSize={size.shown} onReady={onReady} onSelect={selection.select}
-				taps={{ ...taps, onPinched: size.pinched, onAway: setAway }} onMissed={selection.onMissed}
+				taps={{ ...taps, onPinched: size.pinched, onAway: setAway, onTypedLine: setTyped }} onMissed={selection.onMissed}
 			/>
-			{away && !selection.selecting && <NewestButton go={() => drawing?.toNewest()} />}
+			{(away || typed !== null) && !selection.selecting && <NewestButton go={() => drawing?.toNewest()} line={typed} />}
 		</>
 	);
 }
@@ -412,11 +413,16 @@ export function FitButton({ fit }: { fit: () => void }) {
 	);
 }
 
-/** Over the terminal's bottom right while the person reads back: one tap to the newest line (issue 1160). */
-export function NewestButton({ go }: { go: () => void }) {
+/**
+ * Over the terminal's bottom right while the person reads back: one tap to the newest line (issue 1160). With `line`,
+ * what is typed out of view (issue 1491), it is a bar over the bottom that shows the line's end.
+ */
+export function NewestButton({ go, line = null }: { go: () => void; line?: string | null }) {
+	const shows = useId();
 	return (
 		<div className="terminal-over">
-			<button type="button" className="terminal-newest" aria-label="Go to the newest line" onPointerDown={keepFocus} onClick={go}>
+			<button type="button" className={line === null ? "terminal-newest" : "terminal-newest terminal-typed"} aria-label="Go to the newest line" aria-describedby={line === null ? undefined : shows} onPointerDown={keepFocus} onClick={go}>
+				{line !== null && <span className="terminal-typed-line" id={shows}><span>{line}</span></span>}
 				<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
 			</button>
 		</div>

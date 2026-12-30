@@ -127,7 +127,7 @@ export function useDirectInput(props: DirectInputProps): DirectInputView {
 		insert: async () => (await latest.current.files.insert(latest.current.session.id)).sent,
 		returned: () => returned.current(),
 		heard: () => taken.current(),
-		typed: () => latest.current.drawing?.typed(),
+		typed: sent => latest.current.drawing?.typed(sent),
 		held: setHeld,
 		tell: setNote,
 		kept: () => latest.current.keep?.typing.read(latest.current.session.id) ?? "",

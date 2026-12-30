@@ -2104,6 +2104,37 @@ button.status {
 	padding: 0;
 }
 
+/* What is typed while its row is out of view (issue 1491): the button widened to a bar, showing the line's end. */
+.terminal-typed {
+	left: calc(var(--safe-left) + 12px);
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+	padding: 0 12px 0 16px;
+}
+
+.terminal-typed-line {
+	display: flex;
+	justify-content: flex-end;
+	justify-self: stretch;
+	overflow: hidden;
+	font: 13px "Geist Mono", ui-monospace, monospace;
+	white-space: pre;
+}
+
+.terminal-typed-line > span {
+	flex: none;
+	margin-right: auto;
+}
+
+.terminal-typed-line > span::after {
+	content: "";
+	display: inline-block;
+	width: 2px;
+	height: 1em;
+	vertical-align: text-bottom;
+	background: var(--text);
+}
+
 /* Under the keys, so a bar over them leaves the terminal's size alone. */
 .terminal-foot {
 	position: relative;
