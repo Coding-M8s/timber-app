@@ -119,6 +119,13 @@ describe("what happens after a phone's Done", () => {
 		expect(one.closed).toEqual(["a2"]);
 	});
 
+	test("a worktree that is gone though its review was not deleted closes its sessions too", async () => {
+		const review = { kind: "failed", ref: "refs/timber/reviews/a", diagnostic: null } as const;
+		const w = over({ outcome: "failed", ran: true, review, failure: { command: null, diagnostic: "no", output: null } });
+		await send(w.handlers, "applyDone", request);
+		expect([w.closed, w.told]).toEqual([["a1", "a2"], ["/r"]]);
+	});
+
 	test("a removal that failed closes nothing, and tells only when Timber ran, since it may have run in part", async () => {
 		for (const ran of [true, false]) {
 			const failed: DoneApplyResult = { outcome: "failed", ran, failure: { command: null, diagnostic: "no", output: null } };
@@ -365,6 +372,7 @@ describe.skipIf(windows || realTimber === null)("the phone's Done removes what i
 		const parts = fakeEngineParts({ ...removalParts, terminals: terminalsOver(() => sessions, async id => void closed.push(id)), done, unsavedWorktrees: () => held.unsaved, changed: repository => void told.push(repository) });
 		const registry: Removals = createRemovals({
 			apply: (request, whyNot) => applyForPhone(phoneRemovalSources(parts), request, whyNot),
+			mayDeleteReview: () => false,
 			paired: () => true,
 			whyStopped: () => null,
 			describe: listed,

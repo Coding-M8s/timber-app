@@ -6566,11 +6566,15 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   with its reason under its name while the phone is not connected, the desktop
   does not allow Done, the folder is missing, pull requests are not read, or
   nothing merged. It replaces the sheet in place with "Clean up merged
-  worktrees in <name>": "Ready (n)" with Select all and Select none; each
+  worktrees in <name>": where a row has a review it could delete (issue 1531),
+  the 44px switch "Delete my reviews for everyone" with its line, starting on,
+  then "Ready (n)" with Select all and Select none; each
   Ready worktree with a 44px checkbox row, its path in mono, what goes, and
   in the `behind` color what else to know (commits only on the branch, running
-  sessions, this phone's unsaved edits, which turn its box off); "Skipped
-  (n)" with each reason; what stays on the remote and how long previews hold;
+  sessions, this phone's unsaved edits, which turn its box off), and what
+  becomes of its review, in `behind` when it may be deleted; "Skipped
+  (n)" with each reason; what stays on the remote, or that only the reviews the
+  rows name go, and how long previews hold;
   the preview commands, "Preview again", the `apply` commands, the total of
   sessions that end, "Remove n worktrees" outlined in `error`, and Cancel.
   The whole sheet scrolls, not a list inside it. Remove closes it at once
@@ -6579,7 +6583,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   `ahead` color, and Done in that worktree's Branch sheet is off with the
   reason. When the run ends, a notice above the list says "Removed 2 of 3 merged
   worktrees from name.", each worktree that was not removed with its reason in
-  `error`, and Dismiss. A Remove that started nothing says so there too.
+  `error`, then each review that was to go and did not, by worktree, in
+  `behind`, and Dismiss. A Remove that started nothing says so there too.
   "Remove repository" replaces the sheet in place with the confirm
   sheet, which is the Close session sheet's shape: the title "Remove name?",
   the repository's path in mono (wrapping anywhere, so it never widens the
@@ -6802,8 +6807,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   the desktop's cautions in `error` when they apply (commits that exist only on
   the branch that goes, the ignored files that are deleted, and why Timber could
   not list the changed files, each in the desktop's words), then "The review
-  stays on the remote for its author." in `text2`. Next come the checks "Keep the branch" and "Keep
-  ignored files" with a 13px `text2` line each, "Timber command for the
+  stays on the remote for its author." in `text2`, or, when the worktree's pull
+  request is yours and merged (issue 1531), what the preview says of the remote,
+  in `behind` when the review may be deleted. Next come the checks "Keep the branch" and "Keep
+  ignored files" with a 13px `text2` line each, then, for your own merged pull
+  request, "Delete the review for everyone" with the desktop's line under it,
+  starting on, and off and disabled while the branch is kept ("Keeping the
+  local branch keeps its review too."), "Timber command for the
   preview" with the `timber __ide-done preview` command in the mono command
   box (shown while the preview is asked, so before it runs, and with the
   preview), "Runs on the desktop" with the apply command in a second mono box,
@@ -6814,8 +6824,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   worktree" is off. A refusal or failure of the removal shows in `error` in the
   sheet with "Preview again". A preview Timber refused
   (for example "Keep ignored files" while there are ignored files) shows its
-  reason in `error`, both checks (changing one asks again), the preview
-  command, "Preview again", and Cancel, with no Remove worktree.
+  reason in `error`, the checks (changing one asks again), the preview
+  command, "Preview again", and Cancel, with no Remove worktree. A review that
+  was not deleted is said after the removal, above the Workspace list: "Removed
+  <name>. Review not deleted: <name> (<reason>).", with Dismiss.
 - **Discard** (issue 458): in the Changes tab's Uncommitted list, a "Discard"
   button outlined 1px in `error` (radius 8) with its label in `error`, at the
   right of the Staged, Unstaged, and Untracked group headers, never Conflicted.

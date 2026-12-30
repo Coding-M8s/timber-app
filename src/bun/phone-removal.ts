@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { DiscardRequest, DiscardResult } from "../shared/discard-files";
-import type { DoneApplyRequest, DoneApplyResult } from "../shared/timber-done";
+import { type DoneApplyRequest, type DoneApplyResult, doneRemovedWorktree } from "../shared/timber-done";
 import { unsavedOnDesktop } from "../shared/unsaved-text";
 import type { Done } from "./done";
 import type { PhoneHandlers } from "./phone-bridge";
@@ -43,9 +43,11 @@ export function whyNoRemoval(sources: Pick<PhoneRemovalSources, "unsavedWorktree
 /** One phone's Done, with what a phone's call adds to the window's own. */
 export async function applyForPhone(sources: Pick<PhoneRemovalSources, "done" | "unsavedWorktrees" | "closeSessions" | "changed">, request: DoneApplyRequest, whyGone: WhyNot): Promise<DoneApplyResult> {
 	const result = await sources.done.apply(request, () => whyNoRemoval(sources, request.path, whyGone));
-	if (result.outcome === "removed") await sources.closeSessions(request.repository, request.path);
+	// Also a worktree that is gone though only its review could not be deleted.
+	const gone = doneRemovedWorktree(result);
+	if (gone) await sources.closeSessions(request.repository, request.path);
 	// One that failed may have run in part.
-	if (result.outcome === "removed" || result.ran) sources.changed(request.repository);
+	if (gone || (result.outcome === "failed" && result.ran)) sources.changed(request.repository);
 	return result;
 }
 

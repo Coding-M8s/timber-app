@@ -1,7 +1,7 @@
 import type { Repository, Worktree } from "../../shared/model";
 import { pullRequestOf } from "../../shared/pull-requests";
 import { reviewDeleteChoice } from "../../shared/review-delete-setting";
-import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DoneReviewOption, doneReviewChoice, doneReviewOption } from "../../shared/timber-done";
+import { DEFAULT_DONE_OPTIONS, type DoneOptions, type DoneReviewOption, doneReviewChoice, doneReviewOption, reviewOptionFor } from "../../shared/timber-done";
 import { type AppState, type DialogRequest, type Removal, removalAt } from "../store/state";
 import type { SubmissionState } from "../store/submission";
 
@@ -60,15 +60,12 @@ export function doneReviewStart(state: Pick<AppState, "pullRequests" | "preferen
 /**
  * What Clean up merged and Done for picked worktrees do with each worktree's
  * review while their switch is on (issue 1183): what its own Done dialog
- * would start with. A pull request read for another branch than the
- * worktree has now says nothing of its review, so that is kept. The state is
- * the one given, as the dialog opens.
+ * would start with (`reviewOptionFor`). The state is the one given, as the
+ * dialog opens.
  */
 export function cleanUpReviewOf(state: Pick<AppState, "pullRequests" | "preferences">, repository: string): (worktree: Pick<Worktree, "path" | "branch">) => DoneReviewOption {
-	return ({ path, branch }) => {
-		const entry = pullRequestOf(state.pullRequests[repository], path);
-		return branch === null || entry?.branch !== branch ? "keep" : doneReviewStart(state, repository, path).options.review;
-	};
+	const always = reviewDeleteChoice(state.preferences.reviewDelete, repository) === "always";
+	return ({ path, branch }) => reviewOptionFor(pullRequestOf(state.pullRequests[repository], path), branch, always);
 }
 
 /** The options with the review flag the switch asks for: always kept without a switch, and while the branch is kept. */

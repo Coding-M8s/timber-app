@@ -5,6 +5,7 @@ import { showAppearance } from "../../src/phone/App";
 import { readAppearance } from "../../src/phone/appearance";
 import { demoRemovals } from "../../src/phone/demo-engine";
 import { createFileDrafts, memoryDrafts } from "../../src/phone/file-drafts";
+import { DoneSheet } from "../../src/phone/screens/DoneSheet";
 import { WorkspaceScreen } from "../../src/phone/screens/WorkspaceScreen";
 import { useRemovals } from "../../src/phone/use-removals";
 import type { PhoneEngine } from "../../src/shared/phone/methods";
@@ -44,11 +45,20 @@ const engine = Object.assign(mock, desktop, {
 const ignore = () => undefined;
 const drafts = createFileDrafts(memoryDrafts());
 
+/** Set by the page as it draws. */
+let showDone: (branch: string) => void = () => {};
+let sayNote: (text: string) => void = () => {};
+
 function Page() {
 	const [repositories, setRepositories] = useState([repository]);
 	const read = () => void mock.listRepositories().then(setRepositories);
 	const removals = useRemovals(engine, "desk", repositories, read);
 	useEffect(read, []);
+	const [done, setDone] = useState<string | null>(null);
+	showDone = setDone;
+	sayNote = removals.note;
+	const finishing = repository.worktrees.find(worktree => worktree.branch === done);
+	if (finishing !== undefined) return <DoneSheet engine={engine} repository={repository} worktree={finishing} sessions={[]} drafts={drafts} pullRequests={pullRequests} connected={true} onRemoved={ignore} onCancel={ignore} onRunning={ignore} />;
 	return (
 		<WorkspaceScreen
 			repositories={repositories} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{ [repository.path]: pullRequests }} drafts={drafts} removals={removals}
@@ -66,6 +76,10 @@ Object.assign(window, {
 		waiting: () => waiting.length,
 		/** Let the next removal go. */
 		release: () => waiting.shift()?.(),
+		/** Show the Done sheet of the worktree on this branch, in the list's place. */
+		done: (branch: string) => showDone(branch),
+		/** Say what a removal of Done left of a review. */
+		note: (text: string) => sayNote(text),
 		/** Turn "Allow Done and Discard from phones" on or off. */
 		allow(value: boolean) {
 			allowed = value;

@@ -3,6 +3,7 @@ import { type MouseEvent, useEffect, useRef } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { PhonePermissions } from "../../shared/phone/settings";
+import type { PullRequestList } from "../../shared/pull-requests";
 import type { TerminalSession } from "../../shared/terminal";
 import { type BranchRow, branchSheetRows } from "../action-plan";
 import { doneOff } from "../done-format";
@@ -49,17 +50,19 @@ export interface BranchSheetProps {
 	/** The worktree waits to be removed or is being removed (issue 1346): Done is off. */
 	removing?: boolean;
 	/** Done removed the worktree: go to Workspace and read the repository again. */
-	onRemoved: () => void;
+	onRemoved: (notice: string | null) => void;
+	/** The repository's pull requests, for Done's switch that deletes the review. */
+	pullRequests: PullRequestList | undefined;
 }
 
 /** The Branch sheet, with Rebase, New branch, Open pull request, and Done (issue 458) in it, or the sheet of the one chosen, which replaces it. New branch closes it and goes to its own screen. */
-export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload, sessions, permissions, drafts, connected, removing = false, onRemoved }: BranchSheetProps) {
+export function BranchSheet({ engine, repository, worktree, branch, onSession, onNewBranch, onReload, sessions, permissions, drafts, connected, removing = false, onRemoved, pullRequests }: BranchSheetProps) {
 	const { sheet, close, choose, running } = branch;
 	if (sheet === null) return null;
 	const sheetProps = { engine, repository, worktree, onChanged: onReload, onCancel: close, onRunning: (now: boolean) => { running.current = now; } };
 	if (sheet === "rebase") return <RebaseWithShell {...sheetProps} onSession={onSession} onClose={close} />;
 	if (sheet === "pull-request") return <PullRequestSheet {...sheetProps} />;
-	if (sheet === "done") return <DoneSheet engine={engine} repository={repository} worktree={worktree} sessions={sessions} drafts={drafts} connected={connected} onRemoved={onRemoved} onCancel={close} onRunning={sheetProps.onRunning} />;
+	if (sheet === "done") return <DoneSheet engine={engine} repository={repository} worktree={worktree} sessions={sessions} drafts={drafts} pullRequests={pullRequests} connected={connected} onRemoved={onRemoved} onCancel={close} onRunning={sheetProps.onRunning} />;
 	const tapped = (event: MouseEvent) => {
 		if (event.target === event.currentTarget) close();
 	};

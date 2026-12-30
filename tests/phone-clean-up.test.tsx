@@ -1,16 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NO_MERGED_REASON, PULL_REQUESTS_UNREAD_REASON, REPOSITORY_UNAVAILABLE_REASON } from "../src/mainview/clean-up-format";
-import { DONE_EXPIRED_NOTE } from "../src/mainview/done-format";
+import { CLEAN_UP_DELETES_REVIEWS_NOTE, CLEAN_UP_REVIEW_SWITCH_LABEL, DONE_EXPIRED_NOTE, DONE_REVIEW_STAYS } from "../src/mainview/done-format";
 import { createMockEngine, sampleMergedRepository } from "../src/mainview/engine/mock";
 import { createCleanUpSession, readyRows, tickedRows } from "../src/mainview/store/clean-up-session";
 import { CLEAN_UP_NOT_CONNECTED, type CleanUpStanding, type CleanUpWorld, cleanUpOff, createPhoneCleanUp } from "../src/phone/clean-up";
 import { demoRemovals } from "../src/phone/demo-engine";
 import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import { CleanUpHost, CleanUpMergedRow, CleanUpView, type CleanUpViewProps } from "../src/phone/screens/CleanUpSheet";
-import { type CleanUpButtonProps, cleanUpButton } from "../src/phone/screens/Removals";
+import { type CleanUpButtonProps, RemovalNotices, cleanUpButton } from "../src/phone/screens/Removals";
+import { noRemovals } from "./support/phone-removals";
 import type { Repository } from "../src/shared/model";
 import type { PhoneRemovals, RemovalRow, StartRemovals } from "../src/shared/removals";
+import { type PullRequest, type PullRequestList, pullRequestOf } from "../src/shared/pull-requests";
+import { reviewOptionFor } from "../src/shared/timber-done";
 import { PERMISSION_REFUSED } from "../src/shared/phone/settings";
 import type { DonePreviewRequest } from "../src/shared/timber-done";
 import { unsavedOnPhone } from "../src/shared/unsaved-text";
@@ -88,7 +91,7 @@ describe("why the Clean up merged row is off", () => {
 });
 
 describe("the phone's rows and removals", () => {
-	test("the same worktrees are Ready and Skipped as on the desktop, for the same reasons, and every preview keeps the review", async () => {
+	test("the same worktrees are Ready and Skipped as on the desktop, for the same reasons, and the switch starts on", async () => {
 		const phone = sheet();
 		await phone.open();
 		const mock = createMockEngine([structuredClone(repository)]);
@@ -98,6 +101,7 @@ describe("the phone's rows and removals", () => {
 			preview: request => mock.previewDone(request),
 			current: path => repository.worktrees.find(worktree => worktree.path === path) ?? null,
 			beingRemoved: () => false,
+			reviewOf: worktree => reviewOptionFor(pullRequestOf(pulls, worktree.path), worktree.branch, false),
 			apply: ignore,
 			schedule: () => ignore,
 		});
@@ -106,8 +110,8 @@ describe("the phone's rows and removals", () => {
 		const words = (rows: ReturnType<typeof phone.session>["rows"]) => rows.map(row => [row.worktree.path, row.kind, row.kind === "skipped" ? row.reason : null]);
 		expect(words(phone.session().rows)).toEqual(words(desktop.getState().rows));
 		expect(readyRows(phone.session()).map(row => row.worktree.path)).toEqual([COUPONS, CI_CACHE, ROUNDING]);
-		expect(phone.previewed.map(request => request.options.review)).toEqual(["keep", "keep", "keep", "keep"]);
-		expect(phone.session().deletesReviews).toBeNull();
+		expect(phone.previewed.map(request => request.options.review)).toEqual(["default", "default", "default", "default"]);
+		expect(phone.session().deletesReviews).toBe(true);
 	});
 
 	test("only ticked Ready rows are sent, each with its own preview, all together", async () => {
@@ -226,7 +230,7 @@ describe("the phone's rows and removals", () => {
 
 describe("the Clean up merged sheet", () => {
 	const view = (standing: CleanUpStanding, change: Partial<CleanUpViewProps> = {}) => renderToStaticMarkup(
-		<CleanUpView repository="storefront" standing={standing} runningIn={() => 0} blocked={() => null} onTick={ignore} onTickAll={ignore} onRefresh={ignore} onReadAgain={ignore} onRemove={ignore} onClose={ignore} {...change} />,
+		<CleanUpView repository="storefront" standing={standing} runningIn={() => 0} blocked={() => null} onTick={ignore} onTickAll={ignore} onDeletesReviews={ignore} onRefresh={ignore} onReadAgain={ignore} onRemove={ignore} onClose={ignore} {...change} />,
 	);
 	const button = (markup: string, action: string) => new RegExp(`<button[^>]*data-action="${action}"[^>]*>[^<]*`).exec(markup)?.[0] ?? null;
 
@@ -343,5 +347,90 @@ describe("the demo's removals (issue 1346)", () => {
 		await demo.dismissRemovals(end!.id);
 		expect((await demo.readRemovals()).ended).toEqual([]);
 		expect(told).toHaveLength(heard);
+	});
+});
+
+describe("deleting your own reviews (issue 1531)", () => {
+	const draw = (phone: ReturnType<typeof sheet>) => renderToStaticMarkup(
+		<CleanUpView repository="storefront" standing={phone.controller.read()} runningIn={() => 0} blocked={() => null} onTick={ignore} onTickAll={ignore} onDeletesReviews={ignore} onRefresh={ignore} onReadAgain={ignore} onRemove={ignore} onClose={ignore} />,
+	);
+	/** The sample's pull requests with every one changed. */
+	const pullsWith = (change: Partial<PullRequest>): PullRequestList => {
+		if (!pulls.ok) throw new Error("The mock has pull requests.");
+		return { ...pulls, worktrees: pulls.worktrees.map(each => each.outcome === "found" ? { ...each, pullRequest: { ...each.pullRequest, ...change } } : each) };
+	};
+
+	test("on, each row that may lose its review says so, and so does the foot", async () => {
+		const phone = sheet();
+		await phone.open();
+		const markup = draw(phone);
+		expect(markup).toContain('data-switch="delete-reviews"');
+		expect(markup).toContain(CLEAN_UP_REVIEW_SWITCH_LABEL);
+		expect(markup.match(/data-review="true"/g)).toHaveLength(3);
+		expect(markup).toContain(CLEAN_UP_DELETES_REVIEWS_NOTE);
+		expect(markup).not.toContain("--keep-review");
+	});
+
+	test("off keeps every review and asks again, Remove waits, and it stays off after a reconnect", async () => {
+		const phone = sheet();
+		await phone.open();
+		phone.previewed.length = 0;
+		phone.controller.deleteReviews(false);
+		expect(phone.controller.remove(new Set())).toBe(false);
+		expect(draw(phone)).toMatch(/data-action="remove" disabled=""/);
+		await phone.settled();
+		expect(phone.previewed.map(request => request.options.review)).toEqual(["keep", "keep", "keep", "keep"]);
+		const markup = draw(phone);
+		expect(markup).toContain(DONE_REVIEW_STAYS);
+		expect(markup).toContain("--keep-review");
+		expect(markup).not.toContain('data-review="true"');
+
+		phone.previewed.length = 0;
+		phone.controller.look({ ...phone.world, engine: null });
+		const engine = phone.engine();
+		phone.controller.look({ ...phone.world, engine });
+		phone.controller.look({ ...phone.world, engine, repository: readAgain(), pullRequests: structuredClone(pulls) });
+		await phone.settled();
+		expect(phone.session().deletesReviews).toBe(false);
+		expect(phone.previewed.map(request => request.options.review)).toEqual(["keep", "keep", "keep", "keep"]);
+	});
+
+	test("no switch for someone else's pull request or an author not known, and one that did not merge is never deleted", async () => {
+		const cases: Partial<PullRequest>[] = [{ viewerIsAuthor: false }, { viewerIsAuthor: null }];
+		for (const change of cases) {
+			const phone = sheet();
+			phone.controller.look({ ...phone.world, pullRequests: pullsWith(change) });
+			await phone.settled();
+			expect(phone.session().deletesReviews).toBeNull();
+			expect(phone.previewed.map(request => request.options.review)).toEqual(["keep", "keep", "keep", "keep"]);
+			expect(draw(phone)).not.toContain("data-switch");
+		}
+		const list = pullsWith({ state: "open" });
+		for (const worktree of repository.worktrees) expect(reviewOptionFor(pullRequestOf(list, worktree.path), worktree.branch, false)).toBe("keep");
+	});
+
+	test("the option is Timber's own rule for your merged pull request of this branch, and never --delete-review", () => {
+		const entry = pullRequestOf(pulls, COUPONS);
+		expect(reviewOptionFor(entry, "feat/coupons", false)).toBe("default");
+		expect(reviewOptionFor(entry, "another", false)).toBe("keep");
+		expect(reviewOptionFor(entry, null, false)).toBe("keep");
+		expect(reviewOptionFor(null, "feat/coupons", false)).toBe("keep");
+		expect(reviewOptionFor(pullRequestOf(pullsWith({ state: "open" }), COUPONS), "feat/coupons", false)).toBe("keep");
+	});
+});
+
+describe("what a phone is told of a review that was not deleted (issue 1531)", () => {
+	test("a run's end names each worktree and why, and a note of Done stands by itself, with no word of a sidebar", () => {
+		const reviews = [
+			{ label: "feat/coupons", outcome: { kind: "failed", ref: "refs/timber/reviews/feat/coupons", diagnostic: "The remote refused." } },
+			{ label: "chore/ci-cache", outcome: { kind: "kept", reason: "different-commit", diagnostic: null } },
+		] as const;
+		const ended = [{ id: "1", repository: repository.path, name: "storefront", removed: 2, failures: [], reviews: [...reviews] }];
+		const markup = renderToStaticMarkup(<RemovalNotices removals={{ ...noRemovals, ended, notes: ["Removed feat-x. Review not deleted: feat-x."] }} />);
+		expect(markup).toContain('data-reviews="true"');
+		expect(markup).toContain("feat/coupons (The remote refused)");
+		expect(markup).toContain("chore/ci-cache (the pull request merged a different commit");
+		expect(markup).toContain("Review not deleted: feat-x.");
+		expect(markup).not.toContain("sidebar");
 	});
 });

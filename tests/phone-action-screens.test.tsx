@@ -91,7 +91,7 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 			function Host() {
 				const branch = useBranchSheet();
 				if (open && branch.sheet === null) branch.choose(which);
-				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} sessions={[]} permissions={null} drafts={noDrafts} connected={true} onRemoved={ignore} />;
+				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} sessions={[]} permissions={null} drafts={noDrafts} connected={true} pullRequests={undefined} onRemoved={ignore} />;
 			}
 			return renderToStaticMarkup(<Host />);
 		};

@@ -86,7 +86,7 @@ export interface WorktreeScreenProps {
 	/** It waits to be removed or is being removed (issue 1346), so Done is off. */
 	removing?: boolean;
 	/** Done removed this worktree (issue 458): go to Workspace, whatever this screen was opened from, and read the repository again. Called also when the list lost the worktree first, and this screen is gone. */
-	onRemoved: () => void;
+	onRemoved: (notice: string | null) => void;
 	/** This repository's pull requests, as the Workspace list has them (issue 819). Undefined before the first read. */
 	pullRequests?: PullRequestList | undefined;
 	/** A workflow was started here (issue 918): the page shows its notes and keeps its agent's wait for setup, if it has one, as after New worktree. */
@@ -151,7 +151,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 					{views.sheet}
 				</main>
 			)}
-			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} removing={removing} onRemoved={onRemoved} />
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} removing={removing} pullRequests={pullRequests} onRemoved={onRemoved} />
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);

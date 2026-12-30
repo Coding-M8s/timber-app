@@ -1329,7 +1329,14 @@ request merged, with the same preview and approval as Done, one worktree at
 a time. The window's own run adds no Engine capability: it is `previewDone`
 and `applyDone` once per worktree. The phone runs the same session and words (issue 1263) and
 hands the ticked rows to the main process (issue 1346); see
-[phone.md](phone.md).
+[phone.md](phone.md). A phone deletes only the reviews of the person's own
+merged pull requests (issue 1531): both its sheets ask `reviewOptionFor`
+(`src/shared/timber-done.ts`), which the window's `cleanUpReviewOf` asks too,
+never with "Always", so a phone sends `keep` or `default` and the bridge
+refuses `delete`. What became of a review is in `EndedRemovals.reviews`, filled
+by the queue from the done record with `reviewsNotDone`, the window's own
+count. The queue asks `Done.mayDeleteReview` before an apply uses the preview
+up, since a review Timber kept is news only when the preview named it.
 
 - **One record of what is being removed** (`src/bun/removals.ts`, one for the
   app). Every removal holds its worktree from before Timber starts until it

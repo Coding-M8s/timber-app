@@ -160,7 +160,7 @@ describe("the Done controller", () => {
 				return answer.promise;
 			},
 		} as unknown as PhoneEngine;
-		const made = createDoneController({ repository: "/r", path: "/r/w", latest: () => ({ engine, onRemoved: () => void (removed += 1) }), changed: next => void (snapshot = next) });
+		const made = createDoneController({ repository: "/r", path: "/r/w", label: "w", reviewOffered: false, latest: () => ({ engine, onRemoved: () => void (removed += 1) }), changed: next => void (snapshot = next) });
 		return { ...made, previews, applies, snapshot: () => snapshot, removed: () => removed };
 	}
 	const previewed = (id: string) => ({ outcome: "previewed", id, preview: preview(id) });
@@ -176,7 +176,7 @@ describe("the Done controller", () => {
 		c.previews[1]!.answer.resolve(previewed("new"));
 		await settled();
 		expect(c.snapshot()?.state).toMatchObject({ kind: "ready", id: "new" });
-		expect(c.snapshot()?.choices).toEqual({ keepBranch: true, keepIgnored: false });
+		expect(c.snapshot()?.choices).toEqual({ keepBranch: true, keepIgnored: false, deleteReview: false });
 	});
 
 	test("a refusal shows as refused with its reason, and Preview again asks with the same choices", async () => {
