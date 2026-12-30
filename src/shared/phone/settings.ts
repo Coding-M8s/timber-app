@@ -6,9 +6,10 @@ export type PhoneTrigger = typeof PHONE_TRIGGERS[number];
  * What a paired phone may do only once Settings, Phone allows it: resolve merge conflicts, with Continue and Abort
  * (issue 817), edit and save files (issue 823), browse the home folder's folders to add and remove repositories
  * (issue 914), make issues, comment on them, and assign them (issue 1166),
- * and run Done on a worktree and Discard on changed files (issue 458).
+ * run Done on a worktree and Discard on changed files (issue 458), and start, stop, continue, forget, and approve a
+ * landing (issue 1549). That last one alone is on for a phone.json that does not name it.
  */
-export const PHONE_PERMISSIONS = ["conflicts", "edit", "repositories", "issues", "removal"] as const;
+export const PHONE_PERMISSIONS = ["conflicts", "edit", "repositories", "issues", "removal", "landings"] as const;
 export type PhonePermission = typeof PHONE_PERMISSIONS[number];
 
 /** Each permission, and whether it is allowed. */
@@ -21,6 +22,7 @@ export const PERMISSION_REFUSED: Record<PhonePermission, string> = {
 	repositories: "Adding and removing repositories from phones is off. Turn it on in Settings, Phone, on the desktop.",
 	issues: "Making issues, commenting on them, and assigning them from phones is off. Turn it on in Settings, Phone, on the desktop.",
 	removal: "Running Done and Discard from phones is off. Turn it on in Settings, Phone, on the desktop.",
+	landings: "Starting and approving mass-merges from phones is off. Turn it on in Settings, Phone, on the desktop.",
 };
 
 /** What the desktop says about its phone bridge, for Settings, Phone. */
@@ -43,7 +45,7 @@ export interface PhoneBridgeStatus {
 	notifyDone: boolean;
 	/** Whether phones are pushed when a terminal rings its bell (issue 825). */
 	notifyBell: boolean;
-	/** What phones may do beyond the rest (issue 817). Each is on until turned off (issue 1223). */
+	/** What phones may do beyond the rest (issue 817). Each is on until turned off (issue 1223), `landings` also in a phone.json from before it (issue 1549). */
 	permissions: PhonePermissions;
 }
 

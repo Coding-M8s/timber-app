@@ -36,8 +36,10 @@ function allOff(store: ReturnType<typeof open>) {
 	for (const permission of PHONE_PERMISSIONS) store.setPermission(permission, false);
 }
 
-const NONE = { conflicts: false, edit: false, repositories: false, issues: false, removal: false };
-const ALL = { conflicts: true, edit: true, repositories: true, issues: true, removal: true };
+const NONE = { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false };
+const ALL = { conflicts: true, edit: true, repositories: true, issues: true, removal: true, landings: true };
+/** What a marked file that names no permission allows: `landings` alone is on until turned off (issue 1549). */
+const UNNAMED = { ...NONE, landings: true };
 
 describe("the switches turned on (issue 1223)", () => {
 	const states = (store: ReturnType<typeof open>) => [store.notify(), store.notifyDone(), store.notifyBell(), store.enabled()];
@@ -66,7 +68,18 @@ describe("the switches turned on (issue 1223)", () => {
 
 	test("a marked file reads as it says, a key it lacks as off", () => {
 		write({ ...old, turnedOn: 1, permissions: { edit: true } });
-		expect([open().permissions(), open().notify()]).toEqual([{ ...NONE, edit: true }, false]);
+		expect([open().permissions(), open().notify()]).toEqual([{ ...UNNAMED, edit: true }, false]);
+	});
+
+	test("landings is on in a file from before it, stays off as stored, and turning it off there is saved (issue 1549)", () => {
+		const before = { ...old, turnedOn: 1, permissions: { conflicts: false, edit: true } };
+		write(before);
+		expect(open().permissions()).toMatchObject({ edit: true, conflicts: false, landings: true });
+		open().setPermission("landings", false);
+		expect(JSON.parse(readFileSync(file, "utf8")).permissions.landings).toBe(false);
+		expect(open().permissions()).toMatchObject({ edit: true, landings: false });
+		write({ ...before, permissions: { landings: false } });
+		expect(open().permissions()).toEqual(NONE);
 	});
 
 	test("are all off while the file cannot be used", () => {
@@ -314,7 +327,7 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect([open().problem(), open().notifyDone(), open().notifyBell()]).toEqual([null, false, false]);
 	});
 
-	test.each(PHONE_PERMISSIONS)("%s is a permission of its own: kept once set, and off in a marked file without it", permission => {
+	test.each(PHONE_PERMISSIONS)("%s is a permission of its own: kept once set, and off in a marked file without it, but for landings", permission => {
 		const first = open();
 		allOff(first);
 		expect(first.permissions()).toEqual(NONE);
@@ -323,7 +336,7 @@ describe("notifications in the phone file (issue 460)", () => {
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		const others = Object.fromEntries(PHONE_PERMISSIONS.filter(name => name !== permission).map(name => [name, true]));
 		write({ ...stored, permissions: others });
-		expect([open().problem(), open().permissions()]).toEqual([null, { ...ALL, [permission]: false }]);
+		expect([open().problem(), open().permissions()]).toEqual([null, { ...ALL, [permission]: permission === "landings" }]);
 		write({ ...stored, permissions: { [permission]: "yes" } });
 		expect(open().problem()).not.toBeNull();
 		expect(open().permissions()).toEqual(NONE);
@@ -338,7 +351,7 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect(open().permissions()).toEqual({ ...NONE, edit: true });
 		const stored = JSON.parse(readFileSync(file, "utf8"));
 		write({ ...stored, permissions: undefined });
-		expect([open().problem(), open().permissions()]).toEqual([null, NONE]);
+		expect([open().problem(), open().permissions()]).toEqual([null, UNNAMED]);
 		for (const bad of [{ edit: 1 }, [], "all", null]) {
 			write({ ...stored, permissions: bad });
 			expect(open().problem()).not.toBeNull();
@@ -357,13 +370,13 @@ describe("notifications in the phone file (issue 460)", () => {
 		rmSync(folder, { recursive: true, force: true });
 		expect(() => store.setPermission("repositories", true)).toThrow();
 		expect(() => store.setPermission("conflicts", false)).toThrow();
-		expect(store.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+		expect(store.permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false });
 		// Asked again it is not taken as done, so it throws again, and reaches the file once that can be written.
 		expect(() => store.setPermission("conflicts", false)).toThrow();
 		mkdirSync(folder, { recursive: true });
 		store.setPermission("conflicts", false);
 		expect(existsSync(file)).toBe(true);
-		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false });
+		expect(open().permissions()).toEqual({ conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false });
 	});
 
 	test("setNotifyFor sets one trigger's switch and no other, and an unknown trigger throws and changes nothing (issue 825)", () => {

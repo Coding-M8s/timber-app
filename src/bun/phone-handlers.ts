@@ -3,6 +3,7 @@ import { messageOf } from "../shared/error-message";
 import type { Engine } from "../shared/engine";
 import type { DiffImageResult } from "../shared/diff-images";
 import { dispatchesForPhone } from "../shared/dispatch";
+import type { Preferences } from "../shared/preferences";
 import type { IssueDetailsRequest } from "../shared/issue-details";
 import type { OpenWorktreeRequest, RemoveRepositoryResult, WorktreeCommandResult } from "../shared/model";
 import { MAX_PHONE_IMAGE_BYTES, MAX_PHONE_LISTED_FILES } from "../shared/phone/files-params";
@@ -21,12 +22,13 @@ import type { CrewPlanRunner } from "../shared/crew-plan-runner";
 import { crewHandlers } from "./phone-crew";
 import { ORCHESTRATION_OFF, dispatchHandlers } from "./phone-dispatch";
 import { createListedIssues } from "./phone-issues";
+import { landingHandlers } from "./phone-landing";
 import { type PhoneRemovalSources, removalHandlers } from "./phone-removal";
 import type { Removals } from "./removals";
 import type { ReviewSeen } from "../shared/review-rounds";
 import type { ReviewArtifacts } from "./review-artifacts";
 import type { ReviewSend } from "../shared/review-send";
-import type { WhyNot } from "./repository-list";
+import { type WhyNot, notListed } from "./repository-list";
 import type { TerminalSessions } from "./terminals";
 import type { WindowPick } from "./window-pick";
 import type { WorktreeFiles } from "./worktree-files";
@@ -59,6 +61,8 @@ export interface PhoneRuleParts {
 	/** How a worktree is found for a stamp, which is asked for every few seconds: the last listing is enough (see ./listed-worktree.ts). */
 	find: LaunchFinders;
 	wakes: Pick<SessionWakes, "wake">;
+	/** For a repository's saved landing check (issue 1549, ./phone-landing.ts). */
+	preferences: { load(): Promise<Preferences> };
 	/** The plan limits the window was last given, which a phone is shown (see ./shown-limits.ts). */
 	planLimits: Pick<ShownLimits, "accounts">;
 	/** Read the limits anew, every account or one, for the phones and the window (`readAnew`). */
@@ -108,8 +112,6 @@ async function removeListed(parts: PhoneRuleParts, path: string, whyGone: WhyNot
 		removeRepository: listed => parts.removeRepository(listed, () => whyGone() ?? (parts.unsavedOnDesktop() > 0 ? UNSAVED_ON_DESKTOP : null)),
 	}, path);
 }
-
-const notListed = (path: string) => `${path} is not a repository in this app's list.`;
 
 /** An open that did not run: nothing was changed. */
 function openRefused(diagnostic: string): WorktreeCommandResult {
@@ -260,6 +262,8 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 1243. The window's own Plan box and plan card; what a phone's call must pass first is in ./phone-crew.ts.
 		...crewHandlers(shared, { repositories: parts.repositories, listed: listedIssues, crewPlans: parts.crewPlans }),
+		// Issue 1549. The window's own landing; what a phone's call must pass first is in ./phone-landing.ts.
+		...landingHandlers(shared, { repositories: parts.repositories, preferences: parts.preferences }),
 		// Issue 920. A phone's pick is run by the window's own pick, so the winner's sessions sleep and wake as they do there.
 		pickArena: (request, whyGone) => parts.windowPick.pick(request, whyGone),
 		// Issue 1164. Started as the window starts it; the phone and the permission are asked again right before it runs.

@@ -158,7 +158,7 @@ describe.skipIf(browserPath === null)("the Orchestration row and board on a phon
 		expect(await has(ROW)).toBe(false);
 		await turnSwitch("on");
 		await shown(ROW, "the row showed");
-		expect(await phone!.evaluate<string[]>(`[...document.querySelectorAll('[data-repository="${TIMBER}"] [data-repository-row]')].map(each => each.dataset.repositoryRow)`)).toEqual(["issues", "orchestration"]);
+		expect(await phone!.evaluate<string[]>(`[...document.querySelectorAll('[data-repository="${TIMBER}"] [data-repository-row]')].map(each => each.dataset.repositoryRow)`)).toEqual(["issues", "orchestration", "landing"]);
 
 		await phone!.open(`http://127.0.0.1:${bridge!.port}/`);
 		await workspaceShown();

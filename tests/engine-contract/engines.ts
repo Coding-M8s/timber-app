@@ -66,7 +66,7 @@ export type ContractEngine = Pick<Engine,
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
-	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
+	| "readLandingLook" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
 	| "removeRepository" | "listSidebarTags" | "setWorktreeTag"
@@ -718,6 +718,9 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 	({
 		...pick(window, WINDOW_ONLY), ...phone,
 		dispatchIssues: request => phone.dispatchIssues(request, () => null),
+		startLanding: request => phone.startLanding(request, () => null),
+		changeLanding: request => phone.changeLanding(request, () => null),
+		approveLanding: request => phone.approveLanding(request, () => null),
 		wakeSession: request => phone.wakeSession(request, () => null),
 		// A phone starts an orchestrator only as it showed it, which the suites' requests do not say: those are the window's.
 		openTerminal: request => request.orchestrator === undefined ? phone.openTerminal(request, () => null) : window.openTerminal(request),
@@ -735,7 +738,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "readRepositoryCounts", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

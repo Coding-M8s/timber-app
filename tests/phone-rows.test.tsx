@@ -196,6 +196,19 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		expect(row({})).not.toContain("Orchestration of mine, 1 needs you");
 	});
 
+	test("the Landing row is last, under Orchestration or Issues, and says when the landing wants the person (issue 1549)", () => {
+		const draw = (over: Partial<WorkspaceListProps>) => renderToStaticMarkup(<WorkspaceList {...props(over)} />);
+		const rows = (markup: string) => attributes(markup, "data-repository-row");
+		const landing = (phase: string) => ({ [mine]: { landing: { phase } } }) as unknown as NonNullable<WorkspaceListProps["landings"]>;
+		const on = { onLanding: () => undefined, landings: landing("combining") };
+		expect(rows(draw(on))).toEqual(["issues", "landing"]);
+		expect(rows(draw({ ...on, onOrchestration: () => undefined }))).toEqual(["issues", "orchestration", "landing"]);
+		expect(rows(draw({ onLanding: () => undefined }))).toEqual(["issues"]);
+		expect(draw(on)).toContain('aria-label="Mass-merge of mine"');
+		expect(draw({ ...on, landings: landing("ready") })).toContain("Mass-merge of mine, is ready for your approval");
+		expect(draw({ ...on, landings: landing("stopped") })).toContain("Mass-merge of mine, is stopped");
+	});
+
 	test("the push box opens the Push sheet, and says Publish for a branch never published", () => {
 		const [linked, unpublished, idled] = ["feature", "local", "idle"].map(worktreeOf);
 		const box = (worktree: Worktree) => phoneRowLook(worktree, found(), []).push;

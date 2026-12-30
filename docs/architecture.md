@@ -7396,8 +7396,10 @@ interface calls it Mass-merge.
   worktrees (`src/mainview/engine/mock-landing.ts`), where a worktree's saved
   base says what a branch is built on. The window asks with `planLanding`,
   `readLanding`, `startLanding`, `changeLanding`, and `approveLanding`, and
-  hears `onLandingChanged` with the whole state. A phone may ask none of
-  these. `scripts/land.ts` does a whole landing from a terminal.
+  hears `onLandingChanged` with the whole state. A paired phone asks the
+  same requests and hears the same event (issue 1549, "Issue 1549:
+  Mass-merge" in [phone.md](phone.md)). `scripts/land.ts` does a whole landing
+  from a terminal.
 - **The plan is read-only.** `git merge-tree --write-tree` predicts the
   conflicts of each branch with main, and of each pair on top of main. The
   objects this makes go to a temporary folder
@@ -7470,15 +7472,25 @@ interface calls it Mass-merge.
   of the app keeps its check, for when it is added again. `landingColors` holds
   the colors the person picked, by the keys of `src/shared/landing-colors.ts`,
   and is saved as it is picked. See docs/design.md, "Mass-merge".
-- **What a phone screen would need.** There is none. It would need
-  `readLanding`, `changeLanding`, `approveLanding`, and `readLandingMerge` as
-  `PhoneEngineMethod`s, with `planLanding`, `startLanding`, and
-  `suggestLandingCheck` too if it may start one; `onLandingChanged` sent to
-  phones; and phone rules for each, of which approving matters most, as it
-  publishes a branch. `landing-states.ts`, `landing-format.ts`, and
-  `src/shared/landing-colors.ts` can be used as they are. The three diffs need
-  one column, and the line under the tiles must open on a tap, as there is no
-  pointing.
+- **A phone (issue 1549).** `createEngineCore` answers a phone's landing
+  requests with the window's own, narrowed by `src/bun/phone-landing.ts`:
+  Mass-merge on and the repository listed, at each request, and the phone still
+  there before a write. Starting, changing, and approving, with the plan and
+  the suggested check, need the `landings` permission, on by default. The
+  phone is sent `landingChanged` only while Mass-merge is on, and
+  `landingLookChanged` when the switch or a picked color changes; it reads both
+  with `readLandingLook`, as it reads no preferences. `landingPage` and
+  `landingActions` (`src/mainview/landing-pages.ts`), `landing-states.ts`,
+  `landing-format.ts`, and `src/shared/landing-colors.ts` are pure, for both
+  screens.
+- **The phone's page.** `src/phone/landing-reads.ts` holds what it read and
+  what the person ticked and typed, `src/phone/landing.ts` its own words and
+  decisions, and `src/phone/screens/Landing*.tsx` the screen and the conflict
+  screen. Cards are the window's `LandingCards` and `LandingGrid`, drawn by
+  `LandingSquares.tsx`, which imports `Landing.css`; the rows of Run, the
+  steps, and the set-aside and merged lists are the window's too. The window's
+  components take their colors from the store; the phone has none, and hands
+  them a palette in `LandingPaletteContext`.
 - **Approve.** It takes the commit the check passed on and the command shown.
   A landing without a check command can be made but not approved.
   When main or any branch has moved since, nothing is opened and the person is

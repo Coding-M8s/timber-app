@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { landingActions, landingPage } from "../src/mainview/components/Landing";
+import { landingActions, landingPage } from "../src/mainview/landing-pages";
 import { LandingDiff } from "../src/mainview/components/LandingDiff";
 import { resolvedLabels } from "../src/mainview/components/LandingReview";
 import { squareAfterKey } from "../src/mainview/components/LandingCards";

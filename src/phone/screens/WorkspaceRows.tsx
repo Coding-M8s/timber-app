@@ -18,6 +18,10 @@ import { type SidebarTags, type Tag, type TagColor, describeTag, describeTagColo
 import { ISSUES_ROW_LABEL } from "../../mainview/issue-board-format";
 import { OrchestrationIcon } from "../../mainview/components/OrchestrationIcon";
 import { ORCHESTRATION_LABEL } from "../../mainview/orchestration-format";
+import { LandingIcon } from "../../mainview/components/LandingIcon";
+import { LANDING_LABEL } from "../../mainview/landing-format";
+import { LANDING_PHONE_TEXT, describeLandingRow, landingRowWords } from "../landing";
+import type { RepositoryLanding } from "../landing-reads";
 import { ORCHESTRATION_SWITCH_TEXT, describeRowCount } from "../orchestration";
 import { ISSUES_TEXT, describeIssuesButton } from "../issue-screen-format";
 import { AgentMarks, OutArrow, SyncActionButton, drawMarkers, pickableReview } from "../../mainview/components/WorktreeRow";
@@ -93,6 +97,9 @@ export interface WorkspaceListProps {
 	onIssues: (path: string) => void;
 	/** Open the repository's Orchestration board (issue 1093). Absent while its row does not show. */
 	onOrchestration?: ((path: string) => void) | undefined;
+	/** Each repository's landing (issue 1549), while Landing is on at the desktop. Absent, its row does not show. */
+	landings?: Readonly<Record<string, RepositoryLanding>> | undefined;
+	onLanding?: ((path: string) => void) | undefined;
 	/** The paths of the repositories folded: their worktrees are not drawn (issue 861). */
 	folded: readonly string[];
 	/** Fold or open the repository at this path, or the group by `groupFoldKey` (issue 913). */
@@ -368,10 +375,17 @@ interface RepositoryRow {
 	open: (path: string) => void;
 }
 
-type RowSources = Pick<WorkspaceListProps, "onIssues" | "onOrchestration" | "arenas" | "pullRequests" | "sessions" | "dispatches" | "sleeping" | "crewQuestions">;
+type RowSources = Pick<WorkspaceListProps, "onIssues" | "onOrchestration" | "landings" | "onLanding" | "arenas" | "pullRequests" | "sessions" | "dispatches" | "sleeping" | "crewQuestions">;
 
-/** The rows an open repository shows before its worktrees, as the sidebar shows them: Issues (issue 919), then Orchestration (issue 1093) while it is on. */
-function repositoryRows(repository: Repository, { onIssues, onOrchestration, arenas, pullRequests, sessions, dispatches, sleeping, crewQuestions }: RowSources): RepositoryRow[] {
+/** The rows an open repository shows before its worktrees: Issues (issue 919), then Orchestration (issue 1093) and Landing (issue 1549) while each is on. */
+function repositoryRows(repository: Repository, { landings, onLanding, ...sources }: RowSources): RepositoryRow[] {
+	const rows = issuesAndOrchestration(repository, sources);
+	if (landings === undefined || onLanding === undefined) return rows;
+	const count = landingRowWords(landings[repository.path]?.landing);
+	return [...rows, { id: "landing", name: LANDING_LABEL, label: describeLandingRow(repository.name, count), icon: <LandingIcon className="repository-row-icon" />, count, off: LANDING_PHONE_TEXT.rowOff, open: onLanding }];
+}
+
+function issuesAndOrchestration(repository: Repository, { onIssues, onOrchestration, arenas, pullRequests, sessions, dispatches, sleeping, crewQuestions }: Omit<RowSources, "landings" | "onLanding">): RepositoryRow[] {
 	const issues: RepositoryRow = { id: "issues", name: ISSUES_ROW_LABEL, label: describeIssuesButton(repository.name), icon: <IssuesIcon />, count: "", off: ISSUES_TEXT.notConnected, open: onIssues };
 	if (onOrchestration === undefined) return [issues];
 	const count = describeRowCount(repository, { arenas: arenas[repository.path], pullRequests: pullRequests[repository.path], sessions, dispatches: dispatches[repository.path], sleeping, questions: crewQuestions });

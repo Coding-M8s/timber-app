@@ -44,7 +44,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		"repositories.agentOf": async () => null,
 		"shown.reload": async () => listed,
 		"readBranches": async () => [{ selector: "feat", kind: "local" }],
-		"preferences.load": async () => ({ ...defaultPreferences(), useChops: true, showOrchestration: true }),
+		"preferences.load": async () => ({ ...defaultPreferences(), useChops: true, showOrchestration: true, showLanding: true }),
 		// With no failures, which only the window is told (tests/phone-handlers.test.ts).
 		"dispatches.read": async () => ({ repository: REPOSITORY, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] }),
 		"terminals.locateAgents": async () => [],
@@ -82,7 +82,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 		return decide(...args);
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
-	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews"] as const;
+	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews", "landings"] as const;
 	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
@@ -131,6 +131,9 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	readReviewRound: [request({ commit: "a".repeat(40), round: 1 })], readReviewShot: [request({ commit: "a".repeat(40), round: 1, name: "a.png" })],
 	readReviewSend: [request()], sendReviewDecisions: [request({ session: null, digest: "0".repeat(16) })],
 	reviewSeen: [{ repository: REPOSITORY, branch: "feat", round: 1 }],
+	readLandingLook: [], readLanding: [REPOSITORY], readLandingMerge: [request({ id: "l1", branch: "feat", path: "a.txt" })],
+	planLanding: [request({ branches: ["feat"] })], suggestLandingCheck: [REPOSITORY], startLanding: [request({ branches: [] })],
+	changeLanding: [request({ id: "l1", action: "stop" })], approveLanding: [request({ id: "l1" })],
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */
@@ -153,7 +156,7 @@ function asWindowWould([part, args]: Call): Call {
 
 /**
  * The calls only a phone's rules make to decide, which read and change nothing: whether the repository is listed, its
- * worktrees, the chops setting, whether Orchestration is on, a stamp's worktree, the window's unsaved text, and the sessions to close.
+ * worktrees, the chops setting, whether Orchestration or Landing is on and a repository's saved landing check, a stamp's worktree, the window's unsaved text, and the sessions to close.
  */
 const PHONE_CHECKS = new Set(["repositories.includes", "shown.reload", "readBranches", "preferences.load", "terminals.locateAgents", "repositories.agentOf", "find.known", "unsavedOnDesktop", "unsavedWorktrees"]);
 /** The calls the window's build makes that only answer its own question: what stops a pick, that no saved session wakes during one, and the default agent of chops. */

@@ -1,4 +1,5 @@
 import type { DispatchState } from "../dispatch";
+import type { LandingLook } from "../landing-colors";
 import type { PlanLimitsShown } from "../plan-limits-shown";
 import type { Engine } from "../engine";
 import type { EngineRequestName } from "../rpc";
@@ -22,6 +23,7 @@ import { readDecideReviewParams, readReviewRoundParams, readReviewSeenParams, re
 import { crewPlanPermission, readFollowUpParams, readCrewAnswerParams, readCrewMergeParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
+import { readLandingApproveParams, readLandingChangeParams, readLandingMergeParams, readLandingPlanParams, readLandingStartParams } from "./landing-params";
 import type { PhoneRemovalCalls, PhoneRemovals } from "../removals";
 import { type PushState, type PushSubscriptionData, readPushParams } from "./push";
 import { type PhoneFileEditing, type PhoneFileSaveCalls, readFileSavePartParams, readFileSaveStartParams } from "./file-saves";
@@ -198,6 +200,13 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * Send and Remove alone (./crew-params.ts), so a phone writes and edits none.
  * While Orchestration is off the read answers nothing and the change is refused
  * (src/bun/phone-handlers.ts).
+ *
+ * Issue 1549 (Mass-merge): readLandingLook answers its switch and its colors alone.
+ * readLanding, readLandingMerge, planLanding, suggestLandingCheck,
+ * startLanding, changeLanding, and approveLanding are the window's own, taken
+ * only in the shapes of ./landing-params.ts, and only while Landing is on and
+ * for a repository in the list (src/bun/phone-landing.ts). All but the two
+ * reads of a landing need the `landings` permission, Stop included.
  *
  * Issue 818 (commit history): readCommitHistory, readCommitFiles, and
  * readCommitFileDiff are the window's own reads (issue 836), taken only in the
@@ -587,6 +596,17 @@ export const PHONE_METHODS = {
 	// Both answer once the queue is saved, and the desktop works on: a dispatch reads the trackers and workflows first, so it waits 60 seconds, and a change 30.
 	dispatchIssues: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readDispatchParams, params) },
 	changeDispatchQueue: { kind: "engine", writes: true, wait: "write", waitMs: 30_000, params: (params: unknown) => checked(readQueueChangeParams, params) },
+	// Issue 1549: Landing (./landing-params.ts). Every write needs the `landings` permission, and each request is asked of the settings and the list again (src/bun/phone-landing.ts).
+	// A start answers once the landing is saved and works on; `continue` and `again` ask the remote where main is first (up to 60 seconds).
+	// An approval waits for that and for Timber to push and open the pull request, so it keeps a write's own wait.
+	readLandingLook: { kind: "engine", writes: false, wait: "answer", params: none },
+	readLanding: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
+	readLandingMerge: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readLandingMergeParams, params) },
+	planLanding: { kind: "engine", writes: false, wait: "read", waitMs: 150_000, permission: "landings", params: (params: unknown) => checked(readLandingPlanParams, params) },
+	suggestLandingCheck: { kind: "engine", writes: false, wait: "read", permission: "landings", params: (params: unknown) => checked(readRepositoryParam, params) },
+	startLanding: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, permission: "landings", asksAgain: "paired", params: (params: unknown) => checked(readLandingStartParams, params) },
+	changeLanding: { kind: "engine", writes: true, wait: "write", waitMs: 150_000, permission: "landings", asksAgain: "paired", params: (params: unknown) => checked(readLandingChangeParams, params) },
+	approveLanding: { kind: "engine", writes: true, wait: "write", permission: "landings", asksAgain: true, params: (params: unknown) => checked(readLandingApproveParams, params) },
 	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
 	readBotOverview: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], asksAgain: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
@@ -678,6 +698,8 @@ interface PhoneOwnBroadcasts {
 	sleepingSessionsChanged: Record<string, never>;
 	/** Orchestration was turned on or off in Settings (issue 1093): what `readShowOrchestration` answers now. To every paired phone. */
 	orchestrationChanged: { shown: boolean };
+	/** Mass-merge was turned on or off, or a color of it picked, in Settings (issue 1549): what `readLandingLook` answers now. To every paired phone. */
+	landingLookChanged: LandingLook;
 	/** Where Dispatch stands in a repository changed (issue 1093): the window's `dispatchesChanged` without its failures, as `readDispatches` answers a phone. To every paired phone. */
 	dispatchesTold: DispatchState;
 	/** The plan limits of the window's readout changed, or their colors (issue 1193): what `readPlanLimits` answers now. To every paired phone. */
@@ -711,9 +733,9 @@ type PhoneEngineEvents = { [Name in PhoneEngineEventName]: EngineEventWire<Name>
  * Every event the bridge passes on to a paired phone, by name, with what each
  * carries: the `EngineEvents` entries whose audience includes phones
  * (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`,
- * `pullRequestsChanged`, `botsChanged`, `chopsChanged`, `crewQuestionsChanged`), the phone-only
+ * `pullRequestsChanged`, `botsChanged`, `chopsChanged`, `crewQuestionsChanged`, `crewPlanChanged`, `landingChanged`), the phone-only
  * broadcasts (`noticeCleared`, `agentsChanged`, `chopOptionsChanged`,
- * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `dispatchesTold`, `planLimitsChanged`, `pushChanged`, `permissionsChanged`), and the per-socket
+ * `sleepingChanged`, `sleepingSessionsChanged`, `orchestrationChanged`, `landingLookChanged`, `dispatchesTold`, `planLimitsChanged`, `pushChanged`, `permissionsChanged`), and the per-socket
  * events (`terminalOutput`, `terminalSize`, `shownAsked`, `worktreeEdited`,
  * `removalsChanged`).
  */
@@ -782,6 +804,8 @@ export interface PhoneLive {
 	onSleepingSessionsChanged(listener: () => void): () => void;
 	/** Orchestration was turned on or off at the desktop (issue 1093): what `readShowOrchestration` answers now. */
 	onOrchestrationChanged(listener: (shown: boolean) => void): () => void;
+	/** Mass-merge was turned on or off, or a color of it picked, at the desktop (issue 1549): what `readLandingLook` answers now. */
+	onLandingLookChanged(listener: (look: LandingLook) => void): () => void;
 	/** Where Dispatch stands in a repository changed (issue 1093): what `readDispatches` answers now. */
 	onDispatchesTold(listener: (state: DispatchState) => void): () => void;
 	/** The plan limits or their colors changed at the desktop (issue 1193): what `readPlanLimits` answers now. */

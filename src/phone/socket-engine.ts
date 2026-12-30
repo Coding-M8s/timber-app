@@ -1,4 +1,5 @@
 import { type CommandStyle, setCommandStyle } from "../shared/command-style";
+import { readLandingColors } from "../shared/landing-colors";
 import type { CrewQuestion } from "../shared/crew";
 import type nacl from "tweetnacl";
 import { messageOf } from "../shared/error-message";
@@ -483,6 +484,8 @@ export function createSocketEngine(options: SocketEngineOptions): SocketEngine {
 		onSleepingSessionsChanged: listener => listen("sleepingSessionsChanged", () => listener()),
 		onSleepingChanged: listener => listen("sleepingChanged", ({ worktrees }) => listener(worktrees)),
 		onOrchestrationChanged: listener => listen("orchestrationChanged", ({ shown }) => listener(shown)),
+		onLandingLookChanged: listener => listen("landingLookChanged", listener),
+		onLandingChanged: listener => listen("landingChanged", listener),
 		onPlanLimitsChanged: listener => listen("planLimitsChanged", listener),
 		onDispatchesTold: listener => listen("dispatchesTold", listener),
 		onCrewQuestionsChanged: listener => listen("crewQuestionsChanged", listener),
@@ -658,6 +661,12 @@ export const EVENT_READERS: { [Name in PhoneEventName]-?: (data: unknown) => Pho
 		const shown = (data as { shown?: unknown } | null)?.shown;
 		return typeof shown === "boolean" ? { shown } : null;
 	},
+	landingLookChanged: data => {
+		const { shown, colors } = (data ?? {}) as { shown?: unknown; colors?: unknown };
+		const picked = readLandingColors(colors);
+		return typeof shown === "boolean" && picked !== undefined ? { shown, colors: picked } : null;
+	},
+	landingChanged: data => readLandingNews(data),
 	dispatchesTold: data => readDispatchState(data),
 	planLimitsChanged: data => readPlanLimitsShown(data),
 	crewQuestionsChanged: data => readCrewQuestionList(data),
@@ -699,6 +708,16 @@ function readRepositoryFetch(data: unknown): PhoneEvents["fetchChanged"] | null 
 }
 
 const FAILURE_KINDS: readonly string[] = ["offline", "authentication", "failed"];
+
+/** A repository's landing as the desktop sends it: the repository, and the landing or null. Anything else is null. */
+function readLandingNews(data: unknown): PhoneEvents["landingChanged"] | null {
+	const news = data as { repository?: unknown; landing?: unknown } | null;
+	if (typeof news?.repository !== "string") return null;
+	if (news.landing === null) return data as PhoneEvents["landingChanged"];
+	const landing = news.landing as { id?: unknown; repository?: unknown; phase?: unknown; steps?: unknown } | undefined;
+	const whole = typeof landing?.id === "string" && typeof landing.repository === "string" && typeof landing.phase === "string" && Array.isArray(landing.steps);
+	return whole ? data as PhoneEvents["landingChanged"] : null;
+}
 
 /** A terminal change as the desktop sends it: an id, and the session or null. Anything else is null. */
 function readTerminalChange(data: unknown): PhoneEvents["terminalChanged"] | null {

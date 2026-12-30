@@ -14,6 +14,8 @@ import "../mainview/components/worktree-modes/model-field.css";
 import "../mainview/components/card-addons/FollowUp.css";
 import "../mainview/components/Picture.css";
 import "../mainview/components/DiffImages.css";
+// Mass-merge's tiles, here and not with its screen: a stylesheet of the later screens' own leaves their placeholder on "Loading" when it cannot be fetched.
+import "../mainview/components/Landing.css";
 
 // Timber Light or Timber Dark, through the desktop's own theme variables, as the saved choice says, before the first draw.
 const platform = browserPlatform();

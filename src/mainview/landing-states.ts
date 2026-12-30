@@ -3,7 +3,7 @@
  * read from the `Landing` alone. The rows of List and the tiles of Cards are
  * made from the same states, so they cannot disagree. Pure.
  */
-import { type Landing, type LandingConflict, type LandingPlan, type SetAsideReason, describeSetAside } from "../shared/landing";
+import { type Landing, type LandingConflict, type LandingPlan, type MergedFile, type SetAsideReason, describeSetAside } from "../shared/landing";
 import { LANDING_TONES, type LandingTone } from "../shared/landing-colors";
 import { LANDING_TEXT, describeBranches, describeConflicts, describePairs, describePullRequestOpen, shortLandingCommit } from "./landing-format";
 
@@ -198,6 +198,15 @@ export function phaseMarks(landing: Landing): PhaseMark[] {
 		return { phase, label: `${phase[0]!.toUpperCase()}${phase.slice(1)}`, glyph, current };
 	});
 }
+
+export interface Resolved {
+	branch: string;
+	file: MergedFile;
+}
+
+/** The files the merge decided, in the order their branches landed. */
+export const resolvedFiles = (landing: Pick<Landing, "landed">): Resolved[] =>
+	landing.landed.flatMap(entry => entry.merged.map(file => ({ branch: entry.branch, file })));
 
 const conflictsMerged = (landing: Landing) => landing.landed.reduce((total, entry) => total + entry.merged.length, 0);
 

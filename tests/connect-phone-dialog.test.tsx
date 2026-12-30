@@ -5,7 +5,7 @@ import { PHONE_FIXES, PHONE_STEPS, awaySteps } from "../src/mainview/phone-setti
 
 /* Connect a phone (issue 1224): what the dialog says in each state. What it does is tests/connect-phone-browser.test.ts's. */
 
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false } };
 const ON = { ...OFF, enabled: true, running: true, address: "192.168.1.24:7420", fingerprint: "7K3Q · M9XD · 2RT8" };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
 const OFFER = { link: "http://192.168.1.24:7420/#offer", wifiLink: "http://192.168.1.24:7420/#offer", expiresAt: 0 };

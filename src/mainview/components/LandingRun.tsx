@@ -72,7 +72,7 @@ export function LandingSteps({ steps, short = false }: { steps: readonly Landing
 
 const ACTIVE = new Set(["combining", "testing", "passes", "fails"]);
 
-function BranchRows({ landing, picked, selection }: { landing: Landing; picked: readonly string[]; selection: Selection }) {
+export function BranchRows({ landing, picked, selection }: { landing: Landing; picked: readonly string[]; selection: Selection }) {
 	const palette = useLandingPalette();
 	const branches = branchStates(landing, { picked });
 	const list = useRef<HTMLOListElement>(null);
@@ -101,7 +101,7 @@ function BranchRows({ landing, picked, selection }: { landing: Landing; picked: 
 	);
 }
 
-function PlanningConflicts({ conflicts }: { conflicts: readonly LandingConflict[] }) {
+export function PlanningConflicts({ conflicts }: { conflicts: readonly LandingConflict[] }) {
 	return (
 		<LandingGroup title={LANDING_TEXT.conflictsTitle} count={conflicts.length}>
 			<ul className="orchestration-merged-list">

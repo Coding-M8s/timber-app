@@ -116,9 +116,10 @@ export const ENGINE_EVENTS = {
 	/**
 	 * A repository's landing changed (issue 1537): the whole state, as
 	 * `Engine.readLanding` answers it, with the repository it is for. A null
-	 * landing: it was forgotten.
+	 * landing: it was forgotten. A phone hears it only while Landing is on at
+	 * the desktop (issue 1549).
 	 */
-	landingChanged: { audience: "window", open: asIs<{ repository: string; landing: Landing | null }>() },
+	landingChanged: { audience: "both", open: asIs<{ repository: string; landing: Landing | null }>() },
 	/**
 	 * What a Slack bot did on this machine, for its log (issue 672): who
 	 * called it or was refused, by name, and whether a reply was posted or

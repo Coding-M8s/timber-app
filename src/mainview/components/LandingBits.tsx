@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import type { Landing } from "../../shared/landing";
 import type { ShownStatus } from "../../shared/session-status";
 import { LANDING_TEXT } from "../landing-format";
-import { type BranchKind, type BranchState, KINDS, toneOf } from "../landing-states";
+import { type BranchKind, type BranchState, KINDS, phaseMarks, toneOf } from "../landing-states";
 import { StatusGlyph } from "./StatusGlyph";
 import { toneStyle, useLandingPalette } from "./use-landing-palette";
 
@@ -69,5 +70,22 @@ export function AsideList({ branches, selection, onOpen }: { branches: readonly 
 				</li>
 			))}
 		</ul>
+	);
+}
+
+/** The phases line, in the window's header and on the phone's (issue 1549). Cards leaves it out: its rail says it. */
+export function Phases({ landing }: { landing: Landing }) {
+	return (
+		<ol className="landing-phases">
+			{phaseMarks(landing).map(mark => (
+				<li key={mark.phase} aria-current={mark.current ? "step" : undefined}>
+					<span className={`status-${mark.glyph}`}>
+						<StatusGlyph status={mark.glyph === "working" ? { kind: "working", progress: null } : { kind: mark.glyph }} />
+					</span>
+					{mark.label}
+					{mark.glyph === "done" && <span className="visually-hidden"> done</span>}
+				</li>
+			))}
+		</ol>
 	);
 }

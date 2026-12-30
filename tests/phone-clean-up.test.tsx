@@ -68,13 +68,13 @@ function sheet() {
 }
 
 describe("why the Clean up merged row is off", () => {
-	const allowed = { conflicts: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true, edit: true };
+	const allowed = { conflicts: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true, landings: true, edit: true };
 
 	test("not connected, then the permission, then the desktop's own reasons", () => {
 		expect(cleanUpOff(repository, pulls, allowed, true)).toBeNull();
 		expect(cleanUpOff(repository, pulls, null, true)).toBeNull();
 		expect(cleanUpOff(repository, pulls, allowed, false)).toBe(CLEAN_UP_NOT_CONNECTED);
-		expect(cleanUpOff(repository, pulls, { ...allowed, removal: false }, true)).toBe(PERMISSION_REFUSED.removal);
+		expect(cleanUpOff(repository, pulls, { ...allowed, removal: false, landings: false }, true)).toBe(PERMISSION_REFUSED.removal);
 		expect(cleanUpOff(repository, undefined, allowed, true)).toBe(PULL_REQUESTS_UNREAD_REASON);
 		expect(cleanUpOff(repository, { ok: false, message: "no" }, allowed, true)).toBe(PULL_REQUESTS_UNREAD_REASON);
 		expect(cleanUpOff(repository, { ok: true, worktrees: [] }, allowed, true)).toBe(NO_MERGED_REASON);
@@ -291,7 +291,7 @@ describe("the Clean up merged sheet", () => {
 });
 
 describe("the header's button (issue 1346)", () => {
-	const allowed = { conflicts: true, edit: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true };
+	const allowed = { conflicts: true, edit: true, edits: true, repositories: true, issues: true, sleeping: true, removal: true, landings: true };
 	const draw = (over: Partial<CleanUpButtonProps> = {}) => {
 		const taps: [string, string | null][] = [];
 		const { button, why } = cleanUpButton({
@@ -313,7 +313,7 @@ describe("the header's button (issue 1346)", () => {
 		const on = draw();
 		on.tap();
 		expect(on.taps).toEqual([[repository.path, null]]);
-		for (const [over, reason] of [[{ connected: false }, CLEAN_UP_NOT_CONNECTED], [{ permissions: { ...allowed, removal: false } }, PERMISSION_REFUSED.removal]] as const) {
+		for (const [over, reason] of [[{ connected: false }, CLEAN_UP_NOT_CONNECTED], [{ permissions: { ...allowed, removal: false, landings: false } }, PERMISSION_REFUSED.removal]] as const) {
 			const off = draw(over);
 			expect(off.button).toContain('aria-disabled="true"');
 			expect(off.why).toBe("");

@@ -329,7 +329,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeCrewMerge", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "renameTerminal", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "approveLanding", "changeCrewMerge", "changeDispatchQueue", "changeFollowUp", "changeLanding", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "renameTerminal", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startLanding", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -906,6 +906,18 @@ describe("what Settings, Phone allows (issue 1083)", () => {
 	});
 });
 
+describe("Start and approve mass-merges off (issue 1549)", () => {
+	test("a start is refused with its reason, and the landing can still be read", async () => {
+		const { called, table } = recording();
+		const started = start({ handlers: table });
+		const client = await connect(started.socketUrl, scan(started));
+		started.pairing.setPermission("landings", false);
+		expect(await client.ask("startLanding", PHONE_SAMPLES.startLanding)).toMatchObject({ error: PERMISSION_REFUSED.landings });
+		expect(await client.ask("readLanding", PHONE_SAMPLES.readLanding)).toMatchObject({ result: null });
+		expect(called.map(([method]) => method)).toEqual(["readLanding"]);
+	});
+});
+
 describe("removing a phone", () => {
 	const NOT_CONNECTED_AGAIN = "This phone is not connected. Connect again.";
 
@@ -1415,11 +1427,11 @@ describe("removing a phone", () => {
 
 
 describe("the bridge's status and start", () => {
-	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false }) });
+	const store = (problem: string | null) => ({ enabled: () => true, problem: () => problem, fingerprint: () => "AAAA", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false }) });
 
 	test("a running bridge says where it listens and its key", () => {
 		expect(bridgeStatus(store(null), { host: "10.0.0.2", port: 7420, secureAddress: null }, "old")).toEqual({
-			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false },
+			enabled: true, running: true, address: "10.0.0.2:7420", problem: null, fingerprint: "AAAA", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false },
 		});
 	});
 
@@ -1434,7 +1446,7 @@ describe("the bridge's status and start", () => {
 	});
 
 	test("an off bridge says why: the file's problem first, else the start's", () => {
-		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } });
+		expect(bridgeStatus(store("file"), null, "start")).toEqual({ enabled: true, running: false, address: null, problem: "file", fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false } });
 		expect(bridgeStatus(store(null), null, "start").problem).toBe("start");
 		expect(bridgeStatus(store(null), null, null).problem).toBeNull();
 	});
@@ -1744,7 +1756,7 @@ describe("terminals on a phone (issue 450)", () => {
 	});
 
 	test("the status carries each trigger's switch", () => {
-		const status = (notify: boolean, notifyDone: boolean, notifyBell: boolean) => bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => notify, notifyDone: () => notifyDone, notifyBell: () => notifyBell, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false }) }, null, null);
+		const status = (notify: boolean, notifyDone: boolean, notifyBell: boolean) => bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => notify, notifyDone: () => notifyDone, notifyBell: () => notifyBell, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false }) }, null, null);
 		expect(status(true, false, true)).toMatchObject({ notify: true, notifyDone: false, notifyBell: true });
 		expect(status(false, true, false)).toMatchObject({ notify: false, notifyDone: true, notifyBell: false });
 	});
@@ -2628,13 +2640,13 @@ describe("the https listener", () => {
 	secureTest("a bridge with no Wi-Fi address listens over https only, and stop closes both", async () => {
 		const started = start({ host: null });
 		expect(() => started.bridge.newOffer()).toThrow("no address");
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false }) }, started.bridge, null).running).toBe(false);
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false }) }, started.bridge, null).running).toBe(false);
 		expect(started.bridge.secure({ host: "127.0.0.1", name: "desk.ts.net", port: 0, ...tls! })).toEqual({ ok: true });
 		const securePort = Number(started.bridge.secureAddress!.split(":")[1]);
 		const offer = started.bridge.newOffer();
 		expect(offer.wifiLink).toBeNull();
 		expect(offer.link.startsWith(`https://desk.ts.net:${securePort}/#`)).toBe(true);
-		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false }) }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
+		expect(bridgeStatus({ enabled: () => true, problem: () => null, fingerprint: () => "A", notify: () => false, notifyDone: () => false, notifyBell: () => false, permissions: () => ({ conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false }) }, started.bridge, null)).toMatchObject({ running: true, address: null, secureAddress: `desk.ts.net:${securePort}` });
 		started.bridge.stop();
 		expect(fetch(`https://127.0.0.1:${securePort}/`, insecure)).rejects.toBeDefined();
 	});

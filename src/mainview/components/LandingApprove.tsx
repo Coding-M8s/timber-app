@@ -21,22 +21,31 @@ interface FormProps {
 	onApprove: () => void;
 }
 
+/** The title and description, as typed. The phone's Approve has them too. */
+export function PullRequestFields({ text, disabled, rows, onType }: { text: PullRequestText; disabled: boolean; rows: number; onType: (change: Partial<PullRequestText>) => void }) {
+	const id = useId();
+	return (
+		<>
+			<div className="field">
+				<label className="field-label" htmlFor={`${id}-title`}>{LANDING_TEXT.title}</label>
+				<input id={`${id}-title`} className="field-input" value={text.title} disabled={disabled} onChange={event => onType({ title: event.target.value })} />
+			</div>
+			<div className="field">
+				<label className="field-label" htmlFor={`${id}-body`}>{LANDING_TEXT.description}</label>
+				<textarea id={`${id}-body`} className="field-input landing-body" rows={rows} value={text.body} disabled={disabled} onChange={event => onType({ body: event.target.value })} />
+			</div>
+		</>
+	);
+}
+
 /** The pull request before it opens: its title, its description, the command, and the one button. */
 function Form({ landing, text, onType, onApprove }: FormProps) {
-	const id = useId();
 	const opening = landing.phase === "opening";
 	const untested = landing.check === "";
 	return (
 		<section className="orchestration-group crew-plan" aria-label={LANDING_TEXT.pullRequest}>
 			<h3 className="orchestration-group-title">{LANDING_TEXT.pullRequest}</h3>
-			<div className="field">
-				<label className="field-label" htmlFor={`${id}-title`}>{LANDING_TEXT.title}</label>
-				<input id={`${id}-title`} className="field-input" value={text.title} disabled={opening} onChange={event => onType({ title: event.target.value })} />
-			</div>
-			<div className="field">
-				<label className="field-label" htmlFor={`${id}-body`}>{LANDING_TEXT.description}</label>
-				<textarea id={`${id}-body`} className="field-input landing-body" rows={13} value={text.body} disabled={opening} onChange={event => onType({ body: event.target.value })} />
-			</div>
+			<PullRequestFields text={text} disabled={opening} rows={13} onType={onType} />
 			<span className="field-label">{LANDING_TEXT.commandLabel}</span>
 			<pre className="dialog-command landing-command" tabIndex={0} aria-label={LANDING_TEXT.commandLabel}>{landingPullRequestCommand(landing, text.title, text.body)}</pre>
 			{opening && <LandingSteps short steps={landing.steps.slice(-3)} />}

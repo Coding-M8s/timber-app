@@ -75,7 +75,7 @@ interface StoredFile {
 	notifyDone?: boolean;
 	/** Whether to push a phone when a terminal rings its bell (issue 825). Absent in a file from before it, which reads as off. */
 	notifyBell?: boolean;
-	/** What phones may do once chosen (issue 817). Absent in a file from before it; a permission that is absent reads as off. */
+	/** What phones may do once chosen (issue 817). Absent in a file from before it; a permission that is absent reads as off, except `landings`, which reads as on (issue 1549). */
 	permissions?: Partial<PhonePermissions>;
 	/** The desktop's VAPID keys, made the first time they are needed. Absent in a file from before issue 460. */
 	vapid?: VapidKeys | null;
@@ -293,15 +293,17 @@ const isOptionalBoolean = (value: unknown) => value === undefined || typeof valu
  * The switches that shipped off and are now on (issue 1223): what a new
  * install has, and what a file without the `turnedOn` mark reads as, once.
  * Every permission is named, so one added later does not turn itself on.
+ * `landings` is the one exception (issue 1549): it is on until turned off,
+ * also in a file that does not name it (see `storedPermissions`).
  */
-const turnedOn = () => ({ notify: true, notifyDone: true, permissions: { conflicts: true, edit: true, repositories: true, issues: true, removal: true } satisfies PhonePermissions });
+const turnedOn = () => ({ notify: true, notifyDone: true, permissions: { conflicts: true, edit: true, repositories: true, issues: true, removal: true, landings: true } satisfies PhonePermissions });
 
-/** The stored permissions, each off unless it is there as true, or undefined when one is malformed. */
+/** The stored permissions, each off unless it is there as true, `landings` on unless it is there as false, or undefined when one is malformed. */
 function storedPermissions(value: unknown): PhonePermissions | undefined {
 	if (value !== undefined && (typeof value !== "object" || value === null || Array.isArray(value))) return undefined;
 	const stored = (value ?? {}) as Record<string, unknown>;
 	if (!PHONE_PERMISSIONS.every(name => isOptionalBoolean(stored[name]))) return undefined;
-	return allowedOf(stored);
+	return allowedOf({ ...stored, landings: stored.landings !== false });
 }
 
 /** Each permission, allowed only where it is there as true. */

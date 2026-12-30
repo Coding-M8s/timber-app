@@ -21,11 +21,14 @@ export interface ArenaPlace {
 /** A repository's Orchestration board (issue 1093), which has no `arena`. */
 type BoardPlace = { repository: string; arena?: undefined };
 
+/** A repository's Landing (issue 1549), which a set-aside branch's worktree goes back to. */
+type LandingOrigin = BoardPlace & { landing: true };
+
 /** An arena's screen, and the board it was opened from (issue 1324), left out when it was opened from Workspace. */
 type ArenaScreenPlace = ArenaPlace & { from?: BoardPlace | undefined };
 
 /** What a worktree was opened from, where Back goes: an arena, or a board. */
-type Origin = ArenaScreenPlace | BoardPlace;
+type Origin = ArenaScreenPlace | BoardPlace | LandingOrigin;
 
 export type Screen =
 	/** `note` says that nothing is saved here, when that is all that is known. */
@@ -54,6 +57,10 @@ export type Screen =
 	| { name: "issues"; repository: string }
 	/** A repository's Orchestration board (issue 1093), by path, opened from its row on Workspace. */
 	| { name: "orchestration"; repository: string }
+	/** A repository's Landing (issue 1549), by path, opened from its row on Workspace. */
+	| { name: "landing"; repository: string }
+	/** One file the merge of a landing decided (issue 1549), opened from its Review, where it goes back to. */
+	| { name: "landing-conflict"; repository: string; id: string; branch: string; path: string }
 	/** Dispatch issues in a repository (issue 1094), by path, opened from its Orchestration board, where it goes back to. */
 	| { name: "dispatch"; repository: string }
 	/** Plan work with the orchestrator, and review its plan (issue 1243), opened from the repository's board, where each goes back to. */
@@ -132,12 +139,14 @@ export const openingScreen = (left: string | null): { name: "workspace" } | { na
 /** The screen of what a worktree was opened from: its arena, its board, or Workspace. */
 function originScreen(origin: Origin | undefined): Screen {
 	if (origin === undefined) return { name: "workspace" };
+	if ("landing" in origin) return { name: "landing", repository: origin.repository };
 	return origin.arena === undefined ? { name: "orchestration", repository: origin.repository } : { name: "arena", repository: origin.repository, arena: origin.arena, from: origin.from };
 }
 
 /** What a worktree opened on `screen` was opened from. */
 function originOf(screen: Screen): Origin | undefined {
 	if (screen.name === "arena") return { repository: screen.repository, arena: screen.arena, from: screen.from };
+	if (screen.name === "landing") return { repository: screen.repository, landing: true };
 	// The orchestrator opened from Plan work goes back to the board too.
 	return screen.name === "orchestration" || screen.name === "plan-start" ? { repository: screen.repository } : undefined;
 }
@@ -177,6 +186,8 @@ function backOf(screen: Screen): Screen | null {
 			return originScreen(screen.from);
 		case "arena-compare":
 			return { name: "arena", repository: screen.repository, arena: screen.arena, from: screen.from };
+		case "landing-conflict":
+			return { name: "landing", repository: screen.repository };
 		case "dispatch":
 		case "plan-start":
 		case "plan-review":

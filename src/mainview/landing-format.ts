@@ -21,6 +21,10 @@ export const describeConflicts = (number: number) => count(number, "conflict");
 
 export const describePairs = (number: number) => number === 0 ? "no conflicts" : number === 1 ? "1 pair conflicts" : `${number} pairs conflict`;
 
+/** What a side of a merged file is, in the words over it in the window and on the phone. */
+export const describeMergeSide = (side: "ours" | "theirs" | "result", branch: string, oursFrom: readonly string[]): string =>
+	side === "ours" ? `Ours, already in the mass-merge: ${oursFrom.join(", ") || "main"}` : side === "theirs" ? `Theirs: ${branch}` : "Result: what is merged";
+
 export const LANDING_TEXT = {
 	rowTitle: "Merge finished worktrees into one tested branch, and open one pull request when you approve it",
 	viewLabel: "View the branches as",

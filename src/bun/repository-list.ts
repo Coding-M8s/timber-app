@@ -28,6 +28,9 @@ import type { WatchTarget } from "./repository-watcher";
 import { type SettingsHolder, createSettingsHolder } from "./settings";
 import { messageOf } from "../shared/error-message";
 
+/** What a phone is told of a repository that is not in the list. */
+export const notListed = (path: string): string => `${path} is not a repository in this app's list.`;
+
 export interface RepositoryListOptions {
 	/** The settings file that holds the list. */
 	settingsFile: string;

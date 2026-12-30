@@ -113,6 +113,14 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	finishFileSave: "f1",
 	readShowIgnoredFiles: undefined,
 	readShowOrchestration: undefined,
+	readLandingLook: undefined,
+	readLanding: "/work/sample",
+	readLandingMerge: { repository: "/work/sample", id: "l1", branch: "feat", path: "a.txt" },
+	planLanding: { repository: "/work/sample", branches: ["feat"] },
+	suggestLandingCheck: "/work/sample",
+	startLanding: { repository: "/work/sample", branches: [{ name: "feat", head: commit }], main: { ref: "refs/heads/main", commit }, branch: "landing/2026-01-01", check: "", command: "timber new" },
+	changeLanding: { repository: "/work/sample", id: "l1", action: "stop" },
+	approveLanding: { repository: "/work/sample", id: "l1", commit, title: "Land feat", body: "", command: "timber pr" },
 	readMergedName: undefined,
 	readPlanLimits: undefined,
 	refreshPlanLimits: { name: "Codex" },
@@ -176,6 +184,8 @@ const dispatched = { repository: "/work/sample", starting: [], failures: [], wor
 const fetchFailure = { kind: "offline", message: "no route", at: 9 };
 const fetched = { repository: "/work/sample", fetching: false, lastFetched: null, failure: null };
 
+const landed = { repository: "/r", landing: { id: "l1", repository: "/r", phase: "ready", steps: [] } };
+
 /** One event the desktop may pass on to a phone: what it reads each wire shape as, what the Engine's listener is called with for the first, and shapes it drops. */
 export interface PhoneEventSample {
 	/** Each a payload as the desktop sends it, and what the page's reader gives for it. */
@@ -230,6 +240,12 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	sleepingChanged: { reads: [[{ worktrees: ["/w"] }, { worktrees: ["/w"] }]], heard: [["/w"]], bad: [{ worktrees: [1] }, { worktrees: "/w" }, null] },
 	sleepingSessionsChanged: { reads: [[{}, {}]], heard: [], bad: ["x", null, []] },
 	orchestrationChanged: { reads: [[{ shown: true }, { shown: true }], [{ shown: false }, { shown: false }]], heard: [true], bad: [{ shown: "yes" }, {}, null] },
+	landingLookChanged: { reads: [[{ shown: true, colors: {} }, { shown: true, colors: {} }], [{ shown: false, colors: { good: "#73c991" } }, { shown: false, colors: { good: "#73c991" } }]], heard: [{ shown: true, colors: {} }], bad: [{ shown: "yes", colors: {} }, { shown: true }, {}, null] },
+	landingChanged: {
+		reads: [[landed, landed], [{ repository: "/r", landing: null }, { repository: "/r", landing: null }]],
+		heard: [landed],
+		bad: [{ ...landed, repository: 7 }, { repository: "/r" }, { repository: "/r", landing: { ...landed.landing, id: 1 } }, { repository: "/r", landing: { ...landed.landing, steps: null } }, null],
+	},
 	dispatchesTold: {
 		reads: [[dispatched, dispatched], [{ ...dispatched, notStarted: ["GH-12"] }, { ...dispatched, notStarted: ["GH-12"] }]],
 		heard: [dispatched],
@@ -261,11 +277,11 @@ export const PHONE_EVENT_SAMPLES: Record<PhoneEventName, PhoneEventSample> = {
 	pushChanged: { reads: [[{ enabled: false }, { enabled: false }]], heard: [false], bad: [{ enabled: "yes" }, null] },
 	permissionsChanged: {
 		reads: [
-			[{ conflicts: true, edit: false, repositories: true, issues: true, removal: false, other: true }, { conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
-			[{ conflicts: false, edit: true, repositories: false, issues: false, removal: true }, { conflicts: false, edit: true, repositories: false, issues: false, removal: true }],
+			[{ conflicts: true, edit: false, repositories: true, issues: true, removal: false, landings: false, other: true }, { conflicts: true, edit: false, repositories: true, issues: true, removal: false, landings: false }],
+			[{ conflicts: false, edit: true, repositories: false, issues: false, removal: true, landings: true }, { conflicts: false, edit: true, repositories: false, issues: false, removal: true, landings: true }],
 		],
-		heard: [{ conflicts: true, edit: false, repositories: true, issues: true, removal: false }],
-		bad: [{ conflicts: "yes", edit: true, repositories: true, issues: false, removal: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, issues: false, removal: 1 }, {}, null],
+		heard: [{ conflicts: true, edit: false, repositories: true, issues: true, removal: false, landings: false }],
+		bad: [{ conflicts: "yes", edit: true, repositories: true, issues: false, removal: true, landings: true }, { conflicts: true, edit: true, repositories: true }, { conflicts: true, edit: true, repositories: true, issues: false, removal: 1, landings: true }, {}, null],
 	},
 	removalsChanged: {
 		reads: [[removalsTold, removalsTold]],

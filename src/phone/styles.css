@@ -7976,3 +7976,325 @@ textarea.plan-field {
 		right: calc(var(--safe-right) + 16px);
 	}
 }
+
+/*
+ * Mass-merge (issue 1549), which the code calls landing. The tiles, rows, steps, and legend are the window's own, colored by Landing.css, which comes with
+ * the screen: only their spacing and sizes change here, under `.phone-landing`, and no color. The window's row and group classes
+ * have no rules on the phone, so they get theirs here.
+ */
+.phone-landing .landing-head {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px 16px;
+	border-bottom: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+
+.phone-landing .landing-summary,
+.phone-landing .landing-limit {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.phone-landing .diff-header .worktree-title,
+.phone-landing .diff-header h1 {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.phone-landing .landing-problem {
+	flex: none;
+	padding: 8px 16px;
+}
+
+/* The one part that scrolls. */
+.phone-landing .landing-scroller {
+	position: relative;
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding: 12px 16px 16px;
+	overflow-x: hidden;
+	overflow-wrap: anywhere;
+}
+
+.phone-landing .landing-scroller > * {
+	flex: none;
+}
+
+.phone-landing .landing-foot {
+	flex-wrap: wrap;
+	padding-bottom: calc(var(--safe-bottom) + 8px);
+}
+
+.phone-landing .landing-foot button {
+	flex: 1 1 80px;
+	min-width: 0;
+	padding: 0 8px;
+}
+
+.phone-landing .landing-refused {
+	flex-basis: 100%;
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.phone-landing .orchestration-group {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.phone-landing .orchestration-group-title {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.phone-landing .orchestration-group-count {
+	font-weight: 400;
+	color: var(--text-2);
+}
+
+.phone-landing .crew-plan-heading {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.phone-landing .crew-plan-note,
+.phone-landing .orchestration-queued-note,
+.phone-landing .orchestration-merged-title {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--text-2);
+}
+
+.phone-landing .crew-plan-problem {
+	margin: 0;
+	font-size: 13px;
+	color: var(--error);
+}
+
+.phone-landing .crew-plan-number,
+.phone-landing .crew-plan-command {
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-3);
+}
+
+.phone-landing .orchestration-merged-list,
+.phone-landing .landing-picks,
+.phone-landing .landing-resolved {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.phone-landing .landing-list .orchestration-merged {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0 8px;
+	padding: 0 0 0 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+.phone-landing .landing-list .orchestration-queued {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.phone-landing .orchestration-queued-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	min-width: 0;
+}
+
+.phone-landing .orchestration-merged-key {
+	min-width: 0;
+	font-weight: 600;
+	text-align: left;
+}
+
+.phone-landing .landing-name {
+	min-width: 44px;
+	min-height: 44px;
+	overflow-wrap: anywhere;
+}
+
+.phone-landing .landing-list .orchestration-merged .landing-name {
+	flex: 1;
+}
+
+.phone-landing .orchestration-queued .text-button {
+	flex: none;
+	min-width: 56px;
+	min-height: 44px;
+}
+
+.phone-landing .landing-pick {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 56px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.phone-landing .landing-pick input {
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+
+.phone-landing .landing-pick-words {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.phone-landing .landing-pick-words strong {
+	font-size: 14px;
+	color: var(--text);
+}
+
+.phone-landing .landing-order {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Only the page's one part scrolls: the command and the output are as long as they are. */
+.phone-landing .landing-phone-command,
+.phone-landing .landing-output {
+	margin: 0;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-raised);
+	font-family: var(--mono);
+	font-size: 11.5px;
+	line-height: 1.6;
+}
+
+.phone-landing .landing-phone-command,
+.phone-landing .landing-output {
+	white-space: pre-wrap;
+}
+
+.phone-landing .field input,
+.phone-landing .field textarea {
+	width: 100%;
+	min-height: 44px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg-raised);
+	font-family: inherit;
+}
+
+.phone-landing .field textarea {
+	resize: vertical;
+}
+
+.phone-landing .landing-resolved button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 0;
+	border: none;
+	border-bottom: 1px solid var(--line);
+	background: transparent;
+	text-align: left;
+}
+
+.phone-landing .landing-resolved button > span {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.phone-landing .landing-resolved code {
+	font-family: var(--mono);
+	font-size: 13px;
+	color: var(--text);
+}
+
+.phone-landing .landing-opened {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.phone-landing .landing-opened h2,
+.phone-landing .landing-opened p {
+	margin: 0;
+}
+
+.phone-landing .landing-opened h2 {
+	font-size: 17px;
+}
+
+.phone-landing .landing-opened a {
+	text-decoration: none;
+}
+
+/* Cards are the window's and lay themselves out. Here only the line that stays in sight meets this page's scroller. */
+.phone-landing .landing-line {
+	bottom: -16px;
+}
+
+.phone-landing .landing-legend {
+	gap: 4px 16px;
+	font-size: 13px;
+}
+
+/* No pointing on a phone, so a long name wraps on its tile rather than being cut. */
+.phone-landing .landing-branch {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* The one main button takes a line of its own where three do not fit. */
+.phone-landing .landing-foot .button-main {
+	flex-basis: 160px;
+}
+
+/* A row's state as the window's bar (Landing.css), with room for it. */
+.phone-landing .landing-list > li {
+	padding-left: 12px;
+}
+
+.phone-landing .landing-steps {
+	font-size: 12px;
+}
+
+.phone-landing .diff-pane {
+	min-height: 0;
+}

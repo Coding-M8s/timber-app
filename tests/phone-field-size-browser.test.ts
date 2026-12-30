@@ -62,6 +62,8 @@ const FIELDS = {
 	review: ["review-round", "review-text"],
 	// The sheet that renames a session (issue 1493).
 	rename: ["Session name"],
+	// Mass-merge's check command, on Pick (issue 1549).
+	landing: ["landing-check"],
 };
 
 /** Fields their own packages make, which no tag in src/phone names: xterm's textarea and CodeMirror's editable text. */
@@ -171,6 +173,14 @@ test.skipIf(browserPath === null)("the Review tab's round chooser and text box a
 	await page.tap(`[data-worktree-path='${worktreeAt("feat/github-issue-lookup").path}'] .row-new-review`);
 	await page.until(`document.querySelector("[data-panel=review] textarea")`, "the review showed, with its question");
 	await expectFields(FIELDS.review);
+});
+
+test.skipIf(browserPath === null)("Mass-merge's check command field is 16px (issue 1549)", async () => {
+	const page = await openWorkspace();
+	await page.tap("[data-repository-row=landing]");
+	await screen("landing");
+	await page.until(`document.querySelector("input[name=landing-check]")`, "the check command's field showed");
+	await expectFields(FIELDS.landing);
 });
 
 test.skipIf(browserPath === null)("the Workspace list's search field and the rename sheet's field are 16px (issue 1493)", async () => {

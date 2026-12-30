@@ -765,7 +765,9 @@ about one method:
   `closeTerminal`; 30 seconds for the four moves of the Workspace list,
   `sendUploads`, and `sendProblemReport`; 60 seconds for `previewDone`,
   `finishFileSave`, and `sendReviewDecisions`; 100 seconds for
-  `finishClip`. These do not
+  `finishClip`; and for Mass-merge (issue 1549) 60 seconds for `startLanding` and 150
+  for `planLanding` and `changeLanding`. `approveLanding` keeps a write's own
+  wait. These do not
   follow the page's `timeoutMs`, `readTimeoutMs`, or `writeTimeoutMs` options,
   which the page itself never sets.
 - `args`: for an `Engine` call of more than one argument, the name each
@@ -819,7 +821,7 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged`, `crewPlanChanged`, and `followUpsChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issues 826 and 1342), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged`, `crewPlanChanged`, and `followUpsChanged`, which the desktop sends a phone only while Orchestration is on, and `landingChanged`, which it sends only while Mass-merge is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `landingLookChanged` from issue 1549, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issues 826 and 1342), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -871,6 +873,8 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Arena screen: an attempt that is asleep | `sleepingChanged` | At once, with no read. |
 | Arena screen: how each attempt differs from the base | `repositoryChanged` | Counted again 1.5 seconds after a commit or file count changed. |
 | Workspace: the Orchestration row, and the note under its switch in Settings | `orchestrationChanged` | At once, with no read. |
+| Landing (issue 1549): the whole state of a repository's landing | `landingChanged` | At once, with no read. Sent only while Landing is on at the desktop. |
+| Workspace: the Landing row (issue 1549) | `landingLookChanged` | At once, with no read. |
 | Orchestration row and board: which group a worker is in, its state, and its counts | `terminalChanged`, `sleepingChanged`, `repositoryChanged`, `pullRequestsChanged` | As the same thing on the Workspace list. |
 | Orchestration board: the queue, the limit, what is being made, and which tasks of the plan did not start | `dispatchesTold` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the last lines of the agents in view | the terminal's output | As it comes, at most once per frame. |
@@ -6460,3 +6464,120 @@ had taken to the top of the agent's screen before turning the agent's wheel.
 
 Checked in headless Chrome with a stand-in program. Not tried on a real iPhone
 ([record](verification/1491-phone-typing-keeps-place.md)).
+
+## Issue 1549: Mass-merge
+
+A paired phone can show, start, stop, continue, start again, forget, and
+approve a mass-merge, which the code calls landing (see "Landing finished
+branches" in [architecture.md](architecture.md)). The runner is the window's
+own.
+
+### The setting
+
+"Start and approve mass-merges" in Settings, Phone is the permission
+`landings`. It is **on by default**, also for a `phone.json` from before it,
+which does not name it: the one exception to "a later permission does not turn
+itself on", as the owner decided. Turned off, it is saved as off and stays off.
+The Settings search finds it. Mass-merge itself is on by default, with its
+switch in Settings, Mass-merge; the phone follows that switch.
+
+### What the phone reads and asks
+
+| Method | What it does | Needs `landings` |
+| --- | --- | --- |
+| `readLandingLook` | Whether Mass-merge is on, and the colors picked | No |
+| `readLanding` | A repository's mass-merge, untrimmed | No |
+| `readLandingMerge` | Both sides and the result of one merged file | No |
+| `planLanding` | What merging the chosen branches would do | Yes |
+| `suggestLandingCheck` | The repository's saved check, else the window's suggestion | Yes |
+| `startLanding` | Starts what the plan showed | Yes |
+| `changeLanding` | Stop, continue, again, forget | Yes |
+| `approveLanding` | Opens the pull request | Yes |
+
+A phone reads no preferences, so `suggestLandingCheck` answers the check saved
+for the repository, and `readLandingLook` the switch and the colors alone. A
+start from a phone does not save its check. The events are `landingChanged`
+and `landingLookChanged`, which is sent when the switch or a color changes.
+
+The requests are read by `src/shared/phone/landing-params.ts`: a key that is
+not named is refused. A plan or a start takes at most 200 branches. A phone's
+approval carries its title and description twice (in `body` and inside
+`command`), so they may take 20,000 bytes together, and the whole request must
+fit one message. `whyTooLongToApprove` says so before the page sends.
+
+### Rules
+
+- The main process checks at each request that Mass-merge is on, that the
+  repository is in the app's list, and that the setting allows it
+  (`src/bun/phone-landing.ts` and the bridge).
+- The command approved is the one shown, and the commit the one the check
+  passed on: the runner checks both, as for the window.
+- A second start or approval is refused whoever asked, so a press on the phone
+  and one in the window at once start or approve once.
+- A write asks again right before it runs whether the phone is still paired,
+  and an approval also whether it is connected and the setting still on.
+- With the setting off a phone can read the mass-merge and its resolved
+  conflicts and nothing else, Stop included.
+- The demo has Mass-merge on, over the mock engine's landing.
+
+### The row and the screen
+
+"Mass-merge" is a row of each repository on Workspace, under Orchestration, or
+under Issues when Orchestration is off. It shows while Mass-merge is on at the
+desktop, and the phone has no switch of its own. Its text says when the
+mass-merge wants the person: "is ready for your approval", "is stopped", or
+"failed". The screen has the pages of the window's (Pick, Run, Review,
+Approve, and the opened pull request), one column, with the summary and List
+or Cards above the one part that scrolls, and the page's buttons at the bottom.
+States, words, and buttons are the window's own functions. A branch set aside,
+or one that cannot be merged, has Open, which shows its worktree; Back returns
+to Mass-merge. With "Start and approve mass-merges" off the buttons that send
+something give way to the reason.
+
+On Pick the command that will run shows under "Runs on the desktop" before the
+"Mass-merge" button, which waits for the suggested check, so none is left out
+by being quick. On Approve the `timber pr` command shows there before Approve,
+as typed. Stop and Forget run no Timber command. Continue and Again can run
+`timber new` and the setup scripts, which the Steps list names as they run and
+not before, as in the window.
+
+### List and Cards
+
+Both are the window's. List has the window's rows, with the 3 px bar of a
+branch's state on the left. Cards are the window's tiles, legend, and line,
+and on Run its row of seven steps above them, in the narrow layout
+`Landing.css` gives a narrow panel: two tiles to a row, and only the current
+step in words. A tap on a tile chooses its branch, and the line under the
+tiles tells it. A long name wraps, as there is no pointing. The colors are the
+ones picked at the desktop, and change live. The choice of List or Cards is
+this phone's, kept as `timber-phone-landing-view`, cleared by Disconnect; the
+demo's is not saved.
+
+### A resolved conflict
+
+A file the merge decided opens a screen of its own: Ours, Theirs, or Result
+(first), what that side is, each rule, and the side's diff with its unchanged
+lines behind the diff's own rows. It is read only, and read again on a new
+connection.
+
+### Lost connections
+
+`src/phone/landing-reads.ts` keeps the mass-merge and what was ticked and typed
+while the desktop is the same, so losing the connection or leaving the screen
+loses nothing; another desktop, or Disconnect, takes it all. Each new
+connection reads again. A write is sent once, and its buttons are off while it
+waits. One that was sent and got no answer says that it may have run, with
+"Look at the mass-merge before trying again."; one that was not sent says why.
+The mass-merge is read again after either.
+
+### The demo
+
+The row opens, Pick ticks, "Mass-merge" runs on the mock engine, and Approve
+opens its pretend pull request.
+
+### Not checked on a real phone
+
+Sizes, scrolling, and taps were checked in headless Chrome only, at 320px wide,
+with pictures at 390px. Not tried on a real iPhone or Android phone: the
+keyboard over the check, title, and description fields, and opening the pull
+request in the phone's browser.
