@@ -5,6 +5,9 @@
 	z-index: 40;
 	min-width: 180px;
 	max-width: min(320px, 80vw);
+	/* A long menu, such as Filters with every tag, scrolls in a short window. */
+	max-height: calc(100vh - 8px);
+	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
 	padding: 4px;
@@ -21,6 +24,13 @@
 
 .worktree-menu-item {
 	width: 100%;
+}
+
+/* A long name, such as a tag's, wraps: the menu scrolls, and must not scroll sideways. */
+.worktree-menu-item .session-menu-label {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .worktree-menu-item.danger:not([aria-disabled="true"]) {

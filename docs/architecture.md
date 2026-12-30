@@ -3897,7 +3897,8 @@ cancels the event it used and is left alone.
   opens its list again), the pinned worktrees (`pinnedWorktrees`, by the
   path of each repository's primary checkout, each worktree by its path,
   written only once one is pinned; issue 848), the sidebar's Filters menu
-  (`sidebarFilters`, written only while one is on), whether the side panel shows, its width, and whether it shows
+  (`sidebarFilters`, written only while one is on, with the ids of its ticked
+  tags; issue 1636), whether the side panel shows, its width, and whether it shows
   the chops or the files (`chopsOpen`, `chopsWidth`, and `sidePanel`, each
   written only once it differs from its default), and the parts of the
   Changes view folded or opened, every section but Review, for every
@@ -10458,7 +10459,9 @@ read that failed keeps them, as `keepLastGood` keeps its rows, and
 (`passesSidebarFilters` in src/shared/sidebar-filters.ts) narrows the rows
 the sidebar draws beside the typed filter; it changes nothing the store
 holds but the layout, so sessions, alerts and the title bar's counts are
-read as before.
+read as before. A ticked tag that is no longer saved is left out as the
+filters are read (`knownTagFilters`), and unticked at the next save of the
+preferences, before a new tag can take its id.
 
 Beside it, `src/mainview/store/saved-setting.ts` keeps the simpler rule of
 the settings the window reads and changes too, the icons, port addresses,

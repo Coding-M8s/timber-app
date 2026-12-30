@@ -1102,24 +1102,33 @@ change them here first when they change.
   repositories already move by drag and into groups, and pinning them is a
   follow-up if it is missed.
 - A Filters button sits between the filter box and Refresh (issue 848). It
-  opens a menu of four filters, each a check box entry that turns on or off
-  on its own: Hide snoozed worktrees (except the selected one and any with a
+  opens a menu of check box entries, each turning on or off on its own:
+  first four filters, Hide snoozed worktrees (except the selected one and any with a
   review not seen yet, issue 1488), Hide the primary checkout (which holds
   the default branch), Only worktrees created with Timber (hiding those
   marked as not, issue 324; the primary checkout and a worktree whose record
   does not say stay), and Only detached HEAD (a worktree a branch is being
-  rebased in is not one, issue 1544). A line sets them apart from
+  rebased in is not one, issue 1544). After a line come the tags of
+  Settings, Tags, each with its color (issue 1636). With none ticked every
+  tag shows; with some ticked only their rows do, a row of any of them, and
+  the other filters and the typed filter still apply. A worktree with no tag
+  is Work, an agent worktree too, which is matched by its own tag, not its
+  parent's: ticking Work also shows a Review parent whose agent worktrees
+  have no tag. The selected worktree's row is hidden like any other, so
+  changing a row's tag shows or hides it at once. Removing a tag in Settings
+  unticks it. Another line sets the tags apart from
   Clear filters, which turns them all off and is off, saying "No filter is
   on.", while none is. All are off by default. They are kept in the saved
   layout and survive a restart, so while any is on the button is marked
-  and shows how many, and its name says "Filters, 2 on". They hold for
+  and shows how many, each ticked tag counting as one, and its name says "Filters, 2 on". They hold for
   every repository and combine with the typed filter: a row shows only when
   it matches what is typed and passes every filter on. A group with no row
   that shows is hidden, as with a typed filter, but unlike typing, the
   menu's filters open no folded group, repository, or list of agent
   worktrees, and the Issues row and backups stay. A repository with no row
   that shows keeps its header. An arena whose attempts are all hidden is
-  not drawn. A top-level row that is hidden still shows while an agent
+  not drawn. A menu too tall for the window scrolls inside itself, as does
+  every menu drawn the same way. A top-level row that is hidden still shows while an agent
   worktree under it passes, with its list open on the rows that pass, as
   with a typed filter. With no row left in
   any repository, the sidebar says which filters hid them, "No worktree
