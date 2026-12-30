@@ -29,6 +29,12 @@ After the list took the keyboard and the browser test joined the WebKit list:
 - `bun run test:webkit tests/containers-browser.test.ts`: 5 pass, 0 fail.
 - `bunx tsc --noEmit`: no errors. `bun run check:fallow:quick`: no issues.
 
+The first full pre-push run had 8916 pass and 2 fail, both in
+`tests/port-addresses-ui.test.tsx`, whose helper did not look inside the
+buttons now shared with the Ports item. With the helper changed and its checks
+as they were, `bun run test tests/port-addresses-ui.test.tsx tests/ports-view.test.tsx`
+passes.
+
 ## Kept screens
 
 30 images were made again. In 28 of them the only change is the rail's new
