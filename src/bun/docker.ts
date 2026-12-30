@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import type { ContainersActionResult } from "../shared/containers";
 import { messageOf } from "../shared/error-message";
 import {
 	DOCKER_MILLISECONDS, DOCKER_PS_ARGUMENTS, type DockerContainer, type DockerProblem,
@@ -35,6 +36,26 @@ async function runDocker(docker: string, args: readonly string[], timeoutMs: num
 	if (stdout.length > DOCKER_OUTPUT_BYTES) return { ok: false, started: true, stdout: "", stderr: "", message: "Docker listed more than can be read." };
 	if (exitCode !== 0) return { ok: false, started: true, stdout, stderr, message: stderr.trim() || `Docker ended with exit code ${exitCode}.` };
 	return { ok: true, stdout };
+}
+
+/**
+ * Docker is stopped after this long when it acts on containers. `docker stop`
+ * gives each one 10 seconds to end, or as long as it was made with, and then
+ * kills it; `start` takes them one after another.
+ */
+const DOCKER_ACTION_MILLISECONDS = 5 * 60_000;
+
+/**
+ * Runs one action on containers by their ids. Docker takes each by itself:
+ * it prints the ids it was done with, and says why another failed and goes on.
+ */
+export function createDockerActor({ docker = () => Bun.which("docker"), timeoutMilliseconds = DOCKER_ACTION_MILLISECONDS }: DockerOptions = {}) {
+	return async (args: readonly string[]): Promise<ContainersActionResult> => {
+		const executable = docker();
+		if (executable === null) return { outcome: "refused", message: describeDockerProblem("no-docker", "") };
+		const run = await runDocker(executable, args, timeoutMilliseconds);
+		return { outcome: "ran", done: parseContainerIds(run.stdout), message: run.ok ? null : run.message };
+	};
 }
 
 /** A folder with its links resolved, as Git reports a worktree's, or as it is when it is not there. */

@@ -77,7 +77,7 @@ import type { ReviewersLookup, ReviewersRequest } from "./reviewers";
 import type { ReviewDeleteRequest, ReviewDeleteResult, ReviewList, ReviewListRequest } from "./timber-reviews";
 import type { ReviewDecideRequest, ReviewLookup, ReviewRequest, ReviewRoundLookup, ReviewRoundRequest, ReviewShotLookup, ReviewShotRequest } from "./review-artifact";
 import type { ReviewSendOffer, SendReviewDecisionsRequest, SendReviewDecisionsResult } from "./review-send";
-import type { ContainersRequest, ContainersResult } from "./containers";
+import type { ContainersActionRequest, ContainersActionResult, ContainersRequest, ContainersResult } from "./containers";
 import type { PortsRequest, PortsResult } from "./ports";
 import type { SyncConfirmSetting } from "./sync-confirm-setting";
 import type { PullRequestList } from "./pull-requests";
@@ -1933,6 +1933,16 @@ export interface Engine extends EngineEventSubscriptions {
 	 * `PORTS_GAP_MILLISECONDS`: a request sooner gets the last answer.
 	 */
 	readContainers(request: ContainersRequest): Promise<ContainersResult>;
+	/**
+	 * Start, stop, restart, or remove containers the repository's last
+	 * `readContainers` listed, by their ids, with one Docker command
+	 * (`describeContainerCommand` in ./containers.ts), which the interface
+	 * shows first. Refused, with nothing done, when it did not list one of them.
+	 * One that fails does not keep Docker from the others. Never forced, so a
+	 * running container is not removed, and volumes are never removed. The next
+	 * `readContainers` and `readPorts` ask Docker anew.
+	 */
+	actOnContainers(request: ContainersActionRequest): Promise<ContainersActionResult>;
 	/**
 	 * The chops a repository in the list offers, the same in every one of its
 	 * worktrees: the person's saved chops merged with `.timber/chops.json` in

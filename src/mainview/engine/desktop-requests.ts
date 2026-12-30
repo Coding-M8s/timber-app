@@ -206,6 +206,8 @@ export const REQUEST_TIME_LIMITS = {
 
 	readPorts: 30_000,
 	readContainers: 30_000,
+	// The main process stops Docker after five minutes (DOCKER_ACTION_MILLISECONDS in src/bun/docker.ts); a stop alone gives each container ten seconds.
+	actOnContainers: 6 * 60_000,
 	listChops: 60_000,
 	// The main process reads the chops and the list first.
 	runChop: 60_000,

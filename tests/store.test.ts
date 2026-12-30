@@ -365,6 +365,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		listSessionStarts: async () => ({ agents: [], multiplexers: [] }),
 		readSetupWait: async () => null,
 		readContainers: async () => ({ outcome: "read", worktrees: [], strays: [], unread: [] }),
+		actOnContainers: async ({ ids }) => ({ outcome: "ran", done: [...ids], message: null }),
 		readPorts: async () => ({ outcome: "read", docker: { state: "read", ports: [] }, sessions: { state: "read", ports: [] }, clashes: [] }),
 	};
 	const push = (path: string) => {

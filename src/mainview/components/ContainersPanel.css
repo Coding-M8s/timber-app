@@ -38,6 +38,21 @@
 	padding: 0 6px;
 }
 
+/* A heading with its ⋯, which goes over the whole line with the pointer. */
+.containers-head {
+	display: flex;
+	align-items: center;
+	padding-right: 4px;
+	border-radius: 6px;
+}
+
+.containers-head h3 {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.containers-head:hover,
+.containers-head.menu-open,
 button.containers-heading:hover,
 .containers-row:hover,
 .containers-row.menu-open {
@@ -138,7 +153,8 @@ button.containers-port:hover {
 	height: 24px;
 }
 
-.containers-row:not(:hover, :focus-within, .menu-open) .containers-more {
+.containers-row:not(:hover, :focus-within, .menu-open) .containers-more,
+.containers-head:not(:hover, :focus-within, .menu-open) .containers-more {
 	opacity: 0;
 }
 
@@ -172,6 +188,25 @@ button.containers-port:hover {
 	color: var(--text-3);
 	font-size: 12px;
 	font-weight: 400;
+}
+
+/* What Docker said of an action that failed, under its group's name. */
+.containers-problem {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 2px 4px 6px 9px;
+	color: var(--error);
+	font-size: 12px;
+}
+
+.containers-problem p {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	padding-top: 4px;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
 }
 
 /* Docker that cannot be read: one quiet line. */

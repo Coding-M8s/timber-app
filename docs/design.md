@@ -292,9 +292,8 @@ change them here first when they change.
   since when, and where each port leads. A state other than running or
   stopped, such as Restarting, is said in a word. ⋯, which shows on the row
   with the pointer or the keyboard, and a right-click or Shift+F10 open its
-  menu: open or copy each port's address, and copy the container's name.
-  Start, Stop, Restart, and Remove join it with issue 1620; no button is
-  drawn before it works. A worktree's name folds its containers, and one
+  menu: open or copy each port's address, copy the container's name, and
+  what can be done to it (see below). A worktree's name folds its containers, and one
   with none running starts folded and says "stopped".
 - Under them, "Not linked to a worktree" lists the machine's containers in no
   worktree of any repository in the app's list, whichever repository is
@@ -305,8 +304,24 @@ change them here first when they change.
   container's name, on this machine, for every repository. When a
   repository's worktrees could not be listed, a line there names it, as its
   containers may be among these. Docker that is missing, stopped, or not
-  permitted is one quiet line, never a dialog. The view only reads: at once,
-  and about every 5 seconds while it and the window show.
+  permitted is one quiet line, never a dialog. The view reads at once, and
+  about every 5 seconds while it and the window show.
+- What the view does to containers (issue 1620). A running container's menu
+  has Stop and Restart, a stopped one's Start and Remove…, never one that
+  cannot work. Stop, Restart, and Start run at once, with the Docker command
+  under them in the menu, as Push does. A worktree's name has a ⋯ and a menu
+  too, with Start all… and Stop all…, and "Not linked to a worktree" has Stop
+  all… and Remove stopped…, which leave out those marked Expected. These,
+  Remove…, and the palette's "Stop containers", "Start containers", and
+  "Remove stopped strays" (the one place the interface says stray) open a
+  dialog with the containers and the exact command. Remove's starts on
+  Cancel and says that volumes are kept. Nothing is forced: a running
+  container is stopped first. The dialog closes at once, and the rows say
+  "Stopping…" until the containers were read again. What Docker says of one
+  that failed shows in red under the group's name, with Dismiss, and the
+  others carry on. With the view hidden a toast says how it went. The two
+  actions on all containers in no worktree are off, saying why, while a
+  repository's worktrees could not be listed, and on Windows (issue 1644).
 - The workspace keeps at least 360 pixels. The panel is 240 to 560 pixels
   wide and never more than a third of the window. When it cannot fit
   beside the workspace, as in a narrow window or at a large zoom, it opens

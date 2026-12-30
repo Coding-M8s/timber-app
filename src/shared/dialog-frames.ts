@@ -29,6 +29,7 @@ export const DIALOG_KINDS = [
 	"approve-chop",
 	"arena-compare",
 	"check-out-pull-request",
+	"container-action",
 	"clean-up-merged",
 	"clean-up-merged-group",
 	"conflict-action",

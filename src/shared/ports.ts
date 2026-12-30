@@ -98,7 +98,7 @@ const labelField = (label: string) => `{{with .Config.Labels}}{{json (index . "$
  * needed here. Never the whole record: it holds the container's environment,
  * which often has secrets.
  */
-export const DOCKER_INSPECT_FORMAT = `{"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"startedAt":{{json .State.StartedAt}},"finishedAt":{{json .State.FinishedAt}},"workingDir":${labelField(COMPOSE_WORKING_DIR)},"service":${labelField(COMPOSE_SERVICE)},"ports":{{json .NetworkSettings.Ports}},"bindings":{{json .HostConfig.PortBindings}}}`;
+export const DOCKER_INSPECT_FORMAT = `{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"startedAt":{{json .State.StartedAt}},"finishedAt":{{json .State.FinishedAt}},"workingDir":${labelField(COMPOSE_WORKING_DIR)},"service":${labelField(COMPOSE_SERVICE)},"ports":{{json .NetworkSettings.Ports}},"bindings":{{json .HostConfig.PortBindings}}}`;
 
 export function dockerInspectArguments(ids: readonly string[]): string[] {
 	return ["inspect", "--type", "container", "--format", DOCKER_INSPECT_FORMAT, ...ids];
@@ -106,8 +106,11 @@ export function dockerInspectArguments(ids: readonly string[]): string[] {
 
 /** The container ids `docker ps` printed, one a line. */
 export function parseContainerIds(output: string): string[] {
-	return output.split(/\r?\n/).map(line => line.trim()).filter(line => /^[0-9a-f]{12,64}$/.test(line));
+	return output.split(/\r?\n/).map(line => line.trim()).filter(isContainerId);
 }
+
+/** Whether a text is an id as Docker gives them, and so neither a name nor an option. */
+export const isContainerId = (text: string) => /^[0-9a-f]{12,64}$/.test(text);
 
 /** A published or wanted host port of a container. */
 export interface PortBinding {
@@ -117,6 +120,8 @@ export interface PortBinding {
 }
 
 export interface DockerContainer {
+	/** The id Docker gave it, whole. */
+	id: string;
 	name: string;
 	image: string;
 	/** Docker's word, such as `running`, `created`, or `exited`. */
@@ -167,7 +172,7 @@ const validPort = (port: number) => Number.isInteger(port) && port > 0 && port <
 /**
  * The containers in `docker inspect` output written with
  * `DOCKER_INSPECT_FORMAT`. A line that is not such an object, or that names
- * no container, is skipped.
+ * no container or has no id, is skipped.
  */
 export function parseContainers(output: string): DockerContainer[] {
 	const containers: DockerContainer[] = [];
@@ -191,12 +196,14 @@ function recordOf(line: string): Record<string, unknown> | null {
 	return record !== null && typeof record === "object" ? record as Record<string, unknown> : null;
 }
 
-/** The container one `docker inspect` object describes, or null when it has no name. */
+/** The container one `docker inspect` object describes, or null when it has no id or no name. */
 function containerOf(record: Record<string, unknown>): DockerContainer | null {
 	const { state, workingDir, service, ports, bindings } = record;
 	const name = textOf(record.name)?.replace(/^\//, "");
-	if (name === undefined || name === "") return null;
+	const id = textOf(record.id);
+	if (name === undefined || name === "" || id === null || !isContainerId(id)) return null;
 	return {
+		id,
 		name,
 		image: textOf(record.image) ?? "",
 		state: textOf(state) ?? "unknown",

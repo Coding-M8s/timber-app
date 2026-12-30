@@ -25,6 +25,8 @@ export interface PortsDependencies extends DockerOptions {
 
 export interface Ports {
 	read(request: PortsRequest): Promise<PortsResult>;
+	/** Have the next read ask Docker again, as the app just changed a container. */
+	forget(): void;
 }
 
 /**
@@ -80,7 +82,8 @@ export function createPorts(dependencies: PortsDependencies): Ports {
 	return {
 		read(request) {
 			if (!attention().visible) return Promise.resolve({ outcome: "hidden" });
-			return spaced(`${request.repository}\u0000${request.worktree}`, () => readNow(request));
+			return spaced.read(`${request.repository}\u0000${request.worktree}`, () => readNow(request));
 		},
+		forget: spaced.forget,
 	};
 }

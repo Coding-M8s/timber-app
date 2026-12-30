@@ -3,16 +3,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContainers } from "../src/bun/containers";
-import { listWorktreePaths } from "../src/bun/worktree-paths";
-import type { ContainersResult } from "../src/shared/containers";
+import { createPorts } from "../src/bun/ports";
+import { createSpacedReads } from "../src/bun/spaced-reads";
+import { createWorktreePaths, listWorktreePaths } from "../src/bun/worktree-paths";
+import { CONTAINERS_CHANGED, type ContainersResult, containerActionArguments, containerActionsFor, describeContainerCommand } from "../src/shared/containers";
 import { DOCKER_INSPECT_FORMAT, PORTS_GAP_MILLISECONDS } from "../src/shared/ports";
+import { DOCKER_SCRIPT, containerId } from "./support/docker";
 import { windows } from "./support/runtime";
 import { bunStandIn, fingerprint, git, makeRepository } from "./support/timber";
 
 /*
- * Reading the containers of a repository's worktrees (issue 1619), over real
- * temporary repositories and a stand-in `docker` that prints records of the
- * shape `DOCKER_INSPECT_FORMAT` asks for.
+ * Reading the containers of a repository's worktrees (issue 1619) and acting
+ * on them (issue 1620), over real temporary repositories and a stand-in
+ * `docker` (./support/docker.ts).
  */
 
 let root: string;
@@ -21,18 +24,8 @@ let linked: string;
 let nested: string;
 let blog: string;
 
-const DOCKER_SCRIPT = `
-const fs = require("node:fs");
-const path = require("node:path");
-fs.appendFileSync(path.join(folder, "calls.log"), process.argv.slice(2).join(" ") + "\\n");
-const fail = path.join(folder, "fail.txt");
-if (fs.existsSync(fail)) { process.stderr.write(fs.readFileSync(fail, "utf8")); process.exit(1); }
-if (process.argv[2] === "ps") { process.stdout.write("0123456789ab\\n"); process.exit(0); }
-process.stdout.write(fs.readFileSync(path.join(folder, "inspect.txt"), "utf8"));
-`;
-
 const record = (name: string, workingDir: string | null, more: object = {}) => ({
-	name: `/${name}`, image: "nginx:1.29", state: "running", startedAt: "2026-12-30T10:00:00.5Z", finishedAt: "0001-01-01T00:00:00Z",
+	id: containerId(name), name: `/${name}`, image: "nginx:1.29", state: "running", startedAt: "2026-12-30T10:00:00.5Z", finishedAt: "0001-01-01T00:00:00Z",
 	workingDir, service: workingDir === null ? null : name, ports: {}, bindings: {}, ...more,
 });
 
@@ -45,12 +38,13 @@ function standInDocker(name: string, records: object[]) {
 	return { path, folder, calls: () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
 }
 
-const reader = (docker: string | null, options: { repositories?: string[]; visible?: () => boolean; now?: () => number } = {}) => createContainers({
+const reader = (docker: string | null, options: { repositories?: string[]; visible?: () => boolean; now?: () => number; changed?: () => void } = {}) => createContainers({
 	repositories: () => options.repositories ?? [shop, blog],
 	listWorktrees: path => listWorktreePaths(path),
 	attention: () => ({ visible: options.visible?.() ?? true, focused: true, selected: null, session: null }),
 	docker: () => docker,
 	...(options.now ? { now: options.now } : {}),
+	...(options.changed ? { changed: options.changed } : {}),
 });
 
 function asRead(result: ContainersResult) {
@@ -115,10 +109,10 @@ describe("where each container goes", () => {
 		const { worktrees } = asRead(await reader(docker.path).read({ repository: shop }));
 		const startedAt = Date.UTC(2026, 11, 30, 10, 0, 0, 500);
 		expect(worktrees.find(worktree => worktree.path === linked)!.containers).toEqual([
-			{ name: "run", service: "run", image: "nginx:1.29", state: "running", startedAt, finishedAt: null, ports: [{ hostPort: 8090, containerPort: 80, protocol: "tcp" }] },
-			{ name: "stop", service: "stop", image: "nginx:1.29", state: "exited", startedAt, finishedAt: Date.UTC(2026, 11, 30, 11), ports: [{ hostPort: 8080, containerPort: 80, protocol: "tcp" }] },
+			{ id: containerId("run"), name: "run", service: "run", image: "nginx:1.29", state: "running", startedAt, finishedAt: null, ports: [{ hostPort: 8090, containerPort: 80, protocol: "tcp" }] },
+			{ id: containerId("stop"), name: "stop", service: "stop", image: "nginx:1.29", state: "exited", startedAt, finishedAt: Date.UTC(2026, 11, 30, 11), ports: [{ hostPort: 8080, containerPort: 80, protocol: "tcp" }] },
 		]);
-		expect(docker.calls()).toEqual(["ps --all --no-trunc --format {{.ID}}", `inspect --type container --format ${DOCKER_INSPECT_FORMAT} 0123456789ab`]);
+		expect(docker.calls()).toEqual(["ps --all --no-trunc --format {{.ID}}", `inspect --type container --format ${DOCKER_INSPECT_FORMAT} ${containerId("run")} ${containerId("stop")}`]);
 	});
 
 	test.skipIf(windows)("a project started through a link to a worktree is the worktree's, not a stray", async () => {
@@ -170,4 +164,101 @@ describe("what a read does", () => {
 		expect(await containers.read({ repository: shop })).not.toBe(first);
 		expect(docker.calls().length).toBe(4);
 	});
+});
+
+describe("acting on containers", () => {
+	const ids = (...names: string[]) => names.map(containerId);
+	const states = (result: ContainersResult) => Object.fromEntries([...asRead(result).worktrees.flatMap(worktree => worktree.containers), ...asRead(result).strays].map(({ name, state }) => [name, state]));
+
+	test("the command is Docker's own word and whole ids: no shell, no name, no option, so nothing is forced and volumes stay", () => {
+		const both = ids("a", "b");
+		expect((["start", "stop", "restart", "remove"] as const).map(action => containerActionArguments(action, both))).toEqual([["start", ...both], ["stop", ...both], ["restart", ...both], ["rm", ...both]]);
+		expect(describeContainerCommand("remove", both)).toBe(`docker rm ${both.join(" ")}`);
+		for (const text of ["shop-web-1", "--force", "-v", "--volumes", "", "$(reboot)", `${both[0]} -v`]) expect(containerActionArguments("remove", [both[0]!, text])).toBeNull();
+		expect(containerActionArguments("stop", [])).toBeNull();
+	});
+
+	test("a running container can be stopped, a stopped one started or removed, and one in between nothing", () => {
+		expect(["running", "paused", "restarting", "exited", "created", "dead", "removing", "toString"].map(containerActionsFor)).toEqual([["stop", "restart"], ["stop", "restart"], ["stop", "restart"], ["start", "remove"], ["start", "remove"], ["remove"], [], []]);
+	});
+
+	test("only what the last read listed is acted on: Docker is not asked otherwise", async () => {
+		const docker = standInDocker("docker-listed", [record("web", linked), record("blog", blog)]);
+		const containers = reader(docker.path);
+		const refused = { outcome: "refused" as const, message: CONTAINERS_CHANGED };
+		expect(await containers.act({ repository: shop, action: "stop", ids: ids("web") })).toEqual(refused);
+		await containers.read({ repository: shop });
+		const before = docker.calls().length;
+		// Another repository's, one that is not there, a name, and an option beside a listed one.
+		for (const asked of [ids("blog"), ids("web", "gone"), ["web"], [...ids("web"), "--force"], []]) expect(await containers.act({ repository: shop, action: "stop", ids: asked })).toEqual(refused);
+		expect(await containers.act({ repository: blog, action: "stop", ids: ids("web") })).toEqual(refused);
+		expect(docker.calls().length).toBe(before);
+		expect(await containers.act({ repository: shop, action: "stop", ids: ids("web") })).toEqual({ outcome: "ran", done: ids("web"), message: null });
+		expect(docker.calls().at(-1)).toBe(`stop ${containerId("web")}`);
+	});
+
+	test("one that fails says why in Docker's words, and the rest go through, which the next read shows within the gap", async () => {
+		const docker = standInDocker("docker-partial", [record("web", linked), record("db", linked, { stuck: "cannot stop container: permission denied" }), record("api", linked)]);
+		const containers = reader(docker.path, { now: () => 1000 });
+		await containers.read({ repository: shop });
+		expect(await containers.act({ repository: shop, action: "stop", ids: ids("web", "db", "api") })).toEqual({
+			outcome: "ran", done: ids("web", "api"), message: "Error response from daemon: cannot stop container: permission denied",
+		});
+		expect(states(await containers.read({ repository: shop }))).toEqual({ web: "exited", db: "running", api: "exited" });
+	});
+
+	test("a container that started again since is not removed", async () => {
+		const docker = standInDocker("docker-running", [record("web", linked)]);
+		const containers = reader(docker.path);
+		await containers.read({ repository: shop });
+		const result = await containers.act({ repository: shop, action: "remove", ids: ids("web") });
+		expect(result).toMatchObject({ outcome: "ran", done: [], message: expect.stringContaining("container is running") });
+		expect(states(await containers.read({ repository: shop }))).toEqual({ web: "running" });
+	});
+
+	test("Docker that is gone or stopped is said", async () => {
+		const docker = standInDocker("docker-gone", [record("web", linked)]);
+		let path: string | null = docker.path;
+		const containers = createContainers({ repositories: () => [shop], listWorktrees: listWorktreePaths, attention: () => ({ visible: true, focused: true, selected: null, session: null }), docker: () => path });
+		await containers.read({ repository: shop });
+		path = null;
+		expect(await containers.act({ repository: shop, action: "stop", ids: ids("web") })).toEqual({ outcome: "refused", message: "Docker is not installed here, or not on the PATH." });
+		path = docker.path;
+		writeFileSync(join(docker.folder, "fail.txt"), "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n");
+		expect(await containers.act({ repository: shop, action: "stop", ids: ids("web") })).toEqual({ outcome: "ran", done: [], message: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock." });
+	});
+
+	test("once a stray is removed its port clash is gone on the next read, and no file or ref changed", async () => {
+		const bindings = { "80/tcp": [{ HostIp: "", HostPort: "8080" }] };
+		const docker = standInDocker("docker-clash", [record("web", linked, { ports: bindings, bindings }), record("old", join(root, "removed"), { state: "exited", bindings })]);
+		const ports = createPorts({
+			listWorktrees: createWorktreePaths({ targets: () => [{ path: shop, commonDir: join(shop, ".git") }] }), leaders: () => [], docker: () => docker.path, now: () => 1000,
+			attention: () => ({ visible: true, focused: true, selected: null, session: null }),
+		});
+		const containers = reader(docker.path, { now: () => 1000, changed: () => ports.forget() });
+		const clashes = async () => {
+			const read = await ports.read({ repository: shop, worktree: linked });
+			return read.outcome === "read" ? read.clashes.map(clash => clash.hostPort) : read;
+		};
+		const before = [shop, blog].map(fingerprint);
+		await containers.read({ repository: shop });
+		expect(await clashes()).toEqual([8080]);
+		await containers.act({ repository: shop, action: "remove", ids: ids("old") });
+		expect(await clashes()).toEqual([]);
+		expect(asRead(await containers.read({ repository: shop })).strays).toEqual([]);
+		expect([shop, blog].map(fingerprint)).toEqual(before);
+	});
+});
+
+test("a read that began before the app's own change is neither shared nor kept", async () => {
+	const spaced = createSpacedReads<string>({ gap: 1000, now: () => 0 });
+	let end = (_answer: string) => {};
+	const old = spaced.read("a", () => new Promise(resolve => {
+		end = resolve;
+	}));
+	spaced.forget();
+	expect(await spaced.read("a", async () => "new")).toBe("new");
+	end("old");
+	expect(await old).toBe("old");
+	expect(await spaced.read("a", async () => "newer")).toBe("new");
 });

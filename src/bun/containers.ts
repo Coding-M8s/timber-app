@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import type { Attention } from "../shared/attention";
-import { type ContainersRequest, type ContainersResult, placeContainers } from "../shared/containers";
+import { CONTAINERS_CHANGED, type ContainersActionRequest, type ContainersActionResult, type ContainersRequest, type ContainersResult, containerActionArguments, placeContainers } from "../shared/containers";
 import { PORTS_GAP_MILLISECONDS, type PlacedWorktree } from "../shared/ports";
-import { type DockerOptions, createDockerReader } from "./docker";
+import { type DockerOptions, createDockerActor, createDockerReader } from "./docker";
 import { createSpacedReads } from "./spaced-reads";
 
 export interface ContainersDependencies extends DockerOptions {
@@ -12,25 +12,35 @@ export interface ContainersDependencies extends DockerOptions {
 	listWorktrees: (repository: string) => Promise<PlacedWorktree[] | null>;
 	/** How the window is: nothing is read while it is hidden. */
 	attention: () => Attention;
+	/** An action ended, so what else was read from Docker is out of date. */
+	changed?: () => void;
 	now?: () => number;
 }
 
 export interface Containers {
 	read(request: ContainersRequest): Promise<ContainersResult>;
+	act(request: ContainersActionRequest): Promise<ContainersActionResult>;
 }
 
 /**
- * Every container of a repository's worktrees, and the machine's stray ones.
+ * Every container of a repository's worktrees, and the machine's stray ones,
+ * and what is done to them.
  *
  * - A container is a stray only when it is in no worktree of any repository in
  *   the app's list, so each read asks Git for the worktrees of all of them.
  *   One that Git cannot list is named in `unread`.
- * - Read-only: see ./docker.ts, and `git worktree list`.
+ * - A read changes nothing: see ./docker.ts, and `git worktree list`.
  * - Nothing is read while the window is hidden, and the same repository at
  *   most once in `PORTS_GAP_MILLISECONDS`, as the ports of a worktree are.
+ * - An action (issue 1620) takes only ids the repository's last read listed,
+ *   so nothing else on the machine can be named, and the read after it is new.
+ *   It runs also while the window is hidden, as the person asked for it.
  */
-export function createContainers({ repositories, listWorktrees, attention, now = Date.now, ...dockerOptions }: ContainersDependencies): Containers {
+export function createContainers({ repositories, listWorktrees, attention, changed = () => {}, now = Date.now, ...dockerOptions }: ContainersDependencies): Containers {
 	const readDocker = createDockerReader(dockerOptions);
+	const runAction = createDockerActor(dockerOptions.docker ? { docker: dockerOptions.docker } : {});
+	/** The ids of the containers each repository's last read listed. */
+	const listedIds = new Map<string, ReadonlySet<string>>();
 	const spaced = createSpacedReads<ContainersResult>({ gap: PORTS_GAP_MILLISECONDS, now });
 
 	async function readNow(repository: string): Promise<ContainersResult> {
@@ -41,9 +51,11 @@ export function createContainers({ repositories, listWorktrees, attention, now =
 		if (!own) return { outcome: "not-listed", message: `Git could not list the worktrees of ${repository}. No containers were read.` };
 		if (docker.state === "unavailable") return { outcome: "unavailable", problem: docker.problem, message: docker.message };
 		const others = listings.filter(listing => listing.path !== repository);
+		const placed = placeContainers(docker.containers, own, others.flatMap(listing => listing.worktrees ?? []), existsSync);
+		listedIds.set(repository, new Set([...placed.worktrees.flatMap(worktree => worktree.containers), ...placed.strays].map(container => container.id)));
 		return {
 			outcome: "read",
-			...placeContainers(docker.containers, own, others.flatMap(listing => listing.worktrees ?? []), existsSync),
+			...placed,
 			unread: others.filter(listing => listing.worktrees === null).map(listing => listing.path),
 		};
 	}
@@ -51,7 +63,16 @@ export function createContainers({ repositories, listWorktrees, attention, now =
 	return {
 		read({ repository }) {
 			if (!attention().visible) return Promise.resolve({ outcome: "hidden" });
-			return spaced(repository, () => readNow(repository));
+			return spaced.read(repository, () => readNow(repository));
+		},
+		async act({ repository, action, ids }) {
+			const args = containerActionArguments(action, ids);
+			const listed = listedIds.get(repository);
+			if (args === null || !ids.every(id => listed?.has(id))) return { outcome: "refused", message: CONTAINERS_CHANGED };
+			const result = await runAction(args);
+			spaced.forget();
+			changed();
+			return result;
 		},
 	};
 }

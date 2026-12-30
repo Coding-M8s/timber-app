@@ -1,9 +1,13 @@
-import { type ContainersResult, placeContainers } from "../../shared/containers";
+import {
+	CONTAINERS_CHANGED, type ContainerAction, type ContainersActionRequest, type ContainersActionResult, type ContainersResult,
+	containerActionArguments, containerActionsFor, placeContainers,
+} from "../../shared/containers";
 import type { Repository } from "../../shared/model";
 import {
 	type DockerContainer, type DockerProblem, type DockerRead, type PlacedWorktree, type PortClaim, type PortsResult,
 	describeDockerProblem, dockerClaims, dockerPortsOf, findClashes,
 } from "../../shared/ports";
+import { mockHash } from "./mock-history";
 
 const lookup = "/work/timber-worktrees/feat-github-issue-lookup";
 const spike = "/work/timber-worktrees/spike-new-idea";
@@ -27,8 +31,9 @@ interface Sample {
 export function mockContainer(workingDir: string | null, service: string, ports: [host: number, inside: number][], { state = "running", image = `${service}:latest`, name, started, stopped }: Sample = {}): DockerContainer {
 	const bindings = ports.map(([hostPort, containerPort]) => ({ hostPort, containerPort, protocol: "tcp" as const }));
 	const at = (hours: number | undefined) => hours === undefined ? null : samplesAt - hours * HOUR;
+	const called = name ?? (workingDir === null ? service : `${workingDir.split("/").pop()}-${service}-1`);
 	return {
-		name: name ?? (workingDir === null ? service : `${workingDir.split("/").pop()}-${service}-1`), image, state,
+		id: mockHash(called), name: called, image, state,
 		startedAt: at(started), finishedAt: at(stopped), workingDir, service, published: state === "running" ? bindings : [], wanted: bindings,
 	};
 }
@@ -69,6 +74,17 @@ export interface PortControls {
 	portReads(): number;
 	/** How many times containers were read, the same way. */
 	containerReads(): number;
+	/** Have Docker refuse to act on a container, by its name, saying this, or do it again (null). */
+	failContainer(name: string, says: string | null): void;
+	/** Keep every action on containers from ending until the answer is called. */
+	holdContainerActions(): () => void;
+}
+
+/** The container after an action that worked, or null when it was removed. */
+function acted(container: DockerContainer, action: ContainerAction): DockerContainer | null {
+	if (action === "remove") return null;
+	if (action === "stop") return { ...container, state: "exited", finishedAt: Date.now(), published: [] };
+	return { ...container, state: "running", startedAt: Date.now(), published: container.wanted };
 }
 
 /** The mock's answer for a listed worktree, worked out by the same rules as the desktop app. */
@@ -79,6 +95,28 @@ export function createMockPorts() {
 	let containerReads = 0;
 	// None at first, as the pretend worktree was removed with its folder.
 	let folders: readonly string[] = [];
+	const listedIds = new Map<string, ReadonlySet<string>>();
+	const refusals = new Map<string, string>();
+	let held: Promise<void> = Promise.resolve();
+
+	/** Why Docker does not do this to the container, in the words of Docker 29, or null when it does. Only a remove minds the state. */
+	function refusal(container: DockerContainer, action: ContainerAction): string | null {
+		const says = refusals.get(container.name);
+		if (says !== undefined) return says;
+		return action === "remove" && !containerActionsFor(container.state).includes("remove")
+			? `Error response from daemon: cannot remove container "${container.id}": container is running: stop the container before removing or force remove` : null;
+	}
+
+	/** Do an action to one container, and say what Docker says when it does not. */
+	function actOn(id: string, action: ContainerAction): string | null {
+		if (typeof docker === "string") return describeDockerProblem(docker, "");
+		const container = docker.find(candidate => candidate.id === id);
+		if (!container) return `Error response from daemon: No such container: ${id}`;
+		const refused = refusal(container, action);
+		if (refused === null) docker = docker.flatMap(other => other === container ? acted(container, action) ?? [] : other);
+		return refused;
+	}
+
 	return {
 		read(worktree: PlacedWorktree, worktrees: readonly PlacedWorktree[]): PortsResult {
 			reads += 1;
@@ -104,11 +142,21 @@ export function createMockPorts() {
 			if (typeof docker === "string") return { outcome: "unavailable", problem: docker, message: describeDockerProblem(docker, "") };
 			const own = repositories.find(repository => repository.path === path)?.worktrees ?? [];
 			const others = repositories.filter(repository => repository.path !== path);
+			const placed = placeContainers(docker, own, others.flatMap(repository => repository.worktrees), folder => folders.includes(folder));
+			listedIds.set(path, new Set([...placed.worktrees.flatMap(worktree => worktree.containers), ...placed.strays].map(container => container.id)));
 			return {
 				outcome: "read",
-				...placeContainers(docker, own, others.flatMap(repository => repository.worktrees), folder => folders.includes(folder)),
+				...placed,
 				unread: others.filter(repository => !repository.available).map(repository => repository.path),
 			};
+		},
+		/** The same checks as the main process, then each container by itself, as Docker does. */
+		async actOnContainers({ repository, action, ids }: ContainersActionRequest): Promise<ContainersActionResult> {
+			if (containerActionArguments(action, ids) === null || !ids.every(id => listedIds.get(repository)?.has(id))) return { outcome: "refused", message: CONTAINERS_CHANGED };
+			await held;
+			const answers = ids.map(id => ({ id, says: actOn(id, action) }));
+			const said = answers.flatMap(({ says }) => says ?? []);
+			return { outcome: "ran", done: answers.filter(({ says }) => says === null).map(({ id }) => id), message: said.length === 0 ? null : said.join("\n") };
 		},
 		controls: {
 			setDocker(answer) {
@@ -122,6 +170,17 @@ export function createMockPorts() {
 			},
 			portReads: () => reads,
 			containerReads: () => containerReads,
+			failContainer(name, says) {
+				if (says === null) refusals.delete(name);
+				else refusals.set(name, says);
+			},
+			holdContainerActions() {
+				let release = () => {};
+				held = new Promise(resolve => {
+					release = resolve;
+				});
+				return () => release();
+			},
 		} satisfies PortControls,
 	};
 }

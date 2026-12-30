@@ -38,7 +38,7 @@ function standInDocker(name: string): { path: string; folder: string; calls: () 
 	mkdirSync(folder, { recursive: true });
 	const path = bunStandIn(folder, DOCKER_SCRIPT);
 	const record = (workingDir: string, service: string, port: string, state = "running") => JSON.stringify({
-		name: `/${service}-1`, state, workingDir, service,
+		id: "0123456789ab", name: `/${service}-1`, state, workingDir, service,
 		ports: state === "running" ? { "80/tcp": [{ HostIp: "0.0.0.0", HostPort: port }, { HostIp: "::", HostPort: port }] } : {},
 		bindings: { "80/tcp": [{ HostIp: "", HostPort: port }] },
 	});
