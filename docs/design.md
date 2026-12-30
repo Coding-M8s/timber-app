@@ -1546,8 +1546,11 @@ change them here first when they change.
   commit. The row's menu and the command palette list Force push for every
   diverged branch whose upstream has the branch's own name, so also one that
   someone else rewrote, or one the reflogs cannot tell of. It is never offered
-  for the remote's default branch, as far as Git's cached default says;
-  Timber reads it live and refuses one all the same.
+  for the remote's default branch, as far as the app knows it: from Git's
+  cached default, or, where the repository has none, from what the remote
+  answered at the app's last fetch. Until either says, `main` and `master`
+  are not offered it, so also before the first fetch after a start and
+  offline. Timber reads the default live and refuses one all the same.
 - Force push always opens its dialog, whatever Settings, Pull and push says.
   It reads the branch once, as it opens, and shows `timber publish
   --force-with-lease=<commit> --result-file <temporary file> -- <worktree>`

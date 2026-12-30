@@ -16,7 +16,7 @@ export interface GitRun {
 }
 
 export interface RunGitOptions {
-	/** True for the fetch itself, which may reach a remote. Everything else only reads the repository. */
+	/** True for a fetch, or an ask such as `ls-remote`, which may reach a remote. Everything else only reads the repository. */
 	network: boolean;
 	/** Stops Git, for example when the app quits. */
 	signal?: AbortSignal;

@@ -40,6 +40,31 @@ export function parseRemoteHeads(output: string): Map<string, string> {
 	return heads;
 }
 
+/**
+ * Parse `git ls-remote --symref -- <remote> HEAD` into the ref the remote's
+ * default branch has here, `refs/remotes/<remote>/<branch>`, or null when the
+ * remote names none: a detached HEAD, or one on a branch with no commit.
+ */
+export function parseSymrefHead(output: string, remote: string): string | null {
+	for (const line of output.split(/\r?\n/)) {
+		const [target, name] = line.split("\t");
+		if (name !== "HEAD" || target === undefined || !target.startsWith("ref: refs/heads/")) continue;
+		const branch = target.slice("ref: refs/heads/".length);
+		return branch === "" ? null : `${REMOTES}${remote}/${branch}`;
+	}
+	return null;
+}
+
+/**
+ * Whether `branch` may be the default branch of `remote`, so Force push is not
+ * offered for it. `head` is the ref the default is known to be, from the cached
+ * pointer or from asking the remote. With none known, `main` and `master` may
+ * be it.
+ */
+export function mayBeRemoteDefault(branch: string, remote: string, head: string | undefined): boolean {
+	return head === undefined ? branch === "main" || branch === "master" : head === `${REMOTES}${remote}/${branch}`;
+}
+
 /** Parse `git remote`: one remote name per line. */
 export function parseRemoteNames(output: string): string[] {
 	return output.split(/\r?\n/).map(line => line.trim()).filter(line => line !== "");

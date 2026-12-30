@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGitRunner } from "../src/bun/fetch-git";
+import { type RunGit, createGitRunner } from "../src/bun/fetch-git";
 import { createFetcher } from "../src/bun/fetcher";
 import { createForcePushReader } from "../src/bun/force-push";
 import { readBranchSync } from "../src/bun/git-engine";
@@ -71,6 +71,9 @@ describe.skipIf(windows)("Force push against real repositories", () => {
 		git(theirs, "push", "-q", "origin", "feature");
 	};
 
+	/** What the fetcher of the test was told of each remote's default branch. */
+	let askedDefaults: (repository: string) => ReadonlyMap<string, string> = () => new Map();
+
 	/** The list, with the sync states the sidebar reads. */
 	async function findRepository(path: string): Promise<Repository | null> {
 		if (path !== mine) return null;
@@ -85,16 +88,21 @@ describe.skipIf(windows)("Force push against real repositories", () => {
 		};
 		const worktrees = [worktree(mine, true), worktree(feature, false)];
 		const rewritten = await findRewritten(gitDir, worktrees);
-		const syncs = await findForcePushable(gitDir, worktrees.map(({ branch }, index) => ({ branch, sync: rewritten[index] ?? null })));
+		const syncs = await findForcePushable(gitDir, worktrees.map(({ branch }, index) => ({ branch, sync: rewritten[index] ?? null })), null, undefined, askedDefaults(mine));
 		return { path: mine, name: "mine", available: true, failure: null, setup: "unknown", fallbackBase: null, worktrees: worktrees.map((listed, index) => ({ ...listed, sync: syncs[index] ?? null })) };
 	}
 
 	const syncOfWorktree = async (index: number) => (await findRepository(mine))!.worktrees[index]!.sync as Tracking;
 
-	function setUp({ oldTimber = false, whileWaiting }: { oldTimber?: boolean; whileWaiting?: () => void } = {}) {
-		const runGit = createGitRunner("git", testEnvironment);
+	function setUp({ oldTimber = false, whileWaiting, beforeGit }: { oldTimber?: boolean; whileWaiting?: () => void; beforeGit?: (args: readonly string[]) => Promise<void> } = {}) {
+		const gitRunner = createGitRunner("git", testEnvironment);
+		const runGit: RunGit = async (args, options) => {
+			await beforeGit?.(args);
+			return gitRunner(args, options);
+		};
 		const fetcher = createFetcher({ runGit, onChanged: () => {}, onStatus: () => {}, environment: testEnvironment });
 		fetcher.sync([{ path: mine, commonDir: join(mine, ".git") }]);
+		askedDefaults = fetcher.askedDefaults;
 		const timber = join(root, "timber");
 		writeFileSync(timber, FAKE_TIMBER);
 		chmodSync(timber, 0o755);
@@ -116,6 +124,7 @@ describe.skipIf(windows)("Force push against real repositories", () => {
 	}
 
 	beforeEach(() => {
+		askedDefaults = () => new Map();
 		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-force-push-")));
 		remote = join(root, "remote.git");
 		theirs = join(root, "theirs");
@@ -170,12 +179,72 @@ describe.skipIf(windows)("Force push against real repositories", () => {
 			expect(syncActionApplies("force-push", sync)).toBe(false);
 		});
 
-		test("with no cached default branch it is offered on the default branch too, and Timber is left to refuse", async () => {
+		/** The repository with no `refs/remotes/origin/HEAD`, its `main` amended after it was pushed. */
+		const divergeWithNoPointer = () => {
 			git(mine, "remote", "set-head", "origin", "--delete");
 			git(mine, "commit", "-q", "--allow-empty", "-m", "Mine");
 			git(mine, "push", "-q", "origin", "main");
 			git(mine, "commit", "-q", "--amend", "--allow-empty", "-m", "Mine, amended");
+		};
+		/** Whether a diverged `branch` of this name would be offered Force push. */
+		const offered = async (branch: string) => {
+			const sync: SyncState = { kind: "tracking", upstream: `origin/${branch}`, ahead: 1, behind: 1, remote: "origin", upstreamRef: `refs/remotes/origin/${branch}` };
+			const [marked] = await findForcePushable(join(mine, ".git"), [{ branch, sync }], null, undefined, askedDefaults(mine));
+			return (marked as Tracking).forcePushable === true;
+		};
+
+		test("with no cached default branch main and master are not offered it, before any fetch and with the remote out of reach", async () => {
+			divergeWithNoPointer();
+			git(mine, "remote", "set-url", "origin", join(root, "nowhere.git"));
+			const { fetcher } = setUp();
+			expect((await syncOfWorktree(0)).forcePushable).toBeUndefined();
+			expect(await offered("master")).toBe(false);
+			expect(await fetcher.fetchNow(mine)).toMatchObject({ outcome: "failed" });
+			expect((await syncOfWorktree(0)).forcePushable).toBeUndefined();
+		});
+
+		test("after a fetch, a default branch of another name is not offered it, and main is", async () => {
+			git(theirs, "push", "-q", "origin", "main:develop");
+			git(remote, "symbolic-ref", "HEAD", "refs/heads/develop");
+			divergeWithNoPointer();
+			const { fetcher } = setUp();
+			await fetcher.fetchNow(mine);
 			expect((await syncOfWorktree(0)).forcePushable).toBe(true);
+			expect(await offered("develop")).toBe(false);
+			expect(git(mine, "for-each-ref", "refs/remotes/origin/HEAD")).toBe("");
+		});
+
+		test("after a fetch, a remote whose default is main keeps it from main", async () => {
+			divergeWithNoPointer();
+			const { fetcher } = setUp();
+			await fetcher.fetchNow(mine);
+			expect((await syncOfWorktree(0)).forcePushable).toBeUndefined();
+			expect(await offered("master")).toBe(true);
+		});
+
+		test("with no cached default branch a rebased feature branch still gets it", async () => {
+			git(mine, "remote", "set-head", "origin", "--delete");
+			commit(mine, "main.md");
+			git(feature, "rebase", "-q", "main");
+			expect(suggestsForcePush(await syncOfWorktree(1))).toBe(true);
+		});
+
+		test("listing does not wait while the remote is asked for its default branch", async () => {
+			divergeWithNoPointer();
+			const asked = Promise.withResolvers<void>();
+			const answer = Promise.withResolvers<void>();
+			const { fetcher } = setUp({
+				beforeGit: async args => {
+					if (!args.includes("ls-remote")) return;
+					asked.resolve();
+					await answer.promise;
+				},
+			});
+			const fetched = fetcher.fetchNow(mine);
+			await asked.promise;
+			expect((await syncOfWorktree(0)).forcePushable).toBeUndefined();
+			answer.resolve();
+			expect(await fetched).toMatchObject({ outcome: "fetched" });
 		});
 
 		test("not for an upstream of another name, which publishing would not replace", async () => {

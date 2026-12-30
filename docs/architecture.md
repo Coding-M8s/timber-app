@@ -2915,6 +2915,20 @@ the remote's configured refspecs and may also fetch tags and write
   name, "offline", "sign-in needed", or "fetch failed", with the reason in
   its tooltip. Never a dialog. It is shown, never logged, and the next fetch
   that works takes it away.
+- **Asking for a default branch (issue 1626).** A repository can have no
+  `refs/remotes/<remote>/HEAD`, and the app's fetch, which names its
+  refspecs, never makes one. So after it fetched a remote with none, read as
+  the listing reads it (a pointer a prune left dangling counts as none), the
+  fetcher runs `git ls-remote --symref -- <remote> HEAD`, for at most 60
+  seconds. It writes nothing. The answer is kept in memory
+  (`Fetcher.askedDefaults`), which a listing reads, so a listing never waits
+  on the network. A new answer reads the repository again. An ask that fails
+  leaves the fetch's result and the last answer; a remote that names no
+  default, or a pointer that is there again, drops it. A restart forgets the
+  answers, so until the first fetch only `main` and `master` are held back
+  from Force push. The ask runs inside the fetch, so a remote that hangs on it
+  delays that fetch's marks and a Pull or Push waiting for it. A sync
+  action's own fetch does not ask.
 - **Force-pushed.** Before and after each fetch the app reads every
   remote-tracking ref. When the upstream of a local branch moved, `git
   merge-base --is-ancestor` asks whether its previous commit is an ancestor
@@ -3159,11 +3173,15 @@ engine call, one dialog, and one kind of row control.
   state, and the row keeps it only when `suggestsForcePush` says "you". The
   list sets the flag (`findForcePushable` in
   `src/bun/repository-reader.ts`) when the upstream has the branch's own name
-  on its remote, which is what `timber publish` replaces, and is not the
-  remote's cached default branch (`refs/remotes/<remote>/HEAD`). With no
-  cached default, or a stale one, the default branch can be offered, and
-  Timber, which reads it live, refuses. A rewrite that only drops commits
-  leaves a branch behind and not ahead: it gets Pull, not Force push.
+  on its remote, which is what `timber publish` replaces, and cannot be the
+  remote's default branch (`mayBeRemoteDefault` in
+  `src/shared/fallback-base.ts`). The default is the cached one
+  (`refs/remotes/<remote>/HEAD`), or with none what the remote answered at a
+  fetch (see "Asking for a default branch" under "Fetching"). With neither,
+  `main` and `master` are not offered it. With a stale one, the default
+  branch can be offered, and Timber, which reads it live, refuses. A rewrite
+  that only drops commits leaves a branch behind and not ahead: it gets Pull,
+  not Force push.
   Pull is offered for a branch that is behind and not
   ahead, Push for one that is ahead and not behind, each only when the
   upstream is a remote-tracking branch that was not marked force-pushed.

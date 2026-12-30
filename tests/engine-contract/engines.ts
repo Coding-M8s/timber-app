@@ -74,7 +74,7 @@ export type ContractEngine = Pick<Engine,
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
-	| "removeRepository" | "listSidebarTags" | "setWorktreeTag"
+	| "removeRepository" | "listSidebarTags" | "setWorktreeTag" | "fetchNow"
 >;
 
 /** The round `publishReview` publishes for the linked worktree's branch, as `timber review publish` takes it. */
@@ -113,6 +113,11 @@ export interface RunningEngine {
 	landings: LandingDriver;
 	/** Have the upstream of the linked worktree's branch rewritten, and a fetch find that. */
 	forcePush(): Promise<void>;
+	/**
+	 * Leave the repository with no cached default branch, its `main` diverged from `origin/main` by an amend here, on a
+	 * remote whose default is `remoteDefault`. Nothing is fetched.
+	 */
+	divergeMainWithNoPointer(remoteDefault: string): Promise<void>;
 	/**
 	 * Remove the linked worktree, so no listing names it again. The main process's engine removes it with Git, outside the
 	 * app, so the next listing is what forgets it. The mock goes through Done, which drops its tag itself.
@@ -173,6 +178,7 @@ export interface SceneEngine {
 	landings(): LandingDriver;
 	publishReview: RunningEngine["publishReview"];
 	forcePush: RunningEngine["forcePush"];
+	divergeMainWithNoPointer: RunningEngine["divergeMainWithNoPointer"];
 	removeWorktree: RunningEngine["removeWorktree"];
 	awaitRemoval: RunningEngine["awaitRemoval"];
 	reviewChanges: RunningEngine["reviewChanges"];
@@ -211,6 +217,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		landings: () => made(running).landings,
 		publishReview: () => made(running).publishReview(),
 		forcePush: () => made(running).forcePush(),
+		divergeMainWithNoPointer: remoteDefault => made(running).divergeMainWithNoPointer(remoteDefault),
 		removeWorktree: () => made(running).removeWorktree(),
 		awaitRemoval: waits => made(running).awaitRemoval(waits),
 		reviewChanges: () => made(running).reviewChanges(),
@@ -348,6 +355,9 @@ export const mockEngine: EngineFactory = async scene => {
 		async forcePush() {
 			if (engine.forcePush(scene.primary, "feat/x") === null) throw new Error("No worktree is on feat/x.");
 		},
+		async divergeMainWithNoPointer(remoteDefault) {
+			if (!engine.forgetRemoteHead(scene.primary, remoteDefault) || !engine.rewriteUpstream(scene.primary, "main", "you")) throw new Error("No worktree is on main.");
+		},
 		awaitRemoval: waits => engine.reportRemovals(waits ? [{ repository: scene.primary, path: scene.linked, status: "waiting" }] : []),
 		async removeWorktree() {
 			const preview = await engine.previewDone({ repository: scene.primary, path: scene.linked, options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } });
@@ -460,6 +470,7 @@ function bunEngineBy(by: By): EngineFactory {
 			warn: () => {},
 			bots: { tellPhones: () => {}, tellWindow: () => {} },
 			listings: { listing: (path, task) => upkeep.listing(path, task), watching: path => upkeep.watching(path) },
+			askedDefaults: path => fetcher.askedDefaults(path),
 		});
 		const { listings, repositories, preferences, botOverviews } = listParts;
 		const sidebarTags = createSidebarTags(settings, environment);
@@ -626,7 +637,7 @@ function bunEngineBy(by: By): EngineFactory {
 		const parts = fakeEngineParts({
 			removals,
 			chops,
-			reads: { listChops: request => chops.list(request) },
+			reads: { listChops: request => chops.list(request), fetchNow: repository => fetcher.fetchNow(repository) },
 			...sessionParts,
 			phoneReports,
 			planLimits,
@@ -750,6 +761,15 @@ function bunEngineBy(by: By): EngineFactory {
 				git(remote, "update-ref", "refs/heads/feat/x", rewritten);
 				const fetched = await fetcher.fetchNow(scene.primary);
 				if (fetched.outcome !== "fetched") throw new Error(JSON.stringify(fetched));
+			},
+			async divergeMainWithNoPointer(remoteDefault) {
+				const remote = join(scene.root, "upstream.git");
+				git(scene.root, "init", "-q", "--bare", remote);
+				git(scene.primary, "remote", "add", "origin", remote);
+				git(scene.primary, "push", "-q", "-u", "origin", "main");
+				git(scene.primary, "push", "-q", "origin", `main:${remoteDefault}`);
+				git(remote, "symbolic-ref", "HEAD", `refs/heads/${remoteDefault}`);
+				git(scene.primary, "commit", "-q", "--amend", "--allow-empty", "-m", "Initial commit, amended");
 			},
 			removeWorktree: async () => void git(scene.primary, "worktree", "remove", "--force", scene.linked),
 			awaitRemoval: waits => removals.windowRemoving(waits ? [{ repository: scene.primary, path: scene.linked, status: "waiting" }] : []),

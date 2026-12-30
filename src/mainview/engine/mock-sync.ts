@@ -2,6 +2,7 @@ import { ALIGN_BLOCKED, type AlignRead, MOST_OWN_COMMITS, type OwnCommits } from
 import type { ForcePushRead } from "../../shared/force-push";
 import { LEASE_UNSUPPORTED_MESSAGE } from "../../shared/timber-publish";
 import { isBackupBranchOf } from "../../shared/backup-branch";
+import { mayBeRemoteDefault } from "../../shared/fallback-base";
 import type { SyncState, Worktree } from "../../shared/model";
 import {
 	type ActionTarget, SYNC_ACTION_KINDS, type SyncActionKind, type SyncActionRequest, type SyncActionResult, type SyncTarget, describeSyncStep, isAlignTarget, isForcePushTarget, isNoUpstream, isPublishable, syncActionSteps, syncNotRun, syncTargetOf,
@@ -251,11 +252,12 @@ export const keptBackup = (result: SyncActionResult): boolean => result.outcome 
 
 /**
  * A diverged pretend branch that Force push may update, marked as the main
- * process marks it: the sample repositories' default branch is `main`.
+ * process marks it. `head` is the default branch of `origin` as far as it is
+ * known, and undefined when it is not.
  */
-export function withForcePushable(worktree: Worktree): Worktree {
+export function withForcePushable(worktree: Worktree, head: string | undefined): Worktree {
 	const { sync, branch } = worktree;
-	if (branch === null || branch === "main" || sync?.kind !== "tracking" || sync.ahead === 0 || sync.behind === 0 || sync.upstream !== `origin/${branch}`) return worktree;
+	if (branch === null || mayBeRemoteDefault(branch, "origin", head) || sync?.kind !== "tracking" || sync.ahead === 0 || sync.behind === 0 || sync.upstream !== `origin/${branch}`) return worktree;
 	return { ...worktree, sync: { ...sync, forcePushable: true } };
 }
 
@@ -279,7 +281,7 @@ export function readMockForcePush(worktree: Worktree, commitOf: (name: string) =
 }
 
 /** What a force push comes to for this worktree, as `timber publish --force-with-lease` would end. */
-export function actOutForcePush(worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, _at: number, commitOf: (name: string) => string): Acted {
+export function actOutForcePush(worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, _at: number, commitOf: (name: string) => string, remoteDefault: string): Acted {
 	const checked = checkedTarget(worktree, request);
 	if ("result" in checked) return checked;
 	const { sync } = checked;
@@ -291,7 +293,8 @@ export function actOutForcePush(worktree: Worktree, request: SyncActionRequest, 
 	const output = (text: string) => ({ text: `Worktree: ${worktree.path}\nBranch: ${branch}\n${text}`, truncated: false });
 	const refused = (diagnostic: string): Acted => ({ result: { outcome: "refused", action: "force-push", reason: "timber-refused", fetchFailure: null, failure: { command, diagnostic, output: output(`error: ${diagnostic}`) } }, sync: null });
 	const failed = (diagnostic: string, printed: string): Acted => ({ result: { outcome: "failed", action: "force-push", ran: true, failure: { command, diagnostic, output: output(printed) } }, sync: null });
-	if (branch === "main") return refused("main is the default branch of origin, and Timber never force-pushes a default branch. Nothing was pushed.");
+	// Timber asks the remote live, whatever the app knows.
+	if (branch === remoteDefault) return refused(`${branch} is the default branch of origin, and Timber never force-pushes a default branch. Nothing was pushed.`);
 	if (ending === "old-timber") return failed(LEASE_UNSUPPORTED_MESSAGE, `error: unknown option '--force-with-lease=${target.lease}'`);
 	if (ending === "lease-moved" || target.lease !== mockLease(branch, commitOf)) {
 		return refused(`The remote branch ${sync.upstream} is no longer at ${target.lease}: it was updated or deleted. Nothing was pushed and no local ref changed. Fetch and look at the remote commits before publishing again.`);
@@ -302,4 +305,4 @@ export function actOutForcePush(worktree: Worktree, request: SyncActionRequest, 
 }
 
 /** What the mock acts out for each sync action. `commitOf` names its pretend commits. */
-export const actOutSyncAction: Readonly<Record<SyncActionKind, (worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, at: number, commitOf: (name: string) => string) => Acted>> = { pull: actOutPull, push: actOutPush, align: actOutAlign, "force-push": actOutForcePush };
+export const actOutSyncAction: Readonly<Record<SyncActionKind, (worktree: Worktree, request: SyncActionRequest, ending: SyncEnding, at: number, commitOf: (name: string) => string, remoteDefault: string) => Acted>> = { pull: actOutPull, push: actOutPush, align: actOutAlign, "force-push": actOutForcePush };

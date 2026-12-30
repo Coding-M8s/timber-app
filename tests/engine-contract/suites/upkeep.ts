@@ -38,4 +38,20 @@ export function upkeepSuite(engineName: string, factory: EngineFactory): void {
 			expect(await engine().loadRepository(scene().primary)).toBeNull();
 		});
 	});
+
+	describe(`${engineName}: Force push with no cached default branch`, () => {
+		const { scene, engine, divergeMainWithNoPointer } = onScene(factory);
+
+		const offeredOnMain = async () => {
+			const sync = (await engine().listRepositories())[0]!.worktrees.find(worktree => worktree.path === scene().primary)?.sync;
+			return sync?.kind === "tracking" && sync.forcePushable === true;
+		};
+
+		test("main waits for a fetch, which asks the remote what its default branch is", async () => {
+			await divergeMainWithNoPointer("develop");
+			expect(await offeredOnMain()).toBe(false);
+			expect((await engine().fetchNow(scene().primary)).outcome).toBe("fetched");
+			expect(await offeredOnMain()).toBe(true);
+		});
+	});
 }

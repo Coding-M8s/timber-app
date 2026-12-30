@@ -8,6 +8,7 @@ import type { WatchTarget } from "./repository-watcher";
 import { type Schedule, scheduleWithTimer } from "../shared/schedule";
 import { messageOf } from "../shared/error-message";
 import { REVIEW_REF_FORMAT, reviewRefPatterns, reviewRefspec } from "../shared/review-rounds";
+import { REMOTE_HEADS_FORMAT, REMOTE_HEADS_PATTERN, parseRemoteHeads, parseSymrefHead } from "../shared/fallback-base";
 
 /** The first background fetch of a repository waits this long after the app starts or the repository is added. */
 export const FIRST_FETCH_MILLISECONDS = 10_000;
@@ -17,6 +18,8 @@ export const STAGGER_MILLISECONDS = 5_000;
 export const MOST_BACKOFF_MILLISECONDS = 60 * 60_000;
 /** At most this many repositories are fetched at the same time. */
 export const MOST_AT_ONCE = 2;
+/** Asking a remote for its default branch is given up after this long. */
+export const ASK_DEFAULT_MILLISECONDS = 60_000;
 
 export interface FetcherOptions {
 	runGit: RunGit;
@@ -68,6 +71,10 @@ export interface FetcherOptions {
  *   automatic maintenance. When no remote is left to fetch that way, as in a
  *   repository with no remote, nothing runs and the answer is
  *   `nothing-to-fetch`, never `fetched`.
+ * - After a remote is fetched, one with no cached default branch
+ *   (`refs/remotes/<remote>/HEAD`) is asked for it with `git ls-remote`, and
+ *   the answer is kept in memory (`askedDefaults`). Nothing is written, and an
+ *   ask that fails changes neither the fetch's result nor the last answer.
  * - When the upstream of a local branch moved to a commit its previous commit
  *   is not an ancestor of, the branch is marked force-pushed until the person
  *   saw it (`acknowledge`) or it is no longer true (`forget`).
@@ -104,6 +111,8 @@ export interface Fetcher {
 	whileNotFetching<Result>(path: string, task: () => Promise<Result>): Promise<Result | null>;
 	/** Where fetching stands for every repository. */
 	statuses(): RepositoryFetch[];
+	/** What the remotes of a repository with no cached default branch answered when asked for it: the ref by remote name. */
+	askedDefaults(path: string): ReadonlyMap<string, string>;
 	/** The force-push marks of a repository, by branch. */
 	marks(path: string): Readonly<Record<string, ForcePushMark>>;
 	/** The force-push marks of every repository. */
@@ -131,6 +140,8 @@ interface Entry {
 	asked: boolean;
 	/** A fetch or a push for a sync action (`fetchWith`, `whileNotFetching`) that runs. Other fetches of the repository wait for it. */
 	single: Promise<unknown> | null;
+	/** See `askedDefaults`. */
+	defaults: Map<string, string>;
 }
 
 export function createFetcher(options: FetcherOptions): Fetcher {
@@ -276,6 +287,30 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		], { network: true, signal: stopping.signal, env, cwd: target.path });
 	}
 
+	/**
+	 * Ask a remote with no cached default branch for it, and keep the answer,
+	 * or forget the last one when the pointer is there or the remote names no
+	 * default. Answers whether what is kept changed. The pointer is read as the
+	 * listing reads it, after the fetch: a prune can leave it pointing at
+	 * nothing, which the listing takes for none.
+	 */
+	async function askDefault(entry: Entry, remote: string, env: Record<string, string>): Promise<boolean> {
+		const { path, commonDir } = entry.target;
+		const cached = await read(["--git-dir", commonDir, "for-each-ref", `--format=${REMOTE_HEADS_FORMAT}`, REMOTE_HEADS_PATTERN]);
+		if (cached === null) return false;
+		let head: string | null = null;
+		if (!parseRemoteHeads(cached).has(remote)) {
+			const answer = await runGit(["--git-dir", commonDir, "-c", "credential.interactive=false", "ls-remote", "--symref", "--", remote, "HEAD"],
+				{ network: true, signal: stopping.signal, env, cwd: path, limitMilliseconds: ASK_DEFAULT_MILLISECONDS });
+			if (answer.exitCode !== 0) return false;
+			head = parseSymrefHead(answer.stdout, remote);
+		}
+		if ((entry.defaults.get(remote) ?? null) === head) return false;
+		if (head === null) entry.defaults.delete(remote);
+		else entry.defaults.set(remote, head);
+		return true;
+	}
+
 	/** The review remote whose reviews a fetch copies now: only while background fetching is on, and only when Timber's choice can be told. */
 	async function reviewRemoteNow(entry: Entry): Promise<string | null> {
 		if (!setting?.background) return null;
@@ -315,6 +350,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		let failure: FetchFailure | null = null;
 		let cutShort = false;
 		let ran = 0;
+		let answered = false;
 		for (const remote of trackedRemotes(branches)) {
 			// The repository left the list, or background fetching was turned off, while an earlier remote was fetched.
 			if (cutOff(entry, asked)) {
@@ -324,9 +360,11 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 			const answer = await fetchRemote(entry.target, remote, env, remote === reviewsFrom);
 			if (answer === null) continue;
 			ran++;
-			if (answer.exitCode !== 0 && failure === null) failure = readFetchFailure(answer.stderr, now());
+			if (answer.exitCode !== 0) failure ??= readFetchFailure(answer.stderr, now());
+			else if (!cutOff(entry, asked) && await askDefault(entry, remote, env)) answered = true;
 		}
-		const after = await afterFetch(entry, branches, before, async () => reviewsFrom !== null && await reviewCopies(gitDir, reviewsFrom) !== reviewsBefore);
+		// A new answer can change what a row offers, and a moved review copy may bring a round nobody saw.
+		const after = await afterFetch(entry, branches, before, async () => answered || reviewsFrom !== null && await reviewCopies(gitDir, reviewsFrom) !== reviewsBefore);
 		if (after === "unreadable") return { failure: failure ?? unreadable(), cutShort, ran };
 		// A repository that left the list meanwhile keeps no marks and reports nothing.
 		if (after === "left") return { failure, cutShort: true, ran };
@@ -338,14 +376,14 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 	 * when a remote-tracking ref or a mark changed. `before` is every
 	 * remote-tracking ref from before the fetch.
 	 */
-	async function afterFetch(entry: Entry, branches: readonly TrackedBranch[], before: Map<string, string>, reviewsMoved: () => Promise<boolean> = async () => false): Promise<"done" | "unreadable" | "left"> {
+	async function afterFetch(entry: Entry, branches: readonly TrackedBranch[], before: Map<string, string>, otherwiseChanged: () => Promise<boolean> = async () => false): Promise<"done" | "unreadable" | "left"> {
 		const after = await remoteRefs(entry.target.commonDir);
 		if (after === null) return "unreadable";
 		if (!current(entry)) return "left";
 		const marked = await noteRewrites(entry, branches, before, after);
 		const changed = before.size !== after.size || [...after].some(([ref, object]) => before.get(ref) !== object);
-		// A review copy that moved may bring a round nobody saw: the repository is read again, as for a moved branch.
-		if ((changed || marked || await reviewsMoved()) && current(entry)) onChanged(entry.target.path);
+		// What else changed, such as a review copy that moved, has the repository read again, as for a moved branch.
+		if ((changed || marked || await otherwiseChanged()) && current(entry)) onChanged(entry.target.path);
 		return "done";
 	}
 
@@ -527,7 +565,7 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 			}
 			for (const target of wanted.values()) {
 				if (entries.has(target.path)) continue;
-				entries.set(target.path, { target, running: null, failures: 0, lastFetched: null, failure: null, cancelTimer: null, due: false, asked: false, single: null });
+				entries.set(target.path, { target, running: null, failures: 0, lastFetched: null, failure: null, cancelTimer: null, due: false, asked: false, single: null, defaults: new Map() });
 			}
 			planAll();
 		},
@@ -578,6 +616,8 @@ export function createFetcher(options: FetcherOptions): Fetcher {
 		},
 
 		statuses: () => [...entries.values()].map(statusOf),
+
+		askedDefaults: path => new Map(entries.get(path)?.defaults),
 
 		marks: path => structuredClone(marks[path] ?? {}),
 

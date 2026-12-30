@@ -26,7 +26,7 @@ test("the demo engine lists the sample repositories, with the sample arena's att
 	expect(repositories.map(repository => ({ ...repository, worktrees: repository.worktrees.filter(worktree => !isAttempt(repository.path, worktree.path)) }))).toEqual(sampleRepositories.map(repository => ({
 		...repository,
 		// A diverged sample branch is listed as one Force push may update, as the main process marks it.
-		worktrees: repository.worktrees.map(withForcePushable).map(worktree => worktree.path === DEMO_CONFLICT_WORKTREE ? { ...worktree, conflicts: conflicted }
+		worktrees: repository.worktrees.map(each => withForcePushable(each, "refs/remotes/origin/main")).map(worktree => worktree.path === DEMO_CONFLICT_WORKTREE ? { ...worktree, conflicts: conflicted }
 			// The one reviewed branch's latest round is new to the demo's person, so its row's chip is there to tap (issue 1520).
 			: repository.path === "/work/timber" && worktree.branch === "feat/github-issue-lookup" ? { ...worktree, newReview: { round: 2, by: "mona-lee" } } : worktree),
 	})));

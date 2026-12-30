@@ -51,6 +51,8 @@ export interface ListPartsOptions {
 	configuredBase?: ConfiguredBaseReader;
 	/** Whether background fetching is on, so the copies of reviews count. On by default. */
 	fetchedReviews?: () => boolean;
+	/** What the fetcher was told of each remote's default branch (see ./repository-reader.ts). Nothing by default. */
+	askedDefaults?: (repository: string) => ReadonlyMap<string, string>;
 	/** The pace of the listings and which watch hears a repository (see ./recent-listings.ts). Left out, every read reads again. */
 	listings?: RecentListingsOptions;
 	warn?: (message: string) => void;
@@ -67,8 +69,8 @@ export interface ListParts {
 }
 
 export function createListParts(options: ListPartsOptions): ListParts {
-	const { settingsFile, settings, pickFolder, timber, environment = process.env, configuredBase, fetchedReviews, listings, warn, bots } = options;
-	const reader = createRecentListings(createRepositoryReader(timber, environment, configuredBase, undefined, fetchedReviews), listings);
+	const { settingsFile, settings, pickFolder, timber, environment = process.env, configuredBase, fetchedReviews, askedDefaults, listings, warn, bots } = options;
+	const reader = createRecentListings(createRepositoryReader(timber, environment, configuredBase, undefined, fetchedReviews, askedDefaults), listings);
 	const repositories = createRepositoryList({ settingsFile, settings, pickFolder, reader, environment, ...warn && { warn } });
 	const preferences = createSavedPreferences(settings, environment);
 	const botOverviews = createBotOverviews({ includes: path => repositories.includes(path), ...bots });

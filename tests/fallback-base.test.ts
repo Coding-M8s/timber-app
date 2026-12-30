@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import {
-	NOTHING_CONFIGURED, fallbackBaseOf, mayFallBackToUpstream, parseRemoteHeads, parseRemoteNames, pullsInsteadOfRebase,
+	NOTHING_CONFIGURED, fallbackBaseOf, mayBeRemoteDefault, mayFallBackToUpstream, parseRemoteHeads, parseRemoteNames, parseSymrefHead, pullsInsteadOfRebase,
 } from "../src/shared/fallback-base";
 import type { Worktree } from "../src/shared/model";
 
@@ -42,6 +42,27 @@ describe("reading the remotes' cached default branches", () => {
 	test("git remote prints one name a line", () => {
 		expect(parseRemoteNames("origin\nupstream\n\n")).toEqual(["origin", "upstream"]);
 		expect(parseRemoteNames("")).toEqual([]);
+	});
+});
+
+describe("asking a remote for its default branch", () => {
+	const commit = "a".repeat(40);
+
+	test("the symbolic HEAD line names it, as a ref of that remote", () => {
+		expect(parseSymrefHead(`ref: refs/heads/release/2\tHEAD\r\n${commit}\tHEAD\r\n`, "upstream")).toBe("refs/remotes/upstream/release/2");
+		// A remote that is itself a clone also lists its own remote-tracking HEAD, which is not asked about.
+		expect(parseSymrefHead(`ref: refs/remotes/origin/main\trefs/remotes/origin/HEAD\nref: refs/heads/trunk\tHEAD\n`, "origin")).toBe("refs/remotes/origin/trunk");
+	});
+
+	test("a detached HEAD, or one with no commit, names none", () => {
+		expect(parseSymrefHead(`${commit}\tHEAD\n`, "origin")).toBeNull();
+		expect(parseSymrefHead("", "origin")).toBeNull();
+	});
+
+	test("a known default is the only branch that may be it; with none, main and master may", () => {
+		expect(mayBeRemoteDefault("develop", "origin", "refs/remotes/origin/develop")).toBe(true);
+		expect(mayBeRemoteDefault("main", "origin", "refs/remotes/origin/develop")).toBe(false);
+		expect(["main", "master", "develop", "feat/main"].map(branch => mayBeRemoteDefault(branch, "origin", undefined))).toEqual([true, true, false, false]);
 	});
 });
 
