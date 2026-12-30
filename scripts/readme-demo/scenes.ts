@@ -94,6 +94,24 @@ const WORK: readonly [text: string, milliseconds: number][] = [
 	[`  ${BOLD}Done.${PLAIN} Login now returns to the same page.\r\n`, 0],
 ];
 
+/** Type the task into the new agent, a letter at a time. */
+async function askAgent({ page, hold }: Recorder): Promise<void> {
+	for (const letter of "After login, go back to the page I was on") {
+		await print(page, FIX, AGENT, `${BOLD}${letter}${PLAIN}`);
+		await hold(50);
+	}
+}
+
+/** The new agent does its task, and its changes and state show as it goes. */
+async function work({ page, hold }: Recorder): Promise<void> {
+	for (const [index, [text, milliseconds]] of WORK.entries()) {
+		if (index === 4) await call(page, "edit");
+		if (index === WORK.length - 1) await call(page, "report", FIX, AGENT, "done", "Turn complete");
+		await print(page, FIX, AGENT, text);
+		await hold(milliseconds);
+	}
+}
+
 const agent: Scene = {
 	name: "agent",
 	title: "Give every task its own worktree and agent",
@@ -110,19 +128,11 @@ const agent: Scene = {
 		await print(page, FIX, AGENT, `${CLEAR}${CYAN}>${PLAIN} `);
 		await Bun.sleep(300);
 		await hold(900);
-		for (const letter of "After login, go back to the page I was on") {
-			await print(page, FIX, AGENT, `${BOLD}${letter}${PLAIN}`);
-			await hold(50);
-		}
+		await askAgent(recorder);
 		await print(page, FIX, AGENT, "\r\n\r\n");
 		await call(page, "report", FIX, AGENT, "working", "Fixing the login redirect");
 		await hold(700);
-		for (const [index, [text, milliseconds]] of WORK.entries()) {
-			if (index === 4) await call(page, "edit");
-			if (index === WORK.length - 1) await call(page, "report", FIX, AGENT, "done", "Turn complete");
-			await print(page, FIX, AGENT, text);
-			await hold(milliseconds);
-		}
+		await work(recorder);
 		await hold(1500);
 	},
 };
@@ -235,6 +245,26 @@ const RACE: Readonly<Record<typeof ATTEMPTS[number], readonly string[]>> = {
 	"claude-2": ["Read src/checkout.ts", `Load the cart once ${counts(19, 8)}`, `Tests: ${GREEN}42 passed${PLAIN}`, "Done: 0.8 s, was 3.2 s"],
 };
 
+/** Every attempt is given the task. */
+async function startRace(page: BrowserPage): Promise<void> {
+	for (const attempt of ATTEMPTS) {
+		await print(page, `arena-faster-checkout-${attempt}`, attempt, asked(TASK));
+		await call(page, "report", `arena-faster-checkout-${attempt}`, attempt, "working", TASK);
+	}
+}
+
+/** The attempts work side by side, and all but one finish. */
+async function race({ page, hold }: Recorder): Promise<void> {
+	for (let turn = 0; turn < 4; turn++) {
+		for (const attempt of ATTEMPTS) {
+			const line = RACE[attempt][turn];
+			await print(page, `arena-faster-checkout-${attempt}`, attempt, `${DOT} ${line}\r\n\r\n`);
+			if (line.startsWith("Done")) await call(page, "report", `arena-faster-checkout-${attempt}`, attempt, "done", "Turn complete");
+			await hold(250);
+		}
+	}
+}
+
 const arena: Scene = {
 	name: "arena",
 	title: "Race agents on the same task",
@@ -262,27 +292,19 @@ const arena: Scene = {
 		})()`);
 		await Bun.sleep(300);
 	},
-	async act({ page, hold, press, point }) {
+	async act(recorder) {
+		const { page, hold, press, point } = recorder;
 		await hold(2600);
 		await press(withText("dialog[open] button", "Create arena"), `${NO_DIALOG} && ${find(".arena-head")} !== null`, "Create arena");
 		await page.until(`${STORE}.getState().terminals.filter(session => session.path.includes("/arena-")).length === 4`, "every attempt's agent started");
 		await call(page, "attempts");
-		for (const attempt of ATTEMPTS) {
-			await print(page, `arena-faster-checkout-${attempt}`, attempt, asked(TASK));
-			await call(page, "report", `arena-faster-checkout-${attempt}`, attempt, "working", TASK);
-		}
+		await startRace(page);
 		await hold(500);
 		await press(find(".arena-head"), `document.querySelectorAll(".screen-tile").length === 4`, "the arena");
 		await call(page, "fit");
 		await Bun.sleep(500);
 		await hold(500);
-		for (let turn = 0; turn < 4; turn++) {
-			for (const attempt of ATTEMPTS) {
-				await print(page, `arena-faster-checkout-${attempt}`, attempt, `${DOT} ${RACE[attempt][turn]}\r\n\r\n`);
-				if (turn === 3 && attempt !== "codex-2") await call(page, "report", `arena-faster-checkout-${attempt}`, attempt, "done", "Turn complete");
-				await hold(250);
-			}
-		}
+		await race(recorder);
 		await hold(1200);
 		await press(withText("button", "Compare"), `document.querySelectorAll("dialog[open] tbody tr").length === 4`, "Compare");
 		await hold(1500);
@@ -307,6 +329,31 @@ async function crew(page: BrowserPage, command: object): Promise<void> {
 	})()`);
 }
 
+/** The orchestrator hands out the approved tasks, and a worker starts on each. */
+async function startWorkers({ page, hold }: Recorder): Promise<void> {
+	for (const [index, { brief, branch }] of TASKS.entries()) {
+		await crew(page, { command: "delegate", worker: `worker:${branch}`, text: brief });
+		await page.until(`${STORE}.getState().terminals.filter(session => session.path.includes("-worktrees/") && ${JSON.stringify(TASKS.map(task => task.branch))}.some(name => session.path.endsWith(name)) && session.kind === "agent").length === ${index + 1}`, `${branch} started`);
+		await Bun.sleep(300);
+		const name = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.path.endsWith(${JSON.stringify(branch)}) && session.kind === "agent").name`);
+		await print(page, branch, name, asked(brief));
+		await call(page, "report", branch, name, "working", brief);
+		await page.evaluate(DISMISS);
+		await hold(700);
+	}
+}
+
+/** The workers go on with their tasks, side by side. */
+async function workersWork({ page, hold }: Recorder): Promise<void> {
+	for (const line of ["Read the code", "Wrote the first test", `Edited 2 files ${counts(31, 6)}`]) {
+		for (const { branch } of TASKS) {
+			const name = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.path.endsWith(${JSON.stringify(branch)}) && session.kind === "agent").name`);
+			await print(page, branch, name, `${DOT} ${line}\r\n\r\n`);
+			await hold(250);
+		}
+	}
+}
+
 const orchestration: Scene = {
 	name: "orchestration",
 	title: "Let one agent plan the work for the others",
@@ -319,7 +366,8 @@ const orchestration: Scene = {
 		await page.evaluate(DISMISS);
 		await darkMode(page);
 	},
-	async act({ page, hold, press, scroll }) {
+	async act(recorder) {
+		const { page, hold, press, scroll } = recorder;
 		const board = find(".orchestration-groups");
 		await hold(500);
 		await press(find(".orchestration-row"), `${find(".orchestration-board")} !== null`, "Orchestration");
@@ -341,25 +389,10 @@ const orchestration: Scene = {
 		await hold(400);
 		await page.evaluate(`document.querySelector(".crew-plan .section-fold").click()`);
 		await page.evaluate(`${board}.scrollTop = 0`);
-		for (const [index, { brief, branch }] of TASKS.entries()) {
-			await crew(page, { command: "delegate", worker: `worker:${branch}`, text: brief });
-			await page.until(`${STORE}.getState().terminals.filter(session => session.path.includes("-worktrees/") && ${JSON.stringify(TASKS.map(task => task.branch))}.some(name => session.path.endsWith(name)) && session.kind === "agent").length === ${index + 1}`, `${branch} started`);
-			await Bun.sleep(300);
-			const name = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.path.endsWith(${JSON.stringify(branch)}) && session.kind === "agent").name`);
-			await print(page, branch, name, asked(brief));
-			await call(page, "report", branch, name, "working", brief);
-			await page.evaluate(DISMISS);
-			await hold(700);
-		}
+		await startWorkers(recorder);
 		// The workers' tiles, from the first one's top.
 		await scroll(board, await page.evaluate<number>(`${board}.scrollTop + document.querySelectorAll(".screen-tile")[1].getBoundingClientRect().top - ${board}.getBoundingClientRect().top - 44`));
-		for (const line of ["Read the code", "Wrote the first test", `Edited 2 files ${counts(31, 6)}`]) {
-			for (const { branch } of TASKS) {
-				const name = await page.evaluate<string>(`${STORE}.getState().terminals.find(session => session.path.endsWith(${JSON.stringify(branch)}) && session.kind === "agent").name`);
-				await print(page, branch, name, `${DOT} ${line}\r\n\r\n`);
-				await hold(250);
-			}
-		}
+		await workersWork(recorder);
 		await hold(2200);
 	},
 };
