@@ -972,6 +972,11 @@ change them here first when they change.
     phone can remove a worktree with Done, which deletes its folder, its
     local branch, and its uncommitted changes and ends its sessions, and
     throw changed files away with Discard. Each shows its command first."
+    "Start and approve mass-merges" (issue 1549): "A paired phone can start,
+    stop, continue, and forget a mass-merge, and approve it, which pushes its
+    branch and opens the pull request. A start and an approval show their
+    command first. While this is off it can still watch and review a
+    mass-merge." It is on by default, also for a phone paired before it.
 
   The switches of the last two groups are disabled while Let phones connect
   is off. All are on by default (issue 1223) except "Notify phones when a
@@ -3368,6 +3373,13 @@ approval. How it works is in
   they are, and the newest step is kept in view unless the person scrolled
   away. In a narrow window the columns stack and scroll together. The
   description's field keeps its own scrolling.
+- **On a phone** (issue 1549, see [phone.md](phone.md)) the same pages are one
+  column: the header, the summary with List and Cards, one part that scrolls,
+  and the page's buttons at the bottom, at least 44px high. List has the same
+  rows and bars, and Cards the same tiles, legend, and row of steps, two tiles
+  to a row. A long name wraps on its tile, as there is no pointing. A resolved
+  conflict is a screen of its own with Ours, Theirs, and Result. The colors are
+  the ones picked in the window.
 
 ## Workspace
 
@@ -6377,7 +6389,7 @@ connect" on. From the top:
 ## Phone
 
 The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
-914, 919, 1093, 1094, and 1243, see [docs/phone.md](phone.md)) has nineteen screens, in Timber Light or Timber Dark
+914, 919, 1093, 1094, 1243, and 1549, see [docs/phone.md](phone.md)) has twenty-one screens, in Timber Light or Timber Dark
 (issue 457) through the desktop's theme variables: `bgApp` behind the
 screens, the header, tabs, and rows on `--surface` (`bgApp` in dark,
 white `bgRaised` in light), `bgRaised` for fields and the Confirm card, 1px

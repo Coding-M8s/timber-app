@@ -1,4 +1,5 @@
 import { roleFor } from "../shared/crews";
+import { landingLookOf } from "./phone-landing";
 import { type OrchestratorOffer, orchestratorOffer } from "../shared/orchestrator-start";
 import { type Attention, assumedAttention, openedSession } from "../shared/attention";
 import { dispatchAgentsOf } from "../shared/dispatch";
@@ -64,7 +65,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -148,7 +149,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	reviews: Pick<ReviewArtifacts, "read" | "decide" | "sync" | "readRound" | "readShot">;
 	/** What each model did in a repository (issue 1248, ../shared/scorecard-runner.ts). */
 	scorecard: Pick<ScorecardRunner, "read" | "clear">;
-	/** Landing finished branches (issue 1537, ./landing.ts). The window's alone. */
+	/** Landing finished branches (issue 1537, ./landing.ts). A phone asks it through ./phone-landing.ts (issue 1549). */
 	landings: Pick<LandingRunner, "plan" | "read" | "start" | "change" | "approve" | "readMerge" | "suggestCheck">;
 	/** Turning a clip into words (issue 922, ../shared/speech-service.ts). */
 	speech: Pick<SpeechService, "status" | "download" | "cancelDownload" | "remove" | "transcribe" | "cancel">;
@@ -357,6 +358,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		changeReviewLoop: request => parts.reviewLoops.change(request),
 		readScorecard: repository => parts.scorecard.read(repository),
 		clearScorecard: repository => parts.scorecard.clear(repository),
+		readLandingLook: async () => landingLookOf(await parts.preferences.load()),
 		planLanding: request => parts.landings.plan(request),
 		readLanding: repository => parts.landings.read(repository),
 		startLanding: request => parts.landings.start(request),

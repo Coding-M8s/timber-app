@@ -1,5 +1,7 @@
 // First, before Electrobun loads: chooses how WebKitGTK draws (see webkit-rendering.ts).
 import { renderingAtStart } from "./webkit-rendering-setup";
+import { isDeepStrictEqual } from "node:util";
+import { savedLandingLook } from "./phone-landing";
 import { existsSync, rmSync } from "node:fs";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -1134,6 +1136,9 @@ void preferences.load().then(({ planLimitsColors }) => shownLimits.colorsSaved(p
 /** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093), and the crew questions. */
 let orchestrationShown = false;
 void preferences.load().then(({ showOrchestration }) => (orchestrationShown = showOrchestration));
+/** Whether Landing is on, as last saved: only then a phone hears of a landing (issue 1549). */
+let landingShown = false;
+void preferences.load().then(({ showLanding }) => (landingShown = showLanding));
 const readPullRequestHistory = createPullRequestHistoryReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const readCheckLog = createCheckLogReader({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 // Dispatch and what works on its workers, linked in ../shared/orchestration-wiring.ts.
@@ -1224,7 +1229,9 @@ const landings = createLandingParts({
 	timber: () => timber.current(),
 	turns,
 	changed: (landing, repository) => {
-		events.tell("landingChanged", { repository, landing });
+		events.tellWindow("landingChanged", { repository, landing });
+		// A phone hears only while Landing is on (issue 1549).
+		if (landingShown) events.tellPhone("landingChanged", { repository, landing });
 		// What waits for a landing goes on (issue 1554).
 		orchestration.landingChanged(repository);
 	},
@@ -1824,6 +1831,13 @@ settings.onSaved((before, after) => {
 settings.onSaved((before, after) => {
 	orchestrationShown = after.preferences?.showOrchestration === true;
 	if (orchestrationShown !== (before.preferences?.showOrchestration === true)) events.tellPhone("orchestrationChanged", { shown: orchestrationShown });
+});
+
+// Mass-merge turned on or off, or a color of it picked (issue 1549): a phone shows its row only while it is on here.
+settings.onSaved((before, after) => {
+	const look = savedLandingLook(after.preferences);
+	landingShown = look.shown;
+	if (!isDeepStrictEqual(look, savedLandingLook(before.preferences))) events.tellPhone("landingLookChanged", look);
 });
 
 // A repository that left the list ends the watches of its worktrees (issue 867). Nothing while TIMBER_APP_REPOS names the list.

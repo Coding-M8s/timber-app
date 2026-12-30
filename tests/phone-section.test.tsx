@@ -6,8 +6,8 @@ import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 import { PHONE_PERMISSIONS, type PhonePermission } from "../src/shared/phone/settings";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
-const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
-const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
+const OFF = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false } };
+const ON = { enabled: true, running: true, address: "192.168.1.24:7420", problem: null, fingerprint: "7K3Q · M9XD · 2RT8", secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false } };
 const SECURE = { ...ON, secureAddress: "desk.tail1234.ts.net:7420" };
 
 const noop = () => {};
@@ -50,7 +50,7 @@ describe("Settings, Phone", () => {
 	test("every setting is the shared switch, and the addresses sit outside the switch's label (issue 597)", () => {
 		const markup = view({ status: SECURE });
 		const inputs = markup.match(/<input[^>]*>/g)!;
-		expect(inputs).toHaveLength(9);
+		expect(inputs).toHaveLength(10);
 		expect(inputs.every(input => input.includes('role="switch"'))).toBe(true);
 		expect(/<label class="check">(?:(?!<\/label>).)*Let phones connect.*?<\/label>/.exec(markup)![0]).not.toContain("7420");
 		expect(groupOf(markup, "Connection")).toContain("https://desk.tail1234.ts.net:7420");
@@ -158,7 +158,7 @@ describe("Settings, Phone", () => {
 		}
 		expect(off.indexOf(line)).toBeLessThan(off.indexOf(labels[0]!));
 		expect(off.split(line)).toHaveLength(2);
-		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(8);
+		expect(off.match(/<input[^>]*>/g)!.filter(input => input.includes("disabled"))).toHaveLength(9);
 		const checked = (markup: string) => labels.filter(label => markup.includes(`checked=""/><span class="check-text">${label}</span>`));
 		expect(checked(view({ status: { ...ON, notifyDone: true } }))).toEqual([labels[1]!]);
 		expect(checked(view({ status: { ...ON, notifyBell: true } }))).toEqual([labels[2]!]);
@@ -174,6 +174,7 @@ describe("Settings, Phone", () => {
 		{ permission: "repositories", label: "Allow adding and removing repositories from phones", says: ["browse the names of folders in your home folder, hidden ones left out", "It can open terminals in a repository it adds, so turn this off unless you trust every paired phone."] },
 		{ permission: "issues", label: "Allow making and changing issues from phones", says: [] },
 		{ permission: "removal", label: "Allow Done and Discard from phones", says: [] },
+		{ permission: "landings", label: "Start and approve mass-merges", says: ["watch and review a mass-merge"] },
 	];
 
 	test("every permission has a switch, in one order", () => {
@@ -184,7 +185,7 @@ describe("Settings, Phone", () => {
 
 	test.each(PERMISSION_SWITCHES)("$label needs Let phones connect, and is checked only once that permission is allowed", ({ permission, label, says }) => {
 		const box = (markup: string) => new RegExp(`<input[^>]*>(?=<span class="check-text">${label}</span>)`).exec(markup)![0];
-		const allowed = (all: boolean, own: boolean) => view({ status: { ...ON, permissions: { conflicts: all, edit: all, repositories: all, issues: all, removal: all, [permission]: own } } });
+		const allowed = (all: boolean, own: boolean) => view({ status: { ...ON, permissions: { conflicts: all, edit: all, repositories: all, issues: all, removal: all, landings: all, [permission]: own } } });
 		expect(box(view())).toContain("disabled");
 		expect(box(view({ status: ON }))).not.toMatch(/disabled|checked/);
 		expect(box(allowed(false, true))).toContain("checked");

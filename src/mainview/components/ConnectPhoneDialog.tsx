@@ -19,7 +19,7 @@ import { UnlockKeysFor } from "./settings/UnlockKeys";
 /** How long Allow cannot be pressed after its row shows or moves, so it is never pressed for the row that was there before. */
 export const ALLOW_ARMS_MS = 1000;
 
-const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
+const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false } };
 const NO_ASKS: PhoneAsks = { asks: [], spent: false };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);

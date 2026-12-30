@@ -196,7 +196,7 @@ test("the demo's uploads run on the desktop's ledger: a whole file is sent once 
 
 test("the demo allows editing, and its save is written to its pretend disk and read back (issues 823 and 1080)", async () => {
 	const engine = await createDemoEngine();
-	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, issues: true, removal: true });
+	expect(await engine.readPermissions()).toEqual({ conflicts: true, edit: true, repositories: true, issues: true, removal: true, landings: true });
 	const timber = sampleRepositories.find(repository => repository.name === "timber")!;
 	const place = { repository: timber.path, worktree: timber.worktrees.find(each => !each.primary)!.path, path: "src/long.ts" };
 	const before = await engine.readWorktreeFile(place);
@@ -441,4 +441,21 @@ test("the demo races an issue from Dispatch, as a desktop does (issue 1324)", as
 		await new Promise(resolve => setTimeout(resolve, 5));
 	}
 	throw new Error("The demo's race did not start.");
+});
+
+test("the demo plans and starts a landing on the sample repository, and hears it change (issue 1549)", async () => {
+	const engine = await createDemoEngine();
+	expect(await engine.readLandingLook()).toEqual({ shown: true, colors: {} });
+	const repository = (await engine.listRepositories()).find(each => each.name === "timber")!;
+	const branches = (await engine.listBranches(repository.path))!.filter(branch => branch.kind === "local").map(branch => branch.selector).slice(0, 2);
+	const planned = await engine.planLanding({ repository: repository.path, branches });
+	if (planned.outcome !== "planned") throw new Error(planned.message);
+	const heard: string[] = [];
+	const stop = engine.onLandingChanged(({ landing }) => void heard.push(landing?.phase ?? "forgotten"));
+	const { main, branch, command } = planned.plan;
+	const started = await engine.startLanding({ repository: repository.path, branches: planned.plan.branches, main, branch, command, check: "bun run test" });
+	stop();
+	expect(started.outcome).toBe("done");
+	expect(heard[0]).toBe("planning");
+	expect((await engine.readLanding(repository.path))?.branch).toBe(branch);
 });

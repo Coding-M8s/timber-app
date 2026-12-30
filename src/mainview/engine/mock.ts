@@ -2187,6 +2187,7 @@ export function createMockEngine(
 		readPullSetting: async () => structuredClone(preferences.pull),
 		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,
 		readShowOrchestration: async () => preferences.showOrchestration,
+		readLandingLook: async () => ({ shown: preferences.showLanding, colors: preferences.landingColors }),
 		readMergedName: async () => preferences.mergedName,
 		readPlanLimits: async () => ({ accounts: shownAccounts, colors: { ...preferences.planLimitsColors } }),
 		...workflows,

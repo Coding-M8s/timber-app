@@ -419,9 +419,9 @@ describe("the start sheet's rows (issue 950) and the Branch sheet's rows (issue 
 		expect(branchSheetRows(assigned).map(row => row.id)).toEqual(["rebase", "new-branch", "pull-request", "done"]);
 		expect(branchSheetRows(assigned).at(-1)).toEqual({ id: "done", label: "Done", blocker: null, detail: "Remove this worktree through Timber", danger: true });
 		expect(branchSheetRows({ ...assigned, primary: true }).map(row => row.id)).toEqual(["rebase", "new-branch", "pull-request"]);
-		const allowed = { conflicts: true, edit: true, repositories: true, issues: true, removal: true };
+		const allowed = { conflicts: true, edit: true, repositories: true, issues: true, removal: true, landings: true };
 		expect([doneOff(null), doneOff(allowed)]).toEqual([null, null]);
-		expect(branchSheetRows(assigned, doneOff({ ...allowed, removal: false })).at(-1)).toMatchObject({ id: "done", blocker: PERMISSION_REFUSED.removal });
+		expect(branchSheetRows(assigned, doneOff({ ...allowed, removal: false, landings: false })).at(-1)).toMatchObject({ id: "done", blocker: PERMISSION_REFUSED.removal });
 	});
 
 	test("each found agent follows Terminal with its icon, in the order given, then each saved multiplexer, as the desktop's + lists them", () => {

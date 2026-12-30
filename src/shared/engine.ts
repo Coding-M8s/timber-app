@@ -1,5 +1,6 @@
 import type { CrewMergeRequest } from "./crew-merge";
 import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingMergeAnswer, LandingMergeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
+import type { LandingLook } from "./landing-colors";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { RemovalRow } from "./removals";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
@@ -2362,6 +2363,12 @@ export interface Engine extends EngineEventSubscriptions {
 	listPhoneReports(): Promise<SavedPhoneReport[]>;
 	/** Remove a phone: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
+	/**
+	 * Whether Mass-merge is on (`Preferences.showLanding`), and the colors picked for its states
+	 * (`Preferences.landingColors`). Read from the app's settings only. A phone reads this instead of
+	 * the whole preferences (issue 1549), so its row and its tiles are as the window's are.
+	 */
+	readLandingLook(): Promise<LandingLook>;
 	/**
 	 * What landing these local branches of a repository would do (issue 1537,
 	 * ./landing.ts): which of them really conflict, the order with the fewest

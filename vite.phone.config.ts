@@ -43,7 +43,7 @@ export default defineConfig(({ command }) => ({
 		// (src/phone/later-screens.ts and the demo). The limit, in kB, sits a little above the largest chunk. It says
 		// nothing of the first load as a whole, which is several chunks. When it trips, look at what grew before
 		// raising it.
-		chunkSizeWarningLimit: 700,
+		chunkSizeWarningLimit: 725,
 		rollupOptions: {
 			// The service worker (issue 460) is a second entry: sw.js at the page's root, so its scope is the page's, and
 			// nothing hashed, since a phone looks for it by that name. Nothing in the page imports it, so it stands alone.

@@ -43,12 +43,11 @@ export const meeting = (plan: Pick<LandingPlan, "order" | "conflicts">) => plan.
 	return other === null || (other !== undefined && plan.order.indexOf(other) >= 0 && plan.order.indexOf(other) < at);
 })).length;
 
-function PlanPanel({ pick, selection, onStart, starting }: { pick: Pick<PickState, "plan" | "working" | "problem" | "check" | "type" | "ticked">; selection: Selection; onStart: () => void; starting: boolean }) {
-	const id = useId();
-	const { plan, working, problem, check, ticked } = pick;
-	const number = plan?.order.length ?? ticked.length;
+/** What the ticked branches would do: their order, and what meets a conflict or is set aside. The phone's Pick shows it too. */
+export function PlannedOrder({ pick, selected }: { pick: Pick<PickState, "plan" | "working" | "problem" | "ticked">; selected: string | null }) {
+	const { plan, working, problem, ticked } = pick;
 	return (
-		<section className="orchestration-group crew-plan" aria-label={LANDING_TEXT.plan} aria-busy={working}>
+		<>
 			<h3 className="orchestration-group-title">
 				{LANDING_TEXT.plannedOrder}
 				{plan !== null && <span className="orchestration-group-count">{describeOrderNote(meeting(plan), plan.order.length)}</span>}
@@ -60,7 +59,7 @@ function PlanPanel({ pick, selection, onStart, starting }: { pick: Pick<PickStat
 				<>
 					<ol className="landing-order" style={{ gridTemplateRows: `repeat(${Math.max(1, Math.ceil(plan.order.length / 2))}, auto)` }}>
 						{plan.order.map((branch, at) => (
-							<li key={branch} className={selection.selected === branch ? "selected" : undefined}>
+							<li key={branch} className={selected === branch ? "selected" : undefined}>
 								<span className="crew-plan-number">{at + 1}</span>
 								<span>{branch}</span>
 							</li>
@@ -73,6 +72,17 @@ function PlanPanel({ pick, selection, onStart, starting }: { pick: Pick<PickStat
 					</ul>
 				</>
 			)}
+		</>
+	);
+}
+
+function PlanPanel({ pick, selection, onStart, starting }: { pick: Pick<PickState, "plan" | "working" | "problem" | "check" | "type" | "ticked">; selection: Selection; onStart: () => void; starting: boolean }) {
+	const id = useId();
+	const { plan, working, check, ticked } = pick;
+	const number = plan?.order.length ?? ticked.length;
+	return (
+		<section className="orchestration-group crew-plan" aria-label={LANDING_TEXT.plan} aria-busy={working}>
+			<PlannedOrder pick={pick} selected={selection.selected} />
 			<div className="field">
 				<label className="field-label" htmlFor={id}>{LANDING_TEXT.checkLabel}</label>
 				<input id={id} className="field-input mono" value={check} spellCheck={false} aria-describedby={`${id}-hint`} onChange={event => pick.type(event.target.value)} />
@@ -83,6 +93,26 @@ function PlanPanel({ pick, selection, onStart, starting }: { pick: Pick<PickStat
 				<button type="button" className="button primary" disabled={plan === null || plan.order.length === 0 || starting} onClick={onStart}>{describeLandButton(number)}</button>
 			</div>
 		</section>
+	);
+}
+
+/** The worktrees that cannot take part, each with why and the way to it. */
+export function CannotGroup({ rows, selection, onOpen }: { rows: PickState["choices"]["cannot"]; selection: Selection; onOpen: (branch: string) => void }) {
+	if (rows.length === 0) return null;
+	return (
+		<LandingGroup title={LANDING_TEXT.cannot} count={rows.length}>
+			<ul className="orchestration-merged-list landing-list">
+				{rows.map(row => (
+					<li key={row.worktree.id} className="orchestration-queued">
+						<span className="orchestration-queued-text">
+							<BranchName branch={row.branch} selection={selection} />
+							<span className="orchestration-queued-note landing-note">{row.reason}</span>
+						</span>
+						<button type="button" className="text-button" aria-label={`${LANDING_TEXT.open} ${row.branch}`} onClick={() => onOpen(row.branch)}>{LANDING_TEXT.open}</button>
+					</li>
+				))}
+			</ul>
+		</LandingGroup>
 	);
 }
 
@@ -130,21 +160,7 @@ export function LandingPick({ pick, view, unread, selection, onOpen, onProblem }
 							</ul>
 						</LandingGroup>
 					)}
-				{choices.cannot.length > 0 && (
-					<LandingGroup title={LANDING_TEXT.cannot} count={choices.cannot.length}>
-						<ul className="orchestration-merged-list landing-list">
-							{choices.cannot.map(row => (
-								<li key={row.worktree.id} className="orchestration-queued">
-									<span className="orchestration-queued-text">
-										<BranchName branch={row.branch} selection={selection} />
-										<span className="orchestration-queued-note landing-note">{row.reason}</span>
-									</span>
-									<button type="button" className="text-button" aria-label={`${LANDING_TEXT.open} ${row.branch}`} onClick={() => onOpen(row.branch)}>{LANDING_TEXT.open}</button>
-								</li>
-							))}
-						</ul>
-					</LandingGroup>
-				)}
+				<CannotGroup rows={choices.cannot} selection={selection} onOpen={onOpen} />
 			</LandingColumn>
 			<LandingColumn label={LANDING_TEXT.plan}>
 				<PlanPanel pick={pick} selection={selection} onStart={start} starting={starting} />

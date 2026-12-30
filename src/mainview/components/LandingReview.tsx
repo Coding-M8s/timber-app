@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { Landing, LandingMergeAnswer, MergedFile } from "../../shared/landing";
+import type { Landing, LandingMergeAnswer } from "../../shared/landing";
 import type { LandingView } from "../../shared/preferences";
-import { LANDING_TEXT } from "../landing-format";
-import { describeEnded, endedStates } from "../landing-states";
+import { LANDING_TEXT, describeMergeSide } from "../landing-format";
+import { type Resolved, describeEnded, endedStates, resolvedFiles } from "../landing-states";
 import { useStore } from "../store/react";
 import { LandingColumn, type Selection } from "./LandingBits";
 import { LandingGrid } from "./LandingCards";
@@ -12,15 +12,6 @@ import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 
 /** More than this and the segmented control would not fit, so a list takes its place. */
 const SWITCH_MOST = 4;
-
-interface Resolved {
-	branch: string;
-	file: MergedFile;
-}
-
-/** The files the merge decided, in the order their branches landed. */
-export const resolvedFiles = (landing: Pick<Landing, "landed">): Resolved[] =>
-	landing.landed.flatMap(entry => entry.merged.map(file => ({ branch: entry.branch, file })));
 
 /** A file's name on its choice, with the branch where two files share the name. */
 export function resolvedLabels(files: readonly Resolved[]): string[] {
@@ -46,9 +37,9 @@ function Sides({ repository, id, resolved }: { repository: string; id: string; r
 	if (answer.outcome === "failed") return <p className="crew-plan-problem" role="alert">{answer.message}</p>;
 	return (
 		<>
-			<LandingDiff title={`Ours, already in the mass-merge: ${answer.oursFrom.join(", ") || "main"}`} path={path} side={answer.ours} />
-			<LandingDiff title={`Theirs: ${branch}`} path={path} side={answer.theirs} />
-			<LandingDiff title="Result: what is merged" path={path} side={answer.result} />
+			<LandingDiff title={describeMergeSide("ours", branch, answer.oursFrom)} path={path} side={answer.ours} />
+			<LandingDiff title={describeMergeSide("theirs", branch, answer.oursFrom)} path={path} side={answer.theirs} />
+			<LandingDiff title={describeMergeSide("result", branch, answer.oursFrom)} path={path} side={answer.result} />
 		</>
 	);
 }

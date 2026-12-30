@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import type { RepositoryLanding } from "../landing-reads";
 import type { SleepingWorktree } from "../../shared/sleeping-sessions";
 import type { ArenaList } from "../../shared/arenas";
 import type { CrewQuestion } from "../../shared/crew";
@@ -89,6 +90,10 @@ export interface WorkspaceScreenProps {
 	onIssues: (path: string) => void;
 	/** Open the repository's Orchestration board (issue 1093). Absent while its row does not show. */
 	onOrchestration?: ((path: string) => void) | undefined;
+	/** Each repository's landing (issue 1549), while Landing is on at the desktop. Absent, its row does not show. */
+	landings?: Readonly<Record<string, RepositoryLanding>> | undefined;
+	/** Open the repository's Landing (issue 1549). */
+	onLanding?: ((path: string) => void) | undefined;
 	/** Read the whole list again: a move was saved and the list shows no change (issue 913). */
 	onReadAgain: () => void;
 	/** Buzz the phone, as a lifted thing does (issue 913). */
@@ -142,7 +147,7 @@ function useFetchPresses(onFetch: WorkspaceScreenProps["onFetch"]) {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onOpenReview, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
+	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onOpenReview, onFetch, onNewWorktree, onIssues, onOrchestration, landings, onLanding, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const { fetchAsked, fetchNotes, fetchPressed } = useFetchPresses(onFetch);
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -189,7 +194,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 					{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 					<Repositories
 						repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
-						fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onOpenReview={onOpenReview} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
+						fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onOpenReview={onOpenReview} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} landings={landings} onLanding={onLanding} folded={folded} onToggleFold={onToggleFold}
 						removals={removals.rows} permissions={cleanUp.permissions} cleanUpAsked={cleanUp.asked} onCleanUp={cleanUp.tap}
 						onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}
 					/>

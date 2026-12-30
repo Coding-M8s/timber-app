@@ -22,6 +22,12 @@ export interface LandingToneColors {
 	word: string;
 }
 
+/** What a phone is told of Mass-merge (issue 1549): whether it is on at the desktop, and the colors picked there. */
+export interface LandingLook {
+	shown: boolean;
+	colors: LandingColors;
+}
+
 export const LANDING_INK = "#0e0e10";
 
 type Bare = "waiting" | "unticked" | "left" | "cannot";

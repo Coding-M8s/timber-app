@@ -11,7 +11,7 @@ const contents = (scene: Scene) => sceneFingerprint(scene).replace(/^(.*[\\/]obj
 
 /**
  * Landing finished branches (issue 1537): the plan, the refusals, and one landing to `ready`, on a scene where
- * `LANDING.one` and `LANDING.other` write the same file. The window's alone. Opening the pull request needs a
+ * `LANDING.one` and `LANDING.other` write the same file. The window and a phone ask them (issue 1549). Opening the pull request needs a
  * remote and a GitHub login, so only the refusals before it are checked here.
  */
 export function landingsSuite(engineName: string, factory: EngineFactory): void {
@@ -32,6 +32,17 @@ export function landingsSuite(engineName: string, factory: EngineFactory): void 
 			if (landing === null) throw new Error("There is no landing.");
 			return landing;
 		}
+
+		test("whether Mass-merge is on is what the settings say, on by default", async () => {
+			expect(await scene.readOnly(() => scene.engine().readLandingLook())).toEqual({ shown: true, colors: {} });
+			await scene.engine().savePreferences({ showLanding: false });
+			expect(await scene.readOnly(() => scene.engine().readLandingLook())).toEqual({ shown: false, colors: {} });
+		});
+
+		test("a color picked for a state is told with it, as a phone reads it", async () => {
+			await scene.engine().savePreferences({ showLanding: true, landingColors: { good: "#123456" } });
+			expect(await scene.readOnly(() => scene.engine().readLandingLook())).toEqual({ shown: true, colors: { good: "#123456" } });
+		});
 
 		test("the plan names the conflict, the order, and what cannot take part, and changes nothing", async () => {
 			const before = contents(scene.scene());

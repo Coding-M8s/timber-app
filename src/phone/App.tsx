@@ -4,7 +4,7 @@ import { fingerprint } from "../shared/phone/fingerprint";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { OFFER_PATH } from "../shared/phone/offer";
 import { withWaitingOrder } from "../mainview/waiting";
-import { THEME_STYLE_ID } from "../shared/theme";
+import { THEME_STYLE_ID, type Theme } from "../shared/theme";
 import { type PhoneAppearance, appearanceTheme, nextAppearance, phoneThemeStyleSheet, readAppearance, themeColor } from "./appearance";
 import { DEFAULT_WORKTREE_COLORS, type WorktreeColors, readWorktreeColors } from "../shared/worktree-colors";
 import type { PhonePlatform } from "./platform";
@@ -59,6 +59,9 @@ import { type PhoneIssueBoard, createPhoneIssueBoard } from "./issue-board";
 import { type IssueWrites, createIssueWrites } from "./issue-writes";
 import { orchestrationOn, readOrchestrationChoice, writeOrchestrationChoice } from "./orchestration";
 import { type PhoneOrchestration, createPhoneOrchestration } from "./orchestration-reads";
+import type { LandingView } from "../shared/preferences";
+import { readLandingView } from "./landing";
+import { type PhoneLanding, createPhoneLanding } from "./landing-reads";
 import { drawLater } from "./screens/LaterScreen";
 import { type LaterScreens, useLaterScreens } from "./use-later-screens";
 import { withListed } from "./repository-words";
@@ -178,11 +181,12 @@ function ReportLayer({ reports, phone, platform }: { reports: Reports; phone: Ph
  * The screen the page shows, held still while Settings (issue 1192) or the plan limits (issue 1193) lie over it. The
  * limits can be opened from Settings too, and then lie over both.
  */
-function ScreenUnderSettings({ view: page }: { view: Omit<ScreenView, "later"> }) {
-	const view = { ...page, later: useLaterScreens() };
-	const settings = useSettingsOver(view.phone.screen);
-	const limits = useSettingsOver(view.phone.screen);
-	const theme = usePhoneTheme(view.appearance.appearance);
+function ScreenUnderSettings({ view: page }: { view: Omit<ScreenView, "later" | "theme"> }) {
+	const later = useLaterScreens();
+	const settings = useSettingsOver(page.phone.screen);
+	const limits = useSettingsOver(page.phone.screen);
+	const theme = usePhoneTheme(page.appearance.appearance);
+	const view = { ...page, later, theme };
 	const shown = view.phone.workspace.planLimits;
 	const colors = shown?.colors ?? {};
 	const accounts = view.limitsButton.on ? shownAccounts(shown) : null;
@@ -377,9 +381,10 @@ function useKeptForDesktop(platform: PhonePlatform, desktop: CurrentDesktop, dem
 	const keptTyping = useKeptTyping(platform, desktop, demoActive, sessions);
 	const issueBoards = useIssueBoards(desktop);
 	const orchestration = useOrchestrationKept(platform, desktop, demoActive);
+	const landing = useLandingKept(platform, desktop, demoActive);
 	usePlatformKept(platform, desktop);
 	const resets = useUsageResets(platform, desktop, demoActive);
-	return { resets, keptTyping, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, planFolds, recentFiles, fileDrafts, review, issueBoards, orchestration };
+	return { resets, keptTyping, keepNotice, setKeepNotice, waitingOrder, setWaitingOrder, notice, setupWaits, places, folded, foldsNow, keepFolds, planFolds, recentFiles, fileDrafts, review, issueBoards, orchestration, landing };
 }
 
 interface CurrentDesktopParts {
@@ -469,6 +474,37 @@ function useOrchestrationKept(platform: PhonePlatform, desktop: CurrentDesktop, 
 		setOn(before => ({ ...before, [demoActive ? "demo" : "saved"]: next }));
 	};
 	return { on: demoActive ? on.demo : on.saved, change, boards };
+}
+
+/**
+ * What Landing reads and keeps (issue 1549), and this phone's choice of List or Cards. The reads and what was ticked
+ * and typed go with the desktop's view; the choice is the saved desktop's, and the demo's own is never saved.
+ */
+function useLandingKept(platform: PhonePlatform, desktop: CurrentDesktop, demoActive: boolean) {
+	const [store] = useState<PhoneLanding>(() => createPhoneLanding());
+	const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+	const [views, setViews] = useState(() => ({ saved: readLandingView(platform.landingView.get()), demo: readLandingView(null) }));
+	const clear = () => {
+		platform.landingView.clear();
+		setViews(before => ({ ...before, saved: readLandingView(null) }));
+	};
+	useKept(desktop, { forget: clear, replaced: clear, leaveDemo: () => setViews(before => ({ ...before, demo: readLandingView(null) })), drop: store.clear, pairing: store.clear });
+	const changeView = (view: LandingView) => {
+		if (!demoActive) platform.landingView.set(view);
+		setViews(before => ({ ...before, [demoActive ? "demo" : "saved"]: view }));
+	};
+	return { store, state, view: demoActive ? views.demo : views.saved, changeView };
+}
+
+/** Landing read over each new connection (issue 1549), for its row on Workspace and its screens. */
+function useLandingRead(phone: PhoneState) {
+	const engine = liveEngineOf(phone);
+	const { store } = phone.landing;
+	const { repositories } = phone.workspace;
+	useEffect(() => engine === null ? undefined : store.open(engine), [store, engine]);
+	useEffect(() => {
+		if (repositories !== null) store.listed(repositories.filter(each => each.available).map(each => each.path));
+	}, [store, repositories, phone.landing.state.shown]);
 }
 
 /** What the platform keeps for the saved desktop: the number on the icon, and this phone's notifications. */
@@ -566,11 +602,15 @@ const desktopConnected = ({ connection, demoActive }: PhoneState): boolean => co
 /** The engine the page reads now: the demo's while it runs, else the desktop's. */
 const engineOf = ({ desktop }: PhoneState): PhoneEngine | null => desktop.engine();
 
+/** The engine while it is connected, or the demo's: null otherwise. */
+const liveEngineOf = (phone: PhoneState): PhoneEngine | null => statusOf(phone) === "not-connected" ? null : engineOf(phone);
+
 /** The demo runs now, as the current desktop holds it at this moment, not as last drawn. */
 const inDemo = ({ desktop }: PhoneState): boolean => desktop.snapshot().held === "demo";
 
 /** Reading the workspace, and connecting to the saved desktop. */
 function useConnection(phone: PhoneState, platform: PhonePlatform) {
+	useLandingRead(phone);
 	const { reads, desktop, setBusy } = phone;
 	const { load, reload, readPulls, readArenas, fetchNow } = reads;
 
@@ -897,6 +937,8 @@ function startOpenedRead(id: string, phone: PhoneState, load: () => Promise<void
 }
 
 interface ScreenView {
+	/** The theme shown, which follows the phone's light or dark setting under System. */
+	theme: Theme;
 	/** What the desktop removes (issue 1346). */
 	removals: PhoneRemovalsView;
 	phone: PhoneState;
@@ -953,6 +995,8 @@ function deeperScreen(view: ScreenView, screen: Screen) {
 function boardScreen(view: ScreenView, screen: Screen) {
 	if (screen.name === "issues") return issuesScreen(view, screen);
 	if (screen.name === "dispatch") return dispatchScreen(view, screen);
+	if (screen.name === "landing") return landingScreen(view, screen);
+	if (screen.name === "landing-conflict") return landingConflictScreen(view, screen);
 	if (screen.name === "plan-start" || screen.name === "plan-review") return planScreen(view, screen);
 	return screen.name === "orchestration" ? orchestrationScreen(view, screen) : null;
 }
@@ -1029,7 +1073,7 @@ function leaveRemoved({ navigation }: PhoneState, id: string, readAgain: () => v
 }
 
 /** Whether the worktree was opened from an Orchestration board, which opens a worker's terminal at once, so Back from that terminal is Back to the board. */
-const fromBoard = (screen: Screen): boolean => screen.name === "worktree" && screen.from !== undefined && screen.from.arena === undefined;
+const fromBoard = (screen: Screen): boolean => screen.name === "worktree" && screen.from !== undefined && screen.from.arena === undefined && !("landing" in screen.from);
 
 /** The repository an arena screen names, with the engine, or null when the list no longer has the repository: Workspace shows, and a screen is back when it is read again. */
 function arenaPlace({ phone }: ScreenView, screen: ArenaPlace) {
@@ -1175,6 +1219,54 @@ function orchestrationScreen(view: ScreenView, screen: Extract<Screen, { name: "
 			onPlan={() => navigation.open({ name: "plan-start", repository: path })}
 			onReview={() => navigation.open({ name: "plan-review", repository: path })}
 			planFolds={phone.planFolds}
+		/>
+	));
+}
+
+/** The repository of a Landing screen, or undefined while the list has it not or Landing is off at the desktop: Workspace shows then. */
+function landingRepository({ workspace, landing }: PhoneState, path: string) {
+	return landing.state.shown === true ? workspace.repositories?.find(each => each.path === path && each.available) : undefined;
+}
+
+/** A repository's Landing (issue 1549), or null. A worktree opened from it comes back to it. */
+function landingScreen(view: ScreenView, screen: Extract<Screen, { name: "landing" }>) {
+	const { phone } = view;
+	const { workspace, navigation, landing } = phone;
+	const repository = landingRepository(phone, screen.repository);
+	if (repository === undefined) return null;
+	const { path } = repository;
+	return fromLater(view, ({ LandingScreen }) => (
+		<LandingScreen
+			key={path}
+			engine={liveEngineOf(phone)}
+			store={landing.store}
+			repository={repository}
+			sessions={workspace.sessions}
+			pullRequests={workspace.pullRequests[path]}
+			status={statusOf(phone)}
+			view={landing.view}
+			theme={view.theme}
+			onView={landing.changeView}
+			onBack={() => navigation.back()}
+			onOpen={id => navigation.open({ name: "worktree", id })}
+			onConflict={(id, branch, file) => navigation.open({ name: "landing-conflict", repository: path, id, branch, path: file })}
+		/>
+	));
+}
+
+/** One file a landing's merge decided (issue 1549), or null while its repository is not listed. */
+function landingConflictScreen(view: ScreenView, screen: Extract<Screen, { name: "landing-conflict" }>) {
+	const { phone } = view;
+	const repository = landingRepository(phone, screen.repository);
+	if (repository === undefined) return null;
+	return fromLater(view, ({ LandingConflictScreen }) => (
+		<LandingConflictScreen
+			key={`${screen.id}\0${screen.branch}\0${screen.path}`}
+			engine={liveEngineOf(phone)}
+			repository={repository.path} id={screen.id} branch={screen.branch} path={screen.path}
+			landing={phone.landing.store.of(repository.path).landing}
+			status={statusOf(phone)}
+			onBack={() => phone.navigation.back()}
 		/>
 	));
 }
@@ -1340,6 +1432,8 @@ function workspaceScreen({ removals, phone, platform, load, reload, readPulls, f
 			onIssues={path => leave({ name: "issues", repository: path })}
 			onOrchestration={orchestrationOn(phone.orchestration.on, workspace.orchestration) ? path => leave({ name: "orchestration", repository: path }) : undefined}
 			onReadAgain={() => void load()}
+			landings={phone.landing.state.shown === true ? phone.landing.state.repositories : undefined}
+			onLanding={path => leave({ name: "landing", repository: path })}
 			vibrate={milliseconds => platform.vibrate(milliseconds)}
 			folded={phone.folded}
 			onToggleFold={path => {

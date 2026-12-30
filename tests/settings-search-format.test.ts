@@ -32,6 +32,10 @@ describe("the Settings search", () => {
 		]);
 	});
 
+	test("finds Start and approve mass-merges among what phones may do (issue 1549)", () => {
+		expect(rows("approve mass-merges")?.some(row => row.startsWith("setting: Start and approve mass-merges (Workflow › Phone › "))).toBe(true);
+	});
+
 	test("finds the order of the side panel's buttons (issue 832)", () => {
 		expect(rows("panel order")).toEqual(["setting: Side panel order (Appearance › Layout › Window)"]);
 	});

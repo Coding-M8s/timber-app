@@ -41,3 +41,4 @@ Mac, and there may be more.
 | Pictures in diffs, on the desktop and on a paired phone (issue 1528) | [Design](design.md), `src/mainview/components/DiffImages.tsx` |
 | Merging a plan's pull requests by itself (issue 1554): the built app merging, rebasing, and pushing | `src/bun/auto-merge.ts`, [Design](design.md) |
 | Worktrees grouped by tag in the sidebar (issue 1526): dragging, Alt+Up and Alt+Down, and a paired phone | `src/shared/row-blocks.ts`, [Design](design.md) |
+| The phone's Mass-merge screen with a Mac desktop (issue 1549) | [The phone](phone.md), `src/bun/phone-landing.ts` |

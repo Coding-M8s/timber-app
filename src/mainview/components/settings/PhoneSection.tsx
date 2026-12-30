@@ -126,6 +126,7 @@ const PERMISSION_ROWS: readonly { permission: PhonePermission; label: string; co
 	{ permission: "repositories", label: "Allow adding and removing repositories from phones", copy: "A paired phone can browse the names of folders in your home folder, hidden ones left out, add a repository it finds there, and remove one from the list. It can open terminals in a repository it adds, so turn this off unless you trust every paired phone." },
 	{ permission: "issues", label: "Allow making and changing issues from phones", copy: "A paired phone can make an issue, comment on one, and assign one, in the repository's tracker and as you. Each shows its command first. Moving an issue needs no permission." },
 	{ permission: "removal", label: "Allow Done and Discard from phones", copy: "A paired phone can remove a worktree with Done, which deletes its folder, its local branch, and its uncommitted changes and ends its sessions, and throw changed files away with Discard. Each shows its command first." },
+	{ permission: "landings", label: "Start and approve mass-merges", copy: "A paired phone can start, stop, continue, and forget a mass-merge, and approve it, which pushes its branch and opens the pull request. A start and an approval show their command first. While this is off it can still watch and review a mass-merge." },
 ];
 
 /** What phones may do once it is allowed here: a switch per permission. */
@@ -238,7 +239,7 @@ export function PhoneSectionView({ status, onConnect, phones, reports, onCopyPat
 	);
 }
 
-const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false } };
+const NO_STATUS: PhoneBridgeStatus = { enabled: false, running: false, address: null, problem: null, fingerprint: null, secureAddress: null, secureProblem: null, notify: false, notifyDone: false, notifyBell: false, permissions: { conflicts: false, edit: false, repositories: false, issues: false, removal: false, landings: false } };
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 

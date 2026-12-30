@@ -283,3 +283,17 @@ describe("a tapped notification", () => {
 		}
 	});
 });
+
+describe("Landing on the phone (issue 1549)", () => {
+	const REPOSITORY = "/work/timber";
+
+	test("a conflict goes back to Landing, and Landing to Workspace", () => {
+		const nav = at({ name: "landing", repository: REPOSITORY }, { name: "landing-conflict", repository: REPOSITORY, id: "1", branch: "a", path: "x.ts" });
+		expect(backs(nav)).toEqual([{ name: "landing", repository: REPOSITORY }, { name: "workspace" }]);
+	});
+
+	test("a worktree opened from Landing goes back to it", () => {
+		const nav = at({ name: "landing", repository: REPOSITORY }, { name: "worktree", id: "w" });
+		expect(backs(nav)).toEqual([{ name: "landing", repository: REPOSITORY }, { name: "workspace" }]);
+	});
+});

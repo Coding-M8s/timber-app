@@ -52,6 +52,12 @@ export interface PhonePlatform {
 		set(value: string): void;
 		clear(): void;
 	};
+	/** This phone's choice of List or Cards on Landing, as `src/phone/landing.ts` reads it, or null when none is kept (issue 1549). */
+	landingView: {
+		get(): string | null;
+		set(value: string): void;
+		clear(): void;
+	};
 	/** The Terminal screen's text size, as `src/phone/text-size.ts` writes it, or null when none is kept (issue 811). */
 	textSize: TextSizeStore;
 	/** The Terminal screen's key row as the person arranged it, as `src/phone/key-row.ts` writes it, or null when none is kept (issue 1158). */
@@ -215,6 +221,7 @@ const OLD_PINCH_KEY = "timber-phone-pinch-text-size";
 const APPEARANCE_KEY = "timber-phone-appearance";
 const WORKTREE_COLORS_KEY = "timber-phone-worktree-colors";
 const ORCHESTRATION_KEY = "timber-phone-orchestration";
+const LANDING_VIEW_KEY = "timber-phone-landing-view";
 const FOLDED_KEY = "timber-phone-folded";
 const COLLAPSED_PLANS_KEY = "timber-phone-collapsed-plans";
 const RECENT_FILES_KEY = "timber-phone-recent-files";
@@ -264,6 +271,7 @@ export function browserPlatform(): PhonePlatform {
 		appearance: kept(storage, APPEARANCE_KEY),
 		worktreeColors: kept(storage, WORKTREE_COLORS_KEY),
 		orchestration: keptAndCleared(storage, ORCHESTRATION_KEY),
+		landingView: keptAndCleared(storage, LANDING_VIEW_KEY),
 		textSize: kept(storage, TEXT_SIZE_KEY),
 		keyRow: kept(storage, KEY_ROW_KEY),
 		tapCursor: kept(storage, TAP_CURSOR_KEY),

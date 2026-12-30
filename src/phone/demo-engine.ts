@@ -62,6 +62,8 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	await engine.createRepositoryGroup("Tools");
 	const raced = await addSampleArena(engine, timber);
 	await addSampleQueue(engine, timber.path, worktree, raced);
+	// Landing is on in the demo, over the mock's own landing (issue 1549).
+	await engine.savePreferences({ showLanding: true });
 	const { readTerminal, terminalSize, see } = engine;
 	const bots = await demoBots(engine, timber.path, worktree);
 	const { removeRepository, listTerminals, closeTerminal } = engine;
@@ -324,7 +326,7 @@ export function demoFileEditing(engine: Pick<Engine, "readWorktreeFile" | "write
  * when the demo changes the sidebar. Its fetches show only Fetch now's answer, as before the current desktop wired
  * the demo as it wires a desktop (issue 1078): the mock's `fetchChanged` is not passed on.
  */
-export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "agentUsage" | "useUsageReset" | "refreshPlanLimits">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "readShowOrchestration" | "readPlanLimits" | "useUsageReset" | "refreshPlanLimits"> {
+export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "onLandingChanged" | "agentUsage" | "useUsageReset" | "refreshPlanLimits">): PhoneLive & Pick<PhoneEngine, "onFetchChanged" | "onLandingChanged" | "readShowOrchestration" | "readLandingLook" | "readPlanLimits" | "useUsageReset" | "refreshPlanLimits"> {
 	// No window reads them here, so the demo reads the mock's sample limits itself (issue 1193).
 	const readPlanLimits = async () => ({ accounts: (await engine.agentUsage()).map(planAccount), colors: {} });
 	const listeners = new Set<(state: PlanLimitsShown) => void>();
@@ -357,9 +359,12 @@ export function demoLive(engine: Pick<Engine, "onDispatchesChanged" | "agentUsag
 		onSleepingSessionsChanged: () => () => undefined,
 		onOrchestrationChanged: () => () => undefined,
 		readShowOrchestration: async () => true,
+		onLandingLookChanged: () => () => undefined,
+		onLandingChanged: engine.onLandingChanged,
+		readLandingLook: async () => ({ shown: true, colors: {} }),
 		onDispatchesTold: engine.onDispatchesChanged,
 		onPushChanged: () => () => undefined,
-		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, removal: true }),
+		readPermissions: async () => ({ conflicts: true, edit: true, repositories: true, issues: true, removal: true, landings: true }),
 		onPermissionsChanged: () => () => undefined,
 		watchWorktree: async () => undefined,
 		onWorktreeEdited: () => () => undefined,
