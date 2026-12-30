@@ -6,7 +6,7 @@ import { describeCommandLine } from "./command-line";
 import type { Role } from "./crews";
 import { type ProgramOf, savedCommand, whySettingNotInRole } from "./dispatch-offer";
 import type { FollowUpSession } from "./follow-up";
-import { type LowPlan, type PlanReading, judgePlan } from "./plan-hold";
+import type { LowPlan } from "./plan-hold";
 import type { PullRequestState } from "./pull-requests";
 import type { TerminalSession } from "./terminal";
 import { isFields } from "./timber-record";
@@ -16,13 +16,6 @@ import { isFields } from "./timber-record";
  * (issue 1247). Pure: what "at a limit" is, which agents are offered, and
  * what is kept of a worker's switches. The work is ./worker-limit-runner.ts.
  */
-
-/** Whether the account is used up, for the model asked for: its plan's limit, or null. */
-export function usedUp(plan: PlanReading | null, model: string | null, apart: boolean, now: number): LowPlan | null {
-	// Less than 1% left is none: a percent is what the clients give.
-	const judged = judgePlan(plan, { model, apart, floor: 1, reserve: 0 }, now);
-	return judged.state === "low" ? judged : null;
-}
 
 /** Whether an agent typed into a terminal runs in the worktree: a shell there that reports a status. */
 export const typedAgentIn = (session: Pick<TerminalSession, "kind" | "path" | "state" | "status">, worktree: string): boolean =>

@@ -7004,7 +7004,7 @@ so it goes on when the window reloads, and a phone can ask for it later
 - **A plan nearly used up (issue 1230).** No worker starts on an account with
   less than `planHoldPercent` left of a limit (10), or, on an account an
   orchestrator is on, less than that and `orchestratorReservePercent` (10
-  more). `judgePlan` in `src/shared/plan-hold.ts` (pure) judges the
+  more). Plan room (below) answers it from the
   [plan limits](#plan-limits) the app already reads, and `whyAgentMayNot`
   words the reason, as a `dispatch` pick.
   - **When.** The runner judges an issue when its turn comes, before it is
@@ -13738,6 +13738,24 @@ so it is saved, typed, and held back by the same rules.
 - **The card** is `components/card-addons/FailingChecks.tsx`. A phone shows
   nothing of it.
 
+### Plan room
+
+`planRoom` in `src/shared/plan-room.ts` (issue 1574) is the one place that
+says whether an agent's plan has room: `ok`, `low` with the limit and its
+reset, or `unknown`. It reads the plan of the account the agent runs on, only
+when asked, and judges it for the model picked, else the command's, with
+`judgePlan` in `src/shared/plan-hold.ts` (pure). No runner calls that itself.
+The caller names a purpose:
+
+| Purpose | Asked by | Kept back |
+| --- | --- | --- |
+| `start` | Dispatch | `planHoldPercent`, and `orchestratorReservePercent` on an orchestrator's account. Nothing is read with both at 0. |
+| `take over` | A worker's takeover, the review loop's reviewer | The same, and an account with nothing left never has room. |
+| `used up` | A stopped worker or orchestrator, and who takes over an orchestrator | Nothing: less than 1% left is none. |
+
+Each runner keeps its own reaction to `unknown`: the orchestrator switch counts
+an account that led as spent, and the others hold nothing back.
+
 ### A worker at its plan limit
 
 Who takes over a worker stopped at its plan limit (issue 1247;
@@ -13750,7 +13768,8 @@ engines, one change at a time per repository. `Engine.readWorkerLimits` and
 tells the list.
 
 - **When a plan is read.** Only once a worker's agent stopped, then again at
-  the reset and no later than in 5 minutes.
+  the reset and no later than in 5 minutes. Whether it is used up is
+  [Plan room](#plan-room)'s answer.
 - **Providers.** `provider` in the agent registry, per sign-in kind for
   OpenCode. `whyAgentMayNot` refuses one with no known provider, and a second
   account of one in the worker's history, also on a press. A sign-in that uses
@@ -13802,7 +13821,8 @@ switches, the same in both engines. `Engine.readOrchestratorSwitch` and
   unless its session is the running orchestrator when it is acted on, besides
   the check `src/bun/crew.ts` makes when it is read.
 - **A switch** is a takeover (above). Everything that can refuse is asked
-  first, with the session the person saw. The record is saved as pending. Then,
+  first, with the session the person saw. Whose account is used up is
+  [Plan room](#plan-room)'s answer. The record is saved as pending. Then,
   in the crew plan's turn so no command lands in between, the old session is
   closed, its folder's last content is saved, the facts are read
   (`CrewPlanRunner.facts`), and the new session starts with the starting prompt
@@ -13852,7 +13872,8 @@ the list.
   the loop off, or once the approved plan no longer covers the worker.
 - **Looks** use the listing as last read, and read the repository anew only
   before a step that compares a commit. A review that waits for a plan limit
-  has a timer: at the reset, and no later than in 5 minutes.
+  ([Plan room](#plan-room), `take over`) has a timer: at the reset, and no
+  later than in 5 minutes.
 - **Publishing** is the person's `publishWithoutAsking`, which the reviewer
   gets as every agent does. The brief does not override it.
 - **A stronger model** goes through `WorkerLimitRunner.handOverTo`, so it

@@ -1,5 +1,5 @@
 import { type AgentSetting, findAgent } from "./agent";
-import { choiceOf, commandModels } from "./agent-model";
+import { choiceOf } from "./agent-model";
 import { PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
 import { type ArenaList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type OfferedArenaTool, offeredArenaTools } from "./arenas";
 import type { IssueUpdate, IssueUpdateResult } from "./bots";
@@ -9,7 +9,6 @@ import { type QueuedRace, type RaceHost, makeRace } from "./race-runner";
 import { settledRaces, withSettledRaces } from "./race-settle";
 import { placesOf, racersOf, whyRaceTooWide } from "./racers";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
-import { modelsApart } from "./agent-usage";
 import { describeCommandLine } from "./command-line";
 import { type Crew, type CrewSettings, type Role, crewFor } from "./crews";
 import {
@@ -26,7 +25,8 @@ import { messageOf } from "./error-message";
 import type { AgentTurn } from "./follow-up";
 import { type WorkerStack, heardIssue, heardPulls, mergeBaseFor, sameAddress, savedOnBlocker, workerStack } from "./stacked-start";
 import type { NewWorktreeRequest, ReportedWorktree, Repository, WorktreeCommandResult } from "./model";
-import { type PlanAmounts, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
+import type { PlanReading } from "./plan-hold";
+import { planRoom } from "./plan-room";
 import type { Preferences } from "./preferences";
 import type { KnownPulls } from "./known-pulls";
 import type { PullRequestList } from "./pull-requests";
@@ -168,7 +168,7 @@ interface PlanSources {
 	agents: readonly AgentSetting[];
 	kinds: AgentSignInKinds;
 	workflows: WorkflowList | null;
-	amounts: PlanAmounts;
+	settings: DispatchPreferences;
 }
 
 /** An issue's command as a saved row: its agent's, or its workflow's own. */
@@ -341,10 +341,6 @@ function notAssigned(task: DispatchTask, result: Extract<WorktreeCommandResult, 
 	return { tracker, key, kind: "not-assigned", message, worktree: worktree.path };
 }
 
-/** The model picked for an issue, else the one its command sets, or null for the agent's own. */
-const modelOf = ({ model }: DispatchTask, { executable, arguments: args, chosen }: DispatchCommand): string | null =>
-	model ?? commandModels(executable, args, chosen)?.fixedModel ?? null;
-
 export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	const clock = parts.clock ?? SYSTEM_CLOCK;
 	/** When a worker made now was made (issue 1248). */
@@ -460,8 +456,8 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	async function planSources(repository: string, issues: readonly DispatchTask[]): Promise<PlanSources> {
 		// Workflows run Timber to be listed: only a workflow's own agent needs them.
 		const own = issues.some(issue => issue.agent === null && issue.workflow !== null);
-		const [{ agents, agentSignInKinds: kinds, planHoldPercent: floor, orchestratorReservePercent: reserve }, workflows] = await Promise.all([parts.preferences(), own ? parts.workflows(repository) : null]);
-		return { agents, kinds, workflows, amounts: { floor, reserve } };
+		const [settings, workflows] = await Promise.all([parts.preferences(), own ? parts.workflows(repository) : null]);
+		return { agents: settings.agents, kinds: settings.agentSignInKinds, workflows, settings };
 	}
 
 	/** What the plan of a task's agent says now: for a race, of each of its agents, and one that is low holds it all. */
@@ -472,17 +468,16 @@ export function createDispatchRunner(parts: DispatchParts): DispatchRunner {
 	}
 
 	/** What the plan of one agent says now. */
-	async function agentPlan({ agents, kinds, workflows, amounts }: PlanSources, issue: DispatchTask): Promise<PlanFound> {
+	async function agentPlan({ agents, kinds, workflows, settings }: PlanSources, issue: DispatchTask): Promise<PlanFound> {
 		const command = dispatchedCommand(issue, agents, workflowNamed(workflows, issue.workflow));
 		const row = command === null ? null : rowOf(issue, agents, command);
-		if (row === null || (amounts.floor === 0 && amounts.reserve === 0)) return {};
-		const plan = await parts.planFor(row);
-		if (plan === null) return { unknown: true };
-		const model = modelOf(issue, command!);
-		const judged = judgePlan(plan, { model, apart: modelsApart(plan.agent), floor: amounts.floor, reserve: reserveOn(plan, parts.orchestrators(), agents, row => parts.accountFor(row), amounts.reserve) }, clock.now());
-		if (judged.state !== "low") return judged.state === "unknown" ? { unknown: true } : {};
-		const why = whyAgentMayNot({ agent: plan.agent, name: plan.name, act: "start", by: "dispatch", inApprovedPlan: false, plan: judged }, { agentFollowUpsOff: [], agentSignInKinds: kinds });
-		return why === null ? {} : { limit: { why, resetsAt: judged.resetsAt } };
+		if (command === null || row === null) return {};
+		const room = await planRoom(parts, { purpose: "start", row, command, model: issue.model, settings });
+		// Thrown, so one racer's failed read holds no part of its race: `judgePlanOf` says unknown of all of it.
+		if (room.state === "unknown" && room.failed) throw new Error("The plan could not be read.");
+		if (room.state !== "low") return room.state === "unknown" ? { unknown: true } : {};
+		const why = whyAgentMayNot({ agent: room.agent, name: room.name, act: "start", by: "dispatch", inApprovedPlan: false, plan: room.limit }, { agentFollowUpsOff: [], agentSignInKinds: kinds });
+		return why === null ? {} : { limit: { why, resetsAt: room.limit.resetsAt } };
 	}
 
 	/** Judge one issue's plan, and keep what it said. A read that fails says nothing of it, so it is never held by it. */

@@ -1,6 +1,5 @@
 import { type AgentSetting, findAgent } from "./agent";
-import { choiceOf, commandModels } from "./agent-model";
-import { modelsApart } from "./agent-usage";
+import { choiceOf } from "./agent-model";
 import type { CrewQuestion } from "./crew";
 import { loopCovers } from "./crew-pull";
 import { handedOutRow } from "./crew-outside-plan";
@@ -8,14 +7,14 @@ import type { Role } from "./crews";
 import type { DispatchedWorker } from "./dispatch";
 import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import type { SavedDispatches } from "./dispatch-queue";
-import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK } from "./dispatch-runner";
+import type { DispatchClock, DispatchParts, DispatchRunner } from "./dispatch-runner";
 import { messageOf } from "./error-message";
 import { type AgentTurn, type FollowUp, type FollowUpSession, isReadyState } from "./follow-up";
 import { queueFollowUp, withoutUntypedReview } from "./follow-up-queue";
 import { type FollowUpRunner, pressedIn } from "./follow-up-runner";
 import type { Repository, Worktree } from "./model";
-import { judgePlan, reserveOn } from "./plan-hold";
 import type { PlanReading } from "./plan-hold";
+import { planRoom } from "./plan-room";
 import type { Preferences } from "./preferences";
 import type { KnownPullsRead } from "./known-pulls";
 import type { PullRequest, PullRequestList } from "./pull-requests";
@@ -145,7 +144,6 @@ const reviewMemory = () => ({
 });
 
 export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner {
-	const clock = parts.clock ?? SYSTEM_CLOCK;
 	const cycle = createRunnerCycle({ parts, view: listOf, empty: repository => ({ repository, workers: [] }), keep: reviewMemory });
 	const { turn } = cycle;
 	const memory = cycle.kept;
@@ -203,15 +201,9 @@ export function createReviewLoopRunner(parts: ReviewLoopParts): ReviewLoopRunner
 	/** Whether the reviewer's plan has too little left, in words and until when, or null. */
 	async function whyLow({ settings, reviewer }: Judged): Promise<{ why: string; until: number } | null> {
 		const setting = findAgent(settings.agents, reviewer.agent);
-		const command = setting === null ? null : savedCommand(setting);
-		if (setting === null || command === null) return null;
-		const plan = await parts.planFor(setting).catch(() => null);
-		if (plan === null) return null;
-		const floor = Math.max(settings.planHoldPercent, 1);
-		const reserve = reserveOn(plan, parts.orchestrators(), settings.agents, row => parts.accountFor(row), settings.orchestratorReservePercent);
-		const model = reviewer.model ?? commandModels(command.executable, command.arguments, command.chosen)?.fixedModel ?? null;
-		const judgement = judgePlan(plan, { model, apart: modelsApart(plan.agent), floor, reserve }, clock.now());
-		return judgement.state === "low" ? { why: `Waiting for ${setting.name}'s ${judgement.label} limit to reset.`, until: Date.parse(judgement.resetsAt ?? "") } : null;
+		if (setting === null || savedCommand(setting) === null) return null;
+		const room = await planRoom(parts, { purpose: "take over", row: setting, model: reviewer.model, settings });
+		return room.state === "low" ? { why: `Waiting for ${setting.name}'s ${room.limit.label} limit to reset.`, until: Date.parse(room.limit.resetsAt ?? "") } : null;
 	}
 
 	/** Why the reviewer cannot start at all, or null. */

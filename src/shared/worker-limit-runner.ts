@@ -1,12 +1,11 @@
 import { type AgentSetting, findAgent } from "./agent";
-import { type ModelChoice, choiceOf, commandModels } from "./agent-model";
-import { modelsApart } from "./agent-usage";
+import { type ModelChoice, choiceOf } from "./agent-model";
 import type { CrewQuestion } from "./crew";
 import { delegatedBrief, issueWorker } from "./crew-plan";
 import { handedOutRow } from "./crew-outside-plan";
 import { crewFor } from "./crews";
 import { type DispatchedWorker, type IssueRef, dispatchPrompt, isFix } from "./dispatch";
-import { type ProgramOf, savedCommand } from "./dispatch-offer";
+import type { ProgramOf } from "./dispatch-offer";
 import type { SavedDispatches } from "./dispatch-queue";
 import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK, type TakeOverPlace } from "./dispatch-runner";
 import { messageOf } from "./error-message";
@@ -15,7 +14,8 @@ import { isBeforeReset } from "./follow-up-queue";
 import { type FollowUpRunner, pressedIn } from "./follow-up-runner";
 import { handoverText, workerHandover } from "./handover";
 import type { Repository, Worktree } from "./model";
-import { type LowPlan, type PlanReading, judgePlan, reserveOn } from "./plan-hold";
+import type { LowPlan, PlanReading } from "./plan-hold";
+import { lowLimit, planRoom } from "./plan-room";
 import type { Preferences } from "./preferences";
 import type { KnownPullsRead } from "./known-pulls";
 import type { PullRequestList } from "./pull-requests";
@@ -26,7 +26,7 @@ import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from 
 import type { WorkflowList } from "./workflows";
 import {
 	type Candidate, type OfferSources, RESET_MESSAGE, type Stopped, type SwitchRecord, type SwitchTarget, type WorkedOn, type WorkerLimit, type WorkerLimitAnswer, type WorkerLimitList, type WorkerOffer,
-	offerOf, offerSources, readWorkerLimitRequest, stoppedBy, usedUp, whyNoStronger, whyNoWait, whyNoTakingOver, workedOn,
+	offerOf, offerSources, readWorkerLimitRequest, stoppedBy, whyNoStronger, whyNoWait, whyNoTakingOver, workedOn,
 } from "./worker-limit";
 
 /**
@@ -186,13 +186,6 @@ function fallbackOf({ repository, worktree, saved, settings, worker }: Judged): 
 
 const choiceFor = (setting: AgentSetting, fallback: SwitchTarget | null): ModelChoice => fallback?.agent === setting.name ? choiceOf(fallback) : {};
 
-/** The model its command sets, or the one it was dispatched with, or null for the agent's own. */
-function modelOf(setting: AgentSetting, worker: DispatchedWorker | undefined, agent: string): string | null {
-	const command = savedCommand(setting);
-	const chosen = worker?.agent === agent ? worker.model : undefined;
-	return chosen ?? (command === null ? null : commandModels(command.executable, command.arguments, command.chosen)?.fixedModel ?? null);
-}
-
 /** What a task of the worker was, in words, for one with no brief of its own. */
 function issueTask(issue: IssueRef): string {
 	return `Work on ${issueWorker(issue.tracker, issue.key)}. Read the issue first.`;
@@ -244,20 +237,14 @@ export function createWorkerLimitRunner(parts: WorkerLimitParts): WorkerLimitRun
 	async function lowFor(of: Judged, agent: string): Promise<LowPlan | null> {
 		const setting = findAgent(of.settings.agents, agent);
 		if (setting === null) return null;
-		const plan = await parts.planFor(setting).catch(() => null);
-		return usedUp(plan, modelOf(setting, of.worker, agent), plan !== null && modelsApart(plan.agent), clock.now());
+		const model = of.worker?.agent === agent ? of.worker.model : undefined;
+		return lowLimit(await planRoom(parts, { purpose: "used up", row: setting, model }));
 	}
 
 	/** An agent that may take over, with what its plan has left, held to what Dispatch keeps back. */
 	async function candidate({ settings }: Judged, setting: AgentSetting, choice: ModelChoice): Promise<Candidate> {
-		const reading = await parts.planFor(setting).catch(() => null);
-		// With nothing kept back, one with nothing left is still not offered.
-		const floor = Math.max(settings.planHoldPercent, 1);
-		if (reading === null) return { setting, choice, plan: null };
-		const reserve = reserveOn(reading, parts.orchestrators(), settings.agents, row => parts.accountFor(row), settings.orchestratorReservePercent);
-		const model = choice.model ?? modelOf(setting, undefined, setting.name);
-		const judgement = judgePlan(reading, { model, apart: modelsApart(reading.agent), floor, reserve }, clock.now());
-		return { setting, choice, plan: judgement.state === "low" ? judgement : null };
+		const room = await planRoom(parts, { purpose: "take over", row: setting, model: choice.model, settings });
+		return { setting, choice, plan: lowLimit(room) };
 	}
 
 	/** Every saved agent but `current` that may take over, the fallback first. */
