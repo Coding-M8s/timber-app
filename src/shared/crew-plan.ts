@@ -5,7 +5,7 @@ import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { Role } from "./crews";
 import { agentOfSetting, fallbackProblem, providerUncertain } from "./worker-limit";
 import { describeCommandLine } from "./command-line";
-import type { DispatchFailure, DispatchTask } from "./dispatch";
+import type { DispatchTask } from "./dispatch";
 import { type ProgramOf, savedCommand, whyAppStartsNoAgent } from "./dispatch-offer";
 import { CREW_VARIABLE, REPORT_FILE } from "./crew";
 import { ISSUE_TRACKERS, issueLinkSelector } from "./issue-trackers";
@@ -25,6 +25,9 @@ import { isFields } from "./timber-record";
  * worker is named, and whether a task is inside the plan. The work itself is
  * ./crew-plan-runner.ts.
  */
+
+/** Why a decision was refused: it names a plan that is no longer the one there. */
+export const PLAN_CHANGED = "The plan changed. Look at it again before you decide.";
 
 /** Why a task of the plan waits while the orchestrator is paused. */
 export const PAUSED = "The orchestrator is paused.";
@@ -741,9 +744,6 @@ export function readPlanDecision(value: unknown): (CrewPlanDecision extends infe
 
 /** The longest reply that sends an approved plan back, in bytes, which leaves room for what `status` says beside it. */
 export const CREW_PLAN_BYTE_LIMIT = 96 * 1024;
-
-/** The failures that leave no agent at work. `setup`, `not-assigned` and `not-saved` are said while one starts. */
-export const CREW_FAILED_KINDS: readonly DispatchFailure["kind"][] = ["closed", "linked", "not-created", "stopped", "agent", "held-back"];
 
 /** Add to a list kept short. */
 export const keptLast = <Value>(list: readonly Value[], ...added: Value[]) => [...list, ...added].slice(-CREW_KEPT);

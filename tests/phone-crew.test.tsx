@@ -10,6 +10,11 @@ import type { Repository, Worktree } from "../src/shared/model";
 import type { OrchestratorOffer } from "../src/shared/orchestrator-start";
 import type { TerminalSession } from "../src/shared/terminal";
 import { createPhoneOrchestration } from "../src/phone/orchestration-reads";
+import { CLEAR_PLAN_TEXT, ClearPlanSheet, clearPlanCounts } from "../src/phone/screens/ClearPlanSheet";
+import { CLEAR_UNKNOWN, sendPlanClear } from "../src/phone/plan-send";
+import { NOT_CONNECTED, writeUnknown } from "../src/phone/socket-engine";
+import { type CrewDecisionAnswer, type CrewRow, PLAN_CHANGED } from "../src/shared/crew-plan";
+import type { DispatchState } from "../src/shared/dispatch";
 import { PlanCardView } from "../src/phone/screens/PlanCard";
 import { IssueTicks, PlanStartScreen, Runs, planTarget } from "../src/phone/screens/PlanStartScreen";
 import { PLAN_REVIEW_TEXT, PlanReviewScreen, ProposedRow, takePlan, whyNotApprove } from "../src/phone/screens/PlanReviewScreen";
@@ -31,11 +36,14 @@ const start = { repository: R, worktree: R, cols: 80, rows: 24, orchestrator: { 
 describe("what a phone may send", () => {
 	const takes = (method: keyof typeof PHONE_METHODS, value: unknown) => (PHONE_METHODS[method].params as (params: unknown) => { ok: boolean })(value).ok;
 
-	test("a decision is approve or send back, with exactly its parts, and never Clear", () => {
+	test("a decision is approve, send back, or clear, with exactly its parts", () => {
 		expect(takes("decideCrewPlan", approve)).toBe(true);
 		expect(takes("decideCrewPlan", { repository: R, planId: ID, decision: "send-back", revision: 1, comment: "No." })).toBe(true);
+		const clear = { repository: R, planId: ID, decision: "clear" };
+		expect(takes("decideCrewPlan", clear)).toBe(true);
+		expect(PHONE_METHODS.decideCrewPlan.permissionOf!(clear)).toBeNull();
 		for (const bad of [
-			{ repository: R, planId: ID, decision: "clear" }, { ...approve, comment: "x" }, { ...approve, rows: [{ ...row, title: 7 }] },
+			{ ...clear, revision: 1 }, { ...clear, rows: [] }, { ...clear, comment: "" }, { ...clear, planId: 7 }, { ...approve, comment: "x" }, { ...approve, rows: [{ ...row, title: 7 }] },
 			{ ...approve, rows: "all" }, { ...approve, revision: "1" }, { ...approve, by: "desktop" }, null,
 		]) expect(takes("decideCrewPlan", bad)).toBe(false);
 	});
@@ -105,6 +113,16 @@ describe("the desktop's rules for a phone", () => {
 		gone = "This phone was removed.";
 		await handlers.decideCrewTask({ repository: R, id: ID, approve: true }, () => gone);
 		expect(reached.map(([, value]) => (value as unknown[])[1])).toEqual([null, "This phone was removed."]);
+	});
+
+	test("a clear is refused while Orchestration is off, and asks in its own turn whether the phone was removed", async () => {
+		const clear = { repository: R, planId: ID, decision: "clear" as const };
+		const off = desktop({ on: false });
+		expect(await off.handlers.decideCrewPlan(clear, stays)).toEqual({ outcome: "refused", message: ORCHESTRATION_OFF });
+		expect(off.reached).toEqual([]);
+		const { handlers, reached } = desktop();
+		await handlers.decideCrewPlan(clear, () => "This phone was removed.");
+		expect(reached).toEqual([["decide", [clear, "This phone was removed."]]]);
 	});
 
 	test("a plan takes only issues that a list answered to a phone holds, of a listed repository, from a phone that may still send it", async () => {
@@ -276,7 +294,7 @@ test("a plan that takes another's place is news, and gets a draft of its own", (
 });
 
 test("the plan's card shows what waits, and what was approved", () => {
-	const draw = (view: CrewPlanView) => renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} collapsed={false} onCollapse={nothing} />);
+	const draw = (view: CrewPlanView) => renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} onClear={nothing} collapsed={false} onCollapse={nothing} />);
 	const waiting = draw(planView({ proposed, paused: true, asks: [{ id: "a1", worker: "GH-12", reason: "One more.", brief: "Do it." }] as never }));
 	expect(waiting).toContain(PLAN_TEXT.paused);
 	expect(waiting).toContain("data-plan-review");
@@ -300,7 +318,7 @@ test("the plan's card shows what waits, and what was approved", () => {
 
 test("a collapsed approved plan is one line in the desktop's words, and what waits stays (issue 1513)", () => {
 	const view = planView({ approved: { id: "a", goal: "Ship the port", rows: [row] } as never, asks: [{ id: "a1", worker: "GH-12", reason: "One more.", brief: "Do it." }] as never });
-	const shut = renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} collapsed onCollapse={nothing} />);
+	const shut = renderToStaticMarkup(<PlanCardView view={view} dispatches={undefined} off={false} onPause={nothing} onAsk={nothing} onReview={nothing} onClear={nothing} collapsed onCollapse={nothing} />);
 	expect(shut).toContain("Approved plan: 1 task</button>");
 	expect(shut).toContain('aria-expanded="false"');
 	expect(shut).not.toContain("Ship the port");
@@ -314,4 +332,73 @@ test("what is collapsed is read back, the demo's is never saved, and an unreadab
 	const saved = changedKept(kept, false, plans => withPlanCollapsed(plans, "/work/b", "q", true))!;
 	expect(readPlanFolds(saved.save)).toEqual({ "/work/a": "p", "/work/b": "q" });
 	for (const bad of [null, "{", "[]"]) expect(readPlanFolds(bad)).toEqual({});
+});
+
+describe("what the sheet that clears a plan counts (issue 1560)", () => {
+	const task = (id: number, branch: string, handed = true): CrewRow => ({ ...row, id, issue: { kind: "none", branch }, ...(handed ? { delegatedBy: "d" } : {}) });
+	const worker = (branch: string) => ({ branch, delegated: `worker:${branch}`, agent: null, workflow: null, brief: "" });
+	const state = (over: Partial<DispatchState> = {}): DispatchState => ({ repository: R, starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [], ...over });
+
+	test("each count says one task or several, and one that is zero is left out", () => {
+		const rows = [task(1, "a", false), task(2, "b"), task(3, "c"), task(4, "d")];
+		const workers = [{ ...worker("b"), worktree: "/b", place: true as const }, { ...worker("c"), worktree: "/c", place: true as const }, { ...worker("d"), worktree: "/d" }];
+		expect(clearPlanCounts(rows, state({ workers }))).toEqual(["1 task not handed out.", "2 tasks still running."]);
+		expect(clearPlanCounts(rows.slice(1, 2), state({ notStarted: ["worker:b"] }))).toEqual(["1 task did not start."]);
+		expect(clearPlanCounts(rows.slice(3), state({ workers }))).toEqual([]);
+	});
+
+	test("a queued task is not counted, and the sheet says it stays in the queue", () => {
+		expect(clearPlanCounts([task(1, "a")], state({ queue: [{ ...worker("a"), now: false }] as never }))).toEqual([CLEAR_PLAN_TEXT.queued]);
+	});
+
+	test("without where Dispatch stands, it says that running and not started are not known", () => {
+		for (const unread of [undefined, null]) {
+			expect(clearPlanCounts([task(1, "a", false), task(2, "b")], unread)).toEqual(["1 task not handed out.", CLEAR_PLAN_TEXT.unread]);
+			expect(clearPlanCounts([task(1, "a", false)], unread)).toEqual(["1 task not handed out."]);
+		}
+	});
+});
+
+describe("a clear sent from the phone (issue 1560)", () => {
+	const send = (decideCrewPlan: () => Promise<CrewDecisionAnswer>) => sendPlanClear({ decideCrewPlan }, { repository: R, planId: ID });
+
+	test("says it was done, or why nothing was cleared", async () => {
+		expect(await send(async () => ({ outcome: "done" }))).toEqual({ outcome: "done" });
+		expect(await send(async () => ({ outcome: "refused", message: PLAN_CHANGED }))).toEqual({ outcome: "refused", message: PLAN_CHANGED });
+		expect(await send(async () => Promise.reject(new Error(NOT_CONNECTED)))).toEqual({ outcome: "refused", message: `${NOT_CONNECTED} Nothing was cleared.` });
+	});
+
+	test("with no answer says it is not known whether the plan was cleared", async () => {
+		const lost = writeUnknown("The connection was lost.");
+		expect(await send(async () => Promise.reject(new Error(lost)))).toEqual({ outcome: "unknown", message: `${lost} ${CLEAR_UNKNOWN}` });
+	});
+});
+
+describe("the sheet that clears a plan, drawn (issue 1560)", () => {
+	const nothing = () => undefined;
+	const draw = (over: { changed?: boolean; running?: boolean; connected?: boolean }) =>
+		renderToStaticMarkup(<ClearPlanSheet counts={["1 task not handed out."]} changed={false} running={false} connected onClear={nothing} onCancel={nothing} {...over} />);
+	const clear = (html: string) => /<button[^>]*data-action="clear-plan"[^>]*>[^<]*<\/button>/.exec(html)?.[0];
+
+	test("says what clearing does and what it counts, and takes the press while connected", () => {
+		const html = draw({});
+		for (const words of [CLEAR_PLAN_TEXT.title, CLEAR_PLAN_TEXT.note, "1 task not handed out."]) expect(html).toContain(words);
+		expect(clear(html)).toContain(PLAN_TEXT.clear);
+		expect(clear(html)).not.toContain("disabled");
+	});
+
+	test("takes no press while the desktop cannot be asked, or while the clear runs", () => {
+		expect(clear(draw({ connected: false }))).toContain("disabled");
+		const running = clear(draw({ running: true }));
+		expect(running).toContain("disabled");
+		expect(running).toContain(CLEAR_PLAN_TEXT.clearing);
+	});
+
+	test("for a plan that was replaced, says so and offers only Close", () => {
+		const html = draw({ changed: true });
+		expect(html).toContain(PLAN_CHANGED);
+		expect(clear(html)).toBeUndefined();
+		expect(html).toContain(">Close</button>");
+		expect(html).not.toContain(CLEAR_PLAN_TEXT.note);
+	});
 });

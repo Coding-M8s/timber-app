@@ -1,6 +1,6 @@
 import { type AgentSetting, findAgent } from "./agent";
 import { choiceOf, commandModels } from "./agent-model";
-import { CREW_FAILED_KINDS, PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
+import { PAUSED, rowAgentProblem, delegatedBrief, noCrewPlan, withCrewEvent, withWorkerAgain } from "./crew-plan";
 import { type ArenaList, type ArenaToolList, type NewArenaRequest, type NewArenaResult, type OfferedArenaTool, offeredArenaTools } from "./arenas";
 import type { IssueUpdate, IssueUpdateResult } from "./bots";
 import { type RaceHere, judgeRace, raceCommands } from "./race";
@@ -14,7 +14,7 @@ import { describeCommandLine } from "./command-line";
 import { type Crew, type CrewSettings, type Role, crewFor } from "./crews";
 import {
 	type DispatchAnswer, type DispatchCrew, type DispatchFailure, type DispatchFix, type DispatchRequest, type DispatchState, type DispatchTask, type DispatchedWorker, type Implementer, type IssueRef, type PlanLimit, type QueueLine, type TaskRef,
-	dispatchAgentRequest, dispatchWorktreeRequest, isFix, readDispatchRequest, sameTask, taskKey, taskName, taskRef, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
+	CREW_FAILED_KINDS, dispatchAgentRequest, dispatchWorktreeRequest, isFix, readDispatchRequest, sameTask, taskKey, taskName, taskRef, whyNotDispatched, withDispatchedWorker, worktreeOfIssue,
 } from "./dispatch";
 import { type DispatchCommand, type ProgramOf, dispatchedCommand, dispatchedName, notOfferedAgents, whyNotOffered, whySettingNotInRole } from "./dispatch-offer";
 import {

@@ -215,7 +215,7 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		refreshPlanLimits: async request => request.name === undefined || isShown(parts, request.name) ? shared.refreshPlanLimits(request) : undefined,
 		createPullRequest: request => parts.createPullRequest(request, "phone"),
 		runSyncAction: request => parts.runSyncAction(request, "phone"),
-		// Issue 1093. The board shows on a phone only while Orchestration is on at the desktop, and never what went wrong.
+		// Issue 1093. The board shows on a phone only while Orchestration is on at the desktop, and of what went wrong only which of the plan's workers did not start.
 		readDispatches: async repository => {
 			const state = await shared.readShowOrchestration() ? await shared.readDispatches(repository) : null;
 			return state === null ? null : dispatchesForPhone(state);

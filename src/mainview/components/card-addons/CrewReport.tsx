@@ -1,5 +1,4 @@
-import { CREW_FAILED_KINDS } from "../../../shared/crew-plan";
-import type { DispatchedWorker, WorkerAnswer } from "../../../shared/dispatch";
+import { CREW_FAILED_KINDS, type DispatchedWorker, type WorkerAnswer } from "../../../shared/dispatch";
 import { useAppState } from "../../store/react";
 import type { CardAddOnProps } from "./card-addon";
 

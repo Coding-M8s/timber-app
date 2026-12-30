@@ -9,7 +9,7 @@ import type { AgentId } from "./agent-registry";
 import { CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile } from "./crew";
 import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer } from "./crew-answers";
 import {
-	CREW_ASK_LIMIT, CREW_FAILED_KINDS, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
+	CREW_ASK_LIMIT, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, PLAN_CHANGED, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
 	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerHandedOut,
 } from "./crew-plan";
@@ -18,7 +18,7 @@ import { withPullNews } from "./crew-pull";
 import { isOpen as isOpenPull } from "./check-return";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
 import type { CrewRole, Role } from "./crews";
-import { type DispatchFailure, type DispatchState, type DispatchTask, type DispatchedWorker, workerAnswer, worktreeOfIssue } from "./dispatch";
+import { CREW_FAILED_KINDS, type DispatchFailure, type DispatchState, type DispatchTask, type DispatchedWorker, workerAnswer, worktreeOfIssue } from "./dispatch";
 import { type ProgramOf, savedCommand } from "./dispatch-offer";
 import { type DispatchClock, type DispatchParts, type DispatchRunner, SYSTEM_CLOCK } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
@@ -163,7 +163,6 @@ const RACE_REPORT_LIMIT = 600;
 const refused = (message: string): CrewDecisionAnswer => ({ outcome: "refused", message });
 const DONE: CrewDecisionAnswer = { outcome: "done" };
 const NOT_LISTED = "That repository is not in this app's list.";
-const PLAN_CHANGED = "The plan changed. Look at it again before you decide.";
 /** The tracker's answers that say it made no issue. After any other the issue may exist. */
 const NOTHING_MADE: readonly IssueCreateFailureReason[] = ["refused", "sign-in-needed", "not-configured", "not-found", "forbidden"];
 

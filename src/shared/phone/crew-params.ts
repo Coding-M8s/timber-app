@@ -28,17 +28,19 @@ export function readCrewAnswerParams(params: unknown): CrewAnswerRequest {
 
 /**
  * Reads a decision of the plan a phone sent (issue 1243): approve, with whole
- * rows, or send back, with a comment. Whole rows, so what the approval does,
- * such as creating issues, can be read from the request alone. A phone does
- * not clear an approved plan. Pure; a bad shape throws.
+ * rows, send back, with a comment, or clear the approved plan (issue 1560),
+ * which names that plan alone. Whole rows, so what the approval does, such as
+ * creating issues, can be read from the request alone. Pure; a bad shape
+ * throws.
  */
 export function readCrewPlanDecisionParams(params: unknown): CrewPlanDecision {
 	const record = asRecord(params, "a decision on the plan");
 	const approving = record.decision === "approve";
-	only(record, ["repository", "planId", "decision", "revision", approving ? "rows" : "comment"], "a decision on the plan");
+	const own = record.decision === "clear" ? [] : ["revision", approving ? "rows" : "comment"];
+	only(record, ["repository", "planId", "decision", ...own], "a decision on the plan");
 	const decision = readPlanDecision(record);
-	if (decision === null || decision.decision === "clear") throw new Error("The request needs a decision of approve or send-back, on the plan and revision the phone showed.");
-	if (decision.decision === "send-back") return decision;
+	if (decision === null) throw new Error("The request needs a decision of approve, send-back, or clear, on the plan the phone showed.");
+	if (decision.decision !== "approve") return decision;
 	const rows = readRows(decision.rows);
 	if (!rows.ok) throw new Error(rows.reason);
 	return { ...decision, rows: rows.value };

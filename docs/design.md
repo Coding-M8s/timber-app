@@ -2697,7 +2697,9 @@ started before you approve.
   still open when the app is restarted while off is refused.
 - **On the phone** the plan is a card under the orchestrator's, and is edited
   and approved on a screen of its own (issue 1243; see Phone orchestration
-  below). "Clear plan" stays on the desktop.
+  below). "Clear plan" is there too (issue 1560), where it asks first: the
+  phone's sheet says what clearing does and how many tasks were not handed
+  out, are still running, or did not start. The desktop keeps its single press.
 
 #### A request to add an issue
 
