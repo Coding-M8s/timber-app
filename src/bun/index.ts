@@ -1274,7 +1274,10 @@ const orchestration = createAppOrchestration({ repositories, preferences, termin
 			events.tell("dispatchesChanged", state);
 			if (orchestrationShown) events.tellPhone("dispatchesTold", dispatchesForPhone(state));
 		},
-		followUps: list => events.tell("followUpsChanged", list),
+		followUps: list => {
+			events.tellWindow("followUpsChanged", list);
+			if (orchestrationShown) events.tellPhone("followUpsChanged", list);
+		},
 		workerLimits: list => events.tell("workerLimitsChanged", list),
 		reviewLoops: list => events.tell("reviewLoopsChanged", list),
 		crewPlan: view => {

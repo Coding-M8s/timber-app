@@ -6847,6 +6847,53 @@ textarea.plan-field {
 	color: var(--text-2);
 }
 
+/* The messages that wait for a worker (issue 1529): the desktop's own parts, in the card's one scroller. */
+.worker-asks .follow-ups {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 12px;
+}
+
+* + .follow-ups {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--line);
+}
+
+.worker-asks .follow-up-text {
+	max-height: none;
+	overflow: visible;
+	color: var(--text);
+}
+
+.worker-asks .card-question-note {
+	margin: 0;
+	color: var(--text-2);
+}
+
+.follow-up-buttons .button {
+	height: 44px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: transparent;
+	font-size: 13px;
+	color: var(--text);
+}
+
+.follow-up-buttons .button.primary {
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--surface);
+}
+
+.follow-up-buttons .button:disabled {
+	border-color: var(--line);
+	background: transparent;
+	color: var(--text-3);
+}
+
 .card-crew-answer {
 	display: flex;
 	flex-direction: column;

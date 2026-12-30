@@ -44,12 +44,14 @@ export interface DispatchIssue extends IssueRef, ModelChoice {
 	brief?: string;
 	/** The worker's name in that plan (./crew-plan.ts), so the app started it and judges it as such. No request sets it. */
 	delegated?: string;
+	/** The person approved this task outside the plan (issue 1529), which covers the orchestrator's messages to its worker. No request sets it. */
+	approvedAlone?: true;
 	/** A race (issue 1244): these agents try it, each in an attempt of a Timber arena. `agent` and `workflow` are then null. */
 	racers?: Racer[];
 }
 
 /** A quick fix as it is queued and kept: a person's own, or one of the orchestrator's plan. */
-type KeptFix = DispatchFix & Pick<DispatchIssue, "delegated">;
+type KeptFix = DispatchFix & Pick<DispatchIssue, "delegated" | "approvedAlone">;
 
 export type { DispatchFix };
 
@@ -442,18 +444,19 @@ const taskOf = (task: DispatchTask): DispatchTask => {
 };
 
 /** What the orchestrator's plan set on a task (issue 1238), each left out when it set none. */
-export const plannedOf = ({ brief, delegated }: Pick<DispatchIssue, "brief" | "delegated">) => ({
+export const plannedOf = ({ brief, delegated, approvedAlone }: Pick<DispatchIssue, "brief" | "delegated" | "approvedAlone">) => ({
 	...(brief === undefined ? {} : { brief }),
 	...(delegated === undefined ? {} : { delegated }),
+	...(approvedAlone === undefined ? {} : { approvedAlone }),
 });
 
 /** A task as the settings file keeps it: what a request may hold, and what only the app sets. */
 export function readSavedTask(value: unknown): DispatchTask | null {
 	const task = readDispatchTask(value);
 	if (task === null) return null;
-	const { brief, delegated } = value as Record<string, unknown>;
+	const { brief, delegated, approvedAlone } = value as Record<string, unknown>;
 	if (typeof delegated !== "string") return task;
-	return { ...task, delegated, ...(typeof brief === "string" && briefProblem(brief) === null ? { brief } : {}) };
+	return { ...task, delegated, ...(typeof brief === "string" && briefProblem(brief) === null ? { brief } : {}), ...(approvedAlone === true ? { approvedAlone } : {}) };
 }
 
 /** A worker's place as it is kept: `back` only beside one. */

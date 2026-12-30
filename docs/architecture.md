@@ -13587,8 +13587,10 @@ A message for a running worker (issue 1239; docs/design.md, Follow-ups).
 it, and the card's words. `src/shared/follow-up-queue.ts` holds the list's
 rules and `src/shared/follow-up-runner.ts` types them, the same in both
 engines, one change at a time per repository.
-`Engine.readFollowUps` and `changeFollowUp` are the window's requests, and
-`followUpsChanged` tells the list.
+`Engine.readFollowUps` and `changeFollowUp` are the requests of the window and
+of a paired phone (issue 1529; docs/phone.md), and `followUpsChanged` tells the
+list to both. A phone takes Send and Remove alone
+(`src/shared/phone/crew-params.ts`).
 
 - **What is saved.** `followUps` in the repository's settings entry, beside
   the queue (`SavedDispatches`), so a place, a reply to the orchestrator, and
@@ -13635,15 +13637,23 @@ engines, one change at a time per repository.
   waiting follow-ups first (`sendBacks`).
 - **The orchestrator's `send`** is read in `crew-plan-runner.ts`.
   `whyOutsidePlan` (`src/shared/crew-outside-plan.ts`) and `whyAgentMayNot`
-  say whether it may go by itself, both judged again when it is typed. Inside
+  say whether it may go by itself, both judged again when it is typed. For the
+  orchestrator's messages alone `whyMessageOutsidePlan` first asks whether the
+  person approved the worker's task outside the plan (issue 1529): `askTask`
+  marks that task `approvedAlone`, the mark goes from the queue to the worker's
+  record as `delegated` does, and no request can set it. Inside
   the plan it is queued and answered in one write; outside, the request stays
   unanswered until the person presses Send or Remove. With `--question` it is
   no follow-up but the answer to a worker's question (see The orchestrator's
   plan).
 - **Nothing is typed** before the kept sessions are known, while the app
   quits, while another copy has the queue, or with Orchestration off.
-- **The card** is `components/card-addons/FollowUp.tsx`. A phone has no
-  follow-up yet.
+- **Typed again only when asked so.** A Send that did not say `again` is
+  refused for a message with a problem, and any Send for one already pasted, so
+  a second device's press from before the card changed types nothing.
+- **The card** is `components/card-addons/FollowUp.tsx`, and one waiting message
+  `WaitingFollowUp.tsx`, which the phone's card renders too
+  (`src/phone/screens/CardFollowUps.tsx`).
 - **Failing checks** are a message of the same queue (next section).
 
 ### Failing checks sent back

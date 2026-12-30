@@ -349,7 +349,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   (issue 1238): each a brief, an issue choice, and an agent. Proposed until you
   approve it or send it back; then approved. **Delegate** is the orchestrator
   handing one approved task to Dispatch's queue; a task that differs is
-  **outside the plan** and waits for you. **Pause** holds what was delegated
+  **outside the plan** and waits for you. Starting it also covers the
+  orchestrator's messages to that worker. **Pause** holds what was delegated
   and has not started. src/shared/crew-plan.ts.
 - **Request to add.** What a session asks with `timber crew add` (issue
   1343): an issue or a branch for the crew plan. It waits on the plan card

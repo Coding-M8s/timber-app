@@ -49,7 +49,7 @@ const withMerged = (sources: Awaited<ReturnType<typeof demo>>["sources"], branch
 
 function render(engine: PhoneEngine, repository: Repository, sources: Awaited<ReturnType<typeof demo>>["sources"] & Pick<PhoneWorkerSources, "questions">, read = true, notice: string | null = null) {
 	const board = createPhoneOrchestration(TIMBER);
-	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice, plan: null, offer: null };
+	const state = { dispatches: read ? sources.dispatches : undefined, pullRequests: sources.pullRequests, issues: {}, notice, plan: null, offer: null, followUps: null };
 	return renderToStaticMarkup(<OrchestrationScreen engine={engine} repository={repository} board={{ ...board, getState: () => state }} workspace={sources} status="demo" onBack={() => undefined} onOpen={() => undefined} onOpenArena={() => undefined} onDispatch={() => undefined} onPlan={() => undefined} onReview={() => undefined} planFolds={{ plans: {}, keep: () => undefined }} />);
 }
 
@@ -246,6 +246,8 @@ describe("what the board reads", () => {
 			readDispatches: async () => state(3),
 			readCrewPlan: async () => null,
 			onCrewPlanChanged: () => () => undefined,
+			readFollowUps: async () => null,
+			onFollowUpsChanged: () => () => undefined,
 			readOrchestrator: async () => null,
 			onSleepingSessionsChanged: () => () => undefined,
 			onAgentsChanged: () => () => undefined,

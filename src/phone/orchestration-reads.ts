@@ -1,5 +1,6 @@
 import type { CrewPlanView } from "../shared/crew-plan";
 import type { DispatchState } from "../shared/dispatch";
+import type { FollowUpList } from "../shared/follow-up";
 import type { OrchestratorOffer } from "../shared/orchestrator-start";
 import type { Repository, Worktree } from "../shared/model";
 import type { PullRequestList } from "../shared/pull-requests";
@@ -35,9 +36,11 @@ export interface OrchestrationReads {
 	plan: CrewPlanView | null | undefined;
 	/** What starting an orchestrator would start. Undefined until read, and null when it could not be. */
 	offer: OrchestratorOffer | null | undefined;
+	/** The messages that wait for its workers (issue 1529), heard as they change. Undefined until read, and null when there are none to show. */
+	followUps: FollowUpList | null | undefined;
 }
 
-export type OrchestrationEngine = Pick<PhoneEngine, "readDispatches" | "onDispatchesTold" | "readIssue" | "readCrewPlan" | "onCrewPlanChanged" | "readOrchestrator" | "onSleepingSessionsChanged" | "onAgentsChanged">;
+export type OrchestrationEngine = Pick<PhoneEngine, "readDispatches" | "onDispatchesTold" | "readIssue" | "readCrewPlan" | "onCrewPlanChanged" | "readOrchestrator" | "onSleepingSessionsChanged" | "onAgentsChanged" | "readFollowUps" | "onFollowUpsChanged">;
 
 export interface PhoneOrchestration {
 	getState: () => OrchestrationReads;
@@ -56,6 +59,8 @@ export interface PhoneOrchestration {
 	keepPlanDraft: (draft: KeptPlanDraft | undefined) => void;
 	/** Read the plan again, as after a decision or one that got no answer. */
 	rereadPlan: () => Promise<void>;
+	/** Read the waiting messages again, as after a press that got no answer. */
+	rereadFollowUps: () => Promise<void>;
 	/** Read what would start again. */
 	rereadOffer: () => Promise<void>;
 	/** Where the board was scrolled, or null for its start. */
@@ -74,9 +79,10 @@ function hasTitle(worktree: Linked, entry: IssueEntry | undefined): boolean {
 }
 
 export function createPhoneOrchestration(repository: string): PhoneOrchestration {
-	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {}, notice: null, plan: undefined, offer: undefined };
+	let state: OrchestrationReads = { dispatches: undefined, pullRequests: undefined, issues: {}, notice: null, plan: undefined, offer: undefined, followUps: undefined };
 	/** How many plans were heard: a read begun before the last one is older than it. */
 	let plansHeard = 0;
+	let followUpsHeard = 0;
 	let planDraft: KeptPlanDraft | undefined;
 	const listeners = new Set<() => void>();
 	const set = (change: Partial<OrchestrationReads>) => {
@@ -121,6 +127,15 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 		if (opened === mine && plansHeard === heard) set({ plan });
 	}
 
+	async function rereadFollowUps(): Promise<void> {
+		const mine = opened;
+		if (mine === null) return;
+		const heard = followUpsHeard;
+		// A read that failed keeps what was read before.
+		const followUps = await mine.engine.readFollowUps(repository).catch(() => state.followUps);
+		if (opened === mine && followUpsHeard === heard) set({ followUps });
+	}
+
 	async function rereadOffer(): Promise<void> {
 		const mine = opened;
 		if (mine === null) return;
@@ -131,6 +146,7 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 	return {
 		rereadPlan,
 		rereadOffer,
+		rereadFollowUps,
 		planDraft: () => planDraft,
 		keepPlanDraft: draft => void (planDraft = draft),
 		getState: () => state,
@@ -153,12 +169,18 @@ export function createPhoneOrchestration(repository: string): PhoneOrchestration
 					plansHeard += 1;
 					set({ plan });
 				}),
+				engine.onFollowUpsChanged(followUps => {
+					if (followUps.repository !== repository) return;
+					followUpsHeard += 1;
+					set({ followUps });
+				}),
 				engine.onSleepingSessionsChanged(() => void rereadOffer()),
 				engine.onAgentsChanged(() => void rereadOffer()),
 			];
 			void readDispatches(engine, () => told);
 			void readTitles();
 			void rereadPlan();
+			void rereadFollowUps();
 			void rereadOffer();
 			return () => {
 				stop();

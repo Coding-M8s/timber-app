@@ -4,7 +4,7 @@ import { ADD_REQUEST_TEXT, type AddAnswer } from "../src/shared/crew-add";
 import { type CrewPlanView, type CrewRow, PAUSED, REPORT_BRIEF, approvedPlanText, readCrewPlanSaved, withWorkerHandedOut } from "../src/shared/crew-plan";
 import { type CrewPlanParts, FINISHED_WAIT_MILLISECONDS, createCrewPlanRunner } from "../src/shared/crew-plan-runner";
 import type { Role } from "../src/shared/crews";
-import { dispatchWorktreeRequest } from "../src/shared/dispatch";
+import { dispatchWorktreeRequest, readDispatchTask, readDispatchedWorkers, readSavedTask } from "../src/shared/dispatch";
 import type { IssueCreateRequest, IssueCreateResult } from "../src/shared/issue-create";
 import type { Worktree, WorktreeCommandResult } from "../src/shared/model";
 import type { PullRequestEntry } from "../src/shared/pull-requests";
@@ -743,6 +743,90 @@ describe("a follow-up the orchestrator sends (issue 1239)", () => {
 		await one.dispatch.dispatch(issue("13"), issue("14"));
 		await settle();
 		expect((await one.ask({ command: "send", worker: "GH-14", text: "Go on." }).run())!.reason).toContain("has not started yet");
+	});
+});
+
+describe("a follow-up to a worker approved outside the plan (issue 1529)", () => {
+	const session = (name: string | null): FollowUpSession => ({ id: name ?? "shell", agent: "codex", name, conversation: null, block: null, state: null, worked: false, asks: false });
+
+	/** The person starts GH-12 outside whatever plan there is, and its agents run there. */
+	async function alone(one: ReturnType<typeof scene>, agents: (string | null)[] = ["Codex"], more: object = {}) {
+		const request = one.delegate("GH-12", "New work.", more);
+		expect(await request.run()).toBeNull();
+		expect(await one.crew.decideAsk({ repository: REPOSITORY, id: request.id, approve: true })).toEqual({ outcome: "done" });
+		await settle();
+		one.running.sessions.set(pathOf("12"), agents.map(session));
+		return one;
+	}
+
+	/** Send GH-12 a message, and give why it waits, or null when it goes by itself. */
+	async function held(one: ReturnType<typeof scene>) {
+		const reply = await one.ask({ command: "send", worker: "GH-12", text: "Fix the check." }).run();
+		expect(reply === null).toBe(one.sent.at(-1)!.why !== null);
+		return one.sent.at(-1)!.why;
+	}
+
+	test("goes without another press, with no plan approved and beside one, also after a new plan and Clear plan", async () => {
+		const one = await alone(scene());
+		expect(await held(one)).toBeNull();
+		const { proposed } = await one.propose(FIX_TASK);
+		await one.approve(proposed.id);
+		expect(await held(one)).toBeNull();
+		await one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "clear" });
+		expect(await held(one)).toBeNull();
+	});
+
+	test("waits while another agent runs there, and goes to the approved one where both do", async () => {
+		const one = await alone(scene(), ["Claude Code"]);
+		expect(await held(one)).toBe("You approved this worker for Codex.");
+		one.running.sessions.set(pathOf("12"), [session("Claude Code"), session("Codex")]);
+		expect(await held(one)).toBeNull();
+		expect(one.sent.at(-1)!.agent).toBe("Codex");
+	});
+
+	test("is judged by the agent approved where the plan's row names another", async () => {
+		const one = await approved([{ ...TASK, agent: "Claude Code" }]);
+		await alone(one, ["Claude Code"], { agent: "Codex" });
+		expect(await held(one)).toBe("You approved this worker for Codex.");
+		one.running.sessions.set(pathOf("12"), [session("Codex")]);
+		expect(await held(one)).toBeNull();
+	});
+
+	test("goes to the agent that took the worker over at a limit", async () => {
+		const one = await alone(scene(), ["Claude Code"]);
+		await one.dispatch.parts.saved.change(REPOSITORY, saved => ({ ...saved, switches: [{ worktree: pathOf("12"), history: [{ agent: "Codex", provider: "openai", account: "a" }, { agent: "Claude Code", provider: "anthropic", account: "b" }] }] }));
+		expect(await held(one)).toBeNull();
+	});
+
+	test("waits under the provider rules all the same", async () => {
+		const one = await alone(scene());
+		one.running.followUpsOff = ["codex"];
+		expect(await held(one)).toContain("follow-ups");
+	});
+
+	test("is judged as before once the person adds the worker to a plan, and after Remove", async () => {
+		const one = await alone(await approved([FIX_TASK]));
+		expect(await one.add(pathOf("12"))).toEqual({ outcome: "done" });
+		expect(one.dispatch.saved().workers.find(worker => worker.worktree === pathOf("12"))).not.toHaveProperty("approvedAlone");
+		expect(await one.remove("GH-12")).toEqual({ outcome: "done" });
+		expect(await held(one)).toBe("This worker is not in the approved plan.");
+	});
+
+	test("a task handed out inside the plan carries no approval of its own", async () => {
+		const one = await approved([{ ...TASK, agent: "Codex" }]);
+		await one.delegate("GH-12", TASK.brief).run();
+		await settle();
+		expect(one.dispatch.saved().workers[0]).toMatchObject({ delegated: "GH-12" });
+		expect(one.dispatch.saved().workers[0]).not.toHaveProperty("approvedAlone");
+	});
+
+	test("the approval is kept with the worker over a restart, and no request can set it", async () => {
+		const one = await alone(scene());
+		expect(readDispatchedWorkers(JSON.parse(JSON.stringify(one.dispatch.saved().workers)))).toMatchObject([{ approvedAlone: true }]);
+		const task = { tracker: "github", key: "12", workflow: null, agent: "Codex", delegated: "GH-12", approvedAlone: true };
+		expect(readDispatchTask(task)).not.toHaveProperty("approvedAlone");
+		expect(readSavedTask(task)).toHaveProperty("approvedAlone", true);
+		expect(readSavedTask({ ...task, delegated: undefined })).not.toHaveProperty("approvedAlone");
 	});
 });
 

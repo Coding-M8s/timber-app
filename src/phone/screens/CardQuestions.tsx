@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { CrewQuestionViewProps } from "../../mainview/components/card-addons/CrewQuestion";
 import { useStill, useStillPress } from "../../mainview/components/card-addons/still";
 import { type WorkerTile, describeWorkerIssue } from "../../mainview/orchestration-format";
@@ -12,6 +12,7 @@ import type { PhoneOrchestration } from "../orchestration-reads";
 import type { LineScreen } from "../screen-pool";
 import { NOT_CONNECTED } from "../socket-engine";
 import { AnswerList } from "./AnswerButtons";
+import { CardFollowUps, type WaitingMessages } from "./CardFollowUps";
 import { keepFocus } from "./KeyBar";
 
 /** Said on a card when no word came back after a tap on an agent's own question. */
@@ -24,7 +25,7 @@ export interface CardAsking {
 	board: PhoneOrchestration;
 	/** An agent's own question took no answer, or nobody heard: said over the cards unless the agent no longer waits. */
 	agentFailed: (session: string, issue: string, problem: string) => void;
-	/** A crew question's answer did not arrive. */
+	/** A crew question's answer did not arrive, or a press on a waiting message was not done. */
 	crewFailed: (issue: string, problem: string) => void;
 }
 
@@ -44,7 +45,7 @@ interface CrewProps {
  * and its answers in their place. The card keeps its size, and the element with `data-screen-of` stays, so the
  * session is followed all along. `issue` names the card where an answer of its did not arrive.
  */
-export function CardScreen({ session, questions, note, issue, lines, drawing, asking }: {
+export function CardScreen({ session, questions, note, issue, lines, drawing, asking, waiting }: {
 	session: TerminalSession | null;
 	questions: readonly CrewQuestion[];
 	note: string | null;
@@ -52,20 +53,24 @@ export function CardScreen({ session, questions, note, issue, lines, drawing, as
 	lines: string | undefined;
 	drawing: LineScreen | null;
 	asking: CardAsking;
+	/** The messages that wait for this card's worker (issue 1529), shown under what it asks. */
+	waiting?: WaitingMessages | undefined;
 }) {
 	const crew: CrewProps = { questions, shown: session?.id ?? null, issue, asking };
-	if (session !== null) return <SessionScreen session={session} lines={lines} drawing={drawing} crew={crew} />;
-	if (questions.length === 0) return <p className="worker-note">{note}</p>;
-	return <div className="worker-screen worker-asks"><CrewQuestions {...crew} /></div>;
+	const messages = waiting === undefined || waiting.followUps.length === 0 ? null : <CardFollowUps waiting={waiting} issue={issue} asking={asking} />;
+	if (session !== null) return <SessionScreen session={session} lines={lines} drawing={drawing} crew={crew} messages={messages} />;
+	if (questions.length === 0 && messages === null) return <p className="worker-note">{note}</p>;
+	return <div className="worker-screen worker-asks"><CrewQuestions {...crew} />{messages}</div>;
 }
 
 /** The middle of a worker's card. */
-export function WorkerScreen({ worker, lines, drawing, asking }: { worker: WorkerTile; lines: string | undefined; drawing: LineScreen | null; asking: CardAsking }) {
-	const { session, questions, note } = worker;
-	return <CardScreen session={session} questions={questions} note={note} issue={describeWorkerIssue(worker)} lines={lines} drawing={drawing} asking={asking} />;
+export function WorkerScreen({ worker, lines, drawing, asking, waiting }: { worker: WorkerTile; lines: string | undefined; drawing: LineScreen | null; asking: CardAsking; waiting?: WaitingMessages }) {
+	const { session, questions, note, worktree } = worker;
+	const own = waiting === undefined ? undefined : { ...waiting, followUps: waiting.followUps.filter(each => each.worktree === worktree.path) };
+	return <CardScreen session={session} questions={questions} note={note} issue={describeWorkerIssue(worker)} lines={lines} drawing={drawing} asking={asking} waiting={own} />;
 }
 
-function SessionScreen({ session, lines, drawing, crew }: { session: TerminalSession; lines: string | undefined; drawing: LineScreen | null; crew: CrewProps }) {
+function SessionScreen({ session, lines, drawing, crew, messages }: { session: TerminalSession; lines: string | undefined; drawing: LineScreen | null; crew: CrewProps; messages: ReactNode }) {
 	const { engine, board, agentFailed } = crew.asking;
 	const { question, sending, answer } = useAgentQuestion({
 		engine: engine ?? OFFLINE, session, takes: engine !== null && drawing !== null && takesAnswers(session), drawing,
@@ -79,7 +84,8 @@ function SessionScreen({ session, lines, drawing, crew }: { session: TerminalSes
 		board.tell(null);
 		answer(key);
 	};
-	const asks = question !== null || crew.questions.length > 0;
+	// What is asked, or waits to be typed, takes the lines' place.
+	const asks = [question, crew.questions[0], messages].some(Boolean);
 	return (
 		<div className={asks ? "worker-screen worker-asks" : "worker-screen"} data-screen-of={session.id} aria-hidden={asks ? undefined : true}>
 			{!asks && <pre>{lines}</pre>}
@@ -90,6 +96,7 @@ function SessionScreen({ session, lines, drawing, crew }: { session: TerminalSes
 				</div>
 			)}
 			<CrewQuestions {...crew} />
+			{messages}
 		</div>
 	);
 }

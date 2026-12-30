@@ -225,6 +225,9 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		// Issue 1236. The window's own questions and answer, while Orchestration is on at the desktop, as its board shows them.
 		readCrewQuestions: async () => await shared.readShowOrchestration() ? shared.readCrewQuestions() : [],
 		answerCrewQuestion: async request => await shared.readShowOrchestration() ? shared.answerCrewQuestion(request) : { outcome: "refused", message: ORCHESTRATION_OFF },
+		// Issue 1529. The window's own waiting messages, while Orchestration is on at the desktop, as its board shows them.
+		readFollowUps: async repository => await shared.readShowOrchestration() ? shared.readFollowUps(repository) : null,
+		changeFollowUp: async request => await shared.readShowOrchestration() ? shared.changeFollowUp(request) : { outcome: "refused", message: ORCHESTRATION_OFF },
 		// Issue 1094. The window's own Dispatch and queue; what a phone's call must pass first is in ./phone-dispatch.ts.
 		...dispatchHandlers(shared, { repositories: parts.repositories, listed: listedIssues }),
 		// Issue 1243. The window's own Plan box and plan card; what a phone's call must pass first is in ./phone-crew.ts.

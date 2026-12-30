@@ -13,7 +13,7 @@ import {
 	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
 	rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewEvent, withCrewReply, withWorkerHandedOut,
 } from "./crew-plan";
-import { handedOutRow, plannedNames, whyOutsidePlan, workerOfTask } from "./crew-outside-plan";
+import { meantNames, whyMessageOutsidePlan, workerOfTask } from "./crew-outside-plan";
 import { withPullNews } from "./crew-pull";
 import { isOpen as isOpenPull } from "./check-return";
 import { fallbackProblem, takenOverBy } from "./worker-limit";
@@ -199,7 +199,7 @@ const REPLACED = "A newer plan replaced this one.";
 function askTask({ worker, brief, agent, ...ask }: CrewAsk): DispatchTask | null {
 	const selector = parseWorker(worker);
 	if (selector === null) return null;
-	const shared = { agent, workflow: null, brief, delegated: worker, ...choiceOf(ask) };
+	const shared = { agent, workflow: null, brief, delegated: worker, approvedAlone: true as const, ...choiceOf(ask) };
 	if ("name" in selector) return { branch: selector.name, ...shared };
 	return selector.tracker === null ? null : { tracker: selector.tracker, key: selector.key, ...shared };
 }
@@ -436,9 +436,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const sessions = parts.sessions(worktree);
 		if (sessions.length === 0 && !await parts.asleep(repository, worktree)) return { reason: `${worker}'s agent has ended. Ask the person to start it again, then send.` };
 		// Where two agents run there, the plan's is the one meant.
-		const row = handedOutRow(saved, worktree);
-		const given = takenOverBy(saved.switches, worktree);
-		const planned = row === undefined ? [given] : plannedNames(saved, worktree, row);
+		const planned = meantNames(saved, worktree);
 		return { worktree, agent: (sessions.find(each => planned.includes(each.name)) ?? sessions[0])?.name ?? null };
 	}
 
@@ -465,7 +463,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return accepted(id);
 	}
 
-	/** Queue a follow-up. Inside the approved plan it is accepted at once; outside it, the reply waits for the person. */
+	/** Queue a follow-up. Where the person's approval covers it, it is accepted at once; else the reply waits for them. */
 	async function send(caller: Caller, request: SendRequest): Promise<string | null> {
 		const { id, text } = request;
 		const { repository, session } = caller;
@@ -479,7 +477,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (recommended !== null) return recommended;
 		const target = await sendTarget(repository, request);
 		if ("reason" in target) return no(target.reason);
-		const why = whyOutsidePlan(saved, target.worktree, target.agent) ?? await whyFollowUpNeedsPress(target.agent);
+		const why = whyMessageOutsidePlan(saved, target.worktree, target.agent) ?? await whyFollowUpNeedsPress(target.agent);
 		const failed = await parts.followUps.fromOrchestrator(repository, { id, session, worktree: target.worktree, agent: target.agent, text, why });
 		if (failed !== null) return no(failed);
 		return why === null ? accepted(id) : null;

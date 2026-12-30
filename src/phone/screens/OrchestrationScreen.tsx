@@ -20,6 +20,7 @@ import { SIDEWAYS_QUERY } from "../sideways";
 import { useCardPlace } from "../use-card-place";
 import { useMedia } from "../use-media";
 import { type FollowedScreens, useOrchestration, useScreens } from "../use-orchestration";
+import type { WaitingMessages } from "./CardFollowUps";
 import { CARD_LOST, type CardAsking, WorkerScreen } from "./CardQuestions";
 import { OrchestratorCard, type OrchestratorCardProps } from "./OrchestratorCard";
 import { ScreenHeader, type Status } from "./parts";
@@ -113,13 +114,16 @@ export function OrchestrationScreen({ engine, repository, board, workspace, stat
 			<BoardNotice notice={read.notice} />
 			<div ref={scroller} className="scroller worker-board">
 				<HeadCards head={head} offer={read.offer} questions={view.orchestrator} screens={screens} board={board} engine={live} asking={asking} onOpen={onOpen} onPlan={onPlan} onReview={onReview} planFolds={planFolds} />
-				<Groups groups={view.groups} screens={screens} asking={asking} onOpen={onOpen} onOpenArena={onOpenArena} changeQueue={changeQueue} />
+				<Groups groups={view.groups} screens={screens} asking={asking} waiting={waitingIn(repository, read)} onOpen={onOpen} onOpenArena={onOpenArena} changeQueue={changeQueue} />
 				<NoWorkers view={view} />
 			</div>
 			{dispatch.foot}
 		</main>
 	);
 }
+
+/** The messages that wait for the repository's workers, as last read. */
+const waitingIn = (repository: Repository, { followUps }: OrchestrationReads): WaitingMessages => ({ repository: repository.path, followUps: followUps?.followUps ?? [] });
 
 /** The engine while the desktop can be asked. */
 const liveEngine = (engine: PhoneEngine | null, status: Status): PhoneEngine | null => status === "not-connected" ? null : engine;
@@ -204,6 +208,7 @@ interface GroupProps {
 	group: PhoneBoardGroup;
 	screens: FollowedScreens;
 	asking: CardAsking;
+	waiting: WaitingMessages;
 	onOpen: OpenWorker;
 	onOpenArena: (arena: string) => void;
 	changeQueue: ChangeQueue;
@@ -226,13 +231,13 @@ function Group(props: GroupProps) {
 	);
 }
 
-function cardsOf({ group, screens, asking, onOpen, onOpenArena, changeQueue }: GroupProps): ReactNode {
+function cardsOf({ group, screens, asking, waiting, onOpen, onOpenArena, changeQueue }: GroupProps): ReactNode {
 	if (group.group === "queued") return group.queued.map(row => <QueuedCard key={queuedCardKey(row)} row={row} changeQueue={changeQueue} />);
 	if (group.group === "merged") return group.workers.map(worker => <MergedCard key={worker.worktree.id} worker={worker} onOpen={onOpen} />);
 	return group.workers.map(worker => {
 		if (worker.race !== undefined) return <RaceCard key={worker.worktree.id} worker={worker} race={worker.race} asking={asking} onOpen={onOpen} onOpenArena={onOpenArena} />;
 		const id = worker.session?.id;
-		return <WorkerCard key={worker.worktree.id} worker={worker} lines={id === undefined ? undefined : screens.texts[id]} drawing={(id === undefined ? null : screens.drawings[id]) ?? null} asking={asking} onOpen={onOpen} />;
+		return <WorkerCard key={worker.worktree.id} worker={worker} lines={id === undefined ? undefined : screens.texts[id]} drawing={(id === undefined ? null : screens.drawings[id]) ?? null} asking={asking} waiting={waiting} onOpen={onOpen} />;
 	});
 }
 
@@ -248,11 +253,12 @@ interface WorkerCardProps {
 	/** Its session's screen while it is followed. */
 	drawing: LineScreen | null;
 	asking: CardAsking;
+	waiting: WaitingMessages;
 	onOpen: OpenWorker;
 }
 
 /** A worker: its issue and state, the last lines of its agent's screen or what it asks, its changes or its pull request, and where it opens. */
-function WorkerCard({ worker, lines, drawing, asking, onOpen }: WorkerCardProps) {
+function WorkerCard({ worker, lines, drawing, asking, waiting, onOpen }: WorkerCardProps) {
 	const { worktree, session, words, pull, name } = worker;
 	const issue = describeWorkerIssue(worker);
 	const open = pull?.open ? pull : null;
@@ -263,7 +269,7 @@ function WorkerCard({ worker, lines, drawing, asking, onOpen }: WorkerCardProps)
 				<WorkerState worker={worker} />
 				<span className="worker-detail">{describeWorkerDetail(worker)}</span>
 			</div>
-			<WorkerScreen worker={worker} lines={lines} drawing={drawing} asking={asking} />
+			<WorkerScreen worker={worker} lines={lines} drawing={drawing} asking={asking} waiting={waiting} />
 			<div className="worker-foot">
 				<span className="worker-foot-text">{describeCardFoot(worker)}</span>
 				{open !== null && <button type="button" className="button-small" data-open-pull={worktree.path} aria-label={openPullRequestLabel(open.number)} onClick={() => onOpen(worktree.id, { tab: "pull-request" })}>Pull request</button>}

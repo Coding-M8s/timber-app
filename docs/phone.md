@@ -521,6 +521,9 @@ Issue 1243 adds the reads `readOrchestrator` and `readCrewPlan`, the writes
 `planWithOrchestrator`, `decideCrewPlan`, `decideCrewTask`, and `pauseCrew`,
 and lets `openTerminal` start the orchestrator (see
 [The orchestrator and its plan](#issue-1243-the-orchestrator-and-its-plan)).
+Issue 1529 adds the read `readFollowUps`, for a repository, and the write
+`changeFollowUp`, which takes Send and Remove of one waiting message and no
+other change (see [Waiting messages](#issue-1529-waiting-messages)).
 Issue 1193 adds the read `readPlanLimits`, with no arguments: the plan limits
 the window shows and their colors, answered from the desktop's memory (see
 [Issue 1193](#issue-1193-plan-limits-on-every-screen)). `agentUsage`, which may
@@ -708,7 +711,7 @@ the table came, and by its own entry for one added later.
 
 ## Live updates (issue 452)
 
-The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged` and `crewPlanChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issues 826 and 1342), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
+The desktop passes on its events to every connected phone, inside its encrypted session, through the main-process event hub (`src/bun/event-hub.ts`, issue 1034). The events shared with the window (`terminalChanged`, `repositoryChanged`, `fetchChanged`, `sidebarChanged`, `pullRequestsChanged`, `chopsChanged`, `botsChanged`, and `crewQuestionsChanged`, `crewPlanChanged`, and `followUpsChanged`, which the desktop sends a phone only while Orchestration is on) derive in `src/shared/phone/methods.ts` from the `ENGINE_EVENTS` entries whose audience includes phones, and `src/phone/socket-engine.ts` requires a reader in `EVENT_READERS` for every phone event. Phone-only broadcasts (`agentsChanged`, `pushChanged`, `permissionsChanged` from issue 817, `sleepingChanged` from issue 920, `chopOptionsChanged` from issue 916, `orchestrationChanged` and `dispatchesTold` from issue 1093, `planLimitsChanged` from issue 1193, and `noticeCleared`) go through the hub's `tellPhone`, while `worktreeEdited` goes only to the phone that watches that worktree. The page reads a changed repository again. Only to a phone that follows that terminal does the desktop send `shownAsked` (issues 826 and 1342), which says a session's id and a counter and is answered with `answerShown`. A connected phone counts as someone watching:
 with the desktop window hidden, the
 desktop still passes changes on, checks the selected worktree, and fetches
 in the background, as if the window showed. It costs a second listing per
@@ -765,6 +768,7 @@ The phone keeps one live connection and does not wait for a refresh. This table 
 | Orchestration board: the last lines of the agents in view | the terminal's output | As it comes, at most once per frame. |
 | Orchestration board: `timber crew ask` questions, and "needs you" on the Workspace row | `crewQuestionsChanged` | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board: the question an agent waits on | the terminal's output and state | As the lines do. |
+| Orchestration board: the messages that wait for a worker | `followUpsChanged` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board and Review plan: the orchestrator's plan, its tasks, and Pause | `crewPlanChanged` for that repository | At once, with no read. Sent only while Orchestration is on at the desktop. |
 | Orchestration board and Plan work: what starting the orchestrator would start | `terminalChanged`, `sleepingSessionsChanged`, `agentsChanged` | Read again when the orchestrator's session starts or ends, and each time the screen opens. A change of crew or default agent alone is not told: the desktop refuses a start that differs. |
 | Compare changes: the files and the open diff | `repositoryChanged` | Read again quietly. |
@@ -5071,6 +5075,29 @@ looks.
 
 - The keyboard over a card held sideways. The layout was measured in headless
   Chrome, which shows no keyboard.
+
+## Issue 1529: waiting messages
+
+A message that waits for a worker (issue 1239; docs/design.md, Follow-ups) is
+on the worker's card, upright and sideways: its words, who it is from, why it
+waits, "Remove", and the Send button the desktop's card has. The card's part is
+the desktop's own (`WaitingFollowUp`), without Edit and Hold.
+
+- `readFollowUps` answers the list for a repository in the app's list, and
+  `followUpsChanged` tells it again. While Orchestration is off at the desktop
+  the read answers nothing and a press is refused.
+- A press is sent once. Why it was refused is told over the cards. When nobody
+  heard whether it was done, the board says so and reads the list again. A
+  second press, from this phone or the desktop, finds the message gone or being
+  typed, so it is never typed twice.
+- The messages take the place of the agent's last lines, in the card's one
+  scroller, under what the worker asks. So a message that waits only because
+  the agent works hides those lines for that turn.
+- Merged and queued lines show none. A race's card shows none either, so a
+  message written on the desktop for one of its agents is seen there alone.
+- Needs no permission: a paired phone may type into a session already.
+
+Not checked on a real phone.
 
 ## Issue 1243: the orchestrator and its plan
 

@@ -1,7 +1,7 @@
 /** What waits for a worker and when it is typed (issue 1239), over the real Dispatch and pretend sessions. */
 import { describe, expect, test } from "bun:test";
 import { crewRefusalFile, crewReplyFile } from "../src/shared/crew";
-import { noCrewPlan } from "../src/shared/crew-plan";
+import { PAUSED, noCrewPlan } from "../src/shared/crew-plan";
 import {
 	FOLLOW_UP_PROBLEMS, FOLLOW_UP_WAITS, type FollowUp, type FollowUpChange, type FollowUpList, type FollowUpSession, type FollowUpSettled, ORCHESTRATOR_FOLLOW_UP, readFollowUps,
 } from "../src/shared/follow-up";
@@ -168,7 +168,7 @@ describe("a follow-up the person writes", () => {
 		await at.runner.look(REPOSITORY);
 		expect(at.typed).toHaveLength(1);
 		expect(await at.views()).toMatchObject([{ reason: FOLLOW_UP_PROBLEMS.quit, send: "again" }]);
-		await at.change({ kind: "send", id: "f1", paste: false });
+		await at.change({ kind: "send", id: "f1", paste: false, again: true });
 		expect(at.typed).toHaveLength(2);
 	});
 
@@ -489,5 +489,79 @@ describe("follow-ups and places in the settings file", () => {
 		expect(readDispatchedWorkers([{ ...worker, place: true, back: "working" }])).toEqual([{ ...worker, place: true, back: "working" }] as never);
 		expect(readDispatchedWorkers([{ ...worker, back: "sent" }])).toEqual([worker] as never);
 		expect(readDispatchedWorkers([{ ...worker, place: true, back: "gone" }])).toEqual([{ ...worker, place: true }] as never);
+	});
+});
+
+describe("a message to a worker approved outside the plan (issue 1529)", () => {
+	const fromOrchestrator = async (change: Partial<FollowUpSession> = {}, paused = false) => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready(change)]);
+		await at.dispatch.parts.saved.change(REPOSITORY, saved => ({
+			...saved, ...(paused ? { crewPlan: { ...noCrewPlan(), paused: true as const } } : {}),
+			workers: saved.workers.map(worker => ({ ...worker, delegated: "GH-12", agent: "Codex", approvedAlone: true as const })),
+		}));
+		expect(await at.runner.fromOrchestrator(REPOSITORY, { id: "f1", session: "orchestrator", worktree: WORKTREE, agent: "Codex", text: "Fix it.", why: null })).toBeNull();
+		return at;
+	};
+
+	test("is typed without a press", async () => {
+		const at = await fromOrchestrator();
+		expect(at.typed).toHaveLength(1);
+		expect(at.typed[0]).toMatchObject({ session: "s1", enter: true });
+	});
+
+	test.each([
+		["another agent runs there", { name: "Claude Code" }, false, "You approved this worker for Codex."],
+		["its session names no saved agent", { name: null }, false, "You approved this worker for Codex."],
+		["the orchestrator is paused", {}, true, PAUSED],
+	] as const)("waits while %s", async (_why, change, paused, reason) => {
+		const at = await fromOrchestrator(change, paused);
+		expect(at.typed).toEqual([]);
+		expect(await at.views()).toMatchObject([{ reason, send: "send" }]);
+	});
+});
+
+describe("Send pressed on two devices (issue 1529)", () => {
+	const send = (at: Awaited<ReturnType<typeof scene>>, paste: boolean, again?: true) => at.change({ kind: "send", id: "f1", paste, ...(again === undefined ? {} : { again }) });
+
+	test("types it once, and tells the list after Send and after Remove", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.write("Fix it.");
+		await at.change({ kind: "hold", id: "f1", held: true });
+		at.running.set(WORKTREE, [ready()]);
+		const told = at.told.length;
+		const answers = await Promise.all([send(at, false), send(at, false)]);
+		expect(answers).toEqual([{ outcome: "done" }, { outcome: "refused", message: "It is being typed now." }]);
+		expect(at.typed).toHaveLength(1);
+		expect(at.told.length).toBeGreaterThan(told);
+		expect(at.told.at(-1)!.followUps).toMatchObject([{ sending: true }]);
+		await at.enter();
+		expect(await send(at, false)).toEqual({ outcome: "refused", message: "That message is gone. It may have been sent." });
+		expect(at.told.at(-1)!.followUps).toEqual([]);
+		at.running.set(WORKTREE, [ready({ block: "busy" })]);
+		await at.write("Second.");
+		await at.change({ kind: "remove", id: "f2" });
+		expect(at.told.at(-1)!.followUps).toEqual([]);
+	});
+
+	test("Type without Enter types it once, also when pressed as Send again", async () => {
+		const at = await scene();
+		at.running.set(WORKTREE, [ready({ block: "typing" })]);
+		await at.write("Fix it.");
+		const refused = { outcome: "refused" as const, message: FOLLOW_UP_PROBLEMS.pasted };
+		expect(await Promise.all([send(at, true), send(at, true)])).toEqual([{ outcome: "done" }, refused]);
+		expect(await send(at, false, true)).toEqual(refused);
+		expect(at.typed).toHaveLength(1);
+	});
+
+	test("a Send pressed before it was known that the text may be in the input types nothing", async () => {
+		const at = await scene();
+		await at.write("Fix it.");
+		await at.enter("asked");
+		expect(await send(at, false)).toEqual({ outcome: "refused", message: FOLLOW_UP_PROBLEMS.asked });
+		expect(at.typed).toHaveLength(1);
+		expect(await send(at, false, true)).toEqual({ outcome: "done" });
+		expect(at.typed).toHaveLength(2);
 	});
 });

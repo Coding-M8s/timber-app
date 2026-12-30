@@ -2631,6 +2631,15 @@ started before you approve.
   breaks and spaces aside), agent, or model waits under "Outside the plan" for
   "Start it" or "Refuse". Only the implementer role can be handed work, and a
   crew's label rules are not applied: the plan names each task's agent.
+- **"Start it" also covers the messages** (issue 1529). The orchestrator's
+  follow-ups to that worker go by themselves while the agent you approved, or
+  the one that took it over at a plan limit, runs there, with or without an
+  approved plan, and also after a newer plan or "Clear plan". Pause and the
+  provider rules still apply. It covers messages alone: the worker's questions
+  still come to you, and failing checks and review points wait as for any
+  worker outside the plan. It goes with the worker's record, and "Add to plan"
+  replaces it, so the plan says what goes from then on. A worker started this
+  way before this version has no such approval.
 - **Pause** holds what the orchestrator handed out and has not started, over a
   restart, and Resume lets it go. Running workers go on, a worktree already
   being made gets its agent, and what you dispatch yourself still starts.
@@ -2774,8 +2783,10 @@ line. The orchestrator does the same with `timber crew send`.
   there gets it only when you press.
 - **The orchestrator's** message starts with "Follow-up from the orchestrator
   in the Timber app." Inside an approved plan, to a worker the plan handed
-  out and the agent the plan names, it goes by itself. Otherwise, while the
-  orchestrator is paused, or for an agent with automatic follow-ups off, it
+  out and the agent the plan names, or to a worker you started outside the
+  plan and the agent you approved (issue 1529), it goes by itself. Otherwise,
+  while the orchestrator is paused, or for an agent with automatic follow-ups
+  off, it
   waits for your press. The orchestrator is answered when the message is
   accepted, sent by you, or removed. A follow-up never answers a worker's
   question; `timber crew send --question` does (see Crew questions).
@@ -2783,7 +2794,12 @@ line. The orchestrator does the same with `timber crew send`.
   pull request, and gives it up when its turn ends. With no place free the
   message waits, and it gets the next one before a queued issue does. Typing
   in its terminal takes no place.
-- **On the phone** follow-ups are not shown yet.
+- **Send, also on a second device** (issue 1529). A message whose text may be
+  in the terminal already is typed again only by "Send again", so a "Send now"
+  or "Type without Enter" pressed before the card said so does nothing.
+- **On the phone** a worker's waiting messages are on its card, with why they
+  wait, "Remove", and the desktop's Send button (see Phone orchestration).
+  Writing, editing, and holding stay on the desktop.
 
 ### A worker at its plan limit
 
@@ -6877,6 +6893,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   buttons show without it. Why an answer did not arrive is under the lines at
   the top of the board, with the issue's number. When nobody heard whether it
   did, the line says so.
+  A message that waits for the worker (issue 1529) is in the same area, under
+  what it asks: its words whole in 13px, why it waits in `text2`, then "Remove"
+  and, where a press can do something, "Send now", "Type without Enter", or
+  "Send again", 44px high. So the card shows no last lines while a message
+  waits, also one that goes by itself once the agent is idle. A press on a card
+  that just moved does nothing. Merged and queued lines show none, and neither
+  does a race's card.
   Sideways the lines under the header are one line, and the groups stand side by
   side with their names above. Every card is a square as high as the row,
   queued and merged ones too, and one with two buttons hides its foot's text. A

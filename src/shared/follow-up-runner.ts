@@ -3,7 +3,7 @@ import { entered, recordOf, withRecord } from "./check-return";
 import { type CheckReturnParts, checkMemory, createCheckReturns } from "./check-return-runner";
 import { crewRefusalFile, crewReplyFile } from "./crew";
 import { PAUSED, noCrewPlan, withCrewReply } from "./crew-plan";
-import { whyOutsidePlan } from "./crew-outside-plan";
+import { whyMessageOutsidePlan, whyOutsidePlan } from "./crew-outside-plan";
 import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
@@ -26,8 +26,9 @@ import { createRunnerCycle } from "./runner-cycle";
  * - It is saved as being typed before it is typed, and removed once Enter
  *   went, so a quit at any moment never types it twice.
  * - The person's own goes by itself. The orchestrator's goes by itself only
- *   inside an approved plan and where the provider rules allow it; any other
- *   waits for a press.
+ *   inside an approved plan, or to a worker the person approved outside it
+ *   (issue 1529), and where the provider rules allow it; any other waits for a
+ *   press.
  * - A worker sent back takes a place of Dispatch's again before it is typed.
  * - A failing check of a worker's pull request is sent the same way (issue
  *   1246, ./check-return-runner.ts).
@@ -213,7 +214,8 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		if (entry.from === "review" && !reviewing) return "The review loop is off.";
 		if (entry.ask !== undefined) return entry.ask.why;
 		if (saved.crewPlan?.paused === true) return PAUSED;
-		return whyOutsidePlan(saved, entry.worktree, session.name ?? "")
+		const outside = entry.from === "orchestrator" ? whyMessageOutsidePlan : whyOutsidePlan;
+		return outside(saved, entry.worktree, session.name ?? "")
 			?? whyAgentMayNot({ agent: session.agent, name: session.name ?? "this agent", act: "follow-up", by: "app", inApprovedPlan: true }, choices);
 	}
 
@@ -420,15 +422,22 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 		lookNow: (repository, pressed) => lookNow(repository, pressed === undefined ? null : { id: pressed, typeOnly: false, ahead: false }),
 	});
 
+	/** Why a change to one that waits is refused, or null. */
+	function whyNotChanged(entry: FollowUp, request: Exclude<FollowUpChange, { kind: "add" | "checks" }>): string | null {
+		if (inFlight.has(entry.id)) return BEING_TYPED;
+		if (request.kind === "edit") return followUpTextProblem(request.text);
+		if (request.kind !== "send") return null;
+		// One that may be in the input already is typed again only by "Send again", never by a Send pressed before that was known, as on another device (issue 1529).
+		const problem = problemOf(entry);
+		return problem !== undefined && (problem === "pasted" || request.again !== true) ? FOLLOW_UP_PROBLEMS[problem] : null;
+	}
+
 	/** A change to one that waits. */
 	async function changeOne(repository: string, request: Exclude<FollowUpChange, { kind: "add" | "checks" }>): Promise<FollowUpAnswer> {
 		const entry = followUpsOf(await parts.saved.read(repository)).find(each => each.id === request.id);
 		if (entry === undefined || gone.has(request.id)) return refused(GONE);
-		if (inFlight.has(entry.id)) return refused(BEING_TYPED);
-		if (request.kind === "edit") {
-			const problem = followUpTextProblem(request.text);
-			if (problem !== null) return refused(problem);
-		}
+		const why = whyNotChanged(entry, request);
+		if (why !== null) return refused(why);
 		await change(repository, saved => {
 			if (request.kind === "remove") return withReviewMessageRemoved(answered(withoutFollowUps(saved, each => each.id === entry.id), entry, crewRefusalFile(entry.id, "The person removed it.")), entry);
 			if (request.kind === "send") return answered(withReleased(saved, entry.id), entry, crewReplyFile(entry.id, {}));

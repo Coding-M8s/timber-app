@@ -257,8 +257,8 @@ export type FollowUpChange =
 	| { kind: "checks"; worktree: string; session: string | null }
 	| { kind: "edit"; id: string; text: string }
 	| { kind: "hold"; id: string; held: boolean }
-	/** `paste` types it with no Enter, over what stops Enter. */
-	| { kind: "send"; id: string; paste: boolean }
+	/** `paste` types it with no Enter, over what stops Enter. `again` is a press of "Send again", on one that may be in the input already. */
+	| { kind: "send"; id: string; paste: boolean; again?: true }
 	| { kind: "remove"; id: string };
 
 export interface FollowUpRequest {
@@ -283,12 +283,12 @@ function readSendChecks(change: Record<string, unknown>): FollowUpChange | null 
 
 function readChange(value: unknown): FollowUpChange | null {
 	if (!isFields(value)) return null;
-	const { kind, id, text, held, paste } = value;
+	const { kind, id, text, held, paste, again } = value;
 	if (kind === "add") return readAdd(value);
 	if (kind === "checks") return readSendChecks(value);
 	if (!isText(id)) return null;
 	if (kind === "remove") return { kind, id };
-	if (kind === "send") return typeof paste === "boolean" ? { kind, id, paste } : null;
+	if (kind === "send") return typeof paste === "boolean" ? { kind, id, paste, ...flag("again", again) } : null;
 	if (kind === "edit") return isText(text) ? { kind, id, text } : null;
 	return kind === "hold" && typeof held === "boolean" ? { kind, id, held } : null;
 }
