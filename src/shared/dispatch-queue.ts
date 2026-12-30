@@ -3,6 +3,7 @@ import type { ReviewLoopRecord } from "./review-loop";
 import type { ScorecardEntry } from "./scorecard";
 import type { CrewPlanSaved } from "./crew-plan";
 import type { CheckReturn } from "./check-return";
+import type { SavedMerges } from "./crew-merge";
 import type { FollowUp } from "./follow-up";
 import { type DispatchFix, type DispatchIssue, type DispatchTask, type DispatchedWorker, type TaskRef, isFix, isWorkerLimit, plannedOf, readSavedTask, sameTask } from "./dispatch";
 import type { LeadRecord } from "./orchestrator-switch";
@@ -63,6 +64,8 @@ export interface SavedDispatches {
 	switches?: SwitchRecord[];
 	/** What was sent for each worker's failing checks (issue 1246). */
 	checkReturns?: CheckReturn[];
+	/** What is kept of each worker's pull request the plan merges (issue 1554, ./crew-merge.ts). Left out with none. */
+	merges?: SavedMerges;
 	/** Who led the orchestrator's run (issue 1249, ./orchestrator-switch.ts). Left out with none. */
 	lead?: LeadRecord;
 	/** Where each worker's review rounds stand (issue 1245, ./review-loop.ts). Left out with none. */

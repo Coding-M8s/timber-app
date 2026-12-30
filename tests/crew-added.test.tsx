@@ -81,6 +81,17 @@ describe("what is saved", () => {
 	const saved = (change: object = {}) => ({ workers: [], queue: [], limit: 3, ...change });
 	const added = (next: ReturnType<typeof withAdded>) => (next as Extract<typeof next, { ok: true }>).value;
 
+	test("Do not merge this one stays on an added worker's task, also in the next plan (issue 1554)", () => {
+		const first = added(withAdded(saved(), [adding({ hold: true })], () => "p"));
+		expect(first.crewPlan!.approved!.rows[0]!.noMerge).toBe(true);
+		expect(keepingAdded([row(1, "20")], first.crewPlan!.approved!.rows).rows.at(-1)!.noMerge).toBe(true);
+		expect(readCrewPlanSaved(first.crewPlan)!.approved!.rows[0]!.noMerge).toBe(true);
+		// Removed, a task the plan held before keeps the choice the person made on it.
+		const plan = { approved: { id: "p", goal: "", rows: [row(1, "12", { noMerge: true })] }, asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [] };
+		const again = added(withAdded(saved({ crewPlan: plan }), [adding()], () => "p"));
+		expect(withoutAdded(again, "GH-12").crewPlan!.approved!.rows[0]!.noMerge).toBe(true);
+	});
+
 	test("Remove after a later plan puts no task of the replaced one back", () => {
 		const plan = { approved: { id: "p", goal: "", rows: [row(1, "12")] }, asks: [], replies: [], events: [], running: [], reported: [], pulls: [], asked: [], passed: [] };
 		const first = added(withAdded(saved({ crewPlan: plan }), [adding()], () => "p"));
@@ -138,7 +149,7 @@ describe("places", () => {
 });
 
 describe("what the app says", () => {
-	const card = (membership: Membership) => renderToStaticMarkup(<CardPlanMembership membership={membership} name="GH-12" busy={false} failure={null} onAdd={() => {}} onRemove={() => {}} />);
+	const card = (membership: Membership) => renderToStaticMarkup(<CardPlanMembership membership={membership} name="GH-12" busy={false} failure={null} merges={false} onAdd={() => {}} onRemove={() => {}} />);
 
 	test("on a card: the button, why there is none, or that it is in the plan", () => {
 		expect(card({ kind: "addable" })).toContain(`aria-label="${MEMBERSHIP_TEXT.add}: GH-12"`);
@@ -148,7 +159,7 @@ describe("what the app says", () => {
 	});
 
 	test("in the Plan box: a tick for each, why one has none, and what adding means", () => {
-		const html = renderToStaticMarkup(<RunningWorkers busy={false} failure={null} onAdd={() => {}} workers={[
+		const html = renderToStaticMarkup(<RunningWorkers busy={false} failure={null} merges={false} onAdd={() => {}} workers={[
 			{ path: "/a", label: "#12", name: "GH-12", membership: { kind: "addable" } },
 			{ path: "/b", label: "#13", name: "GH-13", membership: { kind: "not", why: NOT_ADDED.none } },
 		]} />);
@@ -157,4 +168,12 @@ describe("what the app says", () => {
 		expect(html.match(/type="checkbox"/g)).toHaveLength(2);
 		expect(html.match(/type="checkbox" disabled=""/g)).toHaveLength(1);
 	});
+});
+
+test("adding to a plan that merges says so, and Do not merge this one holds it from the start (issue 1554)", async () => {
+	const html = renderToStaticMarkup(<RunningWorkers busy={false} failure={null} merges onAdd={() => {}} workers={[{ path: "/a", label: "#12", name: "GH-12", membership: { kind: "addable" } }]} />);
+	expect(html).toContain("merge when ready");
+	expect(html).toContain("Do not merge this one");
+	expect(readCrewWorkersRequest({ repository: "/r", change: { kind: "add", worktrees: ["/a"], hold: true } })).toEqual({ repository: "/r", change: { kind: "add", worktrees: ["/a"], hold: true } });
+	expect(readCrewWorkersRequest({ repository: "/r", change: { kind: "add", worktrees: ["/a"], hold: "yes" } })!.change).not.toHaveProperty("hold");
 });

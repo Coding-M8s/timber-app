@@ -14025,6 +14025,70 @@ the list.
   follows the rules of a switch at a plan limit, except that the same agent
   may go on with another model.
 
+### Merging when ready
+
+Merging an approved plan's pull requests by itself (issue 1554;
+docs/design.md, Merge when ready). It is in four parts:
+
+- `src/shared/auto-merge.ts`, pure and free of crew workers: what one read of
+  a pull request on GitHub says, the judgment of it (merge, rebase, conflict,
+  wait), the `gh` arguments, and which of several takes the turn.
+- `src/shared/crew-merge.ts`, pure: what is saved, which of a plan's workers
+  may be merged, what the cards say, and the request that changes the tick.
+- `src/shared/auto-merge-runner.ts`: the runner, the same in both engines,
+  one change at a time per repository.
+- A `MergeMachine`: `src/bun/auto-merge.ts` runs `gh`, `timber rebase` and
+  `timber publish --force-with-lease`, and
+  `src/mainview/engine/mock-merging.ts` is the mock's pretend GitHub.
+
+`Engine.changeCrewMerge` is the one request, for the plan's tick and a
+worker's "Do not merge this one"; the approval carries `merge` with it. A
+phone may make it. No `timber crew` command does: a plan file cannot say
+`merge` or `noMerge`, and only the saved approval is read for either.
+
+- **What may be merged.** A task the approved plan handed out, not one you
+  approved alone and not an attempt of a race nothing was picked from, whose
+  pull request is `ready` (issue 1376) for its current commit. At least one
+  check or the review loop passed. With the loop on, commits the reviewer did
+  not read wait for you, unless the `mergeUnreviewed` preference lets passing
+  checks alone merge them. A review you took over never merges.
+- **GitHub is read again** before each step, in one GraphQL query with every
+  value a variable: not a draft, no request for changes, no unresolved review
+  thread, the default branch as base, a branch in this repository, a clean
+  merge state, no merge queue, and no check failing or running. More threads or
+  checks than one read holds count as not met.
+- **One at a time** per repository, the longest ready first. The one the app
+  rebased keeps the turn while its checks run again, until it needs you.
+- **What cannot be told is not met.** An agent whose state is not known, a
+  landing whose worktree is gone while its pull request is not known to be
+  over, and a read GitHub cannot answer. After five minutes of the last one
+  the person is asked, and the next pull request takes the turn.
+- **The merge** is `gh pr merge <url> --<method> --match-head-commit <head>`,
+  with the method GitHub reports as yours for the repository. Never `--admin`
+  or `--auto`. A refusal is kept and not tried again until what was read
+  changes, or the tick is pressed.
+- **Behind the default branch**: `timber rebase`, then a push of exactly the
+  new commit with a lease on the old one. Every check that had passed must
+  pass again. A review carries over the app's own rebases only: once somebody
+  else pushes, the rebase and what it carried are dropped.
+- **Conflicts**: the app aborts its own paused rebase and queues a follow-up
+  telling the worker to rebase, resolve, and push. After 3 tries in a row, or
+  once you remove that message, the pull request waits for you. Turning the
+  tick off, or "Do not merge this one", takes a waiting message back.
+- **Quits.** `merges` in the repository's settings entry holds each pull
+  request's step and, before a push, the rebased commit. A merge that was
+  under way is read on GitHub first, only the saved commit is ever pushed, and
+  a push GitHub does not show yet is not run again. A rebase cut short while
+  paused waits for you.
+- **What stops it**: Pause, the tick, "Do not merge this one", a message that
+  waits for the worker, a worker at work, Orchestration off, another copy of
+  the app holding the queue, no `gh`, and a landing that is running, waits for
+  approval, or whose pull request is open. All of it, with the review and its
+  setting, is judged again right before the merge, the rebase, and the push.
+- **Looks** follow the events the other runners hear. While the tick is on,
+  the plan is not paused, and a pull request is open or still to be opened, the
+  pull requests are also read every minute, with background fetching off too.
+
 ### Roles and crews
 
 A role is a saved agent with a model and an effort level, and a crew names one

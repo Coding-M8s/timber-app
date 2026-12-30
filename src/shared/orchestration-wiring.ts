@@ -1,4 +1,7 @@
 import { type AgentLocation, defaultAgent } from "./agent-lookup";
+import { type AutoMergeRunner, type MergeMachine, createAutoMergeRunner } from "./auto-merge-runner";
+import { whyNoMerging } from "./crew-merge";
+import type { Landing } from "./landing";
 import type { ChopInput } from "./open-request";
 import type { CrewAnswerer, CrewQuestion } from "./crew";
 import type { CrewNoticeItem } from "./crew-notices";
@@ -91,6 +94,10 @@ export type OrchestrationMachine =
 		/** The worktrees where an orchestrator sleeps, by `Worktree.id`. */
 		sleepingOrchestratorWorktrees(): readonly string[];
 		locateAgents(): Promise<readonly AgentLocation[]>;
+		/** `gh`, Timber and Git for the plans that merge (issue 1554). */
+		merging: MergeMachine;
+		/** The repository's landing (issue 1537), or null. */
+		landing(repository: string): Promise<Landing | null>;
 		/** The default agent picked for a repository, or null. */
 		agentPick(repository: string): Promise<string | null>;
 		copy: CopyFacts;
@@ -121,6 +128,10 @@ export interface Orchestration {
 	crewPlans: CrewPlanRunner;
 	orchestratorSwitches: OrchestratorSwitchRunner;
 	scorecard: ScorecardRunner;
+	/** Merging the plans' pull requests (issue 1554). */
+	merges: AutoMergeRunner;
+	/** A repository's landing moved on. */
+	landingChanged(repository: string): void;
 	/** Which alerts are muted, and what waits on the person (issue 1514). */
 	watch: CrewWatch;
 	/** The questions agents ask changed. */
@@ -164,6 +175,8 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 	const now = () => clock?.now() ?? Date.now();
 	/** The reads the worker limit made that no runner was told of, by repository: the newest taken, until another is told. */
 	const unheard = new Map<string, Extract<PullRequestList, { ok: true }>>();
+	/** The host of each repository's pull requests, as last read. */
+	const hosts = new Map<string, "github" | "bitbucket">();
 	/** The session of a repository's running orchestrator, or null. */
 	const leadOf = (repository: string) => machine.sessions().find(session => session.repository === repository && leadsRepository(session))?.id ?? null;
 	/** Whether one of the worktrees named asleep, by `Worktree.id`, is the one at `path`. */
@@ -201,6 +214,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void followUps.look(state.repository);
 			void workerLimits.look(state.repository);
 			void reviewLoops.look(state.repository);
+			void merges.look(state.repository);
 			void watch.look();
 			machine.tell.dispatches(state);
 		},
@@ -227,7 +241,9 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void watch.look();
 			// A message removed or typed moves a review loop on.
 			void reviewLoops.look(list.repository);
+			void merges.look(list.repository);
 		},
+		busy: worktree => merges.busy(worktree),
 	});
 
 	const workerLimits: WorkerLimitRunner = createWorkerLimitRunner({
@@ -264,6 +280,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		tell(list) {
 			// A review that passed or stopped makes a pull request ready or stuck.
 			crewPlans.reviewsChanged(list.repository);
+			void merges.look(list.repository);
 			void watch.look();
 			machine.tell.reviewLoops(list);
 		},
@@ -296,6 +313,8 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		orchestrator: async repository => leadOf(repository),
 		has: session => machine.has(session),
 		answer: (...args) => machine.answer(...args),
+		mergeUnavailable: async repository => whyNoMerging(hosts.get(repository)) ?? machine.merging.unavailable(),
+		mergeDecided: repository => void merges.look(repository),
 		...clock && { clock },
 		tell(view) {
 			void workerLimits.look(view.repository);
@@ -346,6 +365,20 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		clock: clock ?? SYSTEM_CLOCK,
 	});
 
+	const merges: AutoMergeRunner = createAutoMergeRunner({
+		saved, repositories, includes, find, sessions, pulls, ready, elsewhere, preferences, newId,
+		machine: machine.merging,
+		landing: repository => machine.landing(repository),
+		readPullRequests: repository => readPullRequests(repository),
+		changed(repository) {
+			crewPlans.mergesChanged(repository);
+			// What waits for the person, and a message queued for a worker.
+			void followUps.look(repository);
+			void watch.look();
+		},
+		...clock && { clock },
+	});
+
 	/** Read a repository's pull requests and take them as the last known. */
 	async function takeRead(repository: string) {
 		const startedAt = now();
@@ -360,6 +393,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		void workerLimits.look(repository);
 		void orchestratorSwitches.look(repository);
 		void reviewLoops.look(repository);
+		void merges.look(repository);
 	}
 
 	async function readPullRequests(repository: string): Promise<PullRequestList> {
@@ -367,12 +401,14 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		// First, so a worker's rounds are noted before anything this read sets off (issue 1248).
 		void scorecard.pullRequestsRead(repository, list).catch(() => {});
 		// One not taken, as older than a read of the worker limit's or failed, tells what that read found and nobody was told yet.
+		if (list.ok && list.host !== undefined) hosts.set(repository, list.host);
 		const news = taken && list.ok ? list : unheard.get(repository);
 		if (news === undefined) return list;
 		unheard.delete(repository);
 		// A failing check goes back to its worker (issue 1246), beside the answer.
 		void followUps.checksRead(repository).catch(() => {});
-		crewPlans.pullRequestsRead(repository);
+		// Once the plan knows what the read says of each worker, what is ready can be merged.
+		void crewPlans.pullRequestsRead(repository).then(() => merges.look(repository)).catch(() => {});
 		dispatches.pullRequestsRead(repository, news);
 		workerLimits.pullRequestsRead(repository);
 		reviewLoops.pullRequestsRead(repository);
@@ -388,7 +424,9 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		crewPlans,
 		orchestratorSwitches,
 		scorecard,
+		merges,
 		watch,
+		landingChanged: repository => void merges.look(repository),
 		questionsChanged: () => void watch.look(),
 		readPullRequests,
 		terminalChanged(change) {
@@ -402,6 +440,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 				workerLimits.lookAll();
 				orchestratorSwitches.lookAll();
 				reviewLoops.lookAll();
+				merges.lookAll();
 				return;
 			}
 			const { repository } = change.session;
@@ -409,6 +448,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void workerLimits.look(repository);
 			void orchestratorSwitches.look(repository);
 			void reviewLoops.look(repository);
+			void merges.look(repository);
 		},
 		// A worker sent back gives its place up with its turn, and what waits for it goes (issue 1239).
 		turn({ repository, path, reviewer }, turn) {
@@ -421,6 +461,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			void orchestratorSwitches.look(repository);
 			reviewLoops.turn(repository, path, turn);
 			void followUps.look(repository);
+			void merges.look(repository);
 		},
 		preferencesSaved(before, after) {
 			watch.saved(after);
@@ -432,6 +473,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			workerLimits.lookAll();
 			orchestratorSwitches.lookAll();
 			reviewLoops.lookAll();
+			merges.lookAll();
 		},
 		launched() {
 			// The follow-ups are not looked at here: each queue's look tells them.
@@ -440,6 +482,7 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			workerLimits.lookAll();
 			orchestratorSwitches.lookAll();
 			reviewLoops.lookAll();
+			merges.lookAll();
 		},
 		placesFreed: () => void dispatches.resume(false),
 		fetched: repository => dispatches.fetched(repository),
@@ -465,6 +508,8 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 			workerLimits.forget(repository);
 			orchestratorSwitches.forget(repository);
 			reviewLoops.forget(repository);
+			merges.forget(repository);
+			hosts.delete(repository);
 			void watch.look();
 		},
 		crew: {

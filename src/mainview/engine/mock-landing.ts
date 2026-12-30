@@ -51,6 +51,8 @@ export interface MockLandingOptions {
 	create: Engine["newWorktree"];
 	pullRequest: Engine["createPullRequest"];
 	emit: EmitEngineEvent;
+	/** A repository's landing moved on. */
+	moved?(repository: string): void;
 	/** How long each stage takes. 0: it runs through at once. */
 	stepMilliseconds: number;
 }
@@ -282,7 +284,10 @@ export function createMockLanding(options: MockLandingOptions): LandingCapabilit
 		steps,
 		// A mock lasts as long as its page: nothing is loaded again.
 		store: { load: () => [], save: () => {} },
-		changed: (landing, repository) => options.emit("landingChanged", { repository, landing }),
+		changed(landing, repository) {
+			options.emit("landingChanged", { repository, landing });
+			options.moved?.(repository);
+		},
 		newId: () => `mock-landing-${++ids}`,
 	});
 	/** Resolves when the landing waits for a step, or runs no more. */

@@ -1,3 +1,4 @@
+import { type CrewMergeRequest, mergeView, readCrewMergeRequest, withPlanMerge, withWorkerMerge } from "./crew-merge";
 import { type AgentSetting, findAgent } from "./agent";
 import type { ArenaList } from "./arenas";
 import { createCrewAdds } from "./crew-add-runner";
@@ -106,6 +107,10 @@ export interface CrewPlanParts {
 	/** Whether Orchestration is on. A failed read is thrown, so the command is asked again. */
 	enabled(): Promise<boolean>;
 	tell(view: CrewPlanView): void;
+	/** Why the repository's pull requests cannot be merged by the app (issue 1554), or null. */
+	mergeUnavailable?(repository: string): Promise<string | null>;
+	/** The person approved, paused or changed what is merged (issue 1554). */
+	mergeDecided?(repository: string): void;
 	/** The system's by default; tests stand in. */
 	clock?: DispatchClock;
 }
@@ -146,12 +151,16 @@ export interface CrewPlanRunner {
 	personsQuestion(question: CrewQuestion): Promise<PersonsQuestion>;
 	decideAsk(decision: CrewAskDecision, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
 	pause(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
+	/** The person's tick "Merge when ready", or "Do not merge this one" (issue 1554). */
+	changeMerge(request: unknown, whyNot?: () => string | null): Promise<CrewDecisionAnswer>;
+	/** What is saved of merging changed: tell where the plan stands. */
+	mergesChanged(repository: string): void;
 	/** Hear where Dispatch stands, for what `wait` tells. */
 	dispatchTold(state: DispatchState): void;
 	/** Hear every change of a session: a plan whose orchestrator ended says that no decision reaches it. */
 	terminalChanged(change: TerminalChange): void;
-	/** A read of the repository's pull requests was taken. */
-	pullRequestsRead(repository: string): void;
+	/** A read of the repository's pull requests was taken. Answers once what the read says of each worker is saved. */
+	pullRequestsRead(repository: string): Promise<void>;
 	/** A review loop moved on, which decides when a pull request is ready (issue 1376). */
 	reviewsChanged(repository: string): void;
 }
@@ -212,14 +221,25 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	const change = (repository: string, next: (plan: CrewPlanSaved) => CrewPlanSaved) =>
 		parts.saved.change(repository, saved => ({ ...saved, crewPlan: next(planOf(saved)) }));
 
+	/** Where merging stands, left out when there is nothing to say of it. */
+	async function mergeOf(repository: string, saved: SavedDispatches): Promise<Pick<CrewPlanView, "merge">> {
+		const { proposed, approved } = planOf(saved);
+		if (proposed === undefined && approved === undefined) return {};
+		const unavailable = await parts.mergeUnavailable?.(repository) ?? null;
+		const merge = mergeView(saved, worktree => parts.pulls.of(repository, worktree).pull ?? undefined);
+		return merge.on || unavailable !== null ? { merge: { ...merge, ...(unavailable === null ? {} : { unavailable }) } } : {};
+	}
+
 	async function viewOf(repository: string): Promise<CrewPlanView> {
-		const { proposed, approved, asks, adds, paused } = await readPlan(repository);
+		const saved = await parts.saved.read(repository);
+		const { proposed, approved, asks, adds, paused } = planOf(saved);
 		const review = proposed?.reviewer === undefined ? null : await reviewNote(proposed.reviewer);
 		return structuredClone({
 			repository, paused: paused === true, deciding: deciding.has(repository),
 			proposed: proposed === undefined ? null : { ...proposed, heard: parts.has(proposed.session), ...(review === null ? {} : { review }) },
 			approved: approved ?? null, asks,
 			...(adds === undefined ? {} : { adds: adds.map(add => ({ ...add, heard: parts.has(add.session) })) }),
+			...await mergeOf(repository, saved),
 		});
 	}
 
@@ -730,7 +750,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			const stands = stateOf(repository, plan, task, { asks: question !== undefined, failed, pullStates });
 			// An added worker (issue 1341) may run another agent than the one Dispatch started.
 			const given = task.added === undefined ? null : takenOverBy(dispatched.switches, task.worktree) ?? plan.approved?.rows.find(row => sameWorker(rowWorker(row) ?? "", worker))?.agent;
-			return [{ worker, ...stands, role: task.delegated === undefined ? null : "implementer", branch: branchOf(task.worktree), agent: (given ?? task.agent) || null, model: task.model ?? null, questionId: question?.id ?? null, pull: pullOf(repository, task.worktree) }];
+			const kept = plan.approved?.rows.some(row => row.noMerge === true && sameWorker(rowWorker(row) ?? "", worker)) === true;
+			return [{ worker, ...stands, ...(kept ? { noMerge: true } : {}), role: task.delegated === undefined ? null : "implementer", branch: branchOf(task.worktree), agent: (given ?? task.agent) || null, model: task.model ?? null, questionId: question?.id ?? null, pull: pullOf(repository, task.worktree) }];
 		});
 		const races = racesOf(state, questions, listed, branchOf);
 		const queued = (state?.queue ?? []).flatMap(task => parseWorker(workerOfTask(task)) === null ? [] : [task]);
@@ -750,6 +771,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			// With the briefs, so an orchestrator started later can hand the tasks out.
 			plan: approved.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, agent: row.agent, handedOut: row.delegatedBy !== undefined, ...(row.racers === undefined ? {} : { racers: row.racers.map(racer => racer.agent) }) })),
 			paused: plan.paused === true,
+			// The person has the app merge (issue 1554): a worker with `noMerge` is kept back.
+			...(plan.approved?.merge === true ? { mergeWhenReady: true } : {}),
 		};
 	}
 
@@ -906,7 +929,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return { ok: true, rows: read.value };
 	}
 
-	async function approve(proposed: ProposedPlan, repository: string, sent: unknown, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
+	async function approve(proposed: ProposedPlan, repository: string, { rows: sent, merge }: { rows: unknown; merge?: true }, whyNot: () => string | null): Promise<CrewDecisionAnswer> {
 		const read = await approvable(repository, proposed, sent);
 		if (!read.ok) return refused(read.reason);
 		const { rows } = read;
@@ -917,7 +940,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		await tell(repository);
 		const why = await makeIssues(repository, proposed.id, rows, whyNot);
 		if (why !== null) return refused(why);
-		const approved = { id: proposed.id, goal: proposed.goal, rows, ...(proposed.reviewer === undefined ? {} : { reviewer: proposed.reviewer }) };
+		const approved = { id: proposed.id, goal: proposed.goal, rows, ...(proposed.reviewer === undefined ? {} : { reviewer: proposed.reviewer }), ...(merge === true ? { merge } : {}) };
 		await change(repository, plan => {
 			const { proposed: _done, ...rest } = plan;
 			const merged = keepingAdded(rows, plan.approved?.rows ?? []);
@@ -943,7 +966,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		}
 		const { proposed } = plan;
 		if (proposed?.id !== planId || proposed.revision !== decision.revision) return refused(PLAN_CHANGED);
-		if (decision.decision === "approve") return approve(proposed, repository, decision.rows, whyNot);
+		if (decision.decision === "approve") return approve(proposed, repository, decision, whyNot);
 		const text = crewReplyFile(planId, { decision: "rejected", text: decision.comment });
 		await change(repository, ({ proposed: _done, ...rest }) => withCrewReply(rest, proposed, text));
 		return DONE;
@@ -1012,10 +1035,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 	}
 
 	/** `asked` is for an `add` (issue 1343): its brief, and what is saved with the worker, or why nothing is. */
-	async function addWorkers(repository: string, worktrees: readonly string[], asked?: { brief: string; also: (saved: SavedDispatches) => SavedDispatches | string }): Promise<CrewDecisionAnswer> {
+	async function addWorkers(repository: string, worktrees: readonly string[], asked?: { brief: string; also: (saved: SavedDispatches) => SavedDispatches | string }, hold?: true): Promise<CrewDecisionAnswer> {
 		const found = await addable(repository, worktrees);
 		if (!found.ok) return refused(found.reason);
-		const adding = asked === undefined ? found.value : found.value.map(one => ({ ...one, brief: asked.brief }));
+		const adding = found.value.map(one => ({ ...one, ...(asked === undefined ? {} : { brief: asked.brief }), ...(hold === true ? { hold } : {}) }));
 		let why: string | null = null;
 		await parts.saved.change(repository, saved => {
 			const next = withAdded(saved, adding, parts.newId);
@@ -1046,7 +1069,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			return { ...usual, ...(row!.fallback === undefined ? {} : { fallback: row!.fallback }) };
 		},
 		judge: async (repository, worktree) => (await judging(repository))(worktree),
-		addRunning: (repository, worktree, brief, also) => addWorkers(repository, [worktree], { brief, also }),
+		addRunning: (repository, worktree, brief, also, hold) => addWorkers(repository, [worktree], { brief, also }, hold),
 		readPlan,
 		change,
 		tell,
@@ -1069,6 +1092,21 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 				await tell(repository).catch(() => {});
 			}
 		});
+	}
+
+	async function mergeNow({ repository, planId, change: wanted }: CrewMergeRequest): Promise<CrewDecisionAnswer> {
+		const other = parts.elsewhere();
+		if (other !== null) return refused(other);
+		let why: string | null = null;
+		await parts.saved.change(repository, saved => {
+			why = saved.crewPlan?.approved?.id !== planId ? PLAN_CHANGED : null;
+			if (why !== null) return saved;
+			if (wanted.kind === "plan") return withPlanMerge(saved, wanted.on);
+			const next = withWorkerMerge(saved, wanted.worker, wanted.merge);
+			if (next === null) why = `${wanted.worker} is not a worker of the plan.`;
+			return next ?? saved;
+		});
+		return why === null ? DONE : refused(why);
 	}
 
 	/** The workers Dispatch says did not start. */
@@ -1210,9 +1248,22 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		read: async repository => await parts.includes(repository) ? viewOf(repository) : null,
 		async decide(asked, whyNot = () => null) {
 			const decision = readPlanDecision(asked);
-			return decision === null ? refused("The request names no decision this app knows.") : decided(decision.repository, () => decideNow(decision, whyNot), whyNot);
+			if (decision === null) return refused("The request names no decision this app knows.");
+			const answer = await decided(decision.repository, () => decideNow(decision, whyNot), whyNot);
+			parts.mergeDecided?.(decision.repository);
+			return answer;
 		},
 		decideAsk: (decision, whyNot = () => null) => decided(decision.repository, () => answerAsk(decision), whyNot),
+		async changeMerge(asked, whyNot = () => null) {
+			const request = readCrewMergeRequest(asked);
+			if (request === null) return refused("The request names no change to merging this app knows.");
+			const answer = await decided(request.repository, () => mergeNow(request), whyNot);
+			parts.mergeDecided?.(request.repository);
+			return answer;
+		},
+		mergesChanged(repository) {
+			void tell(repository).catch(() => {});
+		},
 		async changeWorkers(asked) {
 			const request = readCrewWorkersRequest(asked);
 			if (request === null) return refused("The request names no change to a plan this app knows.");
@@ -1220,7 +1271,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			return decided(repository, async () => {
 				const other = parts.elsewhere();
 				if (other !== null) return refused(other);
-				if (wanted.kind === "add") return addWorkers(repository, wanted.worktrees);
+				if (wanted.kind === "add") return addWorkers(repository, wanted.worktrees, undefined, wanted.hold);
 				if (wanted.kind === "answer-add") return adds.answer(repository, wanted.id, wanted.answer);
 				if (!addedWorkers(await parts.saved.read(repository)).some(each => sameWorker(each, wanted.worker))) return refused(`${wanted.worker} was not added to the plan.`);
 				await release(repository, [wanted.worker]);
@@ -1238,6 +1289,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 				return refused(`The plan could not be saved (${messageOf(error)}).`);
 			}
 			parts.dispatch.resume(false);
+			parts.mergeDecided?.(repository);
 			await tell(repository);
 			return DONE;
 		},
@@ -1251,11 +1303,9 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			if (session?.state.kind === "running") return;
 			for (const [repository, waited] of askers) if (waited.includes(id)) void tell(repository).catch(() => {});
 		},
-		pullRequestsRead(repository) {
-			void evaluate(repository).catch(() => {
-				// The next read looks again.
-			});
-		},
+		pullRequestsRead: repository => evaluate(repository).catch(() => {
+			// The next read looks again.
+		}),
 		reviewsChanged(repository) {
 			void evaluate(repository).catch(() => {});
 		},

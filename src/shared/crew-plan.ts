@@ -2,6 +2,7 @@ import { type AgentSetting, findAgent } from "./agent";
 import { readReviewerSnapshot } from "./review-loop";
 import { type ModelChoice, applyModelChoice, choiceOf, readModelChoice } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
+import type { CrewMergeView } from "./crew-merge";
 import type { Role } from "./crews";
 import { agentOfSetting, fallbackProblem, providerUncertain } from "./worker-limit";
 import { describeCommandLine } from "./command-line";
@@ -68,6 +69,8 @@ export interface CrewRow extends ModelChoice {
 	delegatedBy?: string;
 	/** Set for a worker the person added while it ran (issue 1341). `before` is the task the plan had for it, which Remove puts back. */
 	added?: { before?: CrewRow };
+	/** The person's "Do not merge this one" (issue 1554). */
+	noMerge?: true;
 }
 
 /** A plan that waits for the person. `id` is its `propose` request's. */
@@ -90,6 +93,12 @@ export interface ApprovedPlan {
 	rows: CrewRow[];
 	/** The review loop's reviewer (issue 1245). With none, no worker of the plan is reviewed, as for one approved before the loop. */
 	reviewer?: Role;
+	/**
+	 * The person's "Merge when ready" (issue 1554): the app merges the plan's
+	 * ready pull requests (./auto-merge-runner.ts). Only a decision or a press
+	 * of the person's sets it.
+	 */
+	merge?: true;
 }
 
 /** A `delegate` outside the approved plan, which waits for the person. `id` is its request's. */
@@ -401,8 +410,8 @@ function readWords(value: Record<string, unknown>): Read<{ title: string; brief:
 }
 
 /** What the app notes on a row. */
-function appMarks({ unsure, delegatedBy, added }: Fields, saved: boolean): Pick<CrewRow, "unsure" | "delegatedBy" | "added"> {
-	return { ...(typeof unsure === "string" ? { unsure } : {}), ...(saved && typeof delegatedBy === "string" ? { delegatedBy } : {}), ...(saved ? readAdded(added) : {}) };
+function appMarks({ unsure, delegatedBy, added, noMerge }: Fields, saved: boolean): Pick<CrewRow, "unsure" | "delegatedBy" | "added" | "noMerge"> {
+	return { ...(typeof unsure === "string" ? { unsure } : {}), ...(saved && typeof delegatedBy === "string" ? { delegatedBy } : {}), ...(saved ? readAdded(added) : {}), ...(saved && noMerge === true ? { noMerge } : {}) };
 }
 
 /** A row's mark of an added worker. An old task that cannot be read is dropped from it. */
@@ -540,10 +549,13 @@ export function planFileOf({ goal, rows }: Pick<ProposedPlan, "goal" | "rows">) 
 /** What the orchestrator is told where the app reviews the pull requests (issue 1245). */
 export const ORCHESTRATOR_REVIEWS = "The app has a reviewer read each task's pull request and sends points to fix back to its worker, so do not send review points yourself.";
 
+/** What the orchestrator is told where the person has the app merge (issue 1554). */
+export const ORCHESTRATOR_MERGES = "The person has the app merge each task's pull request once it is ready. Do not merge any, and hand a task that needs another's work on the default branch out only once `timber crew status --json` shows that one as merged.";
+
 /** The approved plan as the orchestrator is sent it: each task with its worker and the brief to delegate. */
-export function approvedPlanText({ goal, rows, reviewer }: Pick<ApprovedPlan, "goal" | "rows" | "reviewer">): string {
+export function approvedPlanText({ goal, rows, reviewer, merge }: Pick<ApprovedPlan, "goal" | "rows" | "reviewer" | "merge">): string {
 	const tasks = rows.map(row => ({ worker: rowWorker(row), title: row.title, brief: row.brief, ...(row.racers === undefined ? { agent: row.agent, ...choiceOf(row) } : racersOf(row)) }));
-	return JSON.stringify({ ...(goal === "" ? {} : { goal }), ...(reviewer === undefined ? {} : { review: ORCHESTRATOR_REVIEWS }), tasks });
+	return JSON.stringify({ ...(goal === "" ? {} : { goal }), ...(reviewer === undefined ? {} : { review: ORCHESTRATOR_REVIEWS }), ...(merge === undefined ? {} : { merging: ORCHESTRATOR_MERGES }), tasks });
 }
 
 /** Whether the person changed what was proposed. */
@@ -680,7 +692,9 @@ const readPulls = (value: unknown, reported: readonly string[]): CrewPullRecord[
 export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 	if (!isFields(value)) return null;
 	const proposed = readProposed(value.proposed);
-	const approved = readApproved(value.approved);
+	const read = readApproved(value.approved);
+	// Only an approved plan says to merge: a proposed one is read by the same reader, and never does.
+	const approved = read !== null && isFields(value.approved) && value.approved.merge === true ? { ...read, merge: true as const } : read;
 	const { sent } = value;
 	const adds = listOf(value.adds, readAdd);
 	const reported = listOf(value.reported, readText);
@@ -717,11 +731,13 @@ export interface CrewPlanView {
 	asks: CrewAsk[];
 	/** `heard` is false once the session that asked ended. Left out with none. */
 	adds?: (CrewAddRequest & { heard: boolean })[];
+	/** Where merging by itself stands (issue 1554, ./crew-merge.ts). Left out with no approved plan. */
+	merge?: CrewMergeView;
 }
 
 /** What the person decided of a plan. `planId` is the plan they saw: the proposed one, or for `clear` the approved one. */
 export type CrewPlanDecision =
-	| { repository: string; planId: string; decision: "approve"; revision: number; rows: CrewRow[] }
+	| { repository: string; planId: string; decision: "approve"; revision: number; rows: CrewRow[]; merge?: true }
 	| { repository: string; planId: string; decision: "send-back"; revision: number; comment: string }
 	| { repository: string; planId: string; decision: "clear" };
 
@@ -742,12 +758,12 @@ export type CrewDecisionAnswer = { outcome: "done" } | { outcome: "refused"; mes
 /** A decision as it crossed the bridge, its shape checked, or why nothing is done. Rows are checked on their own (`readRows`). */
 export function readPlanDecision(value: unknown): (CrewPlanDecision extends infer Each ? Each extends { decision: "approve" } ? Omit<Each, "rows"> & { rows: unknown } : Each : never) | null {
 	if (!isFields(value)) return null;
-	const { repository, planId, decision, revision, rows, comment } = value;
+	const { repository, planId, decision, revision, rows, comment, merge } = value;
 	if (typeof repository !== "string" || typeof planId !== "string") return null;
 	if (decision === "clear") return { repository, planId, decision };
 	if (!Number.isInteger(revision)) return null;
 	const seen = revision as number;
-	if (decision === "approve") return { repository, planId, decision, revision: seen, rows };
+	if (decision === "approve") return { repository, planId, decision, revision: seen, rows, ...(merge === true ? { merge } : {}) };
 	return decision === "send-back" && isBody(comment, CREW_COMMENT_LIMIT) ? { repository, planId, decision, revision: seen, comment } : null;
 }
 

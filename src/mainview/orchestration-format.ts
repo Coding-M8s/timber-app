@@ -54,11 +54,14 @@ export const planAmountLabel = (percent: number) => percent === 0 ? "Nothing" : 
 /** The review loop's Settings words (issue 1245). */
 export const REVIEW_LOOP_SETTINGS_TEXT = {
 	group: "Review loop",
-	description: "When a worker of an approved plan opens its pull request, the crew's reviewer, or the default agent, reviews it and sends it back until it passes. Nothing is merged, and no agent is switched without your press.",
+	description: "When a worker of an approved plan opens its pull request, the crew's reviewer, or the default agent, reviews it and sends it back until it passes. The review itself merges nothing, and no agent is switched without your press.",
 	rounds: "Review rounds",
 	roundsHint: "After this many reviews Timber stops and asks what to do. Off reviews nothing.",
 	publishes: "The reviewer publishes its Timber review without asking.",
 	asks: "The reviewer asks you in its terminal before it publishes, so each round waits for you. Publish agent reviews without asking, under Agents, changes that.",
+	/** For a plan with "Merge when ready" (issue 1554). */
+	mergeUnreviewed: "Merge commits the reviewer has not seen",
+	mergeUnreviewedHint: "For a plan you ticked Merge when ready on: passing checks alone may merge a pull request that got commits after its review. Off, it waits for you.",
 } as const;
 
 /** The Settings section's words (issue 1090). */

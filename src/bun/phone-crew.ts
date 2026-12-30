@@ -21,7 +21,7 @@ type Shared = Pick<Engine, "readShowOrchestration" | "readOrchestrator" | "planW
 export interface PhoneCrewParts {
 	repositories: { includes(path: string): Promise<boolean> };
 	listed: Pick<ListedIssues, "allowsAll">;
-	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk">;
+	crewPlans: Pick<CrewPlanRunner, "decide" | "decideAsk" | "changeMerge">;
 }
 
 /** Why a phone's plan was refused: no list answered to a phone holds every one of its issues. */
@@ -78,6 +78,7 @@ export interface PhoneCrewHandlers extends Pick<Engine, "readOrchestrator" | "re
 	openTerminal(request: OpenTerminalRequest, whyGone: WhyNot): Promise<OpenTerminalResult>;
 	decideCrewPlan(decision: Parameters<Engine["decideCrewPlan"]>[0], whyGone: WhyNot): Promise<CrewDecisionAnswer>;
 	decideCrewTask(decision: Parameters<Engine["decideCrewTask"]>[0], whyGone: WhyNot): Promise<CrewDecisionAnswer>;
+	changeCrewMerge(request: Parameters<Engine["changeCrewMerge"]>[0], whyGone: WhyNot): Promise<CrewDecisionAnswer>;
 }
 
 export function crewHandlers(shared: Shared, parts: PhoneCrewParts): PhoneCrewHandlers {
@@ -87,6 +88,7 @@ export function crewHandlers(shared: Shared, parts: PhoneCrewParts): PhoneCrewHa
 		readOrchestrator: async repository => await shared.readShowOrchestration() ? shared.readOrchestrator(repository) : null,
 		readCrewPlan: async repository => await shared.readShowOrchestration() ? shared.readCrewPlan(repository) : null,
 		pauseCrew: async request => await shared.readShowOrchestration() ? shared.pauseCrew(request) : off,
+		changeCrewMerge: async (request, whyGone) => await shared.readShowOrchestration() ? parts.crewPlans.changeMerge(request, whyGone) : off,
 		planWithOrchestrator: (request, whyGone) => planFromPhone(shared, parts, request, whyGone),
 		openTerminal: (request, whyGone) => openFromPhone(shared, parts, request, whyGone),
 		decideCrewPlan: async (decision, whyGone) => await shared.readShowOrchestration() ? parts.crewPlans.decide(decision, whyGone) : off,

@@ -144,6 +144,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PLAN_HOLD_TEXT.reserve, group: PLAN_HOLD_TEXT.group, keywords: ["reserve", "percent"] },
 		{ label: REVIEW_LOOP_SETTINGS_TEXT.group, keywords: ["reviewer", "rounds", "review"] },
 		{ label: REVIEW_LOOP_SETTINGS_TEXT.rounds, group: REVIEW_LOOP_SETTINGS_TEXT.group, keywords: ["limit", "off", "loop"] },
+		{ label: REVIEW_LOOP_SETTINGS_TEXT.mergeUnreviewed, group: REVIEW_LOOP_SETTINGS_TEXT.group, keywords: ["merge when ready", "unreviewed", "merging"] },
 		{ label: CREW_ANSWERERS_TEXT.group, keywords: ["ask", "crew", "answer"] },
 		{ label: CREW_ANSWERERS_TEXT.legend, group: CREW_ANSWERERS_TEXT.group, keywords: ["ask", "question", "orchestrator", "you"] },
 		{ label: CREWS_TEXT.group, keywords: ["crew", "role", "roles", "orchestrator", "implementer", "reviewer", "default crew", "model", "effort", "label", "label rule", "rules by label", "fallback", "limit", "take over"] },

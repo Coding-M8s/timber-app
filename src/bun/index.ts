@@ -25,6 +25,7 @@ import { createGitRunner } from "./fetch-git";
 import { createMergeBaseWriter } from "./merge-base";
 import { createFetcher } from "./fetcher";
 import { createSyncActions } from "./sync-actions";
+import { createMergeMachine } from "./auto-merge";
 import { createAlignReader } from "./align";
 import { createForcePushReader } from "./force-push";
 import { createBaseRefs } from "./base-refs";
@@ -1167,6 +1168,14 @@ const orchestration = createAppOrchestration({ repositories, preferences, termin
 	history: readPullRequestHistory,
 	readReview: request => reviewArtifacts.read(request),
 	checkLog: readCheckLog,
+	// Merging when ready (issue 1554): the person's gh, and Timber for a pull request that fell behind.
+	merging: createMergeMachine({
+		rebase: request => worktrees.rebase(request),
+		finishOperation: request => fileChanges.finishOperation(request),
+		sync: request => syncActions.run(request),
+		log: text => console.log(text),
+	}),
+	landing: async repository => landings.read(repository),
 	// The window reads them again, also while it is hidden, and that read is heard.
 	readAgain: repository => events.tellWindow("pullRequestsChanged", { repository }),
 	tellStuck(_repository, worktree, pull) {
@@ -1214,7 +1223,11 @@ const landings = createLandingParts({
 	worktrees,
 	timber: () => timber.current(),
 	turns,
-	changed: (landing, repository) => events.tell("landingChanged", { repository, landing }),
+	changed: (landing, repository) => {
+		events.tell("landingChanged", { repository, landing });
+		// What waits for a landing goes on (issue 1554).
+		orchestration.landingChanged(repository);
+	},
 });
 /**
  * What the one built handler set answers from (see ./engine-core.ts): the window's build below, and each phone bridge's

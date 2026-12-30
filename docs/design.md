@@ -2973,7 +2973,8 @@ changes and sends it back until they pass or the rounds run out (issue 1245).
   as it is. A reviewer that could not start offers "Try again".
 - **Take over** closes the reviewer, removes a message of the loop that was
   not typed yet, and reviews that worker no more.
-- **A pass merges nothing.** A branch with commits newer than the review says
+- **A pass merges nothing** by itself; see Merge when ready for a plan you
+  ticked. A branch with commits newer than the review says
   so. A merged or closed pull request ends the loop.
 - **Limits.** Only workers handed out from an approved plan are reviewed, and
   only while the app runs. The orchestrator's follow-ups and failing checks
@@ -2982,6 +2983,39 @@ changes and sends it back until they pass or the rounds run out (issue 1245).
 - **Turned off, or the plan cleared**, a reviewer is closed. Turned off, the
   round starts again once the loop is back on. A worker no longer in the
   approved plan loses its loop.
+
+### Merge when ready
+
+The app merges an approved plan's pull requests once they are ready (issue
+1554).
+
+- **The tick** "Merge when ready" is on the plan card, off at first, on the
+  desktop and on a phone. Ticked before Approve, the approval covers it. On
+  the approved plan it turns merging off or on at any time. The words beside
+  it say what it does and that no agent can turn it on. A plan proposed again
+  starts with it off.
+- **A worker's card** says where its pull request stands: "Merges when
+  ready", with why it does not yet, "Next to merge", "Rebasing", "Merging",
+  "Merged", or "Waits for you:" and the reason. The command that runs is
+  shown before it runs. "Do not merge this one" keeps that pull request back.
+- **Which ones.** Ready ones of tasks the plan handed out, one at a time,
+  the longest ready first. A task outside the plan and a race nothing was
+  picked from wait for you, as does anything GitHub or branch protection
+  holds back. The app never passes branch protection.
+- **A branch behind** the default branch is rebased with `timber rebase`,
+  pushed with a lease, and merged once its checks passed again. Conflicts go
+  to the worker, 3 tries at most.
+- **Adding a running worker** to a plan that merges says that its pull
+  request merges when ready, with "Do not merge this one" to tick first.
+- **Review.** With the review loop on, commits the reviewer has not seen wait
+  for you. Settings, Orchestration, Review loop, "Merge commits the reviewer
+  has not seen" lets passing checks alone merge them.
+- **Told to you.** A crew notice comes when a pull request waits for you.
+  `timber crew status` shows a merged pull request as `merged`, so the
+  orchestrator starts what depended on it.
+- **Landing.** While a landing runs or waits for approval, and while its pull
+  request is open, the cards say so and nothing is merged.
+- **Not on Bitbucket**, where the card says why instead of the tick.
 
 ### Plan limits kept
 

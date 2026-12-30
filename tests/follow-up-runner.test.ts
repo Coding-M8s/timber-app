@@ -596,3 +596,28 @@ describe("Send pressed on two devices (issue 1529)", () => {
 		expect(at.typed).toHaveLength(2);
 	});
 });
+
+describe("a message about conflicts from merging when ready (issue 1554)", () => {
+	const fromMerge = (): FollowUp => ({ id: "m1", worktree: WORKTREE, from: "merge", text: "Resolve them." });
+
+	test("waits while the app brings the pull request up to date, then is noted as a try that runs once entered", async () => {
+		const at = await scene();
+		let busy = true;
+		at.parts.busy = () => busy;
+		await at.parts.saved.change(REPOSITORY, saved => ({
+			...saved, followUps: [fromMerge()],
+			// The app's own message goes by itself only to a worker of the approved plan.
+			workers: saved.workers.map(worker => ({ ...worker, delegated: "GH-12" })),
+			crewPlan: { ...noCrewPlan(), approved: { id: "p", goal: "", rows: [{ id: 1, title: "T", brief: "B", issue: { kind: "use", tracker: "github", key: "12" }, agent: "Codex", delegatedBy: "request" }], merge: true } },
+			merges: { pulls: [{ worktree: WORKTREE, worker: "GH-12", pull: 7, url: "u", since: 0, conflicts: 0, conflict: { head: "h", message: "m1" } }] },
+		}));
+		await at.runner.look(REPOSITORY);
+		expect(at.typed).toEqual([]);
+		expect(await at.views()).toMatchObject([{ reason: FOLLOW_UP_WAITS.merging, send: null }]);
+		busy = false;
+		await at.runner.look(REPOSITORY);
+		await at.enter();
+		expect(at.saved()).toEqual([]);
+		expect(at.dispatch.saved().merges!.pulls[0]!.conflict).toEqual({ head: "h", message: "m1", sent: true });
+	});
+});

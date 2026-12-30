@@ -65,7 +65,7 @@ export type ContractEngine = Pick<Engine,
 	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
-	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
+	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
@@ -537,6 +537,16 @@ function bunEngineBy(by: By): EngineFactory {
 			checkLog: async () => null,
 			readAgain: () => {},
 			tellStuck: () => {},
+			// The scene reads no GitHub: merging by itself (issue 1554) is tried in tests/auto-merge-runner.test.ts.
+			merging: {
+				unavailable: async () => null,
+				read: async () => ({ ok: false, message: "The scene reads no pull request." }),
+				merge: async () => { throw new Error("The suites merge nothing."); },
+				rebase: async () => { throw new Error("The suites run no timber rebase for a merge."); },
+				abort: async () => false,
+				push: async () => { throw new Error("The suites push nothing for a merge."); },
+			},
+			landing: async () => null,
 			tell: { dispatches: () => {}, followUps: () => {}, workerLimits: () => {}, reviewLoops: () => {}, crewPlan: () => {}, orchestratorSwitch: () => {}, crew: () => {} },
 		});
 		orchestrationMade = orchestration;
@@ -718,6 +728,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 		sendReviewDecisions: request => phone.sendReviewDecisions(request, () => null),
 		decideCrewPlan: decision => phone.decideCrewPlan(decision, () => null),
 		decideCrewTask: decision => phone.decideCrewTask(decision, () => null),
+		changeCrewMerge: request => phone.changeCrewMerge(request, () => null),
 	});
 
 /** The scene has no tracker to read. */

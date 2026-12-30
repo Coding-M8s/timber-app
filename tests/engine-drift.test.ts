@@ -116,7 +116,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	removeRepository: [REPOSITORY], listWorktreeFolder: [request({ folder: "" })], listWorktreeFiles: [request()], readWorktreeFile: [request({ path: "a.txt" })],
 	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readPlanLimits: [], readDispatches: [REPOSITORY],
 	readOrchestrator: [REPOSITORY], planWithOrchestrator: [request({ session: "s1", issues: [], goal: "Fix the build" })],
-	readCrewPlan: [REPOSITORY], decideCrewPlan: [request({ planId: "p", decision: "send-back", revision: 0, comment: "" })], decideCrewTask: [request({ id: "a", approve: false })], pauseCrew: [request({ paused: true })],
+	readCrewPlan: [REPOSITORY], decideCrewPlan: [request({ planId: "p", decision: "send-back", revision: 0, comment: "" })], decideCrewTask: [request({ id: "a", approve: false })], pauseCrew: [request({ paused: true })], changeCrewMerge: [request({ planId: "p", change: { kind: "plan", on: true } })],
 	readFollowUps: [REPOSITORY], changeFollowUp: [request({ change: { kind: "remove", id: "f1" } })],
 	readCrewQuestions: [], answerCrewQuestion: [request({ session: "s1", id: "0".repeat(32), text: "yes" })],
 	dispatchIssues: [request({ issues: [{ ...ISSUE, workflow: "implement", agent: null }] })], changeDispatchQueue: [request({ change: { kind: "start", issue: ISSUE } })],
@@ -134,7 +134,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 };
 
 /** The parts a phone's write passes its own `whyNot` to. */
-const ASKS_WHY_NOT = new Set(["reviews.decide", "reviews.sync", "done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk"]);
+const ASKS_WHY_NOT = new Set(["reviews.decide", "reviews.sync", "done.apply", "fileChanges.discard", "addRepositoryFolder", "removeRepository", "crewPlans.decide", "crewPlans.decideAsk", "crewPlans.changeMerge"]);
 
 /**
  * What differs on purpose between a phone's call and the window's (see src/bun/phone-handlers.ts), as a rewrite of

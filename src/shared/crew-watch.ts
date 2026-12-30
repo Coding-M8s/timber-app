@@ -5,6 +5,7 @@
  * both engines, over its own parts.
  */
 import type { CrewQuestion } from "./crew";
+import { mergesOf, mergesPlan, plannedWorkers } from "./crew-merge";
 import type { CrewNoticeItem } from "./crew-notices";
 import { workerOfTask } from "./crew-outside-plan";
 import type { DispatchClock } from "./dispatch-runner";
@@ -84,6 +85,14 @@ function planItems(repository: string, { crewPlan }: SavedDispatches, has: (sess
 		...adds.map(add => item("add", repository, add.id, `${add.from} asks for ${add.worker}.`)),
 	];
 }
+
+/** The pull requests the plan would merge that need the person (issue 1554), one item for each reason. */
+const mergeItems = (repository: string, saved: SavedDispatches): CrewNoticeItem[] => {
+	if (!mergesPlan(saved) || saved.crewPlan?.paused === true) return [];
+	const planned = new Set(plannedWorkers(saved).map(each => each.task.worktree));
+	return mergesOf(saved).pulls.flatMap(({ worktree, worker, waits, merged }) =>
+		planned.has(worktree) && merged !== true && waits?.person === true ? [item("merge", repository, `${worktree} ${waits.why}`, waits.why, worker)] : []);
+};
 
 /** The orchestrator's messages that wait for Send or Remove. */
 const messageItems = (repository: string, { followUps = [] }: SavedDispatches): CrewNoticeItem[] => followUps.flatMap(entry =>
@@ -212,7 +221,7 @@ export function createCrewWatch(parts: CrewWatchParts): CrewWatch {
 	}
 
 	async function itemsOf(repository: string, saved: SavedDispatches, open: readonly CrewQuestion[]): Promise<CrewNoticeItem[]> {
-		const items = [...planItems(repository, saved, parts.has), ...messageItems(repository, saved), ...raceItems(repository, saved.workers), ...await questionItems(repository, open)];
+		const items = [...planItems(repository, saved, parts.has), ...messageItems(repository, saved), ...mergeItems(repository, saved), ...raceItems(repository, saved.workers), ...await questionItems(repository, open)];
 		for (const task of saved.workers) items.push(...await stoppedItem(repository, task, saved, open));
 		return items;
 	}

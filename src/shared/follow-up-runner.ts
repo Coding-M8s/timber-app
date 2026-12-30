@@ -3,6 +3,7 @@ import { entered, recordOf, withRecord } from "./check-return";
 import { type CheckReturnParts, checkMemory, createCheckReturns } from "./check-return-runner";
 import { crewRefusalFile, crewReplyFile } from "./crew";
 import { PAUSED, noCrewPlan, withCrewReply } from "./crew-plan";
+import { withConflictSent } from "./crew-merge";
 import { whyMessageOutsidePlan, whyOutsidePlan } from "./crew-outside-plan";
 import type { DispatchRunner, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
@@ -52,6 +53,8 @@ export interface FollowUpParts extends CheckReturnParts {
 	elsewhere(): string | null;
 	/** Whether Orchestration is on: with it off no card shows a message, so none is typed. */
 	enabled(): Promise<boolean>;
+	/** Whether the app itself is rebasing or pushing a worker's worktree (issue 1554). */
+	busy?(worktree: string): boolean;
 	/** Whether the review loop is on: with it off a review's points are not typed by themselves. */
 	reviewing(): Promise<boolean>;
 	rules(): Promise<AgentRuleChoices>;
@@ -134,9 +137,12 @@ function answered(saved: SavedDispatches, { id, ask }: FollowUp, text: string): 
 	return ask === undefined ? saved : { ...saved, crewPlan: withCrewReply(saved.crewPlan ?? noCrewPlan(), { id, session: ask.session }, text) };
 }
 
-/** The saved value with a try counted for a message about failing checks that was entered. */
-function counted(saved: SavedDispatches, { worktree, check }: FollowUp, agent: string | null): SavedDispatches {
-	if (check === undefined) return saved;
+/** Whether the app wrote it for the worker itself: about failing checks, or about conflicts (issue 1554). */
+const ofTheApp = ({ from }: Pick<FollowUp, "from">): boolean => from === "checks" || from === "merge";
+
+/** The saved value with a try counted for a message about failing checks, or about conflicts, that was entered. */
+function counted(saved: SavedDispatches, { id, worktree, check }: FollowUp, agent: string | null): SavedDispatches {
+	if (check === undefined) return withConflictSent(saved, id);
 	const records = saved.checkReturns ?? [];
 	return { ...saved, checkReturns: withRecord(records, entered(recordOf(records, worktree, check.pull), check, agent)) };
 }
@@ -233,11 +239,13 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 	/** Why it waits whoever runs in its worktree, when only a press lets it go now, or null. */
 	function heldBack({ saved }: Sources, entry: FollowUp, press: Press | null): Standing | null {
 		if (entry.held === true) return { reason: FOLLOW_UP_WAITS.held, send: "send" };
+		// The app is rebasing or pushing the worktree, so nothing starts a turn in it, a press neither (issue 1554).
+		if (parts.busy?.(entry.worktree) === true) return { reason: FOLLOW_UP_WAITS.merging, send: null };
 		if (press !== null) return null;
 		// It holds no other back: the person may want something said before the reset.
 		if (early(entry)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
 		// A check typed into a worker that waits for its reset would start a turn, and that drops the wait.
-		if (entry.from === "checks" && hasResetWait(followUpsOf(saved), entry.worktree)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
+		if (ofTheApp(entry) && hasResetWait(followUpsOf(saved), entry.worktree)) return { reason: FOLLOW_UP_WAITS.reset, send: "send" };
 		// A review reads what is there now, so what would start a turn by itself waits for it.
 		return entry.from !== "person" && loopOf(saved, entry.worktree)?.state.kind === "reviewing" ? { reason: FOLLOW_UP_WAITS.review, send: "send" } : null;
 	}
@@ -258,7 +266,7 @@ export function createFollowUpRunner(parts: FollowUpParts): FollowUpRunner {
 
 	/** The app's own message is a whole task for whoever the approved plan gives the worker to now, as after a switch at a limit. */
 	function plannedFor({ saved, choices }: Sources, { from, approved, worktree }: FollowUp): FollowUpSession | undefined {
-		return from === "checks" && approved !== true ? checks.automaticSession(saved, choices, worktree) ?? undefined : undefined;
+		return ofTheApp({ from }) && approved !== true ? checks.automaticSession(saved, choices, worktree) ?? undefined : undefined;
 	}
 
 	/** Where it stands with the session it would be typed into. */

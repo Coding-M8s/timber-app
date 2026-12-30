@@ -160,7 +160,7 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
 
 /** What the machine facts of Orchestration differ in between the app and the engine contract suites. */
 export type OrchestrationOptions =
-	Pick<OrchestrationMachine, "saved" | "create" | "workflows" | "setupWait" | "changed" | "setMergeBase" | "listIssues" | "readIssueDetails" | "searchIssues" | "arenas" | "updateIssue" | "readPullRequests" | "history" | "readReview" | "createIssue" | "trackers" | "checkLog" | "readAgain" | "tellStuck" | "sleeping" | "sleepingOrchestrators" | "sleepingOrchestratorWorktrees" | "copy" | "tell">
+	Pick<OrchestrationMachine, "saved" | "create" | "workflows" | "setupWait" | "changed" | "setMergeBase" | "listIssues" | "readIssueDetails" | "searchIssues" | "arenas" | "updateIssue" | "readPullRequests" | "history" | "readReview" | "createIssue" | "trackers" | "checkLog" | "readAgain" | "tellStuck" | "sleeping" | "sleepingOrchestrators" | "sleepingOrchestratorWorktrees" | "copy" | "tell" | "merging" | "landing">
 	& { usage: Pick<UsageReader, "planFor" | "accountFor"> };
 
 /**

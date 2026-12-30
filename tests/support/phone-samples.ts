@@ -126,6 +126,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	decideCrewPlan: { repository: "/work/sample", planId: "0".repeat(32), decision: "approve", revision: 0, rows: [{ id: 1, title: "Fix", brief: "Fix it.", issue: { kind: "none", branch: "fix-it" }, agent: "Claude" }] },
 	decideCrewTask: { repository: "/work/sample", id: "0".repeat(32), approve: true },
 	pauseCrew: { repository: "/work/sample", paused: true },
+	changeCrewMerge: { repository: "/work/sample", planId: "plan", change: { kind: "plan", on: true } },
 	readFollowUps: "/work/sample",
 	changeFollowUp: { repository: "/work/sample", change: { kind: "send", id: "f1", paste: false } },
 	dispatchIssues: { repository: "/work/sample", issues: [{ tracker: "github", key: "51", workflow: "implement", agent: null, shown: "0123456789abcdef" }], limit: 2 },

@@ -144,12 +144,14 @@ export interface Adding extends Addable {
 	report: string | undefined;
 	/** The brief its `add` sent (issue 1343), for a worker that has none of its own. */
 	brief?: string;
+	/** The person ticked "Do not merge this one" as they added it (issue 1554). */
+	hold?: true;
 }
 
 const nextRowId = (rows: readonly CrewRow[]) => rows.reduce((most, row) => Math.max(most, row.id), 0) + 1;
 
 /** The task an added worker is in the plan. */
-function addedRow(rows: readonly CrewRow[], { worker, issue, record, agent, brief: asked }: Adding): CrewRow {
+function addedRow(rows: readonly CrewRow[], { worker, issue, record, agent, brief: asked, hold }: Adding): CrewRow {
 	const old = rowFor(rows, worker);
 	const brief = record?.brief ?? (asked || ADDED_BRIEF);
 	const title = record !== null && isFix(record) ? briefTitle(record.brief) : worker;
@@ -157,7 +159,7 @@ function addedRow(rows: readonly CrewRow[], { worker, issue, record, agent, brie
 	const before = old === undefined ? undefined : old.added === undefined ? old : old.added.before;
 	return {
 		id: old?.id ?? nextRowId(rows), title: old?.title ?? title, brief: old?.brief ?? brief, issue: old?.issue ?? issue, agent,
-		delegatedBy: ADDED_BY, added: before === undefined ? {} : { before },
+		delegatedBy: ADDED_BY, added: before === undefined ? {} : { before }, ...(hold === true || old?.noMerge === true ? { noMerge: true as const } : {}),
 	};
 }
 
@@ -258,10 +260,12 @@ export function keepingAdded(proposed: readonly CrewRow[], approved: readonly Cr
 }
 
 /** What a proposed plan's card says of the added workers, or null with none. */
-export function addedNote({ proposed, approved }: Pick<CrewPlanView, "proposed" | "approved">): string | null {
+export function addedNote({ proposed, approved }: Pick<CrewPlanView, "proposed" | "approved">, merges = false): string | null {
 	const { kept, dropped } = keepingAdded(proposed?.rows ?? [], approved?.rows ?? []);
 	if (kept.length === 0) return null;
-	const note = `Approving keeps the workers you added: ${kept.map(row => rowWorker(row)).join(", ")}.`;
+	const merged = merges ? kept.filter(row => row.noMerge !== true) : [];
+	const merging = merged.length === 0 ? "" : ` The app merges the pull requests of ${merged.map(row => rowWorker(row)).join(", ")} too.`;
+	const note = `Approving keeps the workers you added: ${kept.map(row => rowWorker(row)).join(", ")}.${merging}`;
 	return dropped.length === 0 ? note : `${note} It drops the proposed ${dropped.length === 1 ? "task" : "tasks"} for the same: ${dropped.map(row => row.title).join(", ")}.`;
 }
 
@@ -269,7 +273,7 @@ export function addedNote({ proposed, approved }: Pick<CrewPlanView, "proposed" 
 export interface CrewWorkersRequest {
 	/** The path of the repository's primary checkout. */
 	repository: string;
-	change: { kind: "add"; worktrees: string[] } | { kind: "remove"; worker: string }
+	change: { kind: "add"; worktrees: string[]; hold?: true } | { kind: "remove"; worker: string }
 		/** The person's answer to a `timber crew add` (issue 1343, ./crew-add.ts), by its request's id. */
 		| { kind: "answer-add"; id: string; answer: AddAnswer };
 }
@@ -283,7 +287,7 @@ function readChange(value: unknown): CrewWorkersRequest["change"] | null {
 	}
 	if (kind === "remove") return typeof worker === "string" && parseWorker(worker) !== null ? { kind, worker } : null;
 	const paths = kind === "add" && Array.isArray(worktrees) && worktrees.length > 0 && worktrees.length <= CREW_ROW_LIMIT && worktrees.every(path => typeof path === "string");
-	return paths ? { kind: "add", worktrees: [...new Set(worktrees as string[])] } : null;
+	return paths ? { kind: "add", worktrees: [...new Set(worktrees as string[])], ...(value.hold === true ? { hold: true as const } : {}) } : null;
 }
 
 /** The request as it crossed the bridge, checked, or null. */

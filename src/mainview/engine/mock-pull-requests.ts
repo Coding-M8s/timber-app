@@ -16,6 +16,10 @@ export interface PullRequestControls {
 	pullRequestReads(repository: string): number;
 	/** The entry a read would answer for one worktree now, without counting as a read: what the acted `timber done` looks up. */
 	pullRequestEntryOf(repository: string, worktree: string): PullRequestEntry | null;
+	/** What a read would answer now, without counting as one, or null for a repository not in the list. */
+	listNow(repository: string): PullRequestList | null;
+	/** From now on the pull request at `url` reads as merged (issue 1554). */
+	mergedPull(repository: string, url: string): void;
 }
 
 /** How the acted `timber pr` tells the pretend GitHub about a pull request it opened or found. */
@@ -189,16 +193,23 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 	const reads = new Map<string, number>();
 	// Pull requests the acted `timber pr` opened or found, by repository and then worktree path.
 	const opened = new Map<string, Map<string, PullRequest>>();
+	// The addresses merged by the app (issue 1554).
+	const merged = new Set<string>();
 	const withOpened = (repository: string, list: PullRequestList): PullRequestList => {
+		if (!list.ok) return list;
 		const mine = opened.get(repository);
-		if (!list.ok || !mine) return list;
 		return {
 			...list,
 			worktrees: list.worktrees.map(entry => {
-				const pull = entry.outcome === "none" ? mine.get(entry.path) : undefined;
-				return pull ? { path: entry.path, branch: entry.branch, outcome: "found", pullRequest: pull } : entry;
+				const pull = entry.outcome === "none" ? mine?.get(entry.path) : undefined;
+				const found: PullRequestEntry = pull ? { path: entry.path, branch: entry.branch, outcome: "found", pullRequest: pull } : entry;
+				return found.outcome === "found" && merged.has(found.pullRequest.url) ? { ...found, pullRequest: { ...found.pullRequest, state: "merged" } } : found;
 			}),
 		};
+	};
+	const listNow = (repository: string): PullRequestList | null => {
+		const found = listed(repository);
+		return found ? structuredClone(withOpened(repository, chosen.get(repository) ?? sampleAnswer(found, bitbucketLogin()))) : null;
 	};
 	return {
 		async readPullRequests(repository) {
@@ -220,10 +231,10 @@ export function createMockPullRequests(listed: (path: string) => Repository | un
 		},
 		pullRequestReads: repository => reads.get(repository) ?? 0,
 		pullRequestEntryOf(repository, worktree) {
-			const found = listed(repository);
-			if (!found) return null;
-			const list = withOpened(repository, chosen.get(repository) ?? sampleAnswer(found, bitbucketLogin()));
-			return list.ok ? structuredClone(list.worktrees.find(entry => entry.path === worktree) ?? null) : null;
+			const list = listNow(repository);
+			return list?.ok ? list.worktrees.find(entry => entry.path === worktree) ?? null : null;
 		},
+		listNow,
+		mergedPull: (_repository, url) => void merged.add(url),
 	};
 }

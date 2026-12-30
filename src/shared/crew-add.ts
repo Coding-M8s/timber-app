@@ -24,7 +24,8 @@ export const ADD_REQUEST_TEXT = {
 /** What the person decided. `running` is whether the card showed a worker that runs already. */
 export type AddAnswer =
 	| { approve: false; reason: string }
-	| { approve: true; running: true }
+	/** `hold` is "Do not merge this one" (issue 1554), ticked as it was added. */
+	| { approve: true; running: true; hold?: true }
 	| { approve: true; running: false; brief: string; agent: string; model?: string; effort?: string; fallback?: Role };
 
 /** An answer as it crossed the bridge, its shape checked, or null. The task it makes is checked as a plan's row is. */
@@ -33,7 +34,7 @@ export function readAddAnswer(value: unknown, reasonLimit: (reason: unknown) => 
 	const { approve, running, reason, brief, agent, fallback } = value;
 	if (approve === false) return reasonLimit(reason) ? { approve, reason } : null;
 	if (approve !== true) return null;
-	if (running === true) return { approve, running };
+	if (running === true) return { approve, running, ...(value.hold === true ? { hold: true as const } : {}) };
 	const choice = readModelChoice(value);
 	if (running !== false || typeof brief !== "string" || typeof agent !== "string" || choice === null) return null;
 	return { approve, running, brief, agent, ...choice, ...(isFields(fallback) ? { fallback: fallback as unknown as Role } : {}) };

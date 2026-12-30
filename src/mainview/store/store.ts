@@ -1,3 +1,4 @@
+import type { CrewMergeRequest } from "../../shared/crew-merge";
 import { type ListedFrom, fileSteps } from "../file-order";
 import type { KeyPlaces } from "../../shared/key-places";
 import type { CrewAnswerRequest, CrewAnswerResult } from "../../shared/crew";
@@ -461,6 +462,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	changeCrewWorkers(request: CrewWorkersRequest): Promise<CrewDecisionAnswer>;
 	/** Pause or resume what the orchestrator hands out. */
 	pauseCrew(request: CrewPauseRequest): Promise<CrewDecisionAnswer>;
+	/** The tick "Merge when ready" and "Do not merge this one" (issue 1554). */
+	changeCrewMerge(request: CrewMergeRequest): Promise<CrewDecisionAnswer>;
 	/** The person's edits to a proposed plan, kept while its card is not on screen. */
 	crewPlanDraft(repository: string): KeptPlanDraft | undefined;
 	keepCrewPlanDraft(repository: string, kept: KeptPlanDraft): void;

@@ -269,6 +269,12 @@ export interface Preferences {
 	 */
 	reviewRounds: number;
 	/**
+	 * Whether passing checks alone let the app merge a pull request with
+	 * commits the review never saw (issue 1554, ./crew-merge.ts). Off by
+	 * default: it waits for the person.
+	 */
+	mergeUnreviewed: boolean;
+	/**
 	 * The saved crews, which is the default, and which a repository uses
 	 * instead (issue 1231, ./crews.ts). None until one is saved.
 	 */
@@ -785,6 +791,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	planHoldPercent: PLAN_AMOUNT_PART,
 	orchestratorReservePercent: PLAN_AMOUNT_PART,
 	reviewRounds: REVIEW_ROUNDS_PART,
+	mergeUnreviewed: {
+		fallback: () => false,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
 	crews: {
 		fallback: noCrews,
 		read: readCrewSettings,

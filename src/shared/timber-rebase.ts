@@ -12,7 +12,11 @@ import { type TimberRun, failureOf } from "./timber-result";
  * Timber owns every rule about when a rebase may run and what it leaves
  * behind. Nothing here repeats one: the record says how the rebase ended, and
  * this reads it. The app never runs a Git command for a rebase, so a rebase
- * that stopped on conflicts is left exactly as Git left it.
+ * that stopped on conflicts is left exactly as Git left it. The one exception
+ * to leaving it: a rebase the app started by itself to merge a plan's pull
+ * request (issue 1554, ./auto-merge-runner.ts) is aborted, through the same
+ * action the person's Abort button uses, before the worker is asked to resolve
+ * the conflicts.
  */
 
 /** Rebase one worktree and report how it ended. */

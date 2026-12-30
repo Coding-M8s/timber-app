@@ -22,13 +22,13 @@ function present<Parts extends Record<string, unknown>>(parts: Parts): { [Part i
 const savedOf = (entry: SavedRepository = {} as SavedRepository): SavedDispatches => ({
 	workers: entry.dispatched ?? [], queue: entry.dispatchQueue ?? [], limit: entry.workersAtOnce ?? WORKERS_AT_ONCE,
 	...present({
-		crewPlan: entry.crewPlan, followUps: entry.followUps, switches: entry.switches, checkReturns: entry.checkReturns,
+		crewPlan: entry.crewPlan, followUps: entry.followUps, switches: entry.switches, checkReturns: entry.checkReturns, merges: entry.merges,
 		lead: entry.lead, reviews: entry.reviews, scorecard: entry.scorecard,
 	}),
 });
 
 /** The entry with what Dispatch keeps, each part only once there is any. */
-function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, reviews: _reviews, lead: _lead, scorecard: _scorecard, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, ...kept }: SavedDispatches): SavedRepository {
+function withSaved({ dispatched: _workers, dispatchQueue: _queue, crewPlan: _plan, followUps: _followUps, switches: _switches, checkReturns: _checkReturns, merges: _merges, reviews: _reviews, lead: _lead, scorecard: _scorecard, workersAtOnce, ...rest }: SavedRepository, { workers, queue, limit, crewPlan, ...kept }: SavedDispatches): SavedRepository {
 	return {
 		...rest,
 		...present({ ...kept, dispatched: workers, dispatchQueue: queue }),
