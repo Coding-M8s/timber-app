@@ -50,8 +50,7 @@ describe("the keys file", () => {
 		expect(cleanAgentKey(" key_abc\n")).toBe("key_abc");
 	});
 
-	test("a file readable by others is made private when read", () => {
-		if (process.platform === "win32") return;
+	test.skipIf(process.platform === "win32")("a file readable by others is made private when read", () => {
 		writeFileSync(file, JSON.stringify({ v: 1, keys: { cursor: "key_abc" } }));
 		chmodSync(file, 0o644);
 		expect(createAgentKeys(file).key("cursor")).toBe("key_abc");

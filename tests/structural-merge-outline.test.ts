@@ -284,7 +284,8 @@ describe("a comment a side puts a new declaration under", () => {
 	test("is left as it is when it stands twice in the file", () => {
 		const twice = `${comment}const b = 0;\n${base}`;
 		const result = merge(twice.replace("const a = 1;\n", `const a = 1;\n${comment}const x = 1;\n`), twice.replace("queue = 2", "queue = 3"), twice);
-		if (result.ok) expect(count(result.text!)).toBe(3);
+		if (!result.ok) throw new Error(result.reason);
+		expect(count(result.text!)).toBe(3);
 	});
 });
 

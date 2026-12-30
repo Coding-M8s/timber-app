@@ -83,8 +83,7 @@ describe("the Slack tokens file", () => {
 		expect(createSlackTokens(file).bot("/work/app", "other-bot")).toEqual(bot);
 	});
 
-	test("a file readable by others is made private when read", () => {
-		if (process.platform === "win32") return;
+	test.skipIf(process.platform === "win32")("a file readable by others is made private when read", () => {
 		createSlackTokens(file).setBot("/work/app", "security-bot", bot);
 		chmodSync(file, 0o644);
 		expect(createSlackTokens(file).bot("/work/app", "security-bot")).toEqual(bot);

@@ -95,8 +95,7 @@ describe("the phone file", () => {
 		expect(readdirSync(folder)).toEqual(["phone.json"]);
 	});
 
-	test("a wider file is tightened when it is read", () => {
-		if (process.platform === "win32") return;
+	test.skipIf(process.platform === "win32")("a wider file is tightened when it is read", () => {
 		open().setEnabled(true);
 		chmodSync(file, 0o644);
 		open();

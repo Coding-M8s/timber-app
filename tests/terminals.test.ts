@@ -1048,11 +1048,10 @@ while :; do sleep 0.02; done
 			expect((await openedChop("Two lines", "true")).name).toBe("Two lines 2");
 		});
 
-		test("goes in whole, as one bracketed paste and Enter, as soon as the shell asks for bracketed paste", async () => {
-			const bash = Bun.which("bash");
-			if (bash === null || !linux) return;
+		const bashForPaste = Bun.which("bash");
+		test.skipIf(bashForPaste === null || !linux)("goes in whole, as one bracketed paste and Enter, as soon as the shell asks for bracketed paste", async () => {
 			// Long enough that only the shell's own request can have typed it in time.
-			start({ chopWaitMilliseconds: 60_000, chopQuietMilliseconds: 60_000, environment: { PATH: process.env.PATH, HOME: root, SHELL: bash, PS1: "$ ", LANG: "C.UTF-8", INPUTRC: "/dev/null" } });
+			start({ chopWaitMilliseconds: 60_000, chopQuietMilliseconds: 60_000, environment: { PATH: process.env.PATH, HOME: root, SHELL: bashForPaste!, PS1: "$ ", LANG: "C.UTF-8", INPUTRC: "/dev/null" } });
 			const session = await openedChop("Pasted", "echo one-$((0 + 1)) && \\\necho two-$((1 + 1))");
 			await shows(session.id, "one-1");
 			await shows(session.id, "two-2");
