@@ -92,7 +92,7 @@ describe("Settings, Shortcuts", () => {
 	test("sets the keys in groups, General, Panels, Terminal, Sidebar, New, Chops, and Fixed keys, each shortcut in exactly one", () => {
 		expect(shortcutGroups(true).map(group => [group.title, [...group.ids]])).toEqual([
 			["General", ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"]],
-			["Panels", ["files-panel", "changes-panel", "bots-panel", "workflows-panel"]],
+			["Panels", ["files-panel", "changes-panel", "bots-panel", "workflows-panel", "containers-panel"]],
 			["Terminal", ["terminal-find"]],
 			["Sidebar", ["hide-snoozed"]],
 			["New", ["new-worktree", "new-terminal", "new-agent-session"]],
@@ -281,8 +281,8 @@ describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves each key as set to the app, and sends each default set aside to the program", async () => {
 		const { store } = await startedStore();
 		// Each moved to a key no default has, so every default is set aside at once.
-		const moved: ShortcutSettings = { palette: "Ctrl+E", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "workflows-panel": "Ctrl+Shift+2", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y", "terminal-find": "Ctrl+K",
-			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+Shift+6", "new-agent-session": "Ctrl+Shift+I", "hide-snoozed": "Ctrl+B", settings: "Ctrl+Shift+H",
+		const moved: ShortcutSettings = { palette: "Ctrl+E", "quick-open": "Ctrl+Shift+Q", "search-files": "Ctrl+Shift+8", "next-waiting": "Ctrl+Shift+N", "next-working": "Ctrl+Shift+9", "session-chips": "Ctrl+Shift+A", "files-panel": "Ctrl+Shift+X", "changes-panel": "Ctrl+Shift+R", "bots-panel": "Ctrl+Shift+1", "workflows-panel": "Ctrl+Shift+2", "containers-panel": "Ctrl+Shift+6", "chops-panel": "Ctrl+Shift+L", "run-chop": "Ctrl+Shift+Y", "terminal-find": "Ctrl+K",
+			"new-worktree": "Ctrl+Shift+7", "new-terminal": "Ctrl+6", "new-agent-session": "Ctrl+Shift+I", "hide-snoozed": "Ctrl+B", settings: "Ctrl+7",
 		};
 		expect(Object.keys(moved).sort()).toEqual([...SHORTCUT_IDS].sort());
 		const before = store.getState();
@@ -301,7 +301,7 @@ describe("a focused terminal and the shortcuts as set", () => {
 	test("leaves Ctrl and a letter or digit, without Shift, to the app once it is a shortcut, and sends it to the program otherwise", async () => {
 		const { store } = await startedStore();
 		const moved: ShortcutSettings = {
-			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "workflows-panel": "Ctrl+8", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R", "terminal-find": "Ctrl+Shift+L",
+			palette: "Ctrl+O", "quick-open": "Ctrl+4", "search-files": "Ctrl+6", "next-waiting": "Ctrl+K", "next-working": "Ctrl+5", "session-chips": "Ctrl+B", "files-panel": "Ctrl+1", "changes-panel": "Ctrl+Shift+2", "bots-panel": "Ctrl+7", "workflows-panel": "Ctrl+8", "containers-panel": "Ctrl+Shift+1", "chops-panel": "Ctrl+L", "run-chop": "Ctrl+R", "terminal-find": "Ctrl+Shift+L",
 			"new-worktree": "Ctrl+J", "new-terminal": "Ctrl+3", "new-agent-session": "Ctrl+I", "hide-snoozed": "Ctrl+9", settings: "Ctrl+U",
 		};
 		for (const id of SHORTCUT_IDS.filter(id => !OWN_KEYS.includes(id))) expect(terminalLeavesToApp(press(moved[id]!), store.getState(), false)).toBe(false);

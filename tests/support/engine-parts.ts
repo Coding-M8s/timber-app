@@ -61,6 +61,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		runSyncAction: notGivenCall("runSyncAction"),
 		readAlign: notGivenCall("readAlign"),
 		readForcePush: notGivenCall("readForcePush"),
+		readContainers: notGivenCall("readContainers"),
 		listArenas: notGivenCall("listArenas"),
 		addRepositoryFolder: notGivenCall("addRepositoryFolder"),
 		removeRepository: notGivenCall("removeRepository"),

@@ -1,0 +1,91 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { PORTS_GAP_MILLISECONDS } from "../src/shared/ports";
+import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+
+/**
+ * The side panel's Containers view (issue 1619) in a real browser, over the
+ * mock engine: the rail button and its key, only the list scrolling while the
+ * page stays the window's height, a port's buttons, and the view reading by
+ * itself. The rest is tested without a window, in containers-view.test.tsx.
+ * Skipped where no browser is installed.
+ */
+
+const STORE = "window.timberTestStore";
+const BUTTON = "#side-panel-rail-containers";
+const LISTED = `document.querySelector('[data-view="containers"] .containers-strays') !== null`;
+const PANEL_HIDDEN = `document.getElementById("chops-panel") === null`;
+const READS = "window.timberTestEngine.containerReads()";
+
+// Not tried on Windows yet, so it does not run there.
+describe.skipIf(browserPath === null || process.platform === "win32")("the Containers view in a real browser", () => {
+	let page: BrowserPage;
+
+	beforeAll(async () => {
+		page = await openSidebarPage();
+	}, 60_000);
+
+	afterAll(async () => {
+		await page?.close();
+	});
+
+	beforeEach(async () => {
+		await page.reload();
+		await page.until(`document.querySelector(${JSON.stringify(BUTTON)}) !== null`, "the Containers rail button showed");
+		await page.click(BUTTON);
+		await page.until(LISTED, "the containers were read");
+	}, 30_000);
+
+	test("the rail button and Ctrl+Shift+H show and hide it, and the button counts the strays that run", async () => {
+		expect(await page.accessibleName(BUTTON)).toBe("Containers, 1 stray running");
+		await page.press("H", "ctrlShift");
+		await page.until(PANEL_HIDDEN, "the panel hid");
+		await page.press("H", "ctrlShift");
+		await page.until(LISTED, "the containers showed again");
+		await page.until(`document.getElementById("chops-panel").contains(document.activeElement)`, "the view took the keyboard");
+	}, 30_000);
+
+	test("only the list scrolls: the page stays the window's height", async () => {
+		await page.resize(900, 260);
+		try {
+			const sizes = await page.evaluate(`(() => {
+				const body = document.querySelector(".containers-panel-body");
+				body.scrollTop = body.scrollHeight;
+				return { page: document.documentElement.scrollHeight, window: innerHeight, scrolled: body.scrollTop > 0, sideways: body.scrollWidth > body.clientWidth, position: getComputedStyle(body).position };
+			})()`);
+			expect(sizes).toEqual({ page: 260, window: 260, scrolled: true, sideways: false, position: "relative" });
+		} finally {
+			await page.resize(1100, 640);
+		}
+	}, 30_000);
+
+	test("Copy says what it copied, and a stopped container's port has no buttons", async () => {
+		const buttons = (name: string) => page.evaluate<number>(`document.querySelectorAll('[data-container="${name}"] .containers-ports button').length`);
+		expect(await buttons("fix-old-login-database-1")).toBe(2);
+		expect(await buttons("scratch-redis")).toBe(0);
+		await page.click('[data-container="fix-old-login-database-1"] [title="Copy http://localhost:5632"]');
+		await page.until(`${STORE}.getState().toasts.some(toast => toast.text === "Copied http://localhost:5632")`, "the copy was said");
+	}, 30_000);
+
+	test("reads again every few seconds while it shows, and not once it is hidden", async () => {
+		await page.click(BUTTON);
+		await page.until(PANEL_HIDDEN, "the panel hid");
+		// The view's own timer, run by the test instead of waited for.
+		await page.evaluate(`(() => {
+			const set = window.setInterval.bind(window);
+			const clear = window.clearInterval.bind(window);
+			window.timers = new Map();
+			window.setInterval = (run, every, ...rest) => { const id = set(run, every, ...rest); window.timers.set(id, { run, every }); return id; };
+			window.clearInterval = id => { window.timers.delete(id); clear(id); };
+		})()`);
+		const timers = `[...window.timers.values()].filter(timer => timer.every > ${PORTS_GAP_MILLISECONDS} && timer.every < ${PORTS_GAP_MILLISECONDS + 1000})`;
+		await page.click(BUTTON);
+		await page.until(`${timers}.length === 1`, "the view set its timer");
+		await page.evaluate(`window.timberTestEngine.setDocker("stopped")`);
+		const reads = await page.evaluate<number>(READS);
+		await page.evaluate(`${timers}[0].run()`);
+		await page.until(`document.querySelector('[data-view="containers"]').textContent.includes("Docker is not running.")`, "the view read again");
+		expect(await page.evaluate<number>(READS)).toBe(reads + 1);
+		await page.click(BUTTON);
+		await page.until(`${timers}.length === 0`, "the timer went with the view");
+	}, 30_000);
+});

@@ -1,56 +1,30 @@
 import type { Attention } from "../shared/attention";
-import { messageOf } from "../shared/error-message";
 import {
-	DOCKER_MILLISECONDS, DOCKER_PS_ARGUMENTS, PORTS_GAP_MILLISECONDS,
-	type ComposeContainer, type DockerRead, type PortClaim, type PortsRequest, type PortsResult, type SessionPortsRead,
-	describeDockerProblem, dockerClaims, dockerInspectArguments, dockerPortsOf, dockerProblemOf, findClashes, parseComposeContainers, parseContainerIds,
+	PORTS_GAP_MILLISECONDS,
+	type DockerRead, type PortClaim, type PortsRequest, type PortsResult, type SessionPortsRead,
+	dockerClaims, dockerPortsOf, findClashes,
 } from "../shared/ports";
+import { type DockerOptions, createDockerReader } from "./docker";
 import { sessionListeningPorts } from "./session-ports";
+import { createSpacedReads } from "./spaced-reads";
 import type { SessionLeader } from "./terminals";
 import type { ListedWorktrees } from "./worktree-paths";
 
-/** Docker's output is read up to this many bytes. Thousands of containers fit. */
-const DOCKER_OUTPUT_BYTES = 4 * 1024 * 1024;
-
-export interface PortsDependencies {
+export interface PortsDependencies extends DockerOptions {
 	/** The worktree and its repository's others, checked without Timber (see ./worktree-paths.ts). */
 	listWorktrees: (repository: string, worktree: string) => Promise<ListedWorktrees>;
 	/** The running sessions, with the process that leads each one's processes. */
 	leaders: () => SessionLeader[];
 	/** How the window is: nothing is read while it is hidden. */
 	attention: () => Attention;
-	/** The Docker executable, or null when there is none. Found on the PATH by default. */
-	docker?: () => string | null;
 	/** Where the process table is. Tests point it elsewhere. */
 	proc?: string;
 	platform?: NodeJS.Platform;
 	now?: () => number;
-	timeoutMilliseconds?: number;
 }
 
 export interface Ports {
 	read(request: PortsRequest): Promise<PortsResult>;
-}
-
-type Run = { ok: true; stdout: string } | { ok: false; started: boolean; stdout: string; stderr: string; message: string };
-
-async function runDocker(docker: string, args: readonly string[], timeoutMs: number): Promise<Run> {
-	let child: ReturnType<typeof Bun.spawn>;
-	try {
-		// An executable plus arguments, never a shell. Nothing typed by anyone reaches the arguments but container ids Docker printed.
-		child = Bun.spawn([docker, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: timeoutMs, killSignal: "SIGKILL" });
-	} catch (error) {
-		return { ok: false, started: false, stdout: "", stderr: "", message: messageOf(error) };
-	}
-	const [stdout, stderr, exitCode] = await Promise.all([
-		new Response(child.stdout as ReadableStream).text(),
-		new Response(child.stderr as ReadableStream).text(),
-		child.exited,
-	]);
-	if (child.signalCode !== null && child.signalCode !== undefined) return { ok: false, started: true, stdout: "", stderr: "", message: `Docker did not answer within ${timeoutMs / 1000} seconds.` };
-	if (stdout.length > DOCKER_OUTPUT_BYTES) return { ok: false, started: true, stdout: "", stderr: "", message: "Docker listed more than can be read." };
-	if (exitCode !== 0) return { ok: false, started: true, stdout, stderr, message: stderr.trim() || `Docker ended with exit code ${exitCode}.` };
-	return { ok: true, stdout };
 }
 
 /**
@@ -61,8 +35,7 @@ async function runDocker(docker: string, args: readonly string[], timeoutMs: num
  * - Only a worktree Git lists for a repository in the app's list, with its
  *   folder there. Timber is not asked: a read comes with every reload of the
  *   repository, and `timber ls` would read every worktree's status.
- * - Read-only: `docker ps --all` and `docker inspect` with a format that
- *   leaves out each container's environment, and the Linux process table.
+ * - Read-only: Docker's containers (./docker.ts), and the Linux process table.
  * - Nothing is read while the window is hidden, and the same worktree at
  *   most once in `PORTS_GAP_MILLISECONDS`: a request sooner gets the last
  *   answer, and requests while a read runs share it. There is no timer here.
@@ -73,34 +46,18 @@ async function runDocker(docker: string, args: readonly string[], timeoutMs: num
  *   with the other half still read.
  */
 export function createPorts(dependencies: PortsDependencies): Ports {
-	const {
-		listWorktrees, leaders, attention, proc = "/proc", platform = process.platform, now = Date.now,
-		docker = () => Bun.which("docker"), timeoutMilliseconds = DOCKER_MILLISECONDS,
-	} = dependencies;
-	const recent = new Map<string, { at: number; result: PortsResult }>();
-	const running = new Map<string, Promise<PortsResult>>();
-
-	async function readDocker(): Promise<{ read: DockerRead; containers: ComposeContainer[] }> {
-		const executable = docker();
-		const unavailable = (problem: "no-docker" | "stopped" | "denied" | "failed", said: string) => ({ read: { state: "unavailable" as const, problem, message: describeDockerProblem(problem, said) }, containers: [] });
-		if (executable === null) return unavailable("no-docker", "");
-		const listed = await runDocker(executable, DOCKER_PS_ARGUMENTS, timeoutMilliseconds);
-		if (!listed.ok) return unavailable(listed.started ? dockerProblemOf(listed.stderr) : "no-docker", listed.message);
-		const ids = parseContainerIds(listed.stdout);
-		if (ids.length === 0) return { read: { state: "read", ports: [] }, containers: [] };
-		const inspected = await runDocker(executable, dockerInspectArguments(ids), timeoutMilliseconds);
-		// A container removed between the two calls fails inspect for that one only, and the others are still printed.
-		if (!inspected.ok && inspected.stdout.trim() === "") return unavailable(inspected.started ? dockerProblemOf(inspected.stderr) : "no-docker", inspected.message);
-		return { read: { state: "read", ports: [] }, containers: parseComposeContainers(inspected.stdout) };
-	}
+	const { listWorktrees, leaders, attention, proc = "/proc", platform = process.platform, now = Date.now, ...dockerOptions } = dependencies;
+	const readDocker = createDockerReader(dockerOptions);
+	const spaced = createSpacedReads<PortsResult>({ gap: PORTS_GAP_MILLISECONDS, now });
 
 	async function readNow(request: PortsRequest): Promise<PortsResult> {
 		const listed = await listWorktrees(request.repository, request.worktree);
 		if (!listed.ok) return { outcome: "not-listed", message: listed.message };
 		const { worktrees } = listed;
 
-		const [{ read: dockerRead, containers }, sessions] = await Promise.all([readDocker(), Promise.resolve(readSessions())]);
-		const docker: DockerRead = dockerRead.state === "read" ? { state: "read", ports: dockerPortsOf(containers, listed.worktree, worktrees) } : dockerRead;
+		const [answer, sessions] = await Promise.all([readDocker(), Promise.resolve(readSessions())]);
+		const containers = answer.state === "read" ? answer.containers : [];
+		const docker: DockerRead = answer.state === "read" ? { state: "read", ports: dockerPortsOf(containers, listed.worktree, worktrees) } : answer;
 
 		const claims: PortClaim[] = [...dockerClaims(containers), ...sessions.claims];
 		const own: SessionPortsRead = sessions.read.state === "read"
@@ -123,21 +80,7 @@ export function createPorts(dependencies: PortsDependencies): Ports {
 	return {
 		read(request) {
 			if (!attention().visible) return Promise.resolve({ outcome: "hidden" });
-			const key = `${request.repository}\u0000${request.worktree}`;
-			const last = recent.get(key);
-			if (last && now() - last.at < PORTS_GAP_MILLISECONDS) return Promise.resolve(last.result);
-			const pending = running.get(key);
-			if (pending) return pending;
-			const at = now();
-			for (const [other, kept] of recent) if (at - kept.at >= PORTS_GAP_MILLISECONDS) recent.delete(other);
-			const read = readNow(request)
-				.then(result => {
-					recent.set(key, { at, result });
-					return result;
-				})
-				.finally(() => running.delete(key));
-			running.set(key, read);
-			return read;
+			return spaced(`${request.repository}\u0000${request.worktree}`, () => readNow(request));
 		},
 	};
 }

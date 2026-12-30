@@ -5,6 +5,7 @@ import { bunEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
 import { changesSuite } from "./suites/changes";
 import { overlapsSuite } from "./suites/overlaps";
+import { containersSuite } from "./suites/containers";
 import { crewSuite } from "./suites/crew";
 import { conflictsSuite } from "./suites/conflicts";
 import { dispatchesSuite } from "./suites/dispatches";
@@ -36,6 +37,7 @@ if (realTimber !== null) {
 	reportsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
+	containersSuite("main process's engine", bunEngine);
 	// No session gets a crew folder on Windows (`add` in src/bun/crew.ts), so none can ask there.
 	crewSuite("main process's engine", bunEngine, { noCrewFolders: windows });
 	conflictsSuite("main process's engine", bunEngine);

@@ -5,6 +5,7 @@ import { portAddress } from "../../shared/ports";
 import { type PortGroup, type PortLine, clashMarksOf, describePortsItem, portGroups } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
+import { PortButtons, copyAddress } from "./PortButtons";
 
 /**
  * The ports item of the workspace header, such as "6 ports", and the list it
@@ -103,20 +104,7 @@ function portLine(store: AppStore, line: PortLine, template: string | null) {
 				</span>
 			)}
 			<span className="ports-actions">
-				<button type="button" className="button quiet" title={`Open ${address}`} onClick={() => void store.openLink(address)}>
-					Open in browser
-				</button>
-				<button
-					type="button"
-					className="button quiet"
-					title={`Copy ${address}`}
-					onClick={() => {
-						void store.copyText(address);
-						store.showToast(`Copied ${address}`);
-					}}
-				>
-					Copy
-				</button>
+				<PortButtons address={address} onOpen={address => void store.openLink(address)} onCopy={address => copyAddress(store, address)} />
 			</span>
 		</li>
 	);

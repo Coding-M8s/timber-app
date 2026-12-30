@@ -2,6 +2,7 @@ import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../shared/
 import type { SidePanelSide, SidebarSide } from "../shared/preferences";
 import { type Chord, type ChordKeys, type KeyedShortcutId, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { menuIndexAfterKey } from "./agent-format";
+import { runningCount } from "./containers-format";
 import { describeNoteCount } from "./review-format";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
 
@@ -28,7 +29,7 @@ export const HIDE_SIDE_PANEL_LABEL = "Hide side panel";
 export const SIDE_PANEL_SIDE_LABEL = "Side panel side";
 
 /** The words of each view: its rail button's name and its panel's title. */
-export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", changes: "Changes", bots: "Bots", workflows: "Workflows" };
+export const SIDE_PANEL_VIEW_LABELS: Readonly<Record<SidePanelView, string>> = { chops: "Chops", files: "Files", changes: "Changes", bots: "Bots", workflows: "Workflows", containers: "Containers" };
 
 /** The shortcut that shows or hides each view. */
 export const SIDE_PANEL_SHORTCUTS: Readonly<Record<SidePanelView, KeyedShortcutId>> = {
@@ -37,6 +38,7 @@ export const SIDE_PANEL_SHORTCUTS: Readonly<Record<SidePanelView, KeyedShortcutI
 	chops: "chops-panel",
 	bots: "bots-panel",
 	workflows: "workflows-panel",
+	containers: "containers-panel",
 };
 
 /** The `id` of a view's rail button, where the keyboard goes back when nothing else can take it. */
@@ -60,9 +62,12 @@ export function railBadge(count: number): string {
 /**
  * The count on a view's rail button: the selected worktree's review notes
  * for Changes, and for Bots the bot items of its repository that need the
- * person. None for the others, or with no worktree selected.
+ * person. For Containers the stray containers that run on this machine, as
+ * last read, whichever worktree is selected. None for the others, or with no
+ * worktree selected.
  */
 export function railCount(state: AppState, view: SidePanelView): number {
+	if (view === "containers") return runningCount(state.strayContainers);
 	const selected = selectedWorktree(state);
 	if (selected === null) return 0;
 	if (view === "changes") return state.reviews[selected.worktree.id]?.length ?? 0;
@@ -74,6 +79,7 @@ export function railCount(state: AppState, view: SidePanelView): number {
 export function describeRailCount(view: SidePanelView, count: number): string {
 	if (count <= 0) return "";
 	if (view === "changes") return describeNoteCount(count);
+	if (view === "containers") return count === 1 ? "1 stray running" : `${count} strays running`;
 	return count === 1 ? "1 needs you" : `${count} need you`;
 }
 

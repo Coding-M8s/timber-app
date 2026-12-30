@@ -39,7 +39,7 @@
 
 /** The shortcuts, by id, in the order Settings lists them. */
 export const SHORTCUT_IDS = [
-	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "workflows-panel", "chops-panel", "run-chop", "terminal-find",
+	"palette", "quick-open", "search-files", "next-waiting", "next-working", "session-chips", "files-panel", "changes-panel", "bots-panel", "workflows-panel", "containers-panel", "chops-panel", "run-chop", "terminal-find",
 	"new-worktree", "new-terminal", "new-agent-session", "hide-snoozed", "settings",
 ] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
@@ -71,6 +71,8 @@ export const DEFAULT_SHORTCUTS = {
 	"bots-panel": "Ctrl+Shift+B",
 	// O for workflOws: W is kept for merging a pane's tabs.
 	"workflows-panel": "Ctrl+Shift+O",
+	// H for Docker's wHale: C copies in a terminal and D opens a pane. A first choice, as the bots' is.
+	"containers-panel": "Ctrl+Shift+H",
 	"chops-panel": "Ctrl+Shift+K",
 	"run-chop": "Ctrl+Shift+T",
 	// As in the diff and the text editor (`SHARED_CHORDS`). Only a focused terminal takes it, while find is turned on in Settings, Terminal.
@@ -104,6 +106,7 @@ export const SHORTCUT_LABELS: Readonly<Record<ShortcutId, string>> = {
 	"changes-panel": "Show or hide the changes",
 	"bots-panel": "Show or hide the bots",
 	"workflows-panel": "Show or hide the workflows",
+	"containers-panel": "Show or hide the containers",
 	"chops-panel": "Show or hide the chops panel",
 	"run-chop": "Search and run a chop",
 	"terminal-find": "Find text in the focused terminal",
@@ -126,6 +129,7 @@ export const SHORTCUT_WORDS: Readonly<Record<ShortcutId, string>> = {
 	"changes-panel": "shows or hides the changes",
 	"bots-panel": "shows or hides the bots",
 	"workflows-panel": "shows or hides the workflows",
+	"containers-panel": "shows or hides the containers",
 	"chops-panel": "shows or hides the chops panel",
 	"run-chop": "searches and runs a chop",
 	"terminal-find": "finds text in a terminal",
@@ -388,7 +392,7 @@ export interface ShortcutGroup {
 
 const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 	{ title: "General", ids: ["palette", "quick-open", "search-files", "settings", "next-waiting", "next-working", "session-chips"] },
-	{ title: "Panels", ids: ["files-panel", "changes-panel", "bots-panel", "workflows-panel"] },
+	{ title: "Panels", ids: ["files-panel", "changes-panel", "bots-panel", "workflows-panel", "containers-panel"] },
 	{ title: "Terminal", ids: ["terminal-find"] },
 	{ title: "Sidebar", ids: ["hide-snoozed"] },
 	{ title: "New", ids: ["new-worktree", "new-terminal", "new-agent-session"] },

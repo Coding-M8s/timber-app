@@ -2793,6 +2793,14 @@ export function createMockEngine(
 			if (!target || !target.pathExists) return { outcome: "not-listed", message: `Timber lists no worktree at ${request.worktree} in ${request.repository}. No ports were read.` };
 			return portReader.read(target, worktrees);
 		},
+		async readContainers({ repository }) {
+			if (attended?.visible === false) return { outcome: "hidden" };
+			const asked = current.find(candidate => candidate.path === repository);
+			if (!asked) return { outcome: "not-listed", message: `${repository} is not a repository in this app's list. No containers were read.` };
+			if (!asked.available) return { outcome: "not-listed", message: `Git could not list the worktrees of ${repository}. No containers were read.` };
+			// Git lists the worktrees also while Timber cannot, so a pretend Timber failure hides none here.
+			return portReader.readContainers(repository, current);
+		},
 		...portReader.controls,
 		setFileChanges(path, files) {
 			if (files === null) fileChangeLists.delete(path);

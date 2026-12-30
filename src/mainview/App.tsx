@@ -26,6 +26,7 @@ import { TerminalPathDrops, TerminalViewKeeper } from "./components/TerminalPane
 import { ChopsKeeper } from "./components/settings/ChopsSection";
 import { BotsPanel } from "./components/BotsPanel";
 import { WorkflowsPanel } from "./components/WorkflowsPanel";
+import { ContainersPanel } from "./components/ContainersPanel";
 import { Toasts } from "./components/Toasts";
 import { Workspace } from "./components/Workspace";
 import { StoreProvider, useAppState, useStore } from "./store/react";
@@ -139,6 +140,7 @@ function sidePanel(view: SidePanelView) {
 		: view === "changes" ? <ChangesList key="changes" />
 		: view === "bots" ? <BotsPanel key="bots" />
 		: view === "workflows" ? <WorkflowsPanel key="workflows" />
+		: view === "containers" ? <ContainersPanel key="containers" />
 		: <ChopsPanel key="chops" />;
 }
 
@@ -285,6 +287,7 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 				<ChangesShortcut />
 				<SidePanelShortcut view="bots" />
 				<SidePanelShortcut view="workflows" />
+				<SidePanelShortcut view="containers" />
 				<WorkspaceShortcuts />
 				<ChangesReader />
 				{children}

@@ -1126,6 +1126,12 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	readPorts(repository: string, worktreeId: string): Promise<void>;
 	/**
+	 * Read the containers of a repository's worktrees and the stray ones into
+	 * `containers` and `strayContainers`. A hidden window's answer changes
+	 * nothing. The latest read of each repository wins. Never throws.
+	 */
+	readContainers(repository: string): Promise<void>;
+	/**
 	 * Open the diff of a file of `changes` in a diff tab of its worktree's
 	 * panes, show it, and read the diff (issue 746). A diff open already shows
 	 * its tab; otherwise a single click replaces the focused pane's preview
@@ -3455,6 +3461,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({
 			ports: { ...state.ports, [worktree.path]: answer },
 			...(answer.outcome === "read" ? { portClashes: answer.clashes } : {}),
+		});
+	}
+
+	const containerReads = latestReads<string>();
+	async function readContainers(repository: string): Promise<void> {
+		const { stale, outcome } = await containerReads.read(repository, () => engine.readContainers({ repository }));
+		// Not heard: the last answer stays, and the view asks again by itself.
+		if (stale || !outcome.ok) return;
+		const answer = outcome.answer;
+		if (answer.outcome === "hidden") return;
+		update({
+			containers: { ...state.containers, [repository]: answer },
+			...(answer.outcome === "read" ? { strayContainers: answer.strays } : {}),
+			...(answer.outcome === "unavailable" ? { strayContainers: [] } : {}),
 		});
 	}
 
@@ -5884,6 +5904,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		runChop,
 		insertChop,
 		readPorts,
+		readContainers,
 		selectChangedFile: (file, sticky) => selectChangedFile(file, sticky),
 		writeIndex,
 		discardFiles,

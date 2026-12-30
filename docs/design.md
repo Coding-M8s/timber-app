@@ -220,11 +220,11 @@ change them here first when they change.
   nothing scrolls. A plain click on a row does not scroll, since that row
   is in sight already.
 - The side panel shows the selected worktree's files, its changes, the
-  chops, or its repository's bots or workflows, one at a time, and
+  chops, or its repository's bots, workflows, or containers, one at a time, and
   remembers which one showed. There is one way to open each view: a strip
   of buttons, the rail, 44 pixels wide at the window's edge on the panel's
-  side, always in sight, with Files, Changes, Chops, Bots, and Workflows
-  from the top (Chops only while "Use chops" is on), or in the person's own
+  side, always in sight, with Files, Changes, Chops, Bots, Workflows, and
+  Containers from the top (Chops only while "Use chops" is on), or in the person's own
   order (issue 832). Drag a button up or down to move it: a press becomes a
   drag after a few pixels, so a click still shows or hides a view, a line
   shows where it will land, and Escape puts the drag away. A view the saved
@@ -237,7 +237,9 @@ change them here first when they change.
   key as set, and the count; Chops adds "saved commands and agent
   prompts". Changes counts the worktree's review notes (blue) and Bots the
   bot items of the selected worktree's repository that need you (amber);
-  other repositories' items are not counted there. A count shows on the
+  other repositories' items are not counted there. Containers counts the
+  stray containers that run (amber) as of its last read, so it has no count
+  until the view was shown once. A count shows on the
   button's corner up to 99, then "99+", with the full count in its tooltip
   and its name ("Bots, 2 need you"), and shows while the panel is hidden
   too; at 0 there is none. A right click, Shift+F10, or the menu key on
@@ -247,9 +249,10 @@ change them here first when they change.
   panel settings…", and "Hide side panel" while it shows. The title bar
   has no panel buttons. Ctrl+Shift+E (Cmd+Shift+E on macOS) shows or hides
   the files from any focus, Ctrl+Shift+G the changes, Ctrl+Shift+K the
-  chops, Ctrl+Shift+B the bots, and Ctrl+Shift+O the workflows, each
-  pressed while another view shows switching to its own. The bots' and
-  the workflows' keys are first choices, checked against the app's own keys
+  chops, Ctrl+Shift+B the bots, Ctrl+Shift+O the workflows, and
+  Ctrl+Shift+H the containers (H for Docker's whale), each
+  pressed while another view shows switching to its own. The bots', the
+  workflows', and the containers' keys are first choices, checked against the app's own keys
   and the editor's, but not yet on each desktop, whose own keys may take
   them; they can be set in Settings, Shortcuts. Ctrl+Shift+W, the natural
   key for workflows, merges a pane's tabs. Shown by a
@@ -260,7 +263,8 @@ change them here first when they change.
   back where it was, or to the view's rail button when that is gone; Close
   does the same. Hidden while the keyboard is elsewhere, the keyboard
   stays where it is. The command palette has "Show chops", "Show files",
-  "Show changes", and "Show bots", each "Hide" while it shows, and "Move
+  "Show changes", "Show bots", "Show workflows", and "Show containers",
+  each "Hide" while it shows, and "Move
   side panel to the left" (or right). The diff's Review button, which also
   shows a hidden Review section, "All
   chops", and "Hide side panel" under a narrow diff still lead there
@@ -278,6 +282,21 @@ change them here first when they change.
   each with a button to move it up and one to move it down, and "Reset to
   default" (issue 832). It applies at once too. Chops is not listed while
   it is off, and the hint says it keeps its place.
+- The Containers view (issue 1619) lists the Docker containers of every
+  worktree of the selected worktree's repository, running or not: one group
+  per worktree in the sidebar's order, with "No containers" under one that
+  has none. Each container has its Compose service, its name, a dot and a
+  word for its state, how long it has been up or how long ago it stopped,
+  and its ports as `host -> container`. A running one's ports have "Open in
+  browser" and "Copy", at the address the Ports item uses. The last group is
+  Stray, "Not in any worktree, on this machine": the containers in no
+  worktree of any repository in the app's list, under their Compose folder,
+  struck through when it is gone, then those "Not started by Compose", with
+  their image. They are the same whichever repository is selected. When a
+  repository's worktrees could not be listed, a line there names it, as its
+  containers may be among the strays. Docker that is missing, stopped, or not
+  permitted is one quiet line, never a dialog. The view only reads: at once,
+  and about every 5 seconds while it and the window show.
 - The workspace keeps at least 360 pixels. The panel is 240 to 560 pixels
   wide and never more than a third of the window. When it cannot fit
   beside the workspace, as in a narrow window or at a large zoom, it opens
@@ -837,7 +856,7 @@ change them here first when they change.
   (Ctrl+Shift+J), the next working agent (Ctrl+Shift+M), and the session
   chips from a terminal (Ctrl+Shift+S)), Panels (show or hide the files
   (Ctrl+Shift+E), the changes (Ctrl+Shift+G), the bots (Ctrl+Shift+B),
-  and the workflows (Ctrl+Shift+O)), New (New worktree for
+  the workflows (Ctrl+Shift+O), and the containers (Ctrl+Shift+H)), New (New worktree for
   the selected worktree's repository (Ctrl+N), a new terminal session in
   the selected worktree (Ctrl+T), and a new agent session there with the
   default agent (no key until one is set)), and Chops (the chops panel
@@ -3886,7 +3905,9 @@ approval. How it works is in
   uses it at once. It is kept on this machine only. A host port another
   worktree also claims says so in red with that worktree's name, "also
   feat/b", and only then does the sidebar row show a small "port clash"
-  with the ports and names in its tooltip. No Docker, Docker stopped, or no
+  with the ports and names in its tooltip. A stray container's claim is named
+  as one, by its folder's last part or its own name: "also stray: old-folder"
+  (issue 1619). No Docker, Docker stopped, or no
   permission to use it means no Docker group and a quiet reason in the
   item's tooltip, never a dialog.
 - The Pull request tab shows the worktree's pull request: its title, state,

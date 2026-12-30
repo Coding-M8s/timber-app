@@ -38,6 +38,7 @@ import type { ChopList, ListedChop } from "../../shared/chops";
 import type { ListedBot } from "../../shared/bots";
 import type { BotWorktree } from "../../shared/bots";
 import type { BotsView } from "./bots-state";
+import type { ContainersResult, StrayContainer } from "../../shared/containers";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
 import type { CommitFile, CommitFileDiffResult, CommitSummary, HistoryScope } from "../../shared/commit-history";
@@ -1161,6 +1162,10 @@ export interface AppState {
 	ports: Record<string, PortsResult>;
 	/** Every host port more than one folder claims, from the latest read of any worktree. Marks the rows of every worktree in one. */
 	portClashes: PortClash[];
+	/** The containers of each repository read so far, by its path, as last read. Read while the Containers view shows it (issue 1619). */
+	containers: Record<string, ContainersResult>;
+	/** The machine's stray containers, from the latest read of any repository. None while Docker cannot be read. */
+	strayContainers: StrayContainer[];
 	/** Null when no dialog is open. */
 	dialog: DialogRequest | null;
 	/**
@@ -1395,6 +1400,8 @@ export const initialState: AppState = {
 	fileTree: emptyFileTree(),
 	ports: {},
 	portClashes: [],
+	containers: {},
+	strayContainers: [],
 	dialog: null,
 	fetches: {},
 	pullRequests: {},
@@ -1522,6 +1529,11 @@ export function botsPanelShown(state: AppState): boolean {
 /** Whether the Workflows view is drawn beside the workspace. */
 export function workflowsPanelShown(state: AppState): boolean {
 	return sidePanelShown(state) && sidePanelView(state) === "workflows";
+}
+
+/** Whether the Containers view is drawn beside the workspace. */
+export function containersPanelShown(state: AppState): boolean {
+	return sidePanelShown(state) && sidePanelView(state) === "containers";
 }
 
 /** A file or diff tab of a worktree's panes (issue 746). */
