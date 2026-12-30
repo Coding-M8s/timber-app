@@ -423,7 +423,7 @@ export function pendingChopRenames(state: Pick<AppState, "chopRenaming">, list: 
  * (`pendingChopRenames`) found by those names, so a row does not jump
  * until the list is read again.
  */
-export function listedChopArrangement(state: Pick<AppState, "chopRenaming" | "chopOrderAim" | "preferences">, repository: string, list: ChopList | null): ChopArrangement {
+export function listedChopArrangement(state: Pick<AppState, "chopRenaming" | "shownFirst" | "preferences">, repository: string, list: ChopList | null): ChopArrangement {
 	const saved = chopArrangementOf(shownChopOrder(state), repository);
 	const renames = pendingChopRenames(state, list);
 	if (renames.length === 0) return saved;
@@ -431,7 +431,7 @@ export function listedChopArrangement(state: Pick<AppState, "chopRenaming" | "ch
 }
 
 /** The names of the chops run in a repository, by the names `list` shows, as `listedChopArrangement` has them. */
-export function listedRecentChops(state: Pick<AppState, "chopRenaming" | "recentChopsAim" | "preferences">, repository: string, list: ChopList | null): readonly string[] {
+export function listedRecentChops(state: Pick<AppState, "chopRenaming" | "shownFirst" | "preferences">, repository: string, list: ChopList | null): readonly string[] {
 	const names = { [repository]: recentChopsOf(shownRecentChops(state), repository) };
 	return recentChopsOf(renameInRecentChops(names, backRenames(pendingChopRenames(state, list))), repository);
 }

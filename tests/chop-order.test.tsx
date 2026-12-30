@@ -10,6 +10,7 @@ import { App } from "../src/mainview/App";
 import { addChopDraft, chopDraftsOf, chopRenames, chopsSectionRenames, editChopDraft, removeChopDraft } from "../src/mainview/chop-format";
 import { CHOPS_DRAG_SCROLL_EDGE, CHOPS_DRAG_SCROLL_STEP, chopsDragScroll, chopsPanelModel } from "../src/mainview/chops-panel-format";
 import { createMockEngine } from "../src/mainview/engine/mock";
+import { shownChopOrder } from "../src/mainview/store/state";
 import { createAppStore } from "../src/mainview/store/store";
 import {
 	CHOP_ORDER_LIMIT, CHOP_ORDER_REPOSITORY_LIMIT, type ChopArrangement, NO_CHOP_ARRANGEMENT, arrangeChops, chopArrangementOf, describeChopAtEnd, describeChopPlace, placeChop, readChopArrangements,
@@ -284,13 +285,13 @@ describe("the chops panel's order", () => {
 		const repository = "/work/timber";
 		const chops = chopsPanelModel(store.getState(), null, "").list!;
 		const listed = chops.outcome === "listed" ? chops.chops : [];
-		const order = () => store.getState().chopOrderAim ?? store.getState().preferences.chopOrder;
+		const order = () => shownChopOrder(store.getState());
 		const first = store.saveChopOrder(withChopArrangement(order(), repository, toggleChopFavorite(listed, chopArrangementOf(order(), repository), "Dev server")));
 		const second = store.saveChopOrder(withChopArrangement(order(), repository, placeChop(listed, chopArrangementOf(order(), repository), "Review the diff", { favorite: true, before: null })));
 		const model = chopsPanelModel(store.getState(), null, "");
 		expect(model.rows.map(row => [row.chop.name, row.favorite])).toEqual([["Dev server", true], ["Review the diff", true], ["Test", false]]);
 		await Promise.all([first, second]);
-		expect(store.getState().chopOrderAim).toBeNull();
+		expect(store.getState().shownFirst.chopOrder).toBeUndefined();
 		expect((await engine.loadPreferences()).chopOrder).toEqual({ [repository]: { favorites: ["Dev server", "Review the diff"], rest: ["Test"] } });
 	});
 

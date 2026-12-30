@@ -49,7 +49,7 @@ const ALL_HIDDEN = { changesGraph: false, changesBranches: false, changesStashes
 
 const saved = (change: Partial<ReturnType<typeof defaultPreferences>> = {}) => {
 	const preferences = { ...defaultPreferences(), ...change };
-	return { preferences, preferencesAtStart: preferences, changesSectionOrderAim: null };
+	return { preferences, preferencesAtStart: preferences, shownFirst: {} };
 };
 
 describe("the list of sections", () => {
@@ -108,7 +108,7 @@ describe("the person's own order (issue 1216)", () => {
 		const saving = store.arrangeChangesSections(MOVED);
 		expect(shownChangesSections(store.getState())).toEqual([...MOVED]);
 		await saving;
-		expect(store.getState().changesSectionOrderAim).toBeNull();
+		expect(store.getState().shownFirst.changesSectionOrder).toBeUndefined();
 		store.select(sampleRepositories[0]!.worktrees[0]!.id);
 		expect(heads(draw(store))).toEqual([...MOVED]);
 		const restarted = createAppStore(engine, () => () => {});

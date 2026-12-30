@@ -34,7 +34,7 @@ describe("remembering the chops that ran", () => {
 		expect(saved()).toEqual({ [TIMBER]: ["Lint", "Build"] });
 		expect(await run("Test")).toBe("needs-approval");
 		expect(saved()).toEqual({ [TIMBER]: ["Lint", "Build"] });
-		expect(store.getState().recentChopsAim).toBeNull();
+		expect(store.getState().shownFirst.recentChops).toBeUndefined();
 	});
 
 	test("a group opened or closed is kept for its repository", async () => {

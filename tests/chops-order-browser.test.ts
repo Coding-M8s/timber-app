@@ -147,7 +147,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.dragTo(from, { x: target.x - 20, y: target.top + 2 });
 		await page.release();
 		await page.until(`${ROW_NAMES} === "Dev server,Test,Hello,Review the diff"`, "Dev server moved up in Favorites");
-		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
+		await page.until(`${STORE}.getState().shownFirst.chopOrder === undefined`, "the order was saved");
 		// Test below Hello, out of Favorites.
 		from = await page.middle(`#chops-panel [data-chop-main="Test"]`);
 		target = await page.middle(`#chops-panel [data-chop-row="Hello"]`);
@@ -165,7 +165,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await star("Dev server");
 		await star("Hello");
 		await page.until(`${ROW_NAMES} === "Dev server,Hello,Test,Review the diff"`, "both were pinned");
-		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
+		await page.until(`${STORE}.getState().shownFirst.chopOrder === undefined`, "the order was saved");
 		await page.evaluate(`window.chopRowsSeen = new Set(); new MutationObserver(() => window.chopRowsSeen.add(${ROW_NAMES})).observe(document.getElementById("chops-panel"), { subtree: true, childList: true, attributes: true })`);
 		// A tile has no button for its menu.
 		await page.evaluate(`document.querySelector('#chops-panel [data-chop-main="Hello"]').focus()`);
@@ -210,7 +210,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("moving an
 		await page.click(`#chops-panel [data-chop-main="Hello"]`);
 		await page.press("ArrowDown", "alt");
 		await page.until(`${ROW_NAMES} === "Test,Dev server,Hello,Review the diff"`, "Hello moved down");
-		await page.until(`${STORE}.getState().chopOrderAim === null`, "the order was saved");
+		await page.until(`${STORE}.getState().shownFirst.chopOrder === undefined`, "the order was saved");
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "chops" })`);
 		await page.until(`document.querySelector('.settings-dialog .chop-name input') !== null`, "Settings showed Hello");
 		await page.evaluate(SET_VALUE(".settings-dialog .chop-name input", "Howdy"));

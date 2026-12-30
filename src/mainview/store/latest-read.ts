@@ -17,7 +17,7 @@
  * A rule of thumb, not a law: each site keeps the rule it had. The reloads
  * of repositories are keyed but wait for a newer answer shown, since a full
  * list reads every repository at once, and a save that only asks whether a
- * newer one began, such as the zoom's, needs no more than "started".
+ * newer one began, such as a shown-first preference's, needs no more than "started".
  *
  * `replaced()` makes every read in progress out of date when another Timber
  * is found, whichever rule it uses. An out-of-date result still carries its
