@@ -1,33 +1,8 @@
 // Where landings are kept (issue 1537): a private file beside the settings, or memory for scripts and tests.
-import type { Landing, LandingBranch, LandedBranch } from "../shared/landing";
+import type { LandedBranch } from "../shared/landing";
+import type { LandingStore, StoredLanding } from "../shared/landing-runner";
 import { isFields } from "../shared/timber-record";
 import { readPrivateFile, writePrivateFile } from "./private-file";
-
-/** What a landing keeps beside what it shows, so that it can go on after a restart. */
-export interface LandingMemory {
-	/** The chosen branches, at the commits the person saw. */
-	branches: LandingBranch[];
-	/** For each branch, the chosen branches it is built on. */
-	deps: Record<string, string[]>;
-	/** The branches set aside while combining, which holds only for that stack: the next one decides them anew. */
-	forNow: string[];
-	/** Commits made so far, by `<parent> <branch>`. Null: it changes nothing on that parent. */
-	commits: Record<string, LandedBranch | null>;
-	/** How the check went, by tree. */
-	results: Record<string, boolean>;
-	/** Timber's setup scripts ran in the worktree. */
-	setUp: boolean;
-}
-
-export interface StoredLanding {
-	landing: Landing;
-	memory: LandingMemory;
-}
-
-export interface LandingStore {
-	load(): StoredLanding[];
-	save(records: readonly StoredLanding[]): void;
-}
 
 const NO_OBJECTS = { base: null, ours: null, theirs: null, result: null };
 

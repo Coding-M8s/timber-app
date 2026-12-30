@@ -235,6 +235,15 @@ export function landingPullRequestBase(mainRef: string): string {
 	return mainRef.startsWith(HEADS) ? mainRef.slice(HEADS.length) : mainRef;
 }
 
+/** The new landing branch: `landing/<date>`, with a number when the name is taken. */
+export function landingBranchName(date: Date, taken: (name: string) => boolean): string {
+	const two = (value: number) => String(value).padStart(2, "0");
+	const stem = `landing/${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+	let name = stem;
+	for (let number = 2; taken(name); number++) name = `${stem}-${number}`;
+	return name;
+}
+
 /** The command that makes the landing worktree: `name` is the new branch, from main. */
 export function landingWorktreeCommand(repository: string, name: string, mainRef: string): string {
 	return describeTimberCommand(newWorktreeArguments({ repository, name, base: mainRef }, RESULT_FILE_PLACEHOLDER));

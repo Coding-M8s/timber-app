@@ -50,7 +50,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   branch of its own, with one approval that opens one pull request. A
   repository has one at a time, on its Landing screen, which goes through Pick,
   Run, Review, and Approve. `Landing` in src/shared/landing.ts,
-  src/bun/landing.ts, src/mainview/components/Landing.tsx, scripts/land.ts.
+  src/shared/landing-runner.ts, src/mainview/components/Landing.tsx,
+  scripts/land.ts.
+- **Landing runner.** A landing's phases and rules, one for the app and the
+  mock engine alike; each gives it only coarse steps, such as planning,
+  combining one branch, and running the check. src/shared/landing-runner.ts.
 - **Landing branch.** The branch, `landing/<date>`, and its worktree that
   Timber makes for a landing, holding one commit per landed branch.
 - **Merge by structure.** Merging a file both sides changed by its code's parts

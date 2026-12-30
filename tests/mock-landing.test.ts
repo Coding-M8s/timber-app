@@ -59,6 +59,25 @@ describe("the mock's landings (issue 1537)", () => {
 		expect(landing.steps.map(step => step.text)).toContain("spare/b lands after all");
 	});
 
+	test("a branch built on the one that breaks the check is set aside with it", async () => {
+		const [repository] = sampleRepositories;
+		const [primary, , clean] = repository!.worktrees;
+		const stacked = (branch: string, base: string) =>
+			({ ...clean!, branch, path: `${primary!.path}-${branch}`, canonicalPath: `${primary!.path}-${branch}`, id: branch, base: { kind: "assigned" as const, ref: `refs/heads/${base}` } });
+		const engine = createMockEngine([{ ...repository!, worktrees: [primary!, stacked("below", "main"), stacked("above", "below"), stacked("apart", "main")] }]);
+		engine.breakLanding(REPOSITORY, "below");
+		const branches = ["above", "apart", "below"];
+		const planned = await engine.planLanding({ repository: REPOSITORY, branches });
+		if (planned.outcome !== "planned") throw new Error(planned.message);
+		const { main, branch, command } = planned.plan;
+		await engine.startLanding({ repository: REPOSITORY, branches: planned.plan.branches, main, branch, command, check: "bun test" });
+		await engine.landingSettled(REPOSITORY);
+		const landing = await read(engine);
+		expect(landing.phase).toBe("ready");
+		expect(landing.setAside).toEqual([{ branch: "below", reason: { kind: "breaks-alone" } }, { branch: "above", reason: { kind: "needs", branch: "below" } }]);
+		expect(landing.landed.map(entry => entry.branch)).toEqual(["apart"]);
+	});
+
 	test("a check that fails once blames nobody", async () => {
 		const engine = mock();
 		engine.failLandingCheckOnce(REPOSITORY);
@@ -91,6 +110,18 @@ describe("the mock's landings (issue 1537)", () => {
 		expect((await engine.changeLanding({ repository: REPOSITORY, id, action: "continue" })).outcome).toBe("done");
 		await engine.landingSettled(REPOSITORY);
 		expect((await read(engine)).phase).toBe("ready");
+	});
+
+	test("a stop before a stage begins ends a held landing", async () => {
+		const engine = mock();
+		engine.holdLanding(true);
+		engine.onLandingChanged(({ landing }) => {
+			if (landing?.phase === "creating") void engine.changeLanding({ repository: REPOSITORY, id: landing.id, action: "stop" });
+		});
+		await start(engine);
+		await engine.stepLanding(REPOSITORY);
+		await engine.landingSettled(REPOSITORY);
+		expect((await read(engine)).phase).toBe("stopped");
 	});
 
 	test("approval opens one pull request, and after main moved it opens none until the branches land again", async () => {

@@ -7340,14 +7340,20 @@ the sample), and `timberMock.endBackupCommands("refused")`, `("partial")`, or
 The landing engine (issue 1537) takes finished local branches and makes one
 tested stack of them, which one approval turns into one pull request.
 
-- **Parts.** The shapes and pure decisions are in `src/shared/landing.ts`,
-  the order in `src/shared/landing-order.ts`, and the runner in
-  `src/bun/landing.ts`, one for the app, built by `createLandingParts`
-  (`src/bun/engine-parts.ts`). The window asks it with `planLanding`,
+- **Parts.** The shapes and pure decisions are in `src/shared/landing.ts`
+  and the order in `src/shared/landing-order.ts`. The landing runner,
+  `src/shared/landing-runner.ts`, holds the phases, the set-aside rules, the
+  search, stop and continue, the refusals, approval, and the log lines, for
+  both engines. Each gives it coarse steps (`LandingSteps`): list the branches
+  and main, plan, combine one branch, move the landing worktree, check,
+  Timber's two commands, and save. The app's steps are Git and Timber
+  (`src/bun/landing.ts`), built by `createLandingParts`
+  (`src/bun/engine-parts.ts`); the mock's act them out over its sample
+  worktrees (`src/mainview/engine/mock-landing.ts`), where a worktree's saved
+  base says what a branch is built on. The window asks with `planLanding`,
   `readLanding`, `startLanding`, `changeLanding`, and `approveLanding`, and
   hears `onLandingChanged` with the whole state. A phone may ask none of
-  these. `scripts/land.ts` does a whole landing from a terminal. The mock
-  engine acts the flow out (`src/mainview/engine/mock-landing.ts`).
+  these. `scripts/land.ts` does a whole landing from a terminal.
 - **The plan is read-only.** `git merge-tree --write-tree` predicts the
   conflicts of each branch with main, and of each pair on top of main. The
   objects this makes go to a temporary folder
@@ -7396,7 +7402,7 @@ tested stack of them, which one approval turns into one pull request.
   earlier ones. It is set aside for good, the stack is rebuilt without it, and
   checked again. What combining set aside (a refused file, nothing to land, a
   branch built on such a one) held only for the stack before, so each rebuild
-  decides it anew (`forNow` in `src/bun/landing-store.ts`).
+  decides it anew (`forNow` in `src/shared/landing-runner.ts`).
 - **State.** One landing per repository, saved in `landings.json` beside the
   settings after every step. Stop, and quitting the app, kill the check and
   keep what was done; `continue` goes on from there. `landed` grows branch by
