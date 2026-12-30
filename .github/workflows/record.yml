@@ -1,9 +1,11 @@
 name: Record test dependencies
 
 # Records what each test file uses (docs/test-records.md), in eight shards, and
-# merges them into one map. By hand, or on a pull request that changes the
-# recorder. To compare two recordings of one commit, download the first map
-# and then run the jobs again: a later attempt takes the earlier one's place.
+# merges them into one map. By hand, nightly on main (record-nightly.yml), or
+# on a pull request that changes the recorder. A new run on a branch cancels
+# the one still going there. To compare two recordings of one commit, download
+# the first map and then run the jobs again: a later attempt takes the earlier
+# one's place.
 on:
   workflow_dispatch:
   pull_request:

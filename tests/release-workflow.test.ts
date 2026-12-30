@@ -197,7 +197,7 @@ test("every action in every workflow is pinned to a commit", () => {
 		if (step.uses.startsWith("./")) localAction(step.uses).forEach(pinned);
 		else expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+(\/[\w.-]+)?@[0-9a-f]{40}$/);
 	};
-	for (const name of ["ci.yml", "release.yml", "timings.yml"]) {
+	for (const name of ["ci.yml", "record.yml", "record-nightly.yml", "release.yml", "timings.yml"]) {
 		for (const job of Object.values(workflow(name).jobs)) job.steps.forEach(pinned);
 	}
 });

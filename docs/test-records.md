@@ -23,8 +23,11 @@ and `<dir>/logs/` for the files that did not pass. It is opt in: a normal
 `bun run test` does none of it.
 
 The [Record test dependencies](../.github/workflows/record.yml) workflow
-records every file in eight shards and merges them. It runs by hand, and on a
-pull request that changes the recorder.
+records every file in eight shards and merges them. It runs by hand, on a
+pull request that changes the recorder, and on `main` when
+[the nightly look](../.github/workflows/record-nightly.yml) starts it: after a
+night with something merged, or before the last map is deleted. A run with a
+failed job is not taken for a map, so the last good one stays in use.
 
 ## How it works
 

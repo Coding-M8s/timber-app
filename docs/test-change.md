@@ -11,7 +11,8 @@ recorded at, picks test files by what the map says each one uses
 ([test records](test-records.md)), and runs them: new and changed tests first,
 then those that run what changed, then the rest, each group quickest first.
 It changes no file of the working tree and no ref: it may keep a map in the Git
-folder and fetch a commit. CI still runs every test.
+folder, [look once a day for a newer one](#the-map), and fetch a commit. CI
+still runs every test.
 
 | Option | Meaning |
 | --- | --- |
@@ -20,7 +21,7 @@ folder and fetch a commit. CI still runs every test.
 | `--fresh` | Run everything picked, [reusing no result](#reusing-results). |
 | `--quick` | Run [the top of the list](#quick-run): 2 minutes of test time. |
 | `--map <file>` | Use this map. `TIMBER_TEST_MAP` names one too. |
-| `--fetch` | Download the newest map recorded on `main`, even if one is kept. |
+| `--fetch` | Download the newest map recorded on `main` now, even if one is kept. |
 | `--as-recorded --base <ref>` | Compare with `<ref>`, and take the map as describing it. For [measuring](test-choice.md), not for daily use. |
 | `--base <ref>` | Where `--quick` counts this branch's own tests from; `origin/main` unless given. |
 
@@ -67,9 +68,8 @@ base to tell them by, they keep their place, and the command says so.)
 
 A map far from your branch still takes time from a quick run: what `main`
 changed between the two, before the map or after it, picks tests of its own.
-Rebase onto `main` and take the newest map with `--fetch`; a newer one exists
-only once someone has run
-[Record test dependencies](../.github/workflows/record.yml) on `main`.
+Rebase onto `main`, and take the newest map with `--fetch` rather than wait for
+[the daily look](#the-map).
 
 ### What it catches
 
@@ -172,8 +172,19 @@ Without `--map`, the map is `timber-test-map.json.gz` in the repository's Git
 folder, which every worktree shares. When there is none, the command downloads
 the newest one that the
 [Record test dependencies](../.github/workflows/record.yml) workflow made on
-`main`, with `gh`. Start one with `gh workflow run record.yml --ref main`, and
-run `bun run test:change --fetch` to take it.
+`main`, with `gh`. [Each night](../.github/workflows/record-nightly.yml) that
+workflow is started when something merged since the last map, or when GitHub,
+which deletes a map after 14 days, is about to delete it. To record without
+waiting, run `gh workflow run record.yml --ref main`, and take the map with
+`bun run test:change --fetch`.
+
+A kept map more than a day old is replaced by a newer one, if `main` has one:
+the command says that it is looking, and looks once a day. The file's time is
+when it last looked. When it cannot look or download, offline for one, or the
+new map is of another version or of a commit that cannot be fetched, the kept
+map stays in use and nothing more is said. A map named by `--map` or
+`TIMBER_TEST_MAP` is never replaced. A newer map can pick more on a branch far
+behind `main`: after a change of `.bun-version` there, every test.
 
 An older map only adds tests: the comparison is with the map's own commit, so
 what `main` changed since counts as part of the change.

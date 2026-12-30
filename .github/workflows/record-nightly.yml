@@ -1,0 +1,33 @@
+name: Record test dependencies nightly
+
+# Once a night, starts record.yml on main when something merged since the last
+# test map, or when that map is about to be deleted (scripts/record-nightly.ts).
+# `bun run test:change` picks tests by the newest such map.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: record-nightly
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Start a recording when one is due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/record-nightly.ts
