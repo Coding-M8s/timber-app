@@ -6,9 +6,8 @@ import { dirname, join } from "node:path";
 import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
-import { type ForcePushMarks, type RepositoryFetch, fetchEnded, withForcePushes } from "../shared/git-fetch";
+import { type RepositoryFetch, fetchEnded } from "../shared/git-fetch";
 import { commandStyleOn, setCommandStyle } from "../shared/command-style";
-import { goodListings, type RemoveRepositoryResult, type Repository } from "../shared/model";
 import type { BotList } from "../shared/bots";
 import { type Preferences, defaultPreferences } from "../shared/preferences";
 import { sameTimberChoice } from "../shared/timber-choice";
@@ -78,8 +77,7 @@ import { createCheckLogReader } from "./check-log";
 import { createPullRequestReader } from "./pull-requests";
 import { createPullRequestCommentsReader } from "./pull-request-comments";
 import { createPullRequestHistoryReader } from "./pull-request-history";
-import { addConfinedFolder, createHostFolders } from "./host-folders";
-import type { WhyNot } from "./repository-list";
+import { createHostFolders } from "./host-folders";
 import { readReviewRemote } from "./review-rounds";
 import { ownEntry } from "../shared/review-artifact";
 import type { ReviewSeen } from "../shared/review-rounds";
@@ -94,12 +92,8 @@ import { openWebLink } from "./open-link";
 import { createAppUpdates } from "./app-updates";
 import { createQuitGuard, createTakeoverQuit } from "./quit-guard";
 import { createRestarter } from "./restart";
-import { createListingPace } from "./listing-pace";
-import { createFirstLook } from "./first-look";
-import { createRefreshPolicy } from "./refresh-policy";
+import { createRepositoryUpkeep } from "./repository-upkeep";
 import { createShownListings } from "./shown-listings";
-import { type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
-import { createWorktreeLooks, createWorktreeStamps } from "./worktree-stamp";
 import { createHostClient } from "./kept-sessions";
 import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
 import type { HostLaunch } from "../shared/host-protocol";
@@ -285,21 +279,9 @@ const phoneReports = createPhoneReports({
 const phoneFileSaves = createPhoneFileSaves({
 	allowed: () => phonePairing.permissions().edit,
 	files: { writeIf: (request, refusal) => worktreeFiles.writeIf(request, refusal) },
-	onSaved: file => refreshPolicy.changed(file.repository),
+	onSaved: file => upkeep.passOn(file.repository),
 });
 setInterval(() => phoneUploads.sweep(), 24 * 60 * 60 * 1000).unref();
-/*
- * Every read of a repository's worktrees is paced (see ./listing-pace.ts), and the read-only views reuse the one the
- * sidebar just read (see ./recent-listings.ts), so a background change costs one `timber ls`, not one per view.
- * Opening a session or the external editor reuses the last listing for longer, while the watcher still hears the
- * repository as it did when that listing began.
- */
-const pace = createListingPace({
-	send: path => repositoryChanges.announce(path),
-	resend: path => refreshPolicy.changed(path),
-});
-// Made before the listings, which ask it which watch hears a repository. It hears nothing until the first sync below.
-const watcher = createRepositoryWatcher({ onChange: heard });
 // One reader of Timber's base and remote settings, kept per repository, for the listings and the fetcher's review remote.
 const configuredBase = createConfiguredBaseReader();
 // Whether background fetching is on, as last configured: the app's copies of reviews count only then.
@@ -310,7 +292,8 @@ const { listings, repositories, preferences, botOverviews } = createListParts({
 	settingsFile, settings, pickFolder, configuredBase,
 	timber: () => timber.current(),
 	fetchedReviews: () => backgroundFetching,
-	listings: { listing: pace.listing, watching: path => watcher.watching(path) },
+	// Each read goes through the upkeep made further down (see ./repository-upkeep.ts). Nothing reads a repository before it is.
+	listings: { listing: (path, task) => upkeep.listing(path, task), watching: path => upkeep.watching(path) },
 	// The bots as the window shows them, for the phones, and a bot's switch from either side (see ./bot-overviews.ts).
 	bots: { tellPhones: repository => events.tellPhone("botsChanged", { repository }), tellWindow: repository => readBotsAgain(repository) },
 });
@@ -587,29 +570,8 @@ const slackSetup = createSlackSetup({
 	turns,
 });
 
-/*
- * Background refresh (see docs/architecture.md, "Watching for changes"). The watcher hears changes to the Git
- * metadata of every listed repository, the policy passes them on only while the window shows, and checks the
- * selected worktree for edits now and then. What they report goes out through `repositoryChanges`.
- */
-let watchTargets: readonly WatchTarget[] = [];
-const readWorktreeStamp = createWorktreeStamps({ targets: () => watchTargets });
 // What the window's own listings showed, so a newly selected worktree edited while not selected is announced (issue 1369).
 const shownListings = createShownListings();
-const refreshPolicy = createRefreshPolicy({
-	announce: path => pace.announce(path),
-	readStamp: readWorktreeStamp,
-	readFirst: createFirstLook({
-		readLook: createWorktreeLooks({ targets: () => watchTargets }),
-		shownChanges: place => shownListings.changesOf(place),
-	}),
-	onReturn: () => void watchRepositories(),
-});
-/** A change heard in a repository: listings read before it are not reused, and the policy decides when to tell the window. */
-function heard(path: string): void {
-	listings.forget(path);
-	refreshPolicy.changed(path);
-}
 // The chops file of each main checkout, and nothing else in it (see ./chops-watcher.ts). The window lists the chops again.
 const chopsWatcher = createChopsWatcher({ onChange: repository => events.tell("chopsChanged", { repository }) });
 
@@ -624,7 +586,7 @@ const gitRunner = createGitRunner();
 const lastFetches = new Map<string, RepositoryFetch>();
 const fetcher = createFetcher({
 	runGit: gitRunner,
-	onChanged: heard,
+	onChanged: path => upkeep.heard(path),
 	onStatus: status => {
 		events.tell("fetchChanged", status);
 		const before = lastFetches.get(status.repository);
@@ -645,10 +607,26 @@ function configureFetching(setting: FetchSetting): void {
 	backgroundFetching = setting.background;
 	fetcher.configure(setting);
 	// The rows' review rounds count the copies or not from now on.
-	if (changed) for (const target of watchTargets) refreshPolicy.changed(target.path);
+	if (changed) for (const target of upkeep.targets()) upkeep.passOn(target.path);
 }
 // The review rounds the person saw (issue 731): a row is marked while its branch has a newer one.
 const reviewsSeen = createReviewsSeen(settings, (await settings.current()).reviewsSeen ?? {});
+// The workers Dispatch made, on their repository's entry in the settings file (issue 1091).
+const dispatchedWorkers = createDispatchedWorkers(settings);
+/*
+ * Background refresh (see docs/architecture.md, "Watching for changes"). The repository upkeep lists, adds, removes, and
+ * watches the repositories in the list (see ./repository-upkeep.ts): it watches the Git metadata of each, passes a change
+ * on only while the window shows, and checks the selected worktree for edits now and then. What it reports goes out
+ * through `repositoryChanges`.
+ */
+const upkeep = createRepositoryUpkeep({
+	repositories, hostFolders, listings, fetcher, chopsWatcher, sidebarTags, reviewsSeen, slackBots, botOverviews,
+	workers: dispatchedWorkers,
+	// Made further down.
+	orchestration: () => orchestration,
+	announce: path => repositoryChanges.announce(path),
+	shownChanges: place => shownListings.changesOf(place),
+});
 /*
  * Sync actions, Pull, Push, and Align (see ./sync-actions.ts), for a listed worktree, in the repository's turn. Pull's fetch
  * runs as one fetch of the fetcher's, so it never runs beside another and a force-push it brings in is marked. Push
@@ -677,97 +655,14 @@ const baseRefs = createBaseRefs({
 	fetch: (repository, args, cwd) => fetcher.fetchWith(repository, args, cwd),
 });
 // The background refresh and fetching run while the window shows or a phone is paired (issue 452, see ./watching.ts).
-const watching = createWatching({ attend: next => refreshPolicy.attend(next), setVisible: visible => fetcher.setVisible(visible) });
+const watching = createWatching({ attend: next => upkeep.attend(next), setVisible: visible => fetcher.setVisible(visible) });
 // Nothing is fetched in the background until the preferences say whether to.
 void preferences.load().then(
 	saved => configureFetching(saved.fetch),
 	error => console.warn(`Could not read whether to fetch in the background, so nothing is fetched until Fetch now: ${messageOf(error)}`),
 );
 
-/**
- * A repository as read, with its branches marked force-pushed where a fetch found a rewrite nobody saw yet. `marks`
- * were taken before the read, so a mark that a fetch made while Git answered is never judged by an older read: it
- * shows on the next one, which that fetch asks for.
- */
-function marked(repository: Repository, marks: ForcePushMarks[string] | undefined): Repository {
-	const { repository: shown, stale } = withForcePushes(repository, marks);
-	if (stale.length > 0) fetcher.forget(repository.path, stale);
-	return reviewsSeen.mark(shown);
-}
-
-/** Drop the dispatched workers whose worktree is gone, and tell the window, which would else show one on a new worktree at the same path. */
-async function forgetRemovedWorkers(listed: readonly Repository[], mark: number): Promise<void> {
-	orchestration.listed(goodListings(listed), await dispatchedWorkers.forgetRemoved(listed, mark));
-}
-
-/** Every listed repository with its force-push marks: what the window's `listRepositories` answers, and a phone's too. */
-async function listMarkedRepositories(): Promise<Repository[]> {
-	const marks = fetcher.allMarks();
-	const tagMark = sidebarTags.mark();
-	const workerMark = dispatchedWorkers.mark();
-	const listed = await repositories.list();
-	// The tags of worktrees this listing no longer names go before it answers, so the window never shows one on a new worktree at the same path.
-	await sidebarTags.forgetRemoved(listed, tagMark);
-	await forgetRemovedWorkers(listed, workerMark);
-	return listed.map(repository => marked(repository, marks[repository.path]));
-}
-
-/** One repository read again with its force-push marks: what the window's `loadRepository` answers, and a phone's too. */
-async function loadMarkedRepository(path: string): Promise<Repository | null> {
-	const marks = fetcher.marks(path);
-	const tagMark = sidebarTags.mark();
-	const workerMark = dispatchedWorkers.mark();
-	const repository = await repositories.reload(path);
-	if (repository) {
-		await sidebarTags.forgetRemoved([repository], tagMark);
-		await forgetRemovedWorkers([repository], workerMark);
-	}
-	return repository && marked(repository, marks);
-}
-
-/**
- * Watch exactly the repositories in the list. Called on start, after adding or removing one, and when the window
- * returns. One runs at a time, so an older answer never replaces a newer one.
- */
-let watchSync: Promise<void> = Promise.resolve();
-function watchRepositories(): Promise<void> {
-	watchSync = watchSync.then(async () => {
-		try {
-			watchTargets = await repositories.watchTargets();
-			watcher.sync(watchTargets);
-			chopsWatcher.sync(watchTargets.map(target => target.path));
-			fetcher.sync(watchTargets);
-		} catch (error) {
-			console.warn(`Could not read which repositories to watch: ${messageOf(error)}`);
-		}
-	});
-	return watchSync;
-}
-void watchRepositories();
-
-/** What follows a repository added, from the window or a phone. */
-async function afterRepositoryAdded(): Promise<void> {
-	await watchRepositories();
-}
-
-/** What follows a repository removed, from the window or a phone: what watches and remembers it lets go. */
-async function afterRepositoryRemoved(path: string): Promise<void> {
-	fetcher.remove(path);
-	reviewsSeen.remove(path);
-	slackBots.forget(path);
-	botOverviews.forget(path);
-	orchestration.repositoryRemoved(path);
-	await watchRepositories();
-}
-
-/** Forget a repository for the window, or for a phone, which brings `whyNot`. Nothing in the repository or its folder changes. */
-async function removeListedRepository(path: string, whyNot?: WhyNot): Promise<RemoveRepositoryResult> {
-	const result = await repositories.remove(path, whyNot);
-	if (result.outcome === "removed") await afterRepositoryRemoved(path);
-	// Also after a failure, as the window always did: what is watched is read from the list again.
-	else await watchRepositories();
-	return result;
-}
+void upkeep.watch();
 
 /** The last listing of a repository when it is enough, and otherwise a read that whoever asks meanwhile shares. */
 const listedFinders = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
@@ -790,17 +685,17 @@ const shownFiles = createShownFiles({
 });
 /*
  * The files of the worktrees the window and the phones show, watched for edits (see ./worktree-edits.ts and docs/architecture.md,
- * "Watching for changes"). An edit goes to the phones that show that worktree, and to the refresh policy, whose pace keeps the
+ * "Watching for changes"). An edit goes to the phones that show that worktree, and to the upkeep, whose pace keeps the
  * listing rare. It never forgets the listings: only a change heard in the Git metadata does, as before.
  */
 const worktreeEdits = createWorktreeEdits({
 	find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-	readStamp: readWorktreeStamp,
+	readStamp: upkeep.readStamp,
 	onEdited: place => {
 		tellPhoneTerminal("an edit of a worktree", bridge => bridge.edited(place));
-		refreshPolicy.changed(place.repository);
+		upkeep.passOn(place.repository);
 	},
-	onWatching: (place, active) => refreshPolicy.watched(place, active),
+	onWatching: (place, active) => upkeep.watched(place, active),
 });
 // Every file of a worktree at once, for quick open, from `git ls-files` (see ./worktree-file-list.ts).
 const worktreeFileList = createWorktreeFileList({ findRepository: path => repositories.findRecent(path) });
@@ -862,7 +757,7 @@ const reviewArtifacts = createReviewArtifacts({
 });
 /** A Review tab, in the window or on a phone, showed a round: the row's mark goes on both. */
 function seeReview({ repository, branch, round }: ReviewSeen): void {
-	if (reviewsSeen.see(repository, branch, round)) refreshPolicy.changed(repository);
+	if (reviewsSeen.see(repository, branch, round)) upkeep.passOn(repository);
 }
 const issueSearch = createIssueSearcher({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
 const issueLists = createIssueLister({ timber: () => timber.current(), isListed: path => repositories.includes(path) });
@@ -1075,9 +970,7 @@ const shutdown = createShutdown({
 	stopTypedWatch: () => stopTypedWatch(),
 	stopNotices: () => desktopNotices.stopAll(),
 	stopSounds: () => sounds.stopAll(),
-	stopRefreshPolicy: () => refreshPolicy.stop(),
-	stopPace: () => pace.stop(),
-	stopWatcher: () => watcher.stop(),
+	stopUpkeep: () => upkeep.stop(),
 	stopChopsWatcher: () => chopsWatcher.stop(),
 	closeWorktreeFolders: () => worktreeFolders.close(),
 	closeShownFiles: () => shownFiles.close(),
@@ -1139,7 +1032,7 @@ const quitAfterTakeover = createTakeoverQuit({
  */
 const { fileChanges, terminals, crew, commitHistory, repositoryFacts, textSearch: worktreeTextSearch, fileOverlaps, phone: phoneParts } = createSessionParts({ repositories }, {
 	turns,
-	onWritten: heard,
+	onWritten: upkeep.heard,
 	// An attempt has no base saved: it is compared with its arena's, from the arenas last read (issue 920).
 	attemptBase: (repository, path) => arenas.attemptBase(repository, path),
 	// The questions agents ask with `timber crew ask`, shown on the Orchestration board (issue 1235).
@@ -1237,8 +1130,6 @@ const usage = createUsageReader({
 // A phone's Refresh, or a reset used on it, reads anew (`readAnew`, issue 1357).
 const shownLimits = createShownLimits(state => events.tellPhone("planLimitsChanged", state));
 void preferences.load().then(({ planLimitsColors }) => shownLimits.colorsSaved(planLimitsColors));
-// The workers Dispatch made, on their repository's entry in the settings file (issue 1091).
-const dispatchedWorkers = createDispatchedWorkers(settings);
 /** Whether Orchestration is on, as last saved: only then a phone hears where Dispatch stands (issue 1093), and the crew questions. */
 let orchestrationShown = false;
 void preferences.load().then(({ showOrchestration }) => (orchestrationShown = showOrchestration));
@@ -1250,7 +1141,7 @@ const orchestration = createAppOrchestration({ repositories, preferences, termin
 	create: request => worktrees.create(request),
 	workflows: repository => workflows.list(repository),
 	setupWait: repository => readSetupWait(repository),
-	changed: heard,
+	changed: upkeep.heard,
 	setMergeBase: createMergeBaseWriter(gitRunner),
 	// The kept sessions are known before anything is counted as ended.
 	copy: {
@@ -1340,7 +1231,7 @@ const engineParts: EngineCoreParts = {
 	reviews: reviewArtifacts,
 	reviewSeen: seeReview,
 	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, repositoryFacts, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
-	shown: { list: () => listMarkedRepositories(), reload: path => loadMarkedRepository(path) },
+	shown: { list: upkeep.list, reload: upkeep.load },
 	readBranches,
 	baseRefs,
 	backups,
@@ -1372,12 +1263,8 @@ const engineParts: EngineCoreParts = {
 	// Arenas whose header can take a color are remembered, and the colors of those gone are dropped (see ./sidebar-tags.ts).
 	listArenas: repository => coloredArenas.list(repository),
 	arenas,
-	addRepositoryFolder: async ({ folder }, whyNot) => {
-		const result = await addConfinedFolder(hostFolders, repositories, folder, whyNot);
-		if (result.outcome === "added") await afterRepositoryAdded();
-		return result;
-	},
-	removeRepository: (path, whyNot) => removeListedRepository(path, whyNot),
+	addRepositoryFolder: ({ folder }, whyNot) => upkeep.addFolder(folder, whyNot),
+	removeRepository: upkeep.remove,
 	reads: {
 		listTags: async () => (await preferences.load()).tags,
 		readPullSetting: async () => (await preferences.load()).pull,
@@ -1433,7 +1320,7 @@ const engineParts: EngineCoreParts = {
 	// Issues 458 and 914: the window's unsaved text is asked again right before Timber or Git runs; the bridge asks the phone and its permission again.
 	unsavedOnDesktop: () => unsavedFiles,
 	unsavedWorktrees: () => unsavedWorktrees,
-	changed: heard,
+	changed: upkeep.heard,
 	// Made further down, and asked only once a removal does.
 	removals: { run: (request, by, work) => removals.run(request, by, work) },
 };
@@ -1471,7 +1358,7 @@ const sessionSleep = createSessionSleep({
 const startableAgents = async () => foundNames(await terminals.locateAgents());
 /** What Timber's settings say about waiting for setup in a listed repository, as the window reads it. */
 const readSetupWait = (repository: string) => readSetupWaitWith(request => timberSettings.read(request), repository);
-const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: () => watchTargets }), leaders: () => terminals.leaders(), attention: () => core.attention() });
+const ports = createPorts({ listWorktrees: createWorktreePaths({ targets: upkeep.targets }), leaders: () => terminals.leaders(), attention: () => core.attention() });
 
 
 // Files with unsaved edits in a file tab, with review text and decisions not saved yet, as the window last said: each page says it as it starts, so a reload leaves nothing of the page before it. Quitting asks while there are any.
@@ -1554,11 +1441,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			appInfo: () => ({ version: APP_VERSION, rendering: renderingAtStart }),
 			timberStatus: () => timber.current(),
 			recheckTimber: () => timber.refresh(),
-			addRepository: async () => {
-				const result = await repositories.add();
-				if (result.outcome === "added") await afterRepositoryAdded();
-				return result;
-			},
+			addRepository: () => upkeep.add(),
 			createRepositoryGroup: ([name, repository, parent]) => repositories.createGroup(name, repository ?? undefined, parent ?? undefined),
 			renameRepositoryGroup: ([id, name]) => repositories.renameGroup(id, name),
 			deleteRepositoryGroup: ([id]) => repositories.deleteGroup(id),
@@ -1811,7 +1694,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			removing: ({ rows }) => removals.windowRemoving(rows),
 			forcePushSeen: ({ repository, branch, at }) => {
-				if (fetcher.acknowledge(repository, branch, at)) refreshPolicy.changed(repository);
+				if (fetcher.acknowledge(repository, branch, at)) upkeep.passOn(repository);
 			},
 			statusSeen: ({ id, kind }) => terminals.see(id, kind),
 			reviewSeen: seeReview,
@@ -1882,7 +1765,7 @@ const removals = createRemovals({
 	paired: deviceId => phonePairing.device(deviceId) !== null,
 	whyStopped: () => !phonePairing.enabled() ? "Let phones connect is off on the desktop." : phonePairing.permissions().removal ? null : PERMISSION_REFUSED.removal,
 	describe: repository => repositories.find(repository),
-	settled: heard,
+	settled: upkeep.heard,
 	tellWindow: () => events.tell("phoneRemovalsChanged", removals.phoneRows()),
 	tellPhones: () => phoneSwitch.bridge()?.removalsChanged(),
 });

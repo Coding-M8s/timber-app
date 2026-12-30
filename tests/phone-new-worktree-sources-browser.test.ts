@@ -20,6 +20,7 @@ import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { quietParts, quietTable } from "./support/phone-page";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, listedWorktrees, makeRepository, ready, realTimber } from "./support/timber";
 import { phonePageFolder } from "./support/phone-page-build";
+import { quietUpkeep } from "./support/upkeep";
 
 /*
  * New worktree from an issue or an existing branch (issue 821), end to end: the phone page as it ships, the real
@@ -88,14 +89,10 @@ beforeAll(async () => {
 		environment,
 		temporaryRoot: scratch,
 	});
+	const sidebarTags = createSidebarTags(holder, {});
+	const upkeep = quietUpkeep({ repositories, listings, sidebarTags });
 	const handlers = quietTable({
-		shown: {
-			list: () => repositories.list(),
-			reload: path => {
-				listings.forget(path);
-				return repositories.reload(path);
-			},
-		},
+		shown: { list: upkeep.list, reload: upkeep.load },
 		repositories: { includes: path => repositories.includes(path) },
 		// The real `timber open`, so a branch makes a real worktree; a stand-in `timber new`, which an issue would send to the network.
 		worktrees: { ...quietParts().worktrees!, open: request => real.open(request), create: async request => (created.push(request), { outcome: "cancelled" }) },
@@ -110,7 +107,7 @@ beforeAll(async () => {
 			},
 			searchIssues: async () => ({ ok: true, outcome: "found", issues: [], truncated: false }),
 		},
-		sidebarTags: createSidebarTags(holder, {}),
+		sidebarTags,
 	});
 	mkdirSync(join(root, "store"));
 	bridge = startPhoneBridge({

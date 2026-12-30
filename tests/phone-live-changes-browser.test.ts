@@ -8,9 +8,9 @@ import { type PhoneHandlers, startPhoneBridge } from "../src/bun/phone-bridge";
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { type PhoneSwitch, createPhoneSwitch } from "../src/bun/phone-switch";
 import { type RecentListings, createRecentListings } from "../src/bun/recent-listings";
-import { type RefreshPolicy, createRefreshPolicy } from "../src/bun/refresh-policy";
 import { type RepositoryList, createRepositoryList } from "../src/bun/repository-list";
 import { createRepositoryReader } from "../src/bun/repository-reader";
+import type { RepositoryUpkeep } from "../src/bun/repository-upkeep";
 import { type SettingsHolder, createSettingsHolder } from "../src/bun/settings";
 import { type SidebarTagStore, createSidebarTags } from "../src/bun/sidebar-tags";
 import { type WorktreeEdits, createWorktreeEdits } from "../src/bun/worktree-edits";
@@ -25,12 +25,13 @@ import { quietSwitch, quietTable } from "./support/phone-page";
 import { pressAndHold } from "./support/phone-press";
 import { REAL_TIMBER_TIMEOUT_MS, git, isolatedEnvironment, makeRepository, realTimber } from "./support/timber";
 import { phonePageFolder } from "./support/phone-page-build";
+import { quietUpkeep } from "./support/upkeep";
 
 /*
  * Issue 867 end to end: the phone page as it ships, the real bridge on 127.0.0.1, the real createWorktreeEdits and
- * createFileChanges on real temporary repositories read by the installed Timber, and the real settings holder with
- * the sidebar teller, wired as src/bun/index.ts wires them, with the window hidden. Nothing on the page is refreshed
- * by hand: every change reaches it as an event. The times from a write to the page showing it are printed, and
+ * createFileChanges on real temporary repositories read by the installed Timber, the repository upkeep the app builds,
+ * and the real settings holder with the sidebar teller, wired as src/bun/index.ts wires them, with the window
+ * hidden. Nothing on the page is refreshed by hand: every change reaches it as an event. The times from a write to the page showing it are printed, and
  * only that it arrives is asserted.
  */
 
@@ -46,7 +47,8 @@ let repositories: RepositoryList;
 let sidebarTags: SidebarTagStore;
 let edits: WorktreeEdits;
 let handlers: PhoneHandlers;
-let policy: RefreshPolicy | null = null;
+/** The upkeep of this test's desktop, made when first asked for: a stopped one tells nothing again. */
+let upkeep: RepositoryUpkeep | null = null;
 /** The desktop's on and off switch, over the bridge of this test. */
 let desktop: PhoneSwitch | null = null;
 let phone: PhonePage | null = null;
@@ -80,17 +82,17 @@ beforeAll(async () => {
 	const settingsFile = join(root, "config", "settings.json");
 	writeFileSync(settingsFile, serializeSettings({ repositories: [{ path: primary, commonDir: join(primary, ".git") }, { path: other, commonDir: join(other, ".git") }] }));
 	settings = createSettingsHolder(settingsFile, () => {});
-	listings = createRecentListings(reader);
+	listings = createRecentListings(reader, { listing: (path, task) => desktopUpkeep().listing(path, task), watching: path => desktopUpkeep().watching(path) });
 	repositories = createRepositoryList({ settingsFile, settings, pickFolder: async () => null, reader: listings, environment, warn: () => {} });
 	sidebarTags = createSidebarTags(settings, {});
 	const fileChanges = createFileChanges({ findRepository: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) } });
 	const real = createWorktreeEdits({
 		find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
-		// As src/bun/index.ts: the phones that watch the worktree, and the refresh policy's own pace.
+		// As src/bun/index.ts: the phones that watch the worktree, and the upkeep's own pace.
 		onEdited: place => {
 			seen.reports.push(place.worktree);
 			desktop?.bridge()?.edited(place);
-			policy?.changed(place.repository);
+			upkeep?.passOn(place.repository);
 		},
 		warn: () => {},
 	});
@@ -117,9 +119,9 @@ beforeAll(async () => {
 		shown: {
 			list: () => {
 				seen.listReads += 1;
-				return repositories.list();
+				return desktopUpkeep().list();
 			},
-			reload: path => repositories.reload(path),
+			reload: path => desktopUpkeep().load(path),
 		},
 		repositories: { includes: path => repositories.includes(path), listGroups: () => repositories.listGroups() },
 		reads: { listTags: async () => (await settings.current()).preferences?.tags ?? defaultPreferences().tags },
@@ -137,7 +139,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	await phone?.close();
 	desktop?.stop();
-	policy?.stop();
+	upkeep?.stop();
 	edits?.stop();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -147,8 +149,8 @@ afterEach(async () => {
 	phone = null;
 	desktop?.stop();
 	desktop = null;
-	policy?.stop();
-	policy = null;
+	upkeep?.stop();
+	upkeep = null;
 	edits.stop();
 	seen.reports.length = 0;
 	seen.wanted.clear();
@@ -157,12 +159,17 @@ afterEach(async () => {
 	seen.listReads = 0;
 });
 
+function desktopUpkeep(): RepositoryUpkeep {
+	upkeep ??= quietUpkeep({ repositories, listings, sidebarTags, announce: path => desktop?.bridge()?.send("repositoryChanged", { path }) });
+	return upkeep;
+}
+
 /** The switch and its bridge as src/bun/index.ts makes them for a phone, over the pairing file of this test, on `port` (0 for a free one). */
 function makeDesktop(port = 0): PhoneSwitch {
 	const folder = join(root, "store");
 	mkdirSync(folder, { recursive: true });
-	policy ??= createRefreshPolicy({ announce: path => desktop?.bridge()?.send("repositoryChanged", { path }), readStamp: async () => null });
-	const watching = createWatching({ attend: next => policy!.attend(next), setVisible: () => {} });
+	const current = desktopUpkeep();
+	const watching = createWatching({ attend: next => current.attend(next), setVisible: () => {} });
 	watching.window(hiddenWindow);
 	const pairing = createPhonePairing({ file: join(folder, "phone.json"), desktopName: "Test desktop" });
 	const desk: PhoneSwitch = createPhoneSwitch({
@@ -336,7 +343,7 @@ describe.skipIf(browserPath === null || realTimber === null)("the phone page hea
 		await arrives(shown(`section[data-group][aria-label="Group Crew"]`), "the group showed");
 
 		// A repository removed on the desktop leaves the list.
-		await repositories.remove(extra);
+		await desktopUpkeep().remove(extra);
 		await gone("the removed repository left", shown(worktreeRow(extra)));
 		expect(await phone!.evaluate(`Boolean(${shown(worktreeRow(linked))})`)).toBe(true);
 		expect(seen.listReads).toBe(reads);

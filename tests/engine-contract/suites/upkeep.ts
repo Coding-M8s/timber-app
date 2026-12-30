@@ -1,0 +1,41 @@
+import { describe, expect, test } from "bun:test";
+import type { Repository } from "../../../src/shared/model";
+import { type EngineFactory, onScene } from "../engines";
+
+/**
+ * What a listing marks and forgets, and what a removal leaves (the repository
+ * upkeep, src/bun/repository-upkeep.ts). It writes to its scene, so each case
+ * builds on the one before, and the removal comes last.
+ */
+export function upkeepSuite(engineName: string, factory: EngineFactory): void {
+	describe(`${engineName}: repository upkeep`, () => {
+		const { scene, engine, forcePush, removeWorktree } = onScene(factory);
+
+		const forcePushedOn = (repository: Repository | null | undefined) => {
+			const sync = repository?.worktrees.find(worktree => worktree.path === scene().linked)?.sync;
+			return sync?.kind === "tracking" ? sync.forcePushed : undefined;
+		};
+		const tagOfLinked = async () => (await engine().listSidebarTags()).worktrees[scene().primary]?.[scene().linked];
+
+		test("a branch whose upstream a fetch found rewritten is marked force-pushed, on the list and read alone", async () => {
+			expect(forcePushedOn((await engine().listRepositories())[0])).toBeUndefined();
+			await forcePush();
+			expect(forcePushedOn((await engine().listRepositories())[0])).toBeDefined();
+			expect(forcePushedOn(await engine().loadRepository(scene().primary))).toBeDefined();
+		});
+
+		test("the tag of a worktree that is gone is forgotten once the repository is listed again", async () => {
+			expect((await engine().setWorktreeTag({ repository: scene().primary, worktree: scene().linked, tag: "review" })).outcome).toBe("saved");
+			expect(await tagOfLinked()).toBe("review");
+			await removeWorktree();
+			await engine().listRepositories();
+			expect(await tagOfLinked()).toBeUndefined();
+		});
+
+		test("a removed repository leaves the list and is not read again", async () => {
+			expect((await engine().removeRepository(scene().primary)).outcome).toBe("removed");
+			expect(await engine().listRepositories()).toEqual([]);
+			expect(await engine().loadRepository(scene().primary)).toBeNull();
+		});
+	});
+}
