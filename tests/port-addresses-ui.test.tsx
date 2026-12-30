@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type ReactElement, type ReactNode, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PortButtons } from "../src/mainview/components/PortButtons";
 import { PortAddressDialogView } from "../src/mainview/components/PortAddressDialog";
 import { portsList } from "../src/mainview/components/PortsItem";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -47,6 +48,8 @@ const result: PortsResult = {
 function buttons(node: ReactNode): { text: string; props: Record<string, unknown> }[] {
 	if (Array.isArray(node)) return node.flatMap(buttons);
 	if (!isValidElement(node)) return [];
+	// The port's two buttons are a component of their own, shared with the Containers view.
+	if (node.type === PortButtons) return buttons(PortButtons(node.props as Parameters<typeof PortButtons>[0]));
 	const element = node as ReactElement<Record<string, unknown> & { children?: ReactNode }>;
 	const own = element.type === "button" ? [{ text: renderToStaticMarkup(<>{element.props.children}</>), props: element.props }] : [];
 	return [...own, ...buttons(element.props.children)];
