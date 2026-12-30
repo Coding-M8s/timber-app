@@ -48,6 +48,40 @@ function registry() {
 	return { removals, applied, settled, state, end, whyNot: () => whyNot(), paths: () => applied.map(request => request.path) };
 }
 
+describe("whether a worktree is held, as a send of a review's decisions asks", () => {
+	test("a waiting and a running one of the queue, each until it ends", async () => {
+		const queue = registry();
+		const holds = (path: string) => queue.removals.holds(repository.path, path);
+		expect(holds(first)).toBe(false);
+		queue.removals.start("phone", ask(first, second));
+		expect([holds(first), holds(second), holds(third), queue.removals.holds("/work/other", first)]).toEqual([true, true, false, false]);
+		await queue.end(failed("It changed since the preview."));
+		expect([holds(first), holds(second)]).toEqual([false, true]);
+		await queue.end();
+		expect(holds(second)).toBe(false);
+	});
+
+	test.each(["window", "phone"] as const)("one Done of the %s, while it runs", async by => {
+		const { removals } = registry();
+		let finish: () => void = () => {};
+		const done = removals.run({ repository: repository.path, path: first }, by, () => new Promise(resolve => {
+			finish = () => resolve(removed);
+		}));
+		expect(removals.holds(repository.path, first)).toBe(true);
+		finish();
+		await done;
+		expect(removals.holds(repository.path, first)).toBe(false);
+	});
+
+	test("what the window has running or waiting, as it last said", () => {
+		const { removals } = registry();
+		removals.windowRemoving([{ repository: repository.path, path: first, status: "waiting" }]);
+		expect(removals.holds(repository.path, first)).toBe(true);
+		removals.windowRemoving([]);
+		expect(removals.holds(repository.path, first)).toBe(false);
+	});
+});
+
 describe("the queue of a phone's removals", () => {
 	test("one at a time, in the order asked, each with its own preview, and a failure does not stop the others", async () => {
 		const queue = registry();

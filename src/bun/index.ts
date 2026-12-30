@@ -1321,8 +1321,11 @@ const engineParts: EngineCoreParts = {
 	unsavedOnDesktop: () => unsavedFiles,
 	unsavedWorktrees: () => unsavedWorktrees,
 	changed: upkeep.heard,
-	// Made further down, and asked only once a removal does.
-	removals: { run: (request, by, work) => removals.run(request, by, work) },
+	// Made further down, and asked only once a removal or a review's send does.
+	removals: {
+		run: (request, by, work) => removals.run(request, by, work),
+		holds: (repository, path) => removals.holds(repository, path),
+	},
 };
 // The window's build of the one handler set, as the engine contract suites check it (see ./engine-core.ts).
 const core = createEngineCore(engineParts, { by: "window" });

@@ -12,6 +12,10 @@ import { buildDecisionsMessage, splitDecisions } from "../src/mainview/review-ar
 import { LOOK_AT_THE_AGENT, reviewPlaces, reviewSteps, sendRequest, endOfSend } from "../src/phone/review-send-view";
 import { NEW_AGENT } from "../src/phone/agent-places";
 import { writeUnknown } from "../src/phone/socket-engine";
+import { type MockEngine, createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { MOCK_REVIEW_WORKTREE } from "../src/mainview/engine/mock-review-artifacts";
+import { BEING_REMOVED_ALREADY, type RemovalRow } from "../src/shared/removals";
+import type { StartPreview } from "../src/shared/sleeping-sessions";
 import { type ReviewRecord, type ReviewRequest, readReviewRecord } from "../src/shared/review-artifact";
 import {
 	DECISIONS_CHANGED, NEW_AGENT_CHANGED, NOT_A_RUNNING_AGENT, type ReviewSendDependencies, type ReviewSendOffer, type SendReviewDecisionsResult, createReviewSend,
@@ -45,6 +49,10 @@ function world() {
 		pasteAnswer: { outcome: "pasted" } as PasteResult,
 		/** Runs while the review is being read, as anything may. */
 		meanwhile: () => {},
+		/** Whether the worktree waits to be removed or is being removed. */
+		removing: false,
+		/** Runs while a new agent starts, before its program does. */
+		starting: () => {},
 	};
 	const deps: ReviewSendDependencies = {
 		find: async () => state.listed ? { ok: true } : { ok: false, message: "Not listed." },
@@ -59,7 +67,12 @@ function world() {
 			state.pasted.push([id, text]);
 			return state.pasteAnswer;
 		},
-		open: async request => {
+		removing: () => state.removing,
+		open: async (request, gate) => {
+			state.starting();
+			// Asked right before the program starts, as the terminals do.
+			const refusal = gate({} as StartPreview);
+			if (refusal !== null) return { outcome: "failed", message: refusal };
 			state.started.push(request);
 			const opened = session("new", { prompt: { state: "pending", what: "review" } });
 			state.sessions = [...state.sessions, opened];
@@ -156,6 +169,45 @@ describe("a phone's send of a review's decisions", () => {
 		expect([state.pasted, state.started]).toEqual([[], []]);
 	});
 
+	const BEING_REMOVED = { outcome: "refused" as const, message: `${BEING_REMOVED_ALREADY} Nothing was sent.` };
+
+	test("sends nothing to a worktree that is being removed, and reads no review for it", async () => {
+		const { state, send, offer } = world();
+		const shown = await offer();
+		state.removing = true;
+		const reads = state.reviewReads;
+		for (const place of ["one", NEW_AGENT]) expect(await send.send(sendRequest(PLACE, shown, place))).toEqual(BEING_REMOVED);
+		expect([state.pasted, state.started, state.reviewReads]).toEqual([[], [], reads]);
+	});
+
+	test("sends nothing when a removal starts while the review is read", async () => {
+		const { state, send, offer } = world();
+		const shown = await offer();
+		for (const place of ["one", NEW_AGENT]) {
+			state.removing = false;
+			state.meanwhile = () => {
+				state.removing = true;
+			};
+			expect(await send.send(sendRequest(PLACE, shown, place))).toEqual(BEING_REMOVED);
+		}
+		expect([state.pasted, state.started]).toEqual([[], []]);
+	});
+
+	test.each([
+		["a removal starts", BEING_REMOVED_ALREADY],
+		["the phone is removed", "This phone was removed."],
+	])("starts no agent when %s while it starts", async (what, reason) => {
+		const { state, send, offer } = world();
+		let gone: string | null = null;
+		const shown = await offer();
+		state.starting = () => {
+			if (what === "a removal starts") state.removing = true;
+			else gone = reason;
+		};
+		expect(await send.send(sendRequest(PLACE, shown, NEW_AGENT), () => gone)).toEqual({ outcome: "refused", message: `${reason} Nothing was sent.` });
+		expect(state.started).toEqual([]);
+	});
+
 	test("reads and runs nothing for a worktree that is not listed", async () => {
 		const { state, send } = world();
 		state.listed = false;
@@ -183,6 +235,51 @@ describe("a phone's send of a review's decisions", () => {
 		const read = await offer();
 		expect(read.newAgent).toEqual({ name: null, command: null, why: "none-saved" });
 		expect(await send.send(sendRequest(PLACE, read, NEW_AGENT))).toEqual({ outcome: "refused", message: noNewReviewAgent("none-saved") });
+	});
+});
+
+describe("a send over the mock engine", () => {
+	const repository = sampleRepositories[0]!;
+	const path = repository.worktrees[1]!.path;
+	const request = { repository: repository.path, worktree: path, session: null, digest: "0".repeat(16) };
+	const row = { repository: repository.path, path, status: "waiting" as const };
+	const removal = { outcome: "refused" as const, message: `${BEING_REMOVED_ALREADY} Nothing was sent.` };
+
+	test.each([
+		["the window's rows", (engine: MockEngine, rows: RemovalRow[]) => engine.reportRemovals(rows)],
+		["a phone's rows", (engine: MockEngine, rows: RemovalRow[]) => engine.setPhoneRemovals(rows)],
+	])("is refused for a worktree in %s, until it leaves them", async (_, say) => {
+		const engine = createMockEngine();
+		say(engine, [row]);
+		expect(await engine.sendReviewDecisions(request)).toEqual(removal);
+		say(engine, []);
+		expect(await engine.sendReviewDecisions(request)).not.toEqual(removal);
+	});
+
+	test("starts no agent for a removal that begins while the agent starts", async () => {
+		const review = sampleRepositories.find(each => each.worktrees.some(worktree => worktree.path === MOCK_REVIEW_WORKTREE))!;
+		const place = { repository: review.path, worktree: MOCK_REVIEW_WORKTREE };
+		const engine = createMockEngine(sampleRepositories, undefined, { terminalMilliseconds: 50 });
+		// A decision of one's own, so the sample has something to send.
+		await engine.decideReview({ ...place, decision: { kind: "finding", slug: "backoff-unbounded", pick: "fix", note: null } });
+		const offer = await engine.readReviewSend(place);
+		if (!offer.ok || offer.message === null) throw new Error("The sample review has nothing to send.");
+		const sending = engine.sendReviewDecisions(sendRequest(place, offer, NEW_AGENT));
+		// Everything before the start waits on promises only, so by now the start is waiting.
+		await new Promise(resolve => setImmediate(resolve));
+		engine.reportRemovals([{ ...row, repository: place.repository, path: place.worktree }]);
+		expect(await sending).toEqual(removal);
+		expect((await engine.listTerminals()).filter(each => each.path === place.worktree)).toEqual([]);
+	});
+
+	test("is refused while a Done of the worktree runs, and not after", async () => {
+		const engine = createMockEngine();
+		// A timer, so the Done cannot end before the send, which waits on nothing but promises, has looked.
+		engine.setDoneDelay(1);
+		const done = engine.applyDone({ repository: repository.path, path, preview: "none" });
+		expect(await engine.sendReviewDecisions(request)).toEqual(removal);
+		await done;
+		expect(await engine.sendReviewDecisions(request)).not.toEqual(removal);
 	});
 });
 

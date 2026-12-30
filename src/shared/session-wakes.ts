@@ -22,9 +22,9 @@ import type { OpenTerminalRequest, OpenTerminalResult, TerminalSession } from ".
 export interface SessionWakes {
 	/**
 	 * Start a session, telling the saved sessions what came of it. One with a restore tag joins a start of that tag under way, and
-	 * is answered the running session when it was started already.
+	 * is answered the running session when it was started already. `gate` is asked right before the program starts.
 	 */
-	open(request: OpenTerminalRequest): Promise<OpenTerminalResult>;
+	open(request: OpenTerminalRequest, gate?: StartGate): Promise<OpenTerminalResult>;
 	/** The sleeping sessions of a listed worktree, as a phone shows them. Starts nothing. Empty for a worktree that is not listed, and throws when its repository or folder could not be read, which says nothing of what sleeps there. */
 	list(request: SleepingSessionsRequest): Promise<SleepingSession[]>;
 	/** Wake a session as it was listed. `whyGone` says why the one who asks may not go on, or null. */
@@ -164,7 +164,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 
 	async function open(request: OpenTerminalRequest, gate?: StartGate): Promise<OpenTerminalResult> {
 		const tag = request.restore;
-		if (!isRestoreTag(tag)) return start(request);
+		if (!isRestoreTag(tag)) return start(request, gate);
 		const key = tagKey(tag);
 		for (let going = starting.get(key); going !== undefined; going = starting.get(key)) {
 			const ended = await going;
@@ -187,7 +187,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 	}
 
 	return {
-		open: request => open(request),
+		open,
 		async list(request) {
 			const listed = await find(request);
 			if (!listed.ok) {

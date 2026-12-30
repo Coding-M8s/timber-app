@@ -263,3 +263,12 @@ describe("waking a session", () => {
 		expect(state.starts).toBe(2);
 	});
 });
+
+describe("a start with no saved session", () => {
+	test("is asked the gate it was given, right before its program starts", async () => {
+		const { state, wakes } = desktop();
+		const { restore: _, ...plain } = restore;
+		expect(await wakes.open(plain, () => "Not now.")).toEqual({ outcome: "failed", message: "Not now." });
+		expect(state.running.map(session => session.id)).toEqual(["s0"]);
+	});
+});

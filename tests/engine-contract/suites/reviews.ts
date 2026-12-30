@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BEING_REMOVED_ALREADY } from "../../../src/shared/removals";
 import { type EngineFactory, onScene, REVIEW } from "../engines";
 
 /**
@@ -10,7 +11,7 @@ import { type EngineFactory, onScene, REVIEW } from "../engines";
  */
 export function reviewsSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: reviews`, () => {
-		const { scene, engine, publishReview, readOnly, reviewChanges } = onScene(factory);
+		const { scene, engine, publishReview, readOnly, reviewChanges, awaitRemoval } = onScene(factory);
 		const linked = () => ({ repository: scene().primary, worktree: scene().linked });
 		const record = async (answer: ReturnType<ReturnType<typeof engine>["readReview"]>) => {
 			const got = await answer;
@@ -41,6 +42,19 @@ export function reviewsSuite(engineName: string, factory: EngineFactory): void {
 			const answer = await engine().decideReview({ ...linked(), decision: { kind: "finding", slug: "no-such-finding", pick: "fix", note: null } });
 			expect(answer.ok).toBe(false);
 			expect((await record(engine().readReview(linked()))).decisions).toEqual([]);
+		});
+
+		test("a send for a worktree that waits to be removed is refused, saying so, and starts nothing", async () => {
+			const send = () => engine().sendReviewDecisions({ ...linked(), session: null, digest: "0".repeat(16) });
+			const removal = { outcome: "refused" as const, message: `${BEING_REMOVED_ALREADY} Nothing was sent.` };
+			awaitRemoval(true);
+			try {
+				expect(await send()).toEqual(removal);
+				expect(await engine().listTerminals()).toEqual([]);
+			} finally {
+				awaitRemoval(false);
+			}
+			expect(await send()).not.toEqual(removal);
 		});
 
 		test("a send for a worktree that is not listed is refused", async () => {

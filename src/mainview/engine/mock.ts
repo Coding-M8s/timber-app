@@ -1,4 +1,4 @@
-import type { RemovalRow } from "../../shared/removals";
+import { type RemovalRow, removalOf } from "../../shared/removals";
 import { NOT_SAVED, base64Of } from "../../shared/worktree-files";
 import { dispatchAgentsOf } from "../../shared/dispatch";
 import { actOutSyncBase, actOutUndoSyncBase, fetchMockBase, readMockBase } from "./mock-base-refs";
@@ -1224,6 +1224,9 @@ export function createMockEngine(
 	let unsaved = 0;
 	let unsavedIn: readonly string[] = [];
 	let removing: RemovalRow[] = [];
+	// The other two parts of the main process's record of removals (src/bun/removals.ts): the phones' queue, and each Done under way.
+	let phoneRemoving: RemovalRow[] = [];
+	const applying = new Set<RemovalRow>();
 	let ready = 0;
 	const notices: StatusNotice[] = [];
 	const alertSounds: { session: string; sound: SoundChoice }[] = [];
@@ -1833,7 +1836,8 @@ export function createMockEngine(
 		agents: async repository => ({ saved: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, repository) }),
 		sessions: openSessions,
 		paste: (id, text) => terminals.pasteTerminal(id, text),
-		open: request => terminals.openTerminal(request),
+		open: (request, gate) => terminals.openGatedTerminal(request, gate),
+		removing: ({ repository, worktree }) => removalOf([...removing, ...phoneRemoving, ...applying], repository, worktree) !== null,
 		// One at a time, so a second new agent is refused here too.
 		inTurn: (_, task) => {
 			const run = lastReviewSend.then(task);
@@ -2405,11 +2409,17 @@ export function createMockEngine(
 		}),
 		previewDone: async ({ repository, path, options }) => structuredClone(previewDone(repository, path, options)),
 		async applyDone({ repository, path, preview }) {
-			if (doneDelay > 0) await new Promise(resolve => setTimeout(resolve, doneDelay));
-			// As the main process does: an approved removal ends the worktree's sessions before Timber runs (issue 1367).
-			const inside = (await terminals.listTerminals()).filter(session => session.repository === repository && session.path === path);
-			if (inside.length > 0 && removalRuns(repository, path, preview)) await Promise.all(inside.map(session => terminals.closeTerminal(session.id)));
-			return structuredClone(applyDone(repository, path, preview));
+			const row: RemovalRow = { repository, path, status: "removing" };
+			applying.add(row);
+			try {
+				if (doneDelay > 0) await new Promise(resolve => setTimeout(resolve, doneDelay));
+				// As the main process does: an approved removal ends the worktree's sessions before Timber runs (issue 1367).
+				const inside = (await terminals.listTerminals()).filter(session => session.repository === repository && session.path === path);
+				if (inside.length > 0 && removalRuns(repository, path, preview)) await Promise.all(inside.map(session => terminals.closeTerminal(session.id)));
+				return structuredClone(applyDone(repository, path, preview));
+			} finally {
+				applying.delete(row);
+			}
 		},
 		// A browser shows the page itself, so this only counts.
 		windowReady() {
@@ -2426,7 +2436,10 @@ export function createMockEngine(
 			removing = [...rows];
 		},
 		removalsReported: () => removing,
-		setPhoneRemovals: rows => emit("phoneRemovalsChanged", structuredClone([...rows])),
+		setPhoneRemovals: rows => {
+			phoneRemoving = [...rows];
+			emit("phoneRemovalsChanged", structuredClone([...rows]));
+		},
 		attend(attention) {
 			attended = attention;
 			// As the main process does, for the save at quit: the selected worktree and the chip that shows there.
