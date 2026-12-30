@@ -1,22 +1,23 @@
-import { useEffect, useId, useMemo } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { portAddressOf } from "../../shared/port-addresses";
 import { PORTS_GAP_MILLISECONDS } from "../../shared/ports";
 import type { Repository } from "../../shared/model";
 import { sidebarOrderOf } from "../agent-worktree-rows";
-import { CONTAINERS_CLOSE_LABEL, CONTAINERS_NO_WORKTREE, containersPanelModel } from "../containers-format";
+import { CONTAINERS_CLOSE_LABEL, CONTAINERS_NO_WORKTREE, type ContainerRow, type OpenContainerMenu, chooseFromContainerMenu, containerMenu, containersPanelModel, openContainerMenu } from "../containers-format";
 import { worktreeLabel } from "../format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, selectedWorktree } from "../store/state";
 import type { AppStore } from "../store/store";
-import { ContainersList } from "./ContainersList";
-import { copyAddress } from "./PortButtons";
+import { underBox } from "./ChopsPanel";
+import { ContainersList, containerMenuButton } from "./ContainersList";
 import { PanelEmpty, PanelLoading } from "./SidePanelStates";
 import { SidePanelShell, useSidePanelFocus } from "./SidePanel";
+import { WorktreeMenu } from "./WorktreeMenu";
 
 /*
  * The side panel's Containers view (issue 1619): the Docker containers of
  * every worktree of the selected worktree's repository, running or not, and
- * the stray ones on this machine. It only reads.
+ * those in none. It only reads.
  */
 
 /** A little over the engine's gap, so each read is a new one. */
@@ -35,16 +36,48 @@ function useContainersReading(store: AppStore, repository: Repository | null): v
 	}, [store, path]);
 }
 
-function ContainersBody({ store, state, repository }: { store: AppStore; state: AppState; repository: Repository }) {
+const underButton = (row: ContainerRow) => underBox(containerMenuButton(row.name)?.getBoundingClientRect());
+
+/** A container's menu: drawn beside the panel's body, so the list does not cut it. */
+function useContainerMenu(store: AppStore) {
+	const [open, setOpen] = useState<OpenContainerMenu | null>(null);
+	const show = (row: ContainerRow, at: OpenContainerMenu["at"] | null) => setOpen(now => openContainerMenu(now, row, at, underButton(row)));
+	const entries = open === null ? [] : containerMenu(open.row);
+	const menu: ReactNode = open !== null && (
+		<WorktreeMenu
+			label={`Actions for ${open.row.name}`}
+			items={entries.map(({ label }) => ({ id: label, label, disabled: false, note: null, description: null }))}
+			at={open.at}
+			onClose={focusBack => {
+				setOpen(null);
+				if (focusBack) containerMenuButton(open.row.name)?.focus();
+			}}
+			onChoose={id => void chooseFromContainerMenu(store, entries, id)}
+		/>
+	);
+	return { show, menu, menuOf: open?.row.name ?? null };
+}
+
+function ContainersBody({ store, state, repository, menu }: { store: AppStore; state: AppState; repository: Repository; menu: ReturnType<typeof useContainerMenu> }) {
 	const { arenas, agentParents, sidebarTags, layout, preferences } = state;
 	const worktrees = useMemo(
 		() => sidebarOrderOf({ arenas, agentParents, sidebarTags, layout, preferences }, repository).map(worktree => ({ path: worktree.path, canonicalPath: worktree.canonicalPath, label: worktreeLabel(worktree) })),
 		[arenas, agentParents, sidebarTags, layout, preferences, repository],
 	);
-	const model = containersPanelModel(state.containers[repository.path], { worktrees, template: portAddressOf(state.portAddresses, repository.path), now: Date.now() });
+	const model = containersPanelModel(state.containers[repository.path], { worktrees, template: portAddressOf(state.portAddresses, repository.path), expected: layout.expectedContainers, now: Date.now() });
 	if (model.kind === "reading") return <PanelLoading label="Reading the containers" rows={6} />;
 	if (model.kind === "problem") return <p className="containers-none" role="status">{model.message}</p>;
-	return <ContainersList model={model} onOpen={address => void store.openLink(address)} onCopy={address => copyAddress(store, address)} />;
+	return (
+		<ContainersList
+			// Which groups are folded is each repository's own.
+			key={repository.path}
+			model={model}
+			onOpen={address => void store.openLink(address)}
+			onMenu={menu.show}
+			menuOf={menu.menuOf}
+			onExpected={(name, expected) => store.setContainerExpected(name, expected)}
+		/>
+	);
 }
 
 export function ContainersPanel() {
@@ -54,14 +87,15 @@ export function ContainersPanel() {
 	useSidePanelFocus("containers");
 	const repository = selectedWorktree(state)?.repository ?? null;
 	useContainersReading(store, repository);
+	const menu = useContainerMenu(store);
 	return (
-		<SidePanelShell view="containers" className="containers-panel" bodyClassName="containers-panel-body" titleId={titleId} context={repository?.name ?? null} closeLabel={CONTAINERS_CLOSE_LABEL}>
+		<SidePanelShell view="containers" className="containers-panel" bodyClassName="containers-panel-body" titleId={titleId} context={repository?.name ?? null} closeLabel={CONTAINERS_CLOSE_LABEL} extra={menu.menu}>
 			{repository === null
 				? <PanelEmpty icon="containers" title="No worktree selected" text={CONTAINERS_NO_WORKTREE} />
 				: (
 					// Takes the keyboard when a key shows the view, so the arrow keys scroll the list.
 					<div className="containers-view" tabIndex={-1} data-side-panel-focus="">
-						<ContainersBody store={store} state={state} repository={repository} />
+						<ContainersBody store={store} state={state} repository={repository} menu={menu} />
 					</div>
 				)}
 		</SidePanelShell>

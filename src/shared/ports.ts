@@ -365,8 +365,8 @@ export interface PortClashMark {
 	others: string[];
 }
 
-/** How a clash names a stray container: by the last segment of its Compose folder, or by its own name when it has none. */
-const strayLabel = (folderOrName: string) => `stray: ${lastSegment(folderOrName)}`;
+/** How a clash names a stray container: by the last segment of its Compose folder, or by its own name when it has none, and that it is in no worktree. */
+const strayLabel = (folderOrName: string) => `${lastSegment(folderOrName)} (no worktree)`;
 
 /**
  * For each worktree in a clash, the ports it shares and the names of the

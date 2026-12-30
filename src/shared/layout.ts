@@ -28,6 +28,12 @@ export interface Layout {
 	 */
 	setupDismissed: string[];
 	/**
+	 * The Docker containers in no worktree that the person marked Expected
+	 * (issue 1619), each by its name, so one made again under the same name
+	 * stays expected. The rail does not count them.
+	 */
+	expectedContainers: string[];
+	/**
 	 * The worktrees, each named by its identity (`Worktree.id`), whose Changes
 	 * view was set to Base: chosen in the switch, or by saving a base or
 	 * opening a review line or note there. Every other worktree opens on
@@ -193,6 +199,7 @@ export function defaultLayout(): Layout {
 		sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
 		collapsed: [],
 		setupDismissed: [],
+		expectedContainers: [],
 		baseChanges: [],
 		issueLists: {},
 		issueFilters: {},
@@ -240,7 +247,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups, collapsedPlans } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, expectedContainers, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups, collapsedPlans } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -248,6 +255,7 @@ export function readLayout(value: unknown): Layout {
 	if ((DIFF_LAYOUTS as readonly unknown[]).includes(diffLayout)) layout.diffLayout = diffLayout as DiffLayout;
 	layout.collapsed = readPaths(collapsed);
 	layout.setupDismissed = readPaths(setupDismissed);
+	layout.expectedContainers = readPaths(expectedContainers);
 	layout.baseChanges = readPaths(baseChanges);
 	layout.issueLists = readIssueLists(issueLists);
 	layout.issueFilters = readIssueFilters(issueFilters, BOARD_FILTER_LIMIT);
@@ -433,10 +441,14 @@ export function rememberRecentFile(layout: Layout, worktree: string, path: strin
 const sameSidePanel = (one: Layout, other: Layout) =>
 	one.chopsOpen === other.chopsOpen && one.chopsWidth === other.chopsWidth && one.sidePanel === other.sidePanel;
 
+/** Whether the same setup prompts are dismissed and the same containers marked Expected. */
+const sameSetAside = (one: Layout, other: Layout) =>
+	samePaths(one.setupDismissed, other.setupDismissed) && samePaths(one.expectedContainers, other.expectedContainers);
+
 export function sameLayout(one: Layout, other: Layout): boolean {
 	return one.sidebarWidth === other.sidebarWidth
 		&& samePaths(one.collapsed, other.collapsed)
-		&& samePaths(one.setupDismissed, other.setupDismissed)
+		&& sameSetAside(one, other)
 		&& samePaths(one.baseChanges, other.baseChanges)
 		&& sameByPath(one.issueLists, other.issueLists)
 		&& sameIssueFilters(one.issueFilters, other.issueFilters)
@@ -511,6 +523,12 @@ export function toggleCollapsed(layout: Layout, repository: string): Layout {
 		? layout.collapsed.filter(path => path !== repository)
 		: [...layout.collapsed, repository];
 	return { ...layout, collapsed };
+}
+
+/** The layout with this container marked Expected, or no longer. */
+export function chooseExpectedContainer(layout: Layout, name: string, expected: boolean): Layout {
+	if (layout.expectedContainers.includes(name) === expected) return layout;
+	return { ...layout, expectedContainers: expected ? [...layout.expectedContainers, name] : layout.expectedContainers.filter(each => each !== name) };
 }
 
 /** The layout with the setup prompt of this repository dismissed. */

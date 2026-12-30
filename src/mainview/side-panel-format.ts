@@ -2,7 +2,7 @@ import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../shared/
 import type { SidePanelSide, SidebarSide } from "../shared/preferences";
 import { type Chord, type ChordKeys, type KeyedShortcutId, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { menuIndexAfterKey } from "./agent-format";
-import { runningCount } from "./containers-format";
+import { unexpectedCount } from "./containers-format";
 import { describeNoteCount } from "./review-format";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
 
@@ -62,12 +62,12 @@ export function railBadge(count: number): string {
 /**
  * The count on a view's rail button: the selected worktree's review notes
  * for Changes, and for Bots the bot items of its repository that need the
- * person. For Containers the stray containers that run on this machine, as
+ * person. For Containers the running containers in no worktree that are not marked Expected, as
  * last read, whichever worktree is selected. None for the others, or with no
  * worktree selected.
  */
 export function railCount(state: AppState, view: SidePanelView): number {
-	if (view === "containers") return runningCount(state.strayContainers);
+	if (view === "containers") return unexpectedCount(state.strayContainers, state.layout.expectedContainers);
 	const selected = selectedWorktree(state);
 	if (selected === null) return 0;
 	if (view === "changes") return state.reviews[selected.worktree.id]?.length ?? 0;
@@ -79,7 +79,7 @@ export function railCount(state: AppState, view: SidePanelView): number {
 export function describeRailCount(view: SidePanelView, count: number): string {
 	if (count <= 0) return "";
 	if (view === "changes") return describeNoteCount(count);
-	if (view === "containers") return count === 1 ? "1 stray running" : `${count} strays running`;
+	if (view === "containers") return `${count} running without a worktree`;
 	return count === 1 ? "1 needs you" : `${count} need you`;
 }
 

@@ -1,108 +1,184 @@
-/* The Containers view of the side panel (issue 1619): one group per worktree, then the strays. Its port lines are the header's Ports item's (PortsItem.css). */
-.containers-group + .containers-group {
-	margin-top: 14px;
-	padding-top: 12px;
-	border-top: 1px solid var(--line);
+/* The Containers view of the side panel (issue 1619): one container a line, under its worktree, then those in none. */
+.containers-panel-body {
+	padding: 8px 6px 16px;
 }
 
-.containers-heading {
-	margin: 0 0 6px;
-	font-size: 13px;
-	font-weight: 600;
-	overflow-wrap: anywhere;
+.containers-view:focus {
+	outline: none;
 }
 
-.containers-none,
-.containers-scope,
-.containers-folder {
-	margin: 0;
-	font-size: 12px;
-	color: var(--text-3);
-	overflow-wrap: anywhere;
-}
-
-.containers-strays .containers-heading {
-	margin-bottom: 2px;
-}
-
-.containers-stray-group {
-	margin-top: 10px;
-}
-
-.containers-folder {
-	margin-bottom: 6px;
-}
-
-.containers-items,
-.containers-ports {
-	display: flex;
-	flex-direction: column;
+.containers-group ul,
+.containers-group h3,
+.containers-group h4 {
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.containers-items {
-	gap: 10px;
+.containers-group + .containers-group {
+	margin-top: 8px;
 }
 
-.containers-item-head {
+.containers-heading {
+	width: 100%;
+	min-height: 30px;
 	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 2px 8px;
-	font-size: 12px;
-}
-
-.containers-item-title {
-	min-width: 0;
-	font-size: 12.5px;
+	align-items: center;
+	gap: 6px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	font-size: 13px;
 	font-weight: 600;
-	overflow-wrap: anywhere;
+	text-align: left;
 }
 
-.containers-state {
-	color: var(--text-2);
-	white-space: nowrap;
+.containers-strays h3.containers-heading {
+	padding: 0 6px;
 }
 
-/* The state's dot. Its word is always beside it. */
-.containers-state::before {
-	content: "";
-	display: inline-block;
-	width: 7px;
-	height: 7px;
-	margin-right: 5px;
-	border-radius: 50%;
-	background: var(--text-3);
+button.containers-heading:hover,
+.containers-row:hover,
+.containers-row.menu-open {
+	background: var(--fill-hover);
 }
 
-.containers-state.running::before {
-	background: var(--ahead);
-}
-
-.containers-state.trouble::before {
-	background: var(--behind);
-}
-
-.containers-since,
-.containers-item-detail {
+.containers-heading svg {
+	flex: none;
+	width: 12px;
+	height: 12px;
 	color: var(--text-3);
 }
 
-.containers-item-detail {
-	font-size: 11.5px;
-	overflow-wrap: anywhere;
+.containers-heading[aria-expanded="true"] svg {
+	transform: rotate(90deg);
 }
 
-.containers-ports li {
+.containers-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.containers-note,
+.containers-reason {
+	color: var(--text-3);
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.containers-note {
+	flex: none;
+}
+
+.containers-group > .containers-reason {
+	margin: 0;
+	padding: 0 6px 4px;
+}
+
+.containers-row {
+	min-height: 32px;
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: 2px 10px;
-	padding: 2px 0;
+	gap: 6px;
+	padding: 0 4px 0 9px;
+	border-radius: 6px;
 }
 
-.containers-view:focus {
-	outline: none;
+.containers-row > .containers-title {
+	flex: 1 1 auto;
+}
+
+/* The state's dot: filled while it runs, a ring when it does not. Its word is heard, or drawn beside it. */
+.containers-dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	margin-right: 3px;
+	border: 1.5px solid var(--text-3);
+	border-radius: 50%;
+}
+
+.containers-dot.running {
+	border-color: var(--untracked);
+	background: var(--untracked);
+}
+
+.containers-dot.trouble {
+	border-color: var(--behind);
+}
+
+.containers-dot:not(.running) ~ .containers-title,
+.containers-dot:not(.running) ~ .containers-unlinked .containers-title {
+	color: var(--text-2);
+}
+
+.containers-port {
+	flex: none;
+	height: 22px;
+	padding: 0 7px;
+	border: 0;
+	border-radius: 5px;
+	background: var(--fill-selected);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 22px;
+}
+
+button.containers-port:hover {
+	background: var(--fill-strong);
+}
+
+/* ⋯ shows while the row has the pointer or the keyboard. It keeps its place, so nothing moves under the pointer. */
+.containers-more {
+	flex: none;
+	width: 24px;
+	height: 24px;
+}
+
+.containers-row:not(:hover, :focus-within, .menu-open) .containers-more {
+	opacity: 0;
+}
+
+.containers-unlinked {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 5px 0;
+}
+
+.containers-unlinked .containers-title {
+	display: block;
+}
+
+.containers-row .button {
+	flex: none;
+	margin: 0;
+}
+
+.containers-expect {
+	box-shadow: inset 0 0 0 1px var(--line-raised);
+	color: var(--text);
+}
+
+.containers-strays {
+	border-top: 1px solid var(--line);
+	padding-top: 8px;
+}
+
+.containers-expected h4 {
+	padding: 8px 6px 2px;
+	color: var(--text-3);
+	font-size: 12px;
+	font-weight: 400;
+}
+
+/* Docker that cannot be read: one quiet line. */
+.containers-none {
+	margin: 0;
+	padding: 4px 6px;
+	color: var(--text-3);
+	font-size: 12px;
+	overflow-wrap: anywhere;
 }

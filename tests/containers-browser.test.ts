@@ -35,8 +35,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 		await page.until(LISTED, "the containers were read");
 	}, 30_000);
 
-	test("the rail button and Ctrl+Shift+H show and hide it, and the button counts the strays that run", async () => {
-		expect(await page.accessibleName(BUTTON)).toBe("Containers, 1 stray running");
+	test("the rail button and Ctrl+Shift+H show and hide it, and the button counts what runs in no worktree", async () => {
+		expect(await page.accessibleName(BUTTON)).toBe("Containers, 1 running without a worktree");
 		await page.press("H", "ctrlShift");
 		await page.until(PANEL_HIDDEN, "the panel hid");
 		await page.press("H", "ctrlShift");
@@ -75,12 +75,40 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Conta
 		}
 	}, 30_000);
 
-	test("Copy says what it copied, and a stopped container's port has no buttons", async () => {
-		const buttons = (name: string) => page.evaluate<number>(`document.querySelectorAll('[data-container="${name}"] .containers-ports button').length`);
-		expect(await buttons("fix-old-login-database-1")).toBe(2);
-		expect(await buttons("scratch-redis")).toBe(0);
-		await page.click('[data-container="fix-old-login-database-1"] [title="Copy http://localhost:5632"]');
-		await page.until(`${STORE}.getState().toasts.some(toast => toast.text === "Copied http://localhost:5632")`, "the copy was said");
+	const ROW = '[data-container="feat-github-issue-lookup-database-1"]';
+	const MENU = `document.querySelector('.worktree-menu')`;
+
+	test("⋯ shows on the row with the pointer, moving nothing, and its menu copies; right-click and Shift+F10 open it too", async () => {
+		const seen = () => page.evaluate<string>(`getComputedStyle(document.querySelector('${ROW} .containers-more')).opacity`);
+		const port = () => page.evaluate<number>(`document.querySelector('${ROW} .containers-port').getBoundingClientRect().left`);
+		await page.moveTo({ x: 5, y: 5 });
+		await page.until(`getComputedStyle(document.querySelector('${ROW} .containers-more')).opacity === "0"`, "⋯ is hidden");
+		const at = await port();
+		await page.click(`${ROW} .containers-more`);
+		await page.until(`${MENU} !== null`, "the menu opened");
+		expect([await seen(), await port()]).toEqual(["1", at]);
+		await page.evaluate(`[...document.querySelectorAll('.worktree-menu [role="menuitem"]')].find(item => item.textContent === "Copy link").click()`);
+		await page.until(`${STORE}.getState().toasts.some(toast => toast.text.startsWith("Copied http://localhost:"))`, "the copy was said");
+		await page.until(`document.activeElement === document.querySelector('${ROW} .containers-more')`, "⋯ has the keyboard again");
+		await page.press("F10", "shift");
+		await page.until(`${MENU} !== null`, "Shift+F10 opened the menu");
+		await page.press("Escape");
+		await page.until(`${MENU} === null`, "Escape closed it");
+		await page.evaluate(`document.querySelector('${ROW}').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 900, clientY: 200 }))`);
+		await page.until(`${MENU} !== null`, "a right-click opened the menu");
+		await page.press("Escape");
+	}, 30_000);
+
+	test("a worktree folds, one all stopped starts folded, and Expected clears the count", async () => {
+		const rows = (path: string) => page.evaluate<number>(`document.querySelectorAll('[data-worktree="${path}"] .containers-row').length`);
+		expect(await rows("/work/timber")).toBe(0);
+		await page.click('[data-worktree="/work/timber"] .containers-heading');
+		await page.until(`document.querySelectorAll('[data-worktree="/work/timber"] .containers-row').length > 0`, "main unfolded");
+		await page.click(".containers-expect");
+		await page.until(`document.querySelector("${BUTTON} .side-panel-rail-badge") === null`, "the count went");
+		expect(await page.accessibleName(BUTTON)).toBe("Containers");
+		await page.evaluate(`document.querySelector(".containers-expected .button").click()`);
+		await page.until(`document.querySelector("${BUTTON} .side-panel-rail-badge") !== null`, "Undo brought the count back");
 	}, 30_000);
 
 	test("reads again every few seconds while it shows, and not once it is hidden", async () => {

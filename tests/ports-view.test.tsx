@@ -112,8 +112,8 @@ describe("in the window", () => {
 		store.select(LOOKUP.id);
 		await store.readPorts(TIMBER, LOOKUP.id);
 		const marks = clashMarksOf(store.getState().portClashes, store.getState().repositories).get(LOOKUP.path)!;
-		expect(portGroups(store.getState().ports[LOOKUP.path], marks)[0]!.lines[0]!.alsoClaimedBy).toEqual(["stray: old-folder", "stray: scratch"]);
-		expect(render(store)).toContain("Port also claimed elsewhere: 8080 with stray: old-folder and stray: scratch.");
+		expect(portGroups(store.getState().ports[LOOKUP.path], marks)[0]!.lines[0]!.alsoClaimedBy).toEqual(["old-folder (no worktree)", "scratch (no worktree)"]);
+		expect(render(store)).toContain("Port also claimed elsewhere: 8080 with old-folder (no worktree) and scratch (no worktree).");
 	});
 
 	test("no clash, no warning", async () => {
