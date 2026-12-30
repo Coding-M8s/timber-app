@@ -137,7 +137,8 @@ describe("generating a commit message", () => {
 		engine.setGenerateDelay(30);
 		const running = store.generateCommitMessage();
 		engine.setRepositories(sampleRepositories.map(repository => repository.path === TIMBER ? { ...repository, available: false, worktrees: [] } : repository));
-		await store.reloadRepository(TIMBER);
+		// A reload of everything: one repository read on its own answers nothing for a missing folder.
+		await store.refresh();
 		await running;
 		expect(store.getState().commitMessages[FEATURE.id]).toBe(SAMPLE);
 	});

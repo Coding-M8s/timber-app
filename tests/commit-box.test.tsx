@@ -231,7 +231,8 @@ const FAILED = withTimber(() => ({ failure: "Git could not list the worktrees.",
 
 async function relisted({ engine, store }: Awaited<ReturnType<typeof started>>, repositories: Repository[]) {
 	engine.setRepositories(repositories);
-	await store.reloadRepository(TIMBER);
+	// A reload of everything: one repository read on its own answers nothing for a missing folder.
+	await store.refresh();
 }
 
 /** A message typed, and the outcome of a commit that failed. */

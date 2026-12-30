@@ -10947,7 +10947,9 @@ the Send prompt dialog, `src/mainview/components/AgentChoices.tsx`.
 - **Where they live.** `reviews` in the window's store, by worktree
   identity, in the order written. They are never saved, because they quote
   the files: a reload or a quit drops them. A worktree that leaves the list
-  takes its notes (`forgetGoneReviews`, beside `forgetGoneForms`).
+  takes its notes (`forgetGoneReviews`, beside `forgetGoneForms`), and a
+  repository that could not be read, such as one whose folder is
+  unavailable, keeps what its last good list had.
 - **The message** (`buildReviewMessage`). A title with the count, then per
   note, a blank line apart: `path:line` or `path:first-last` with the
   numbers of the file now, or the old numbers for lines that are only

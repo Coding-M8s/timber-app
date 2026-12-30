@@ -1095,7 +1095,7 @@ export interface AppState {
 	 * The review notes of each worktree, by its identity, in the order they
 	 * were written. Kept in the window only, until sent or discarded, and
 	 * never saved: they quote the files. A worktree that leaves the list
-	 * takes its notes with it.
+	 * takes its notes with it, unless its repository could not be read.
 	 */
 	reviews: Readonly<Record<string, readonly ReviewNote[]>>;
 	/**
