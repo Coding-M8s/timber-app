@@ -17,7 +17,8 @@ import type { ListedBot } from "../src/shared/bots";
 import { type PhoneBridge, type PhoneHandlers, bridgeStatus, cacheControlOf, checkHandlers, phoneHost, startedBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneUploadStore, createPhoneUploads } from "../src/bun/phone-uploads";
 import { createPhoneReports } from "../src/bun/phone-reports";
-import { phoneTable } from "./support/engine-parts";
+import { fakeEngineParts, phoneTable } from "./support/engine-parts";
+import { phoneCore, phoneHandlers } from "../src/bun/phone-handlers";
 import { type PhonePairing, createPhonePairing } from "../src/bun/phone-pairing";
 import { spawnSync } from "node:child_process";
 import { createECDH } from "node:crypto";
@@ -328,7 +329,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -1318,6 +1319,20 @@ describe("removing a phone", () => {
 		expect(gone[0]!()).toBe("This phone is not connected. Connect again.");
 		for (const [method, params] of [["listSleepingSessions", place], ["wakeSession", wake]] as const) expect(await client.ask(method, params)).toMatchObject({ error: "This phone is not connected. Connect again." });
 		expect(reached).toEqual(["list", "wake"]);
+	});
+
+	test("a send of a review's decisions learns that its phone was removed while it waited (issue 1521)", async () => {
+		const gone: (() => string | null)[] = [];
+		const parts = fakeEngineParts({});
+		const table = phoneHandlers(phoneCore({} as never, parts, { send: async (_request, whyGone) => (gone.push(whyGone!), { outcome: "refused", message: "none" }) }));
+		const started = start({ handlers: { ...handlers, sendReviewDecisions: table.sendReviewDecisions } });
+		const held = scan(started);
+		const client = await connect(started.socketUrl, held);
+		const request = { repository: "/work/sample", worktree: "/work/sample-worktrees/a", session: null, digest: "0".repeat(16) };
+		expect(await client.ask("sendReviewDecisions", request)).toMatchObject({ result: { message: "none" } });
+		expect(gone.map(ask => ask())).toEqual([null]);
+		started.pairing.revoke(held.deviceId);
+		expect(gone[0]!()).toBe("This phone is not connected. Connect again.");
 	});
 
 	test("how an attempt went is read from the attempts, unknown without them, and never told to a phone that was removed (issue 1166)", async () => {

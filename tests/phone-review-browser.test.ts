@@ -6,7 +6,7 @@ import { type PhoneBridge, type PhoneHandlers, startPhoneBridge } from "../src/b
 import { createPhonePairing } from "../src/bun/phone-pairing";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import { otherReads } from "./support/phone";
-import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
+import { type PhonePage, browserPath, openPhonePage, openPhoneTestPage } from "./support/browser";
 import { phonePageFolder } from "./support/phone-page-build";
 
 /*
@@ -126,4 +126,58 @@ test.skipIf(browserPath === null)("a file the branch's changes do not list is sa
 	await seen(one(`${finding} .report-problem`), "the card said why");
 	expect(await text(`${finding} .report-problem`)).toBe("src/gone.ts is not among the branch's changes against its base.");
 	expect(await count("[data-screen=diff]")).toBe(0);
+});
+
+test.skipIf(browserPath === null)("Copy and Send to agent at the end give the decided findings, shown before they go, and open the agent they went to", async () => {
+	const page = await openReview();
+	const finding = `${PANEL} .report-finding:first-of-type`;
+	await page.tap(`${finding} [data-pick=fix]`);
+	await seen(`!${one(`${PANEL} [data-action=send-decisions]`)}.disabled && !${one(`${finding} .report-pending`)}`, "Fix was saved");
+	// The page is plain http, so the copy command does it, inside the tap.
+	await page.tap(`${PANEL} [data-action=copy-decisions]`);
+	await seen(`${one(`${PANEL} .report-send [role=status]`)} || ${one(`${PANEL} .report-copy`)}`, "Copy answered");
+	expect(await phone!.evaluate<boolean>(`[...document.querySelectorAll("${PANEL} .report-send button")].every(each => each.getBoundingClientRect().height >= 43.5)`)).toBe(true);
+	await page.tap(`${PANEL} [data-action=send-decisions]`);
+	const sheet = "[data-sheet=send-decisions]";
+	await seen(`${one(`${sheet} [data-commands]`)}`, "the message showed");
+	const places = await phone!.evaluate<string[]>(`[...document.querySelectorAll("${sheet} [data-place]")].map(each => each.dataset.place)`);
+	expect(places).toContain("new");
+	await page.tap(`${sheet} [data-place=new]`);
+	await seen(`${one(`${sheet} [data-place=new]`)}.getAttribute("aria-pressed") === "true"`, "New was picked");
+	const shown = await texts(`${sheet} [data-commands]`);
+	expect(shown).toHaveLength(2);
+	expect(shown[1]).toStartWith("Review decisions for ");
+	expect(await phone!.evaluate<boolean>(`${one(`${sheet} .sheet`)}.scrollWidth <= ${one(`${sheet} .sheet`)}.clientWidth && document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
+	expect(await phone!.evaluate<string[]>(`[...document.querySelectorAll("${sheet} button")].map(each => [each.textContent, each.getBoundingClientRect().height]).filter(([, height]) => height < 43.5).map(String)`)).toEqual([]);
+	// The sheet takes no press the moment it opens (../src/phone/run-guard.ts), so it is pressed until it takes one.
+	await seen(`(() => { const run = ${one(`${sheet} [data-action=run]`)}; if (run && !run.disabled) run.click(); return !${one(sheet)}; })()`, "the review was sent");
+	await seen(one("[data-screen=terminal]"), "the agent's terminal opened");
+});
+
+test.skipIf(browserPath === null)("a message that changed is read again, and Send takes no press until the new one has been shown", async () => {
+	const page = await openPhoneTestPage("phone-send-page.tsx");
+	phone = page;
+	await seen("window.sendTest !== undefined", "the page read the demo's review");
+	await page.tap("[data-action=send-decisions]");
+	const sheet = "[data-sheet=send-decisions]";
+	const run = `${one(`${sheet} [data-action=run]`)}`;
+	const ask = <T,>(expression: string) => phone!.evaluate<T>(`window.sendTest.${expression}`);
+	await seen(one(sheet), "the sheet opened");
+	await ask("answer(0, 'The first message')");
+	await seen(one(`${sheet} [data-commands]`), "the message showed");
+	await ask("pass(1000)");
+	await phone!.evaluate(`${run}.click()`);
+	await seen("window.sendTest.reads() === 2", "it was read again");
+	// While the desktop reads, nothing of the message before is left to send.
+	expect(await count(`${sheet} [data-commands]`)).toBe(0);
+	expect(await phone!.evaluate<boolean>(`${run}?.disabled ?? true`)).toBe(true);
+	await ask("pass(1000)");
+	await ask("answer(1, 'The second message')");
+	await seen(`[...document.querySelectorAll("${sheet} [data-commands]")].some(each => each.textContent.includes("The second message"))`, "the new message showed");
+	// A press on its way when the new one showed is not taken.
+	await phone!.evaluate(`${run}.click()`);
+	expect(await ask<number>("sends()")).toBe(1);
+	await ask("pass(1000)");
+	await phone!.evaluate(`${run}.click()`);
+	await seen("window.sendTest.sends() === 2", "the new message was sent");
 });

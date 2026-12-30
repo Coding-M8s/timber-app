@@ -67,6 +67,7 @@ const terminalsOver = (sessions: () => TerminalSession[], close: (id: string) =>
 	sessionStarts: async () => ({ agents: [], multiplexers: [] }),
 	locateAgents: async () => [],
 	chopsSaved: () => {},
+	paste: () => ({ outcome: "gone", message: "No paste here." }),
 });
 
 /** Issue 458: what a phone's removal asks beside Done and Discard, with nothing unsaved and nothing told. */

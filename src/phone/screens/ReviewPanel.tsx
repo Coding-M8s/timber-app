@@ -15,6 +15,7 @@ import { useReadAgain } from "../use-read";
 import { useSpot } from "../use-spot";
 import { FoldSection, type Status, useHeldHeading } from "./parts";
 import { type CardContext, FindingCard, QuestionCard } from "./ReviewCards";
+import { SendReview, type SendReviewProps } from "./SendReview";
 
 /**
  * The Review tab of the Worktree screen (issue 1520): a branch's review from
@@ -35,6 +36,8 @@ export interface ReviewPanelProps {
 	/** Open the diff of a finding's file, or answer why it cannot. */
 	onOpenLine: (path: string, line: number | null) => Promise<string | null>;
 	spot: SpotKeeper;
+	/** What Copy and "Send to agent…" at the end need (issue 1521). */
+	send: Pick<SendReviewProps, "engine" | "sessions" | "clipboard" | "onSent">;
 }
 
 const subscribeVisible = (listener: () => void) => {
@@ -255,7 +258,7 @@ function NoReport({ tab, connected }: { tab: ReviewTab | undefined; connected: b
 	return <div className="pull-block"><h2 className="pull-title">{none.title}</h2><p className="pull-line-text">{none.text}</p></div>;
 }
 
-function Report({ review, worktree, tab, login, connected, onPress, onOpenLine }: {
+function Report({ review, worktree, tab, login, connected, onPress, onOpenLine, send }: {
 	review: PhoneReview;
 	worktree: Worktree;
 	tab: ReviewTab;
@@ -263,6 +266,7 @@ function Report({ review, worktree, tab, login, connected, onPress, onOpenLine }
 	connected: boolean;
 	onPress: (heading: HTMLElement) => void;
 	onOpenLine: ReviewPanelProps["onOpenLine"];
+	send: ReviewPanelProps["send"];
 }) {
 	const state = review.snapshot();
 	const shots: Shots = useState<Readonly<Record<string, Shot>>>({});
@@ -310,12 +314,13 @@ function Report({ review, worktree, tab, login, connected, onPress, onOpenLine }
 				{shown.findings.map(finding => <FindingCard key={`${round} ${finding.slug}`} context={context} finding={finding} onOpenLine={onOpenLine} />)}
 			</section>
 			{sectionsBelow(review, context, round, shots).map(section)}
+			<SendReview {...send} repository={tab.repository} worktree={{ id: worktree.id, path: tab.path }} tab={tab} login={login} connected={connected} review={review} />
 		</>
 	);
 }
 
 export function ReviewPanel(props: ReviewPanelProps) {
-	const { review, repository, worktree, status, onOpenLine, spot } = props;
+	const { review, repository, worktree, status, onOpenLine, spot, send } = props;
 	const tab = useReview(props);
 	const scroller = useRef<HTMLDivElement>(null);
 	const connected = status !== "not-connected";
@@ -324,7 +329,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
 	const pressed = useHeldHeading(scroller);
 	const login = review.snapshot().logins[repository.path] ?? null;
 	const content = tab && reportShown(tab, login) !== null
-		? <Report review={review} worktree={worktree} tab={tab} login={login} connected={connected} onPress={pressed} onOpenLine={onOpenLine} />
+		? <Report review={review} worktree={worktree} tab={tab} login={login} connected={connected} onPress={pressed} onOpenLine={onOpenLine} send={send} />
 		: <NoReport tab={tab} connected={connected} />;
 	return (
 		<div ref={scroller} className="scroller pull-screen review-screen" role="tabpanel" data-panel="review">

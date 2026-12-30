@@ -18,7 +18,7 @@ import { type PhoneReporting, readProblemReportParams } from "./reports";
 import { readAddFolderParams, readHostFoldersParams, readRemovePathParams } from "./repository-params";
 import { readBotSwitchParams } from "./bot-params";
 import { readUsageRefreshParams, readUsageResetParams } from "./usage-params";
-import { readDecideReviewParams, readReviewRoundParams, readReviewSeenParams, readReviewShotParams } from "./review-params";
+import { readDecideReviewParams, readReviewRoundParams, readReviewSeenParams, readReviewShotParams, readSendDecisionsParams } from "./review-params";
 import { crewPlanPermission, readFollowUpParams, readCrewAnswerParams, readCrewPauseParams, readCrewPlanDecisionParams, readCrewTaskParams, readPlanSessionParams } from "./crew-params";
 import { readArenaModelsParams, readDispatchParams, readQueueChangeParams } from "./dispatch-params";
 import { readDoneApplyParams, readDonePreviewParams, readStartRemovalsParams } from "./done-params";
@@ -220,6 +220,11 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * only in the shapes of ./review-params.ts. A decision is saved and pushed by
  * Timber under the account signed in on the desktop. No permission: as for a
  * commit and a push, a paired phone may.
+ *
+ * Issue 1521 (sending a review's decisions to an agent): readReviewSend and
+ * sendReviewDecisions, over ../review-send.ts. A phone sends no text: it
+ * names the review, a running agent or none, and a digest of the message it
+ * showed, and the desktop builds that message again. No permission.
  *
  * Issue 817 (merge conflicts): resolveConflict and finishOperation are the
  * window's own writes, each with a `permission`: the bridge refuses it until
@@ -503,6 +508,9 @@ export const PHONE_METHODS = {
 	readReviewShot: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readReviewShotParams, params) },
 	decideReview: { kind: "engine", writes: true, wait: "write", asksAgain: "paired", params: (params: unknown) => checked(readDecideReviewParams, params) },
 	syncReview: { kind: "engine", writes: true, wait: "write", asksAgain: "paired", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	// Issue 1521: the review's decisions message, and sending it to an agent. The read alone may take 30 seconds.
+	readReviewSend: { kind: "engine", writes: false, wait: "read", params: (params: unknown) => checked(readWorktreeRequestParams, params) },
+	sendReviewDecisions: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readSendDecisionsParams, params) },
 	reviewSeen: { kind: "engine", writes: true, wait: "answer", params: (params: unknown) => checked(readReviewSeenParams, params) },
 	// Issue 914: browse the folders of the desktop's home folder, add a repository found there, and forget one.
 	listHostFolders: { kind: "engine", writes: false, wait: "read", permission: "repositories", params: (params: unknown) => checked(readHostFoldersParams, params) },

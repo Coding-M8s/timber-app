@@ -3,8 +3,10 @@ import type { ChopOptions, ListedChop } from "../../shared/chops";
 import type { Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
-import { NEW_AGENT, type PromptPlaces, chopNotes, firstPlace, promptPlaces, runShownChop } from "../chops-view";
+import { NEW_AGENT, firstPlace } from "../agent-places";
+import { chopNotes, promptPlaces, runShownChop } from "../chops-view";
 import { ActionSheet } from "./ActionSheet";
+import { Places } from "./Places";
 
 export interface ChopSheetProps {
 	engine: PhoneEngine;
@@ -74,28 +76,12 @@ export function ChopSheet(props: ChopSheetProps) {
 		<ActionSheet
 			key={version}
 			{...sheet}
-			fields={<Places places={places} disabled={running} onTap={setTapped} />}
+			fields={<Places id="chop-places" places={places} disabled={running} onTap={setTapped} />}
 			commandLabel="Prompt"
 			runLabel="Send"
 			runningLabel="Sending…"
 			blocker={places.blocker}
 			onRun={() => void run(places.chosen === NEW_AGENT ? null : places.chosen)}
 		/>
-	);
-}
-
-/** "Send to": the worktree's running agents and a new one. */
-function Places({ places, disabled, onTap }: { places: PromptPlaces; disabled: boolean; onTap: (id: string) => void }) {
-	return (
-		<>
-			<div className="commit-label" id="chop-places">Send to</div>
-			<div className="chips" role="group" aria-labelledby="chop-places">
-				{places.choices.map(({ id, label, blocked }) => (
-					<button key={id} type="button" className="chip chip-start" data-place={id === NEW_AGENT ? "new" : id} aria-pressed={places.chosen === id} disabled={disabled || blocked !== null} onClick={() => onTap(id)}>{label}</button>
-				))}
-			</div>
-			{places.choices.map(({ id, blocked }) => blocked !== null && blocked !== places.blocker && <p key={id} className="commit-blocker">{blocked}</p>)}
-			{places.warning !== null && <p className="commit-blocker" role="alert" data-warning="waits">{places.warning}</p>}
-		</>
 	);
 }

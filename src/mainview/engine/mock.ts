@@ -90,6 +90,7 @@ import type { TimberConfigScope } from "../../shared/timber-config";
 import { type WorkflowControls, createMockWorkflows } from "./mock-workflows";
 import { type IssueControls, browserSpikeIssue, createMockIssues, sampleIssueLinks } from "./mock-issues";
 import { type ReviewArtifactControls, createMockReviewArtifacts } from "./mock-review-artifacts";
+import { createReviewSend } from "../../shared/review-send";
 import { type ReviewerControls, createMockReviewers } from "./mock-reviewers";
 import { type ReviewControls, createMockReviews } from "./mock-reviews";
 import { type IssueListControls, createMockIssueLists } from "./mock-issue-lists";
@@ -1817,6 +1818,22 @@ export function createMockEngine(
 	const reviewers = createMockReviewers(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviews = createMockReviews(path => current.find(repository => repository.path === path && repository.available), () => currentTimber());
 	const reviewArtifacts = createMockReviewArtifacts(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), change => emit("reviewChanged", change));
+	// As the main process links it (src/bun/engine-core.ts), over the pretend review and terminals.
+	let lastReviewSend: Promise<unknown> = Promise.resolve();
+	const reviewSend = createReviewSend({
+		find: async ({ repository, worktree }) => listedHere(repository, worktree, "Nothing was sent."),
+		review: request => reviewArtifacts.readReview(request),
+		agents: async repository => ({ saved: preferences.agents, locations: await terminals.locateAgents(), pick: pickOf(repositoryAgents, repository) }),
+		sessions: openSessions,
+		paste: (id, text) => terminals.pasteTerminal(id, text),
+		open: request => terminals.openTerminal(request),
+		// One at a time, so a second new agent is refused here too.
+		inTurn: (_, task) => {
+			const run = lastReviewSend.then(task);
+			lastReviewSend = run.catch(() => {});
+			return run;
+		},
+	});
 	const issueMoves = createMockIssueMoves(path => current.find(repository => repository.path === path && repository.available), () => currentTimber(), (path, tracker) => sampleStatuses(tracker, timberConfig.effectiveTimberSettings(path)));
 	const { move: moveIssue, listed: asMoved, ...moveSupport } = issueMoves;
 	const issueFields = createMockIssueFields();
@@ -2164,6 +2181,8 @@ export function createMockEngine(
 		...reviewers,
 		...reviews,
 		...reviewArtifacts,
+		readReviewSend: request => reviewSend.read(request),
+		sendReviewDecisions: request => reviewSend.send(request),
 		...issueLists,
 		...issueStatuses,
 		...moveSupport,

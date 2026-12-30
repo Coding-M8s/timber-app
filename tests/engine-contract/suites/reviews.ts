@@ -29,12 +29,24 @@ export function reviewsSuite(engineName: string, factory: EngineFactory): void {
 			const round = await readOnly(() => engine().readReviewRound({ ...linked(), commit: read.commit!, round: 1 }));
 			expect(round).toMatchObject({ ok: true, shots: [], review: { score: { value: REVIEW.score.value } } });
 			expect((await readOnly(() => engine().readReviewShot({ ...linked(), commit: read.commit!, round: 1, name: "none.png" }))).ok).toBe(false);
+			// With nothing decided there is nothing to send to an agent. What a decided finding sends is tests/review-send.test.ts's.
+			const offer = await readOnly(() => engine().readReviewSend(linked()));
+			if (!offer.ok) throw new Error(offer.message);
+			expect(offer.message).toBeNull();
+			expect((await engine().sendReviewDecisions({ ...linked(), session: null, digest: offer.digest })).outcome).toBe("refused");
+			expect(await engine().listTerminals()).toEqual([]);
 		});
 
 		test("a decision on a finding the round does not have saves nothing", async () => {
 			const answer = await engine().decideReview({ ...linked(), decision: { kind: "finding", slug: "no-such-finding", pick: "fix", note: null } });
 			expect(answer.ok).toBe(false);
 			expect((await record(engine().readReview(linked()))).decisions).toEqual([]);
+		});
+
+		test("a send for a worktree that is not listed is refused", async () => {
+			const elsewhere = { repository: scene().primary, worktree: `${scene().linked}-gone` };
+			expect((await engine().readReviewSend(elsewhere)).ok).toBe(false);
+			expect((await engine().sendReviewDecisions({ ...elsewhere, session: null, digest: "0".repeat(16) })).outcome).toBe("refused");
 		});
 	});
 }

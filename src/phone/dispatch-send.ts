@@ -19,15 +19,21 @@ export type Sent =
 /** Said after a write with no answer: the page sends nothing again by itself, and neither should the person before they look. */
 export const LOOK_BEFORE_AGAIN = "The board shows what started. Look at it before you try again.";
 
-/** `after` is what is said after a write with no answer. */
-export async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; message: string }>, after = LOOK_BEFORE_AGAIN): Promise<Sent> {
+/** The answer of a write asked once, or why there is none. `after` is what is said after a write with no answer. */
+export async function heard<Result>(answer: Promise<Result>, after: string): Promise<Result | Exclude<Sent, { outcome: "done" }>> {
 	try {
-		const result = await answer;
-		return "message" in result ? { outcome: "refused", message: result.message } : { outcome: "done" };
+		return await answer;
 	} catch (error) {
 		const message = messageOf(error);
 		return isWriteUnknown(message) ? { outcome: "unknown", message: `${message} ${after}` } : { outcome: "refused", message };
 	}
+}
+
+/** As `heard`, for a write whose answer says no more than done or why not. */
+export async function sent(answer: Promise<{ outcome: string } | { outcome: "refused"; message: string }>, after = LOOK_BEFORE_AGAIN): Promise<Sent> {
+	const result = await heard(answer, after);
+	if (result.outcome === "unknown" && "message" in result) return { outcome: "unknown", message: result.message };
+	return "message" in result ? { outcome: "refused", message: result.message } : { outcome: "done" };
 }
 
 export const sendDispatch = (engine: Pick<PhoneEngine, "dispatchIssues">, request: DispatchRequest): Promise<Sent> => sent(engine.dispatchIssues(request));
