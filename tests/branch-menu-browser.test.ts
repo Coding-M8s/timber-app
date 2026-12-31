@@ -174,8 +174,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 
 	const DIALOG = `document.querySelector("dialog[open]")`;
 	const button = (label: string) => `[...document.querySelectorAll("dialog[open] button")].find(button => button.textContent === ${JSON.stringify(label)})`;
-	const newerTimber = () => page.evaluate(`(async () => {
-		${ENGINE}.setTimberStatus({ state: "ready", source: "path", path: "/bin/timber", version: "0.5.11" });
+	const useTimber = (version: string) => page.evaluate(`(async () => {
+		${ENGINE}.setTimberStatus({ state: "ready", source: "path", path: "/bin/timber", version: ${JSON.stringify(version)} });
 		await ${STORE}.retryTimber();
 	})()`);
 
@@ -195,6 +195,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 	};
 
 	test("with a Timber too old for it, Delete branch is off, says why, and does nothing", async () => {
+		await useTimber("0.5.10");
 		const [branch] = await listed();
 		await focus(branch!);
 		await page.press("Enter");
@@ -209,7 +210,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 	}, 30_000);
 
 	test("Delete branch asks first, Enter keeps the branch, and pressing Delete branch gives the next row the keyboard", async () => {
-		await newerTimber();
+		await useTimber("0.5.11");
 		const [first, second, third] = await listed();
 		await askToDelete(second!);
 		expect(await page.evaluate<boolean>(STILL)).toBe(true);
@@ -225,7 +226,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 	}, 30_000);
 
 	test("after the last row the keyboard goes to the one before, and after the only one to the section's heading", async () => {
-		await newerTimber();
+		await useTimber("0.5.11");
 		const names = (await listed()).slice(0, 2);
 		await page.evaluate(`${ENGINE}.setBranches(${STORE}.getState().repositories[0].path, ${JSON.stringify(names)}.map(selector => ({ kind: "local", selector })))`);
 		// Refresh reads the section again.
@@ -241,7 +242,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 	}, 30_000);
 
 	test("a branch that went though Timber failed stays in the dialog with how to bring it back, and Close gives the next row the keyboard", async () => {
-		await newerTimber();
+		await useTimber("0.5.11");
 		const [first, second] = await listed();
 		await page.evaluate(`${ENGINE}.setBranchDeleteEnding("gone")`);
 		await askToDelete(first!);
@@ -253,7 +254,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 	}, 30_000);
 
 	test("many lost commits scroll inside the dialog, and the window does not", async () => {
-		await newerTimber();
+		await useTimber("0.5.11");
 		const [branch] = await listed();
 		await page.evaluate(`(() => {
 			const commits = Array.from({ length: 250 }, (_, at) => ({

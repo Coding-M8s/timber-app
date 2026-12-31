@@ -8,9 +8,9 @@ Two Timbers were used:
 
 - The pinned release, 0.5.10, which has no `timber merge`.
 - A build of Coding-M8s/timber at `fa547c1` (pull request 386, which added
-  `timber merge`), reporting 0.5.11. No release has the command yet, so the
-  pin was not raised. CI runs with 0.5.10, so there the merge suites check only
-  the refusal of an older Timber.
+  `timber merge`), reporting 0.5.11. No release had the command then. The
+  sections up to "In the built app" were run with these two; "Raising the pin
+  to 0.5.11" was run with the release.
 
 ## Automated checks
 
@@ -74,3 +74,38 @@ remote.
 Not tried: Windows (issue 1714), macOS
 (`docs/macos-gaps/1629-merge-in-base.md`), and the phone's sheet on a phone
 (`tests/phone-merge-browser.test.ts` drives it in headless Chrome).
+
+## Raising the pin to 0.5.11
+
+Timber 0.5.11 was released after Merge in was merged, so the pin is raised in a
+pull request of its own, following "Raising the bundled Timber" in
+`docs/releasing.md`. Same machine.
+
+- `bun run pin:timber 0.5.11`: "timber-pin.json went from Timber 0.5.10 to
+  0.5.11.", with no change to the license or notices.
+- `bun run fetch:timber`: every checksum matched.
+- `bun run test:screens:update` (32 pass): Settings, About, and Settings,
+  Timber, Executable now show 0.5.11.
+- With the pinned 0.5.11 first on `PATH`, as CI's Linux jobs have it,
+  `bun run test tests/timber-pin.test.ts tests/bundled-timber-build.test.ts tests/fetch-timber.test.ts tests/crew.test.ts tests/timber.test.ts tests/timber-release.test.ts tests/release-workflow.test.ts tests/session-timber.test.ts tests/timber-executable.test.tsx tests/arena-sessions.test.ts tests/preferences.test.ts tests/format.test.ts tests/record-parts.test.ts tests/test-reuse-key.test.ts tests/sidebar-icons-ui.test.tsx tests/merge.test.tsx tests/delete-branch.test.tsx tests/branch-delete.test.ts tests/timber-branch-delete.test.ts tests/phone-action-screens.test.tsx tests/bots.test.ts tests/setup-wizard.test.ts tests/engine-contract/mock.test.ts tests/engine-contract/bun.test.ts tests/engine-contract/phone.test.ts tests/engine-contract/desktop.test.ts`:
+  1078 pass, 1 skip, 0 fail. The merge and branch delete suites run in full.
+- `bun test tests/changes-sections-browser.test.ts tests/commit-graph-browser.test.ts tests/branch-menu-browser.test.ts tests/folder-actions-browser.test.ts tests/phone-merge-browser.test.ts tests/sync-action-browser.test.ts tests/workspace-actions-browser.test.ts tests/phone-actions-browser.test.ts`:
+  93 pass, 1 fail. The too old Timber case of
+  `tests/branch-menu-browser.test.ts` relied on the demo's bundled Timber being
+  old. It now sets 0.5.10 itself, and that file passes (10 tests).
+- `bun run typecheck`, `bun run typecheck:desktop`, `bun run check:build`, and
+  `bun run build`: pass.
+
+In a development build under `xvfb-run`, in a sandbox home, on a repository
+with a local bare remote, with no `timber` on `PATH` and the bundled Timber:
+
+- About: Timber 0.5.11, "Bundled with the app".
+- The repository and its worktrees were listed.
+- New created the worktree `newbie`.
+- Existing branch, then Open worktree, opened `spare`.
+- Rebase moved `gone` up to `main`.
+- "Merge in main..." on `feat` added the commit "Merge main into feat", and the
+  row offered Push with 2 commits.
+- Done removed `newbie` and its branch.
+- Delete branch, on a branch with no worktree, said no commits would be lost and
+  deleted it.
