@@ -17,7 +17,7 @@ Mac, and there may be more.
 | --- | --- |
 | A macOS release | [Releasing](releasing.md) |
 | Sessions that keep running after Timber quits | [What it would take](decision-kept-sessions.md#platforms), `src/bun/host-paths.ts` |
-| Recognizing an agent typed into a terminal, and bringing it back after a restart | `src/bun/foreground.ts` reads `/proc` |
+| Recognizing an agent typed into a terminal, and bringing it back after a restart | `src/bun/foreground.ts` reads `/proc`, and `src/bun/windows-foreground.ts` Windows' processes |
 | Sleep, and coming back after a quit, for a workflow's own agent and an arena attempt; Arena's Keep while the winner's agent is open | Same reading of `/proc` |
 | Ports used by sessions, and clashes between them | `src/bun/ports.ts`, `src/bun/session-ports.ts` |
 | Telling whether a `timber crew ask` is still waited for | `src/bun/crew-waiting.ts` |

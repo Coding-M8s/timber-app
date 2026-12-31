@@ -65,8 +65,8 @@ change them here first when they change.
   it, the title bar says "3 working" with the Working mark (a ring of fading dots)
   while any agent works, in any repository, and shows nothing when none
   does. Agent sessions count, and so does a Terminal chip while an agent
-  typed into it runs there and reports working (issue 693, Linux only, as
-  the chip's mark is): each once. A plain terminal never counts, even when
+  typed into it runs there and reports working (issue 693, Linux and
+  Windows, as the chip's mark is): each once. A plain terminal never counts, even when
   its program reports working, and neither does a sleeping session or one
   whose task needs you. Its tooltip names the key: "Show working agents
   (Ctrl+Shift+M)". A click opens a menu under it of every working agent,
@@ -2238,7 +2238,7 @@ logins. The app never reads a tracker login and never signs in.
   "An agent made <worktree> with timber new. It is in the sidebar." and,
   with an agent, "<agent> starts in the new worktree in the background." A
   session that does not start is said as Start work's is. An agent typed
-  into a Terminal chip is seen on Linux only, and one inside a multiplexer
+  into a Terminal chip is seen on Linux and Windows only, and one inside a multiplexer
   is not seen, so there the app still shows the new worktree, as it does
   for a session that a session host started before this.
 - Assigning (issue 633). The List's assignee and the details panel's
@@ -4013,7 +4013,7 @@ approval. How it works is in
   command, and conversation) is kept on the session, for offering Resume
   later.
 - A Terminal chip also shows what the person typed into it (#512, Linux
-  only). While an agent of the registry, or the executable of an agent row
+  and Windows, issue 1592). While an agent of the registry, or the executable of an agent row
   in Settings, runs in its shell, the chip shows that agent's mark in place
   of `>_`, and its tooltip and accessible name say "running Claude Code".
   The name stays, whether numbered or renamed. When the agent exits, `>_`
@@ -4042,7 +4042,7 @@ approval. How it works is in
   from another session's, the chip comes back as a shell, never as a fresh
   agent; at launch such a shell starts with a dim line, "Claude Code could
   not go back to its conversation, so this is a shell." This works on
-  Linux; on macOS and Windows a typed agent's chip comes back as a fresh
+  Linux and Windows; on macOS a typed agent's chip comes back as a fresh
   shell. Closing a chip that
   has not started forgets it, as closing a running one does. A chip that
   was never shown stays saved for the next launch.

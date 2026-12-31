@@ -103,6 +103,7 @@ import type { HostLaunch } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationLists, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
 import { createForegroundWatch, readForeground } from "./foreground";
+import { createWindowsForegroundWatch, readWindowsForeground } from "./windows-foreground";
 import { createTerminalRecordings } from "./terminal-recordings";
 import { createTypedWatch } from "./typed-watch";
 import { createSessionLayout, sessionsFilePath } from "./session-layout";
@@ -394,8 +395,8 @@ const sessionLayout = createSessionLayout({
 	// Each session is checked in the folder its agent kept its conversations in when it started (see ./terminals.ts).
 	find: (store, options) => conversationFinders[store]?.(options) ?? null,
 	exists: (store, id, folder) => conversationExists[store](id, folder),
-	// An agent typed into a Terminal chip is read from the terminal's foreground, on Linux (see ./foreground.ts).
-	foreground: (leaders, self, variables) => readForeground(leaders, variables, self),
+	// An agent typed into a Terminal chip is read from the terminal's foreground: /proc on Linux (see ./foreground.ts), the shell's process tree on Windows (see ./windows-foreground.ts).
+	foreground: (leaders, self, variables) => process.platform === "win32" ? readWindowsForeground(leaders, variables, self) : readForeground(leaders, variables, self),
 	agents: () => terminals.knownAgents(),
 	byProcess: (store, process, folder) => conversationOfProcess[store]?.(process, folder) ?? null,
 	findTyped: (store, options) => typedConversationFinders[store]?.(options) ?? null,
@@ -1011,12 +1012,12 @@ const statusReady: Promise<StatusFolder | null> = openStatusFolder({
 	return null;
 });
 
-// An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground when its shell printed or was typed into, and every 30 s (Linux; see ./typed-watch.ts).
-// No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files.
+// An agent typed into a Terminal chip shows its mark on the chip while it runs, read from the terminal's foreground when its shell printed or was typed into, and every 30 s (Linux and Windows; see ./typed-watch.ts).
+// No environment variables are kept: the mark needs only the program's names. While nothing changes in front of a shell, a check reads only the shells' stat files on Linux, and one snapshot of the processes on Windows.
 // Made before the sessions, which tell it their activity; it asks them only once a check runs.
 const typedWatch = createTypedWatch({
 	sessions: () => terminals.running().filter(session => session.kind === "terminal" && session.typed === null).map(({ id, pid }) => ({ id, pid })),
-	foreground: createForegroundWatch(),
+	foreground: process.platform === "win32" ? createWindowsForegroundWatch() : createForegroundWatch(),
 	agents: () => terminals.knownAgents(),
 	mark: (id, typed) => terminals.markTyped(id, typed),
 });

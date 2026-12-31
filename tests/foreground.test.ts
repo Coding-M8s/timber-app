@@ -41,6 +41,12 @@ describe("reading the boot time and the environment", () => {
 		expect(pickEnvironment(text, VARIABLES)).toEqual({ HOME: "/home/a", CLAUDE_CONFIG_DIR: "/c=d" });
 		expect(pickEnvironment("", VARIABLES)).toEqual({});
 	});
+
+	test("a Windows environment block is read in any case, under the names asked for", () => {
+		const block = "=C:=C:\\work\0Home=C:\\h\0claude_config_dir=C:\\c\0Path=C:\\bin\0\0";
+		expect(pickEnvironment(block, VARIABLES, true)).toEqual({ HOME: "C:\\h", CLAUDE_CONFIG_DIR: "C:\\c" });
+		expect(pickEnvironment(block, VARIABLES)).toEqual({});
+	});
 });
 
 // The foreground is read from /proc on Linux only, and these use POSIX paths.
