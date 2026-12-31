@@ -112,17 +112,43 @@ can also be updated by building again and running the new
 
 ## Removing it
 
-Settings, About, Uninstall in the app removes it only on Linux so far; on
-Windows it says so and has no button. Instead, use Settings, Apps, Installed
-apps, then "Timber", then Uninstall. That entry runs
-`%LOCALAPPDATA%\com.codingm8s.timber-app\stable\uninstall.exe --uninstall`.
-Removing the app this way has not been tried yet.
+Use Settings, About, Uninstall. "Uninstall Timber" shows what will go and
+the command first, and "Uninstall and quit" runs it:
 
-The uninstaller does not know the app's own settings. To forget the saved
-repository list too, delete `%APPDATA%\timber-app` afterwards. Your
-repositories, worktrees, and Timber's own configuration are never touched.
-Status hooks the app added for an agent stay; take them out first with
-Remove in Settings, Agents (see [status hooks](architecture.md#status-hooks)).
+```text
+%LOCALAPPDATA%\com.codingm8s.timber-app\stable\uninstall.exe --quiet --delete-data
+```
+
+That is Electrobun's own uninstaller. It stops the app, then removes the
+whole `%LOCALAPPDATA%\com.codingm8s.timber-app\stable` folder (the app, its
+uninstaller, and the window's web data in `WebView2`), both shortcuts, and
+the entry in Installed apps. The app closes when the uninstaller stops it; it
+cannot say "done" first. When the uninstaller fails before that, the app
+stays open and shows its exit code and what it printed.
+
+The other way, which also works when the app does not start: Settings, Apps,
+Installed apps, then "Timber", then Uninstall. That entry runs
+`%LOCALAPPDATA%\com.codingm8s.timber-app\stable\uninstall.exe --uninstall`,
+which asks "App", "App and Data", or Cancel. "App" keeps the `WebView2`
+folder. See [what has been verified](verification/1596-windows-uninstall.md)
+for which of these were tried.
+
+**The settings stay.** On Linux the app can forget its settings when it
+uninstalls; on Windows the uninstaller stops the app before it could, so
+there is no box for it, and a reinstall finds the same repositories. To
+forget them, delete these yourself once the app is gone:
+
+- `%APPDATA%\timber-app`: the saved repository list, the app's settings,
+  and its key files.
+- `%LOCALAPPDATA%\timber-app`: the downloaded speech model, when there is
+  one. Settings, Speech can remove it before you uninstall.
+- The app's keys in the Windows Credential Manager: Control Panel,
+  Credential Manager, Windows Credentials, the entries of
+  `com.codingm8s.timber-app`.
+
+Your repositories, worktrees, and Timber's own configuration are never
+touched. Status hooks the app added for an agent stay; take them out first
+with Remove in Settings, Agents (see [status hooks](architecture.md#status-hooks)).
 
 ## When something goes wrong
 

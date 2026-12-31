@@ -1022,6 +1022,7 @@ export const sampleUninstallPlan: AvailableUninstallPlan = {
 		"/home/sam/Desktop/Timber.desktop",
 	],
 	settingsFolder: "/home/sam/.config/timber-app",
+	canForgetSettings: true,
 };
 
 export interface MockEngineOptions {

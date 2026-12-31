@@ -17975,11 +17975,31 @@ knowing a path and two arguments.
   uninstaller's command and the folders and files that exist now, taken
   from the install record (`src/shared/uninstall.ts`). Reading it changes
   nothing.
-- **Only an installed copy on Linux.** The app counts as installed when it
-  runs from `<folder>/app/bin/` with `uninstall` and a readable record in
-  that folder. A copy started with `bun run dev` or `bun run start` says it
-  was not installed and where it runs from, and has no button. Windows and
-  macOS say that this is built for Linux only so far.
+- **Only an installed copy on Linux or Windows.** The app counts as
+  installed when it runs from `<folder>/app/bin/` with `uninstall` (on
+  Windows `uninstall.exe`) and a readable record in that folder. A copy
+  started with `bun run dev` or `bun run start` says it was not installed
+  and where it runs from, and has no button. macOS says that this is built
+  for Linux and Windows only so far.
+- **On Windows the uninstaller stops the app (issue 1596).** Electrobun's
+  Windows uninstaller (2.0.8, `uninstallWindows` in its extractor) checks the
+  record and the shortcuts, then force-stops every process whose program is
+  under `<folder>\app\`, this app's `bun.exe` among them, and deletes the
+  rest; a copy of itself in `%TEMP%` removes the uninstaller and, with
+  `--delete-data`, the whole `<folder>` (the `WebView2` data in it) about 35
+  seconds later. Its record names `start_menu_shortcut` and
+  `desktop_shortcut`, which the list shows. So the main process starts it
+  detached: a child that is not detached ends with the app on Windows, since
+  Bun keeps its children in a job that closes with it (tried with Bun 1.4.4).
+  The app learns only of a failure found before the stop, which it shows; it
+  never sees exit code 0. The kept sessions still end first.
+- **Forgetting the settings is Linux only.** On Windows they could only go
+  before the uninstaller runs, and a failed uninstaller would then have taken
+  them. So the plan says `canForgetSettings: false` there, the box is
+  replaced by a line that says where the settings stay, and a request to
+  forget them runs nothing. A reinstall finds the same repositories;
+  [Installing on Windows](install-windows.md#removing-it) says what to delete
+  by hand.
 - **Status hooks stay.** Entries the app added to an agent's own file, and
   OpenCode's plugin (see [status hooks](#status-hooks)), are not taken out
   on uninstall: take them out first with Remove in Settings, Agents. Left

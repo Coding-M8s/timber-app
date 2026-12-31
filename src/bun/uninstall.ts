@@ -1,6 +1,6 @@
 import { lstat, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { UNINSTALL_ARGUMENTS, type UninstallPlan, type UninstallRequest, type UninstallResult, parseInstallRecord, uninstallTargets } from "../shared/uninstall";
+import { type InstallRecord, UNINSTALL_ARGUMENTS, type UninstallPlan, type UninstallRequest, type UninstallResult, parseInstallRecord, uninstallTargets } from "../shared/uninstall";
 import { messageOf } from "../shared/error-message";
 
 /**
@@ -12,11 +12,20 @@ import { messageOf } from "../shared/error-message";
  * through a shell. The only thing the app deletes itself is its own settings
  * folder, which the uninstaller does not know about, and only when asked.
  *
- * Only an installed copy on Linux can do this. A copy run from a checkout
- * has no uninstaller beside it and says so.
+ * Only an installed copy on Linux or Windows can do this. A copy run from a
+ * checkout has no uninstaller beside it and says so.
+ *
+ * On Windows the uninstaller stops every process that runs from the
+ * install's `app` folder before it deletes it, and this app is one of them.
+ * So it is started detached, or it would end with the app, and the app
+ * cannot forget its settings after it: they stay there. The window learns
+ * only of a failure the uninstaller found before it stopped the app.
  */
 
-const UNINSTALLER = "uninstall";
+/** Electrobun's uninstaller, beside the install's `app` folder. */
+function uninstallerName(platform: string): string {
+	return platform === "win32" ? "uninstall.exe" : "uninstall";
+}
 const INSTALL_RECORD = ".electrobun-uninstall.json";
 /** The uninstaller deletes a few folders. One that takes this long is stuck. */
 const TIME_LIMIT_MILLISECONDS = 60_000;
@@ -31,6 +40,11 @@ export interface UninstallRun {
 	output: string;
 }
 
+export interface RunOptions {
+	/** Outlive the app: on Windows the uninstaller stops the app it was started from. */
+	detached: boolean;
+}
+
 export interface UninstallerDependencies {
 	/** The folder of the app's settings file. */
 	settingsFolder: string;
@@ -41,7 +55,7 @@ export interface UninstallerDependencies {
 	/** The executable that runs the app. In an install it is `<install>/app/bin/bun`. */
 	execPath?: string;
 	platform?: string;
-	run?: (command: readonly string[]) => Promise<UninstallRun>;
+	run?: (command: readonly string[], options: RunOptions) => Promise<UninstallRun>;
 	quitDelayMilliseconds?: number;
 }
 
@@ -52,7 +66,7 @@ export interface Uninstaller {
 	uninstall(request: UninstallRequest): Promise<UninstallResult>;
 }
 
-/** The folder of an install, given the executable that runs the app from it. Null when it does not run from an install. */
+/** The folder of an install, given the executable that runs the app from it (`bun`, or `bun.exe` on Windows). Null when it does not run from an install. */
 export function installRootOf(execPath: string): string | null {
 	const bin = dirname(execPath);
 	const app = dirname(bin);
@@ -76,8 +90,13 @@ async function isFile(path: string): Promise<boolean> {
 	}
 }
 
-async function runUninstaller(command: readonly string[]): Promise<UninstallRun> {
-	const child = Bun.spawn([...command], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+/**
+ * Run the uninstaller and collect what it printed. A child that is not
+ * detached ends with the app on Windows, since Bun keeps its children in a
+ * job that closes with it.
+ */
+export async function runUninstaller(command: readonly string[], options: RunOptions): Promise<UninstallRun> {
+	const child = Bun.spawn([...command], { stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: options.detached });
 	let stopped = false;
 	const timer = setTimeout(() => {
 		stopped = true;
@@ -91,6 +110,24 @@ async function runUninstaller(command: readonly string[]): Promise<UninstallRun>
 	}
 }
 
+/** The record beside the uninstaller, or why it cannot be used. */
+async function readInstallRecord(recordFile: string): Promise<InstallRecord | string> {
+	let content: string;
+	try {
+		content = await readFile(recordFile, "utf8");
+	} catch (error) {
+		return `The install record at ${recordFile} could not be read: ${messageOf(error)}`;
+	}
+	return parseInstallRecord(content) ?? `The install record at ${recordFile} is not one this app understands.`;
+}
+
+/** How an uninstaller that did not end well ended, with the end of what it printed. */
+function describeFailedRun(ended: UninstallRun): string {
+	const how = ended.exitCode === null ? `was stopped after ${TIME_LIMIT_MILLISECONDS / 1000} seconds` : `ended with exit code ${ended.exitCode}`;
+	const printed = ended.output.slice(-OUTPUT_LIMIT);
+	return printed === "" ? `The uninstaller ${how}.` : `The uninstaller ${how}: ${printed}`;
+}
+
 export function createUninstaller(dependencies: UninstallerDependencies): Uninstaller {
 	const execPath = dependencies.execPath ?? process.execPath;
 	const platform = dependencies.platform ?? process.platform;
@@ -98,30 +135,27 @@ export function createUninstaller(dependencies: UninstallerDependencies): Uninst
 	let running = false;
 
 	async function plan(): Promise<UninstallPlan> {
-		if (platform !== "linux") {
-			return { available: false, reason: "Uninstalling from inside the app is built for Linux only so far." };
+		if (platform !== "linux" && platform !== "win32") {
+			return { available: false, reason: "Uninstalling from inside the app is built for Linux and Windows only so far." };
 		}
 		const root = installRootOf(execPath);
-		const uninstaller = root === null ? null : join(root, UNINSTALLER);
+		const uninstaller = root === null ? null : join(root, uninstallerName(platform));
 		if (root === null || uninstaller === null || !(await isFile(uninstaller))) {
 			return { available: false, reason: `This copy of the app was not installed, so there is nothing to uninstall. It runs from ${dirname(execPath)}.` };
 		}
-		const recordFile = join(root, INSTALL_RECORD);
-		let content: string;
-		try {
-			content = await readFile(recordFile, "utf8");
-		} catch (error) {
-			return { available: false, reason: `The install record at ${recordFile} could not be read: ${messageOf(error)}` };
-		}
-		const record = parseInstallRecord(content);
-		if (record === null) {
-			return { available: false, reason: `The install record at ${recordFile} is not one this app understands.` };
-		}
+		const record = await readInstallRecord(join(root, INSTALL_RECORD));
+		if (typeof record === "string") return { available: false, reason: record };
 		const removes: string[] = [];
 		for (const target of uninstallTargets(root, record)) {
 			if (await exists(target)) removes.push(target);
 		}
-		return { available: true, command: [uninstaller, ...UNINSTALL_ARGUMENTS], removes, settingsFolder: dependencies.settingsFolder };
+		return {
+			available: true,
+			command: [uninstaller, ...UNINSTALL_ARGUMENTS],
+			removes,
+			settingsFolder: dependencies.settingsFolder,
+			canForgetSettings: platform !== "win32",
+		};
 	}
 
 	async function uninstall(request: UninstallRequest): Promise<UninstallResult> {
@@ -130,18 +164,18 @@ export function createUninstaller(dependencies: UninstallerDependencies): Uninst
 		try {
 			const planned = await plan();
 			if (!planned.available) return { outcome: "unavailable", message: planned.reason };
+			if (request.forgetSettings && !planned.canForgetSettings) {
+				return { outcome: "failed", message: `The app cannot forget its settings here, so nothing was removed. Uninstall it, then delete ${planned.settingsFolder} yourself.` };
+			}
 
 			let ended: UninstallRun;
 			try {
-				ended = await run(planned.command);
+				// On Windows this resolves only when the uninstaller failed before it stopped the app.
+				ended = await run(planned.command, { detached: platform === "win32" });
 			} catch (error) {
 				return { outcome: "failed", message: `The uninstaller could not be started: ${messageOf(error)}` };
 			}
-			if (ended.exitCode !== 0) {
-				const how = ended.exitCode === null ? `was stopped after ${TIME_LIMIT_MILLISECONDS / 1000} seconds` : `ended with exit code ${ended.exitCode}`;
-				const printed = ended.output.slice(-OUTPUT_LIMIT);
-				return { outcome: "failed", message: printed === "" ? `The uninstaller ${how}.` : `The uninstaller ${how}: ${printed}` };
-			}
+			if (ended.exitCode !== 0) return { outcome: "failed", message: describeFailedRun(ended) };
 
 			let settingsProblem: string | null = null;
 			if (request.forgetSettings) {

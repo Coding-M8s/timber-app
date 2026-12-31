@@ -23,6 +23,11 @@ export type UninstallPlan =
 		removes: string[];
 		/** The app's own settings folder, which goes only when asked. */
 		settingsFolder: string;
+		/**
+		 * Whether the app can forget its settings too. Not on Windows, where the
+		 * uninstaller stops the app before it could, so they stay there.
+		 */
+		canForgetSettings: boolean;
 	}
 	| { available: false; reason: string };
 
@@ -51,7 +56,7 @@ export interface InstallRecord {
 	identifier: string;
 	/** The folder of this install under the identifier, normally the channel. */
 	installRoot: string;
-	/** The menu entry and the desktop shortcut, when the installer made them. */
+	/** The menu entry or Start menu shortcut, and the desktop shortcut, when the installer made them. */
 	entries: string[];
 	cacheHome: string | null;
 	stateHome: string | null;
@@ -77,7 +82,8 @@ export function parseInstallRecord(content: string): InstallRecord | null {
 	return {
 		identifier,
 		installRoot,
-		entries: [text(record.application_entry), text(record.desktop_entry)].filter(entry => entry !== null),
+		// Linux records `application_entry` and `desktop_entry`, Windows `start_menu_shortcut` and `desktop_shortcut`.
+		entries: [record.application_entry, record.desktop_entry, record.start_menu_shortcut, record.desktop_shortcut].map(text).filter(entry => entry !== null),
 		cacheHome: text(record.xdg_cache_home),
 		stateHome: text(record.xdg_state_home),
 	};
@@ -85,7 +91,8 @@ export function parseInstallRecord(content: string): InstallRecord | null {
 
 /**
  * Every place the uninstaller removes from for this install: its folder,
- * its cache and log folders, and both entries. Some may not be there.
+ * its cache and log folders, and both entries. Some may not be there. On
+ * Windows the data, cache, and logs are all in the install's folder.
  */
 export function uninstallTargets(root: string, record: InstallRecord): string[] {
 	const under = (home: string | null) => home === null ? [] : [`${home.replace(/\/+$/, "")}/${record.identifier}/${record.installRoot}`];

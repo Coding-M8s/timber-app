@@ -94,8 +94,7 @@ new versions, fetches your repositories' remotes, reads their pull requests,
 and asks your agents for their plan limits. If Bun, the runtime it is built
 on, crashes, Bun may send its own developers a crash report.
 
-To remove it, use Settings, About, Uninstall on Linux, or Installed apps on
-Windows.
+To remove it, use Settings, About, Uninstall.
 
 ## Help
 
