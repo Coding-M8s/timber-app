@@ -50,7 +50,7 @@ import { programByName } from "../src/shared/dispatch-offer";
  * Timber refusing `take --slack` for the answer bot (all-zero digests).
  * `list.json` above is from before `slack` blocks and `features`.
  * `list-watch-bots.json` (`--with-answer-bots --with-watch-bots`, issue 1553)
- * is Timber's main branch at 971037d (0.5.10 plus watch bots, unreleased) in a
+ * is Timber's main branch at 971037d (0.5.10 plus watch bots, before their release) in a
  * new repository with a trigger bot, an answer bot, and a watch bot. The
  * unknown-option words for `--with-watch-bots` are the released 0.5.10's.
  */

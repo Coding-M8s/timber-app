@@ -6,10 +6,9 @@ import { type EngineFactory, onScene } from "../engines";
  * Deleting a branch that has no worktree (issue 1614): `previewBranchDelete`
  * and `deleteBranch` of the scene's `spare` branch, and what is refused.
  *
- * Timber got the command after its release 0.5.10, so an engine with an older
- * Timber, as CI's main process has, is held to the refusal alone: it says what
- * it needs, and the repository does not change. Run with a newer Timber first
- * on PATH for the rest.
+ * Timber has the command from its release 0.5.11, which CI's Linux jobs put on
+ * PATH from the pin. An engine with an older Timber is held to the refusal
+ * alone: it says what it needs, and the repository does not change.
  */
 export function branchDeleteSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: deleting a branch`, () => {

@@ -7,9 +7,8 @@ import { type EngineFactory, type SceneEngine, onScene } from "../engines";
  * Merge in (issue 1629): `mergeInBase` with `main` into `feat/x`, as a merge commit, as a move forward, and stopped on
  * a conflict that `finishOperation` aborts.
  *
- * Timber got the command after its release 0.5.10, so an engine with an older Timber, as CI's main process has, is
- * held to the refusal alone: it says what it needs, and the repository does not change. Run with a newer Timber first
- * on PATH for the rest.
+ * Timber has the command from its release 0.5.11, which CI's Linux jobs put on PATH from the pin. An engine with an
+ * older Timber is held to the refusal alone: it says what it needs, and the repository does not change.
  */
 export function mergeSuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: merging the base in`, () => {
