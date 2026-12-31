@@ -82,7 +82,7 @@ describe("the list", () => {
 
 	test("the item counts ports, and says what could not be read", () => {
 		expect(describePortsItem(result)).toEqual({ text: "3 ports", tooltip: "3 ports open in this worktree. Show them." });
-		expect(describePortsItem({ ...result, sessions: { state: "unknown", message: "Ports of sessions are read on Linux only." } })?.tooltip).toBe("2 ports open in this worktree. Show them. Ports of sessions are read on Linux only.");
+		expect(describePortsItem({ ...result, sessions: { state: "unknown", message: "Ports of sessions are read on Linux and Windows only." } })?.tooltip).toBe("2 ports open in this worktree. Show them. Ports of sessions are read on Linux and Windows only.");
 		expect(describePortsItem(undefined)).toBeNull();
 		expect(describePortsItem({ outcome: "not-listed", message: "Timber lists no worktree." })).toEqual({ text: "ports unknown", tooltip: "Timber lists no worktree." });
 	});

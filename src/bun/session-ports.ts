@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { type ListeningSocket, parseSocketTable, socketInodeOf } from "../shared/ports";
 import { sessionOfStat } from "./process-session";
+import type { ListenerSystem } from "./windows-listeners";
+import { type ProcessSystem, processTree } from "./windows-processes";
 
 /** A process that leads a terminal's process session, as `TerminalSessions.leaders` gives it. */
 export interface Leader {
@@ -16,7 +18,8 @@ export interface Leader {
  * which is all a session holds. Read-only.
  *
  * Null where the table cannot be read, such as on macOS and Windows, so a
- * caller can tell "none" from "cannot know".
+ * caller can tell "none" from "cannot know". Windows has its own,
+ * `windowsSessionListeningPorts`.
  */
 export function sessionListeningPorts(leaders: readonly Leader[], proc = "/proc"): Map<string, number[]> | null {
 	let entries: string[];
@@ -90,6 +93,40 @@ function portsHeldBy(fdFolder: string, listening: Map<number, number>): number[]
 		const inode = socketInodeOf(link);
 		const port = inode === null ? undefined : listening.get(inode);
 		if (port !== undefined) ports.push(port);
+	}
+	return ports;
+}
+
+/**
+ * `sessionListeningPorts` on Windows: the TCP ports each session's
+ * processes listen on, from the listening sockets with the process that
+ * holds each (./windows-listeners.ts), and the processes (see
+ * ./windows-processes.ts). Windows has no process sessions: a session's
+ * processes are its shell, the leader, and its process tree. One list of
+ * the sockets and one of the processes for all sessions, and neither when
+ * no session runs. Read-only.
+ *
+ * Null where either cannot be read, so a caller can tell "none" from
+ * "cannot know".
+ */
+export function windowsSessionListeningPorts(leaders: readonly Leader[], processes: ProcessSystem | null, sockets: ListenerSystem | null): Map<string, number[]> | null {
+	if (processes === null || sockets === null) return null;
+	const ports = new Map<string, number[]>(leaders.map(leader => [leader.id, []]));
+	if (leaders.length === 0) return ports;
+	const listeners = sockets.listeners();
+	if (listeners === null) return null;
+	if (listeners.length === 0) return ports;
+	const entries = processes.list();
+	if (entries === null) return null;
+	const listed = new Set(entries.map(entry => entry.pid));
+	const byPid = new Map<number, number[]>();
+	for (const { pid, port } of listeners) byPid.set(pid, [...byPid.get(pid) ?? [], port]);
+	for (const leader of leaders) {
+		// A leader that ended is not listed, and its id may be another process's later.
+		if (!listed.has(leader.pid)) continue;
+		const pids = [leader.pid, ...processTree(entries, leader.pid).map(entry => entry.pid)];
+		const found = new Set(pids.flatMap(pid => byPid.get(pid) ?? []));
+		ports.set(leader.id, [...found].sort((a, b) => a - b));
 	}
 	return ports;
 }
