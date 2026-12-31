@@ -229,6 +229,26 @@ describe.skipIf(browserPath === null)("tapping links in the phone's terminal", (
 		expect(typed.length).toBe(sent);
 	});
 
+	// The page as another computer's window shows it is used with a mouse (issue 1649).
+	test("a mouse click opens a link, or gives the typing field the keyboard, and a drag does neither", async () => {
+		print(lines(`see ${address("mouse")}, then`, "", "", "words only"));
+		await openTerminal();
+		await showing("/mouse");
+		const sent = typed.length;
+		await phone!.mouse(await charAt("/mouse", 2));
+		await opened("mouse");
+		await phone!.evaluate(`document.activeElement?.blur()`);
+		const words = await charAt("words only", 2);
+		await phone!.mouse(words, { x: words.x + 60, y: words.y });
+		expect(await phone!.evaluate(`document.activeElement?.id ?? ""`)).not.toBe("terminal-typing");
+		await phone!.mouse(words);
+		await phone!.until(`document.activeElement?.id === "terminal-typing"`, "the click gave the field the keyboard");
+		await phone!.type("hello");
+		const deadline = performance.now() + 5000;
+		while (!typed.slice(sent).join("").includes("hello") && performance.now() < deadline) await Bun.sleep(20);
+		expect(typed.slice(sent).join("")).toBe("hello");
+	});
+
 	test("an address over wrapped rows opens whole from its second row, and a link a program marks shows its own address first", async () => {
 		const long = `long/${"a".repeat(90)}/end`;
 		print(lines(address(long), "", "", `go \x1b]8;;${address("marked")}\x1b\\the-report\x1b]8;;\x1b\\ now`));

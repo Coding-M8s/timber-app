@@ -30,6 +30,8 @@ export interface TextSizeStore {
  */
 export interface PhonePlatform {
 	secret: SecretSlot;
+	/** Another computer's window shows this page and gave it the pairing (issue 1649, ./hosted.ts), so it has no Disconnect. */
+	hosted?: boolean;
 	/** The desktop being paired, kept apart until it connects, so a pairing that fails never costs the one in `secret`. */
 	pending: SecretSlot;
 	/** Why this phone last gave up its desktop (removed, or disconnected here), for Welcome on a later opening. */

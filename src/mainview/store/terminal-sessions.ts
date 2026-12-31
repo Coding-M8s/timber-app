@@ -36,7 +36,7 @@ export type TerminalSessionsEngine = PromptedStartsEngine & Pick<Engine,
 
 /** The parts of the app's state the module reads. */
 export type TerminalSessionsState = PromptedStartsState & Pick<AppState,
-	"repositories" | "terminals" | "operations" | "removals" | "phoneRemovals" | "savedChips" | "settledChips" | "waitingWakes" | "shownSessions" | "shownDocs" | "unseenSessions" | "snoozed"
+	"repositories" | "terminals" | "operations" | "removals" | "phoneRemovals" | "savedChips" | "settledChips" | "waitingWakes" | "shownSessions" | "shownDocs" | "unseenSessions" | "snoozed" | "computer"
 	| "sleepRefusals" | "terminalProblem" | "selection" | "tab" | "loaded" | "preferences" | "setupWaits" | "agentStarts">;
 
 /** What the store gives the module. */
@@ -908,7 +908,7 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 	function terminalOutput(part: TerminalOutput): void {
 		if (!watched.has(part.id)) engine.drawnTerminal(part.id, part.seq);
 		// A chip marks a session that printed while it was not on screen.
-		if (part.data === "" || state().unseenSessions.includes(part.id) || sessionShown(host.onScreen())?.id === part.id) return;
+		if (part.data === "" || state().unseenSessions.includes(part.id) || (state().computer === null && sessionShown(host.onScreen())?.id === part.id)) return;
 		if (state().terminals.some(session => session.id === part.id)) host.update({ unseenSessions: [...state().unseenSessions, part.id] });
 	}
 

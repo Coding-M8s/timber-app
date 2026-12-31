@@ -1,4 +1,5 @@
 import { NEW_ARENA_LABEL, arenasUnavailable } from "./arena-format";
+import { PALETTE_COMPUTERS_HEADING, SWITCH_BACK_HINT, SWITCH_BACK_LABEL, switchToHint, switchToLabel } from "./computers-format";
 import { OPEN_REVIEW_LINK_LABEL } from "./review-link-format";
 import { type Fuzzy, fuzzy } from "./fuzzy";
 import { QUICK_OPEN_KEYWORDS, QUICK_OPEN_PALETTE_LABEL, quickOpenBlockedReason } from "./quick-open-format";
@@ -49,6 +50,8 @@ const SET_TAG_KEYWORDS = ["tag", "color", "label", "review", "work"];
 
 /** What choosing an entry does. Each is something a button already does. */
 export type PaletteAction =
+	/** Show one of my computers in the window (issue 1649), or with null this one again. */
+	| { kind: "computer"; computer: string | null }
 	| { kind: "select"; worktree: string }
 	| { kind: "dialog"; request: DialogRequest }
 	| { kind: "fetch"; repository: string }
@@ -82,12 +85,12 @@ export type PaletteAction =
  * Where an entry is listed: actions for the selected worktree, actions for a
  * repository, the worktrees to switch to, and actions about the whole app.
  */
-export type PaletteSection = "worktree" | "repository" | "worktrees" | "app";
+export type PaletteSection = "worktree" | "repository" | "worktrees" | "computers" | "app";
 
 /** The picture beside an entry's label. */
 export type PaletteIcon =
 	| "terminal" | "agent" | "rebase" | "done" | "editor" | "new" | "branch" | "arena" | "fetch" | "push" | "clean-up"
-	| "worktree" | "next" | "settings" | "add-repository" | "changes" | "files" | "chops" | "bots" | "workflows" | "containers" | "search" | "collapse" | "tag";
+	| "worktree" | "next" | "settings" | "add-repository" | "computer" | "changes" | "files" | "chops" | "bots" | "workflows" | "containers" | "search" | "collapse" | "tag";
 
 export interface PaletteEntry {
 	/** Unique in the list, so rows have a stable key. */
@@ -271,6 +274,7 @@ function actionEntries(state: AppState, mac: boolean): PaletteEntry[] {
 		...(selection ? selectedEntries(state, selection, mac) : idleEntries(state, mac)),
 		...cleanUpEntries(state),
 		...groupCleanUpEntries(state),
+		...computerEntries(state),
 		...appEntries(state, mac),
 	];
 }
@@ -556,6 +560,17 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	];
 }
 
+/** Switching to each of my computers, and back while one shows (issue 1649). */
+function computerEntries(state: AppState): PaletteEntry[] {
+	const owner: Owner = { section: "computers", icon: "computer", repository: null };
+	const back = state.computer === null ? [] : [actionEntry(owner, "computer-own", SWITCH_BACK_LABEL, SWITCH_BACK_HINT, null, { kind: "computer", computer: null }, ["computer", "switch", "back"])];
+	return [
+		...back,
+		...state.computers.filter(computer => computer.id !== state.computer).map(computer =>
+			actionEntry(owner, `computer-${computer.id}`, switchToLabel(computer.name), switchToHint(computer.name), null, { kind: "computer", computer: computer.id }, ["computer", "remote"])),
+	];
+}
+
 /** Hide or show the snoozed worktrees in the sidebar (issue 848), the filter menu's first entry. */
 function hideSnoozedEntry(state: AppState, mac: boolean): PaletteEntry {
 	const hidden = state.layout.sidebarFilters.hideSnoozed;
@@ -688,7 +703,7 @@ export interface PaletteView {
 	unavailable: string | null;
 }
 
-const SECTIONS: readonly PaletteSection[] = ["worktree", "repository", "worktrees", "app"];
+const SECTIONS: readonly PaletteSection[] = ["worktree", "repository", "worktrees", "computers", "app"];
 
 /** At most this many left-out actions are named in the line under the list; more are only counted. */
 export const UNAVAILABLE_NAMED = 4;
@@ -701,6 +716,8 @@ function sectionHeading(section: PaletteSection, context: PaletteScope | null, s
 			return context ? `In ${context.repositoryName}` : "Repository";
 		case "worktrees":
 			return scoped && context ? `Worktrees in ${context.repositoryName}` : "Worktrees";
+		case "computers":
+			return PALETTE_COMPUTERS_HEADING;
 		case "app":
 			return "App";
 	}

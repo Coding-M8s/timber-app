@@ -52,6 +52,8 @@ export interface ComputerParts {
 	/** What the computer paired with calls this one. */
 	ownName: string;
 	newId(): string;
+	/** A computer was removed: delete what else is kept for it, such as its web view's storage. */
+	forget?(id: string): void;
 }
 
 export interface Computers {
@@ -61,7 +63,8 @@ export interface Computers {
 	rename(request: { id: string; name: string }): Promise<ComputerList>;
 	/** Forget a computer and its keys, here only. */
 	remove(request: { id: string }): Promise<ComputerList>;
-	check(request: { id: string }): Promise<ComputerReach>;
+	/** Whether it can be reached. `at` is an address in use, answered with whenever it answers, however late. */
+	check(request: { id: string; at?: string }): Promise<ComputerReach>;
 }
 
 /** The whole of adding a computer, shorter than the window waits for an answer. */
@@ -69,6 +72,16 @@ export const ADD_LIMIT_MS = 10_000;
 
 /** How long one address may take to answer. */
 export const CHECK_LIMIT_MS = 5_000;
+
+/**
+ * The storage partition of a computer's web view (issue 1649), one for each, so that removing the computer can delete
+ * it. The main process knows a computer's view by it.
+ */
+export const COMPUTER_PARTITION = "persist:computer-";
+export const computerPartition = (id: string): string => `${COMPUTER_PARTITION}${id}`;
+
+/** What a computer's page tells the window once it has the pairing record, and all the window does is show the page. */
+export const HOSTED_MESSAGE = "timber-hosted";
 
 /** The longest name kept, as long as the name a computer gives itself. */
 export const COMPUTER_NAME_LENGTH = 32;
@@ -174,11 +187,13 @@ export function createComputers(parts: ComputerParts): Computers {
 		return added ?? pair(read, label, left());
 	}
 
-	/** Every address is asked at once, and the first that answers wins. */
-	async function check({ id }: { id: string }): Promise<ComputerReach> {
+	/** Every address is asked at once. The one in use wins when it answers, and otherwise the first that does. */
+	async function check({ id, at }: { id: string; at?: string }): Promise<ComputerReach> {
 		const computer = kept().find(each => each.id === id);
 		if (computer === undefined) throw new Error(NO_SUCH_COMPUTER);
 		const asked = computer.addresses.map(async address => ({ address, answer: await parts.handshake(address, computer.pairing, "welcome", CHECK_LIMIT_MS) }));
+		const own = await asked[computer.addresses.indexOf(at ?? "")];
+		if (own?.answer === "ok") return { state: "reachable", address: own.address };
 		try {
 			const { address } = await Promise.any(asked.map(async each => {
 				const result = await each;
@@ -201,7 +216,14 @@ export function createComputers(parts: ComputerParts): Computers {
 			return change(id, each => ({ ...each, name: label }));
 		},
 		async remove({ id }) {
-			return save(kept().filter(each => each.id !== id));
+			const left = save(kept().filter(each => each.id !== id));
+			try {
+				parts.forget?.(id);
+			} catch (error) {
+				// The computer and its keys are gone: only what its view stored stays.
+				console.warn(`What was stored for a removed computer stays: ${messageOf(error)}`);
+			}
+			return left;
 		},
 		check,
 	};

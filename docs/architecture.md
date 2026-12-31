@@ -17794,9 +17794,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
 ## My computers
 
 Settings, Computers lists the other computers this one can reach (issue 1648),
-the other direction from the paired computers of Settings, Phone. Opening one
-in the window is issue 1649, decided in
-[decision 0006](decisions/0006-open-another-computer.md).
+the other direction from the paired computers of Settings, Phone. The window
+can [switch to one of them](#switching-to-a-computer).
 
 - **Rules.** `createComputers` in `src/shared/computers.ts` is the list's one
   set of rules, for the app and the mock engine. Each gives it where the list
@@ -17829,7 +17828,65 @@ in the window is issue 1649, decided in
   changes: replacing the file would lose every pairing.
 - **Removing** deletes the computer's keyring entries. It does not revoke
   anything on the other computer. Nothing is logged by the list, the store, or
-  the hello.
+  the hello. It also deletes the storage of the computer's web view: it clears
+  the session, then deletes the partition's folders, as on Linux Electrobun's
+  clearing leaves the page's `localStorage`.
+
+### Switching to a computer
+
+With a computer listed, the title bar has a switcher and the palette has
+"Switch to" entries (issue 1649). The other computer shows as its own phone
+page, in a web view inside the window
+([decision 0006](decisions/0006-open-another-computer.md)). Nothing is added to
+the `Engine`: the window uses the list and `checkComputer`.
+
+- **The store** keeps the list and which computer shows (`AppState.computers`,
+  `computer`). It is not saved: the app starts on this computer. While another
+  shows, this computer's work stays mounted and `inert` underneath, the engine
+  hears that the window is not focused, so desktop notifications come, and no
+  session here counts as seen. A clicked notification, a review link, and any
+  palette entry but a switch show this computer again first.
+- **Shortcuts.** This computer's do nothing while another shows (`AwayKeys` in
+  `src/mainview/App.tsx`). The palette's, the zoom's, and Tab, Enter, Space,
+  Escape, and the arrows still work. While the other page has the keyboard,
+  the window hears no key at all.
+- **Connecting** (`src/mainview/computer-watch.ts`, plain code) asks whether the
+  computer answers, opens its page at that address, and asks again every 10
+  seconds while the window shows. A lost connection is said above the page,
+  which stays and reconnects by itself. When it comes back at another address,
+  or the page's own address does not answer twice in a row
+  while another does, the page opens there: the check is told the address in use,
+  and answers with it whenever it answers. A
+  computer that no longer takes this one has its view closed. A view that does
+  not get the pairing within 20 seconds is closed and tried again.
+- **The view** (`src/mainview/computer-view.ts`) is
+  `<electrobun-webview sandbox>` with the partition `persist:computer-<id>` and
+  navigation rules for that one origin. It is made outside React, as one
+  removed before its native view exists would leave that view behind. It is a
+  native layer over the window, so it is hidden while a dialog is open. A note
+  from this computer takes a row of its own above it.
+- **The interface zoom.** Electrobun 2.0.8 sends the element's place in CSS
+  pixels, so at any zoom but 100% the view lay in the wrong place. The window
+  multiplies what it sends by the zoom. The main process gives the view the
+  zoom of the window.
+- **The pairing** never reaches the window (`src/bun/computer-views.ts`). On
+  each load of a computer's view, the main process asks the computer to prove
+  its key at the view's own address, and only then runs a script in the page
+  that checks `location.origin` and hands the record to
+  `window.timberHost`. The page then sends one fixed message, which can only
+  make the window show it.
+- **The page** holds the record in memory and stores nothing of it
+  (`src/phone/hosted.ts`), and has no Disconnect. A mouse click in its
+  terminal does what a tap does. A page of an older Timber has no
+  `timberHost`, and says to update Timber there.
+- **Not done yet:** the page is one phone column, follows the system's theme,
+  and calls this computer a phone. It gets no Shift+Tab, Alt with a letter, or
+  Ctrl with an arrow on Linux, the wheel does nothing over a full-screen
+  program, and Ctrl+Shift+C does not copy (see decision 0006). A link the page
+  would open in a new window opens nothing
+  (issue 1728). A click is needed before typing
+  after a switch or a closed dialog. After Revoke there, the page's own Welcome
+  may show for up to 10 seconds before the next check closes it.
 
 ## Speech to text
 

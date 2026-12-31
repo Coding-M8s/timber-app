@@ -2489,8 +2489,11 @@ export interface Engine extends EngineEventSubscriptions {
 	renameComputer(request: { id: string; name: string }): Promise<ComputerList>;
 	/** Forget a computer and its keys, on this computer only: it still lists this one until revoked there. */
 	removeComputer(request: { id: string }): Promise<ComputerList>;
-	/** Whether a computer can be reached now. Changes nothing on either computer. */
-	checkComputer(request: { id: string }): Promise<ComputerReach>;
+	/**
+	 * Whether a computer can be reached now. Changes nothing on either computer. `at` is the address its page shows
+	 * from: it is the one answered while it answers, so a faster one does not move the page.
+	 */
+	checkComputer(request: { id: string; at?: string }): Promise<ComputerReach>;
 	/**
 	 * What landing these local branches of a repository would do (issue 1537,
 	 * ./landing.ts): which of them really conflict, the order with the fewest

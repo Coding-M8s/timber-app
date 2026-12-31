@@ -1004,7 +1004,7 @@ function settingsScreen({ phone, platform, push, colors, everywhere, limitsButto
 			everywhere={everywhere}
 			planLimits={{ ...limitsButton, hidden: hiddenReason(phone.workspace.planLimits) }}
 			onBack={onBack}
-			onDisconnect={() => {
+			onDisconnect={platform.hosted ? null : () => {
 				phone.navigation.revealed();
 				disconnect(phone, platform);
 			}}

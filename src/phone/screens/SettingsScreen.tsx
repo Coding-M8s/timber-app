@@ -42,7 +42,8 @@ export interface SettingsScreenProps {
 	/** "Report a problem" and the switch for its button (issue 1188). Absent means no rows. */
 	reports?: Pick<Reports, "open" | "button" | "waiting"> | undefined;
 	onBack: () => void;
-	onDisconnect: () => void;
+	/** Null where there is nothing to disconnect from here: another computer's window gave the page its pairing (issue 1649). */
+	onDisconnect: (() => void) | null;
 }
 
 /** "Settings on every screen" (issue 1192), where the screen is given its switch. */
@@ -72,7 +73,8 @@ function TerminalRows({ keyRow, terminals, dropKept = () => undefined }: Pick<Se
 }
 
 /** The last row: leave the desktop, or the demo. */
-function DisconnectRow({ demo, onDisconnect }: { demo: boolean; onDisconnect: () => void }) {
+function DisconnectRow({ demo, onDisconnect }: { demo: boolean; onDisconnect: (() => void) | null }) {
+	if (onDisconnect === null) return null;
 	return (
 		<section className="push-row">
 			<div className="push-line">

@@ -239,6 +239,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		const facts = () => page.evaluate<number>(`${ENGINE}.factsRequests().length`);
 		const fold = `${head("branches")} .section-fold`;
 		const name = () => page.evaluate<string | null>(`document.querySelector('${fold}').getAttribute("aria-label")`);
+		// The view's first read may still run on a slow machine, and its end reads Branches again or drops the number.
+		await page.until(`document.querySelector(".side-panel-refresh").getAttribute("aria-disabled") === "false"`, "the view's first read ended");
 		// Never read, it shows no number.
 		expect(await name()).toBeNull();
 		expect(await page.evaluate<string>(`document.querySelector('${fold}').textContent`)).toBe("Branches");

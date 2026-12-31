@@ -104,6 +104,53 @@ describe("asking whether a computer can be reached", () => {
 		expect(await computers.check({ id: saved()[0]!.id })).toEqual({ state: "reachable", address: "http://10.0.0.5:7420" });
 	});
 
+	test("the address in use is answered while it answers, however late, and another only when it does not", async () => {
+		const kept: KeptComputer[] = [];
+		const slow = "http://10.0.0.5:7420";
+		const quick = "http://192.168.1.20:7420";
+		let slowAnswers = true;
+		const computers = createComputers({
+			read: () => ({ computers: kept, problem: null }),
+			write: () => {},
+			handshake: async origin => {
+				if (origin === quick) return "ok";
+				await new Promise(resolve => setTimeout(resolve, 5));
+				return slowAnswers ? "ok" : "unreachable";
+			},
+			ownKey: () => null,
+			ownName: "here",
+			newId: () => "id-1",
+		});
+		kept.push({ id: "id-1", name: "two", addresses: [quick, slow], pairing: {} as KeptComputer["pairing"] });
+		expect(await computers.check({ id: "id-1" })).toEqual({ state: "reachable", address: quick });
+		expect(await computers.check({ id: "id-1", at: slow })).toEqual({ state: "reachable", address: slow });
+		slowAnswers = false;
+		expect(await computers.check({ id: "id-1", at: slow })).toEqual({ state: "reachable", address: quick });
+	});
+
+	test("a computer whose stored page data cannot be cleared is still removed", async () => {
+		const kept = [{ id: "id-1", name: "one", addresses: ["http://10.0.0.5:7420"], pairing: {} as KeptComputer["pairing"] }];
+		let saved: KeptComputer[] = kept;
+		const computers = createComputers({
+			read: () => ({ computers: saved, problem: null }),
+			write: next => void (saved = next),
+			handshake: async () => "ok",
+			ownKey: () => null,
+			ownName: "here",
+			newId: () => "id-2",
+			forget: () => {
+				throw new Error("no session");
+			},
+		});
+		const warn = console.warn;
+		console.warn = () => {};
+		try {
+			expect(await computers.remove({ id: "id-1" })).toEqual({ computers: [], problem: null });
+		} finally {
+			console.warn = warn;
+		}
+	});
+
 	test("with no address answering, one that refused is told apart from off", async () => {
 		const { computers, answers } = make();
 		await computers.add({ link: link(1), name: "" });
