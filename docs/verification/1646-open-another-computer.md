@@ -115,7 +115,7 @@ pictures taken of the window as Windows draws it.
 | Live again by itself after the other Timber restarts | yes | not tried |
 | Ctrl+Shift+P with the focus in the page | opens nothing | not tried |
 | Ctrl+Shift+P after a click in the sidebar | the palette opens, hidden behind the page | not tried |
-| The same, hiding the view while a dialog is open | the palette shows, and the page is back after | (none) |
+| Palette opened by a script, hiding the view while a dialog is open | the palette shows, and the page is back after | (none) |
 | Close the second window | (none) | Timber's own window stays |
 
 More:
