@@ -679,6 +679,16 @@ const COMPANION_VARIABLES = ["ALACRITTY_WINDOW_ID", "TERM_PROGRAM_VERSION", "TMU
 export const OTHER_TERMINAL_VARIABLES = [...SILENCING_VARIABLES, ...COMPANION_VARIABLES] as const;
 
 /**
+ * Take out the `MSYSTEM` of an app started from Git Bash, in any case, as
+ * Windows reads a variable's name. A Windows session's PowerShell does not
+ * need it, and with it Cursor CLI runs its hooks in Git Bash, where they
+ * fail and stop its prompts (issue 1595). Git Bash sets it again for itself.
+ */
+function dropMsystem(env: Record<string, string | undefined>): void {
+	for (const name of Object.keys(env)) if (name.toUpperCase() === "MSYSTEM") delete env[name];
+}
+
+/**
  * What a session's program gets: the app's environment without
  * `OTHER_TERMINAL_VARIABLES`, and on Windows without `MSYSTEM`, with the terminal's own variables, the handoff
  * folder with `TIMBER_APP_HANDOFF_SETUP=1` beside it, the session's status
@@ -699,10 +709,7 @@ export function sessionEnvironment(
 ): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...environment, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "timber-app" };
 	for (const name of OTHER_TERMINAL_VARIABLES) delete env[name];
-	// An app started from Git Bash has its MSYSTEM, which a Windows session's PowerShell does not need, and with which Cursor
-	// CLI runs its hooks in Git Bash, where they fail and stop its prompts (issue 1595). Git Bash sets it again for itself.
-	// Windows reads a variable's name in any case.
-	if (platform === "win32") for (const name of Object.keys(env)) if (name.toUpperCase() === "MSYSTEM") delete env[name];
+	if (platform === "win32") dropMsystem(env);
 	// A folder or file from the app's own environment, as when it was started from one of its terminals, belongs to another run or session.
 	for (const name of HANDOFF_VARIABLES) delete env[name];
 	delete env[STATUS_VARIABLE];
