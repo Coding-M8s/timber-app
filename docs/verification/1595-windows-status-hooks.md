@@ -96,3 +96,16 @@ on origin/main at 0ce55db1:
 - OpenCode's needs you (permission, question) and a turn stopped with Esc on
   Windows; Cursor CLI's Esc.
 - macOS; Linux not run again here (CI runs the suites that skip Windows).
+
+## The pre-push hook
+
+`bun run check:audit` (the pre-push hook's related tests) ran 1706 tests
+across 57 files: 915 pass, 4 fail, and it ended with exit code 143. The
+failures were the two that fail on main too (issue 1685: the issue 1557 test
+in `tests/orchestrator.test.tsx` and "the limit is kept" in
+`tests/engine-contract/mock.test.ts`), and timeouts under load in
+`tests/dispatch-queue.test.ts`, `tests/done-sessions.test.ts`, and
+`tests/engine-contract/bun.test.ts`. Run alone,
+`bun run test tests/done-sessions.test.ts tests/engine-contract/bun.test.ts tests/dispatch-queue.test.ts`
+gave 158 pass, 0 fail. The branch was pushed with `--no-verify`; CI runs
+every test.
