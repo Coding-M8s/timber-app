@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { RowArrangement } from "../src/shared/row-sort";
 import type { ArenaList } from "../src/shared/arenas";
 import type { CrewQuestion } from "../src/shared/crew";
 import type { DispatchState } from "../src/shared/dispatch";
@@ -72,6 +73,7 @@ function heldEngine() {
 		holdPlanLimits: false,
 		/** The desktop's color of a merged name: each read waits for the test when `holdMergedName` is set. */
 		mergedName: "purple" as MergedNameColor,
+		rowArrangement: { groupByTag: true, sort: "my-order" } as RowArrangement | null,
 		mergedNameAsks: 0,
 		mergedNameReads: [] as ReturnType<typeof held<MergedNameColor>>[],
 		holdMergedName: false,
@@ -149,6 +151,7 @@ function heldEngine() {
 			asked.sleepingReads.push(read);
 			return read.promise;
 		},
+		readRowArrangement: () => (asked.rowArrangement === null ? Promise.reject(new Error("unknown method")) : Promise.resolve(asked.rowArrangement)),
 		readMergedName: () => {
 			asked.mergedNameAsks += 1;
 			if (!asked.holdMergedName) return Promise.resolve(asked.mergedName);
@@ -572,11 +575,42 @@ describe("the pull requests, the fetch status, and the groups", () => {
 	});
 });
 
+describe("how rows are grouped and sorted (issue 1635)", () => {
+	const answer = async (page: ReturnType<typeof reading>, loaded: Promise<void>) => {
+		page.asked.terminals[0]!.answer([]);
+		page.asked.repositories[0]!.answer([repository("/a")]);
+		await loaded;
+	};
+
+	test("is read with the list", async () => {
+		const page = reading();
+		page.asked.rowArrangement = { groupByTag: false, sort: "name" };
+		await answer(page, page.reads.load());
+		expect(page.workspace().rowArrangement).toEqual({ groupByTag: false, sort: "name" });
+	});
+
+	test("a desktop older than it still answers the list, drawn as before", async () => {
+		const page = reading();
+		page.asked.rowArrangement = null;
+		await answer(page, page.reads.load());
+		expect(page.workspace().repositories).toEqual([repository("/a")]);
+		expect(page.workspace()).toMatchObject({ rowArrangement: { groupByTag: true, sort: "my-order" }, problem: null });
+	});
+
+	test("what the desktop says while the list is read wins over the answer", async () => {
+		const page = reading();
+		const loaded = page.reads.load();
+		page.reads.sidebarChanged(page.engine, { repositories: ["/a"], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "purple", rowArrangement: { groupByTag: true, sort: "issue" } });
+		await answer(page, loaded);
+		expect(page.workspace().rowArrangement).toEqual({ groupByTag: true, sort: "issue" });
+	});
+});
+
 describe("what the desktop tells about the sidebar", () => {
 	const worktree = (path: string) => ({ id: path, path }) as never;
 	const withWorktrees = (path: string, ...worktrees: string[]): Repository => ({ path, name: path, available: true, worktrees: worktrees.map(worktree) }) as unknown as Repository;
 	const urgent: Tag = { id: "urgent", name: "Urgent", color: 1 };
-	const stateOf = (over: Partial<SidebarState> = {}): SidebarState => ({ repositories: ["/a", "/b"], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "purple", ...over });
+	const stateOf = (over: Partial<SidebarState> = {}): SidebarState => ({ repositories: ["/a", "/b"], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "purple", rowArrangement: { groupByTag: true, sort: "my-order" }, ...over });
 	const tagged: SidebarTags = { ...emptySidebarTags(), worktrees: { "/a": { "/a/one": "urgent" } } };
 	const paths = (workspace: Workspace) => workspace.repositories?.map(each => each.path);
 
@@ -884,7 +918,7 @@ describe("the arenas and the sleeping agents (issue 920)", () => {
 		page.asked.repositories[0]!.answer([]);
 		await loaded;
 		await settle();
-		page.reads.sidebarChanged(page.engine, { repositories: [], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "pink" });
+		page.reads.sidebarChanged(page.engine, { repositories: [], worktreeOrders: {}, groups: emptyGroups(), sidebarTags: emptySidebarTags(), tags: [...DEFAULT_TAGS], mergedName: "pink", rowArrangement: { groupByTag: true, sort: "my-order" } });
 		expect(page.workspace().mergedName).toBe("pink");
 		page.asked.mergedNameReads[0]!.answer("green");
 		await settle();

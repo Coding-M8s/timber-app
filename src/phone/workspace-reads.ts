@@ -10,6 +10,7 @@ import type { Repository } from "../shared/model";
 import type { PhoneEngine } from "../shared/phone/methods";
 import type { PullRequestList } from "../shared/pull-requests";
 import { type RepositoryGroups, emptyGroups } from "../shared/repository-groups";
+import { DEFAULT_ROW_ARRANGEMENT, type RowArrangement } from "../shared/row-sort";
 import { applyOrder, sameOrder } from "../shared/repository-order";
 import type { SidebarState } from "../shared/sidebar-state";
 import type { TerminalChange, TerminalSession } from "../shared/terminal";
@@ -70,6 +71,8 @@ export interface Workspace {
 	orchestration: boolean | null;
 	/** The color of a merged worktree's name (issue 1190), as the desktop last said. */
 	mergedName: MergedNameColor;
+	/** How rows are grouped and sorted (issue 1635), as the desktop last said. */
+	rowArrangement: RowArrangement;
 	/** The desktop's plan limits (issue 1193), kept while the connection is lost. Null until they were read. */
 	planLimits: PlanLimitsShown | null;
 	groups: RepositoryGroups;
@@ -77,7 +80,7 @@ export interface Workspace {
 	refreshing: boolean;
 }
 
-export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, asleep: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, planLimits: null, groups: emptyGroups(), problem: null, refreshing: false };
+export const EMPTY: Workspace = { repositories: null, sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: {}, fetches: {}, arenas: {}, asleep: {}, sleeping: [], crewQuestions: [], dispatches: {}, orchestration: null, mergedName: DEFAULT_MERGED_NAME_COLOR, rowArrangement: DEFAULT_ROW_ARRANGEMENT, planLimits: null, groups: emptyGroups(), problem: null, refreshing: false };
 
 /** How many repositories' pull requests are read at once. */
 export const PULL_READS_AT_ONCE = 2;
@@ -100,7 +103,7 @@ export function withTerminalChange(sessions: readonly TerminalSession[], change:
 export type FetchAnswer = FetchResult | { outcome: "unheard"; message: string };
 
 /** The reads the page asks of the desktop's Engine. */
-export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "listSleepingWorktrees" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "readDispatches" | "readCrewQuestions">;
+export type ReadingEngine = Pick<PhoneEngine, "listRepositories" | "listTerminals" | "listSidebarTags" | "listTags" | "loadRepository" | "listRepositoryGroups" | "fetchStatuses" | "readPullRequests" | "fetchNow" | "listArenas" | "listSleepingAgents" | "listSleepingWorktrees" | "readShowOrchestration" | "readMergedName" | "readRowArrangement" | "readPlanLimits" | "readDispatches" | "readCrewQuestions">;
 
 export interface WorkspaceReadsOptions<E extends ReadingEngine> {
 	/** The engine connected now, or null. A read of an engine since replaced changes nothing but that it refreshes. */
@@ -149,7 +152,7 @@ export function withSidebarState(before: Workspace, state: SidebarState): Worksp
 		const each = byPath.get(path);
 		return each === undefined ? [] : [withWorktreeOrder(each, state.worktreeOrders[path])];
 	});
-	return { ...before, repositories, tags: state.tags, sidebarTags: state.sidebarTags, groups: state.groups, mergedName: state.mergedName };
+	return { ...before, repositories, tags: state.tags, sidebarTags: state.sidebarTags, groups: state.groups, mergedName: state.mergedName, rowArrangement: state.rowArrangement };
 }
 
 /** The repository with its worktrees in the saved order, or as they are while it has none. */
@@ -164,12 +167,12 @@ const lacks = (shown: readonly Repository[], state: SidebarState): boolean => st
 
 const stopRefreshing = (before: Workspace): Workspace => ({ ...before, refreshing: false });
 
-/** What a whole read answered. The groups are null when they could not be read. */
-type WholeAnswer = Pick<Workspace, "repositories" | "sidebarTags" | "tags"> & { groups: Workspace["groups"] | null };
+/** What a whole read answered. The groups and the row arrangement are null when they could not be read, as with a desktop older than the second. */
+type WholeAnswer = Pick<Workspace, "repositories" | "sidebarTags" | "tags"> & { groups: Workspace["groups"] | null; rowArrangement: Workspace["rowArrangement"] | null };
 
 /** The workspace with a whole read's answer. A state heard while it was read is newer than the answer: the answer's tags, groups, and order never hide it. */
 function withAnswer(before: Workspace, answer: WholeAnswer, newer: SidebarState | null): Workspace {
-	const answered = { ...before, ...answer, groups: answer.groups ?? before.groups, problem: null, refreshing: false };
+	const answered = { ...before, ...answer, groups: answer.groups ?? before.groups, rowArrangement: answer.rowArrangement ?? before.rowArrangement, problem: null, refreshing: false };
 	return newer === null ? answered : { ...withSidebarState(answered, newer), refreshing: false };
 }
 
@@ -259,7 +262,9 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 		});
 		const groups = current.listRepositoryGroups().catch(() => null);
 		const fetches = readFetches(current, heard);
-		return Promise.all([current.listRepositories(), current.listSidebarTags(), current.listTags(), groups, sessions, fetches]);
+		// With the list, so it is never drawn in one arrangement and then moved to another.
+		const rowArrangement = current.readRowArrangement().catch(() => null);
+		return Promise.all([current.listRepositories(), current.listSidebarTags(), current.listTags(), groups, rowArrangement, sessions, fetches]);
 	};
 
 	/** At most PULL_READS_AT_ONCE reads run, pull requests and arenas together, and each kind has one read of a repository at a time. */
@@ -448,9 +453,9 @@ export function createWorkspaceReads<E extends ReadingEngine>(options: Workspace
 	/** One whole read, its answer or its problem put on screen. Answers the repositories read, and whether a state heard meanwhile has a repository this answer lacks: it was made after the read began. */
 	const readWhole = async (current: E, heard: ReadonlySet<string>, heardBefore: number): Promise<{ listed: Repository[] | null; again: boolean }> => {
 		try {
-			const [repositories, sidebarTags, tags, groups] = await readAll(current, heard);
+			const [repositories, sidebarTags, tags, groups, rowArrangement] = await readAll(current, heard);
 			const newer = heardStates !== heardBefore ? lastState : null;
-			update(engine() === current ? before => withAnswer(before, { repositories, sidebarTags, tags, groups }, newer) : stopRefreshing);
+			update(engine() === current ? before => withAnswer(before, { repositories, sidebarTags, tags, groups, rowArrangement }, newer) : stopRefreshing);
 			return { listed: repositories, again: engine() === current && newer !== null && lacks(repositories, newer) };
 		} catch (error) {
 			update(engine() === current ? withProblem(messageOf(error)) : stopRefreshing);

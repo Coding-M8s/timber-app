@@ -6,6 +6,7 @@
  * and the tests use these too.
  */
 
+import { compareNames } from "./compare-names";
 import { relativePathProblem } from "./file-changes";
 
 /** Ask for the entries of one folder of a worktree in a repository from the app's list. */
@@ -77,13 +78,11 @@ export function folderPathProblem(folder: string): string | null {
 	return folder === "" ? null : relativePathProblem(folder);
 }
 
-const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
-
 /** Folders first, then by name as a person reads it: case and numbers as in a file manager, ties by code point. */
 export function compareEntries(one: FolderEntry, other: FolderEntry): number {
 	const folder = Number(other.kind === "folder") - Number(one.kind === "folder");
 	if (folder !== 0) return folder;
-	return collator.compare(one.name, other.name) || (one.name < other.name ? -1 : one.name > other.name ? 1 : 0);
+	return compareNames(one.name, other.name);
 }
 
 /**

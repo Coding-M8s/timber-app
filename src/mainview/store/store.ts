@@ -1,3 +1,4 @@
+import type { RowArrangement } from "../../shared/row-sort";
 import type { CrewMergeRequest } from "../../shared/crew-merge";
 import { type ListedFrom, fileSteps } from "../file-order";
 import type { KeyPlaces } from "../../shared/key-places";
@@ -80,10 +81,10 @@ import type { IssueLookup } from "../../shared/issues";
 import type { BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "../../shared/backups";
 import type { NewArenaRequest, PickArenaRequest, PickArenaResult } from "../../shared/arenas";
 import type { PullRequestList } from "../../shared/pull-requests";
-import { applyOrder, moveInOrder, orderWithShown } from "../../shared/repository-order";
-import { type BlockRank, moveInBlock, stepInBlock } from "../../shared/row-blocks";
+import { applyOrder, moveInOrder } from "../../shared/repository-order";
+import { type BlockRank, moveInBlock, rankAmong, stepInBlock } from "../../shared/row-blocks";
 import { sidebarRank } from "../sidebar-pins";
-import { agentListHolding, nestedRowsOf } from "../agent-worktree-rows";
+import { agentListHolding, nestingOf } from "../agent-worktree-rows";
 import { type PortAddressResult, withPortAddress } from "../../shared/port-addresses";
 import { type IconChoice, type IconTarget, type RemoteIconSource, type SidebarIconResult, withIcon } from "../../shared/sidebar-icons";
 import { type HeaderTarget, type SidebarTagsResult, type TagColor, WORK_TAG_ID, describeTagsProblem } from "../../shared/worktree-tags";
@@ -720,6 +721,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	resetChangesSectionOrder(): Promise<void>;
 	/** Turn the commit graph's card on or off (issue 1214). A choice that was not saved changes nothing and says so in a toast. */
 	setCommitDetailsOnHover(on: boolean): Promise<void>;
+	/** Change how worktree rows are grouped or sorted (issue 1635). A choice that was not saved changes nothing and says so in a toast. */
+	setRowArrangement(change: Partial<RowArrangement>): Promise<void>;
 	/** Preview the plan limit colors immediately and save the latest choice. */
 	setPlanLimitsColors(colors: Preferences["planLimitsColors"]): Promise<void>;
 	/** The colors of the states of a mass-merge, saved as they are picked. */
@@ -3231,6 +3234,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	const arrangeChangesSections = (sections: readonly ChangesSection[]) => saveSectionOrder(reorderShown(shownSectionOrder(state), sections));
 	const resetChangesSectionOrder = () => saveSectionOrder([]);
 
+	async function setRowArrangement({ groupByTag, sort }: Partial<RowArrangement>): Promise<void> {
+		const result = await savePreferences({ ...(groupByTag === undefined ? {} : { groupByTag }), ...(sort === undefined ? {} : { worktreeSort: sort }) });
+		if (result.outcome === "failed") showToast(`Could not change how worktrees are grouped and sorted. ${result.message}`, true);
+	}
+
 	async function setCommitDetailsOnHover(on: boolean): Promise<void> {
 		const result = await savePreferences({ commitDetailsOnHover: on });
 		if (result.outcome === "failed") showToast(`Could not turn commit details on hover ${on ? "on" : "off"}. ${result.message}`, true);
@@ -4481,38 +4489,27 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return order ? showPlaced(path, group, order) : Promise.resolve();
 	}
 
-	/** The rows of a repository that move among each other, as the sidebar draws them: every worktree but an arena's attempts and agent worktrees. */
-	function movableWorktrees(repository: Repository): string[] {
-		// An agent worktree moves with the row it sits under, never on its own (issue 503).
-		return nestedRowsOf(state, repository).top.map(worktree => worktree.path);
-	}
-
-	function showWorktreeOrder(repository: Repository, moved: string[]): Promise<void> {
-		// The rows moved among, then the rest (an arena's attempts and agent worktrees) as they were, in their order.
-		const order = orderWithShown(repository.worktrees.map(worktree => worktree.path), moved);
-		if (order.every((path, at) => path === repository.worktrees[at]?.path)) return Promise.resolve();
-		return arrangement.moveWorktrees(repository.path, order, () => engine.reorderWorktrees(repository.path, order));
-	}
-
 	/**
-	 * Give a repository's rows the order `orderOf` makes of the shown top-level one, or leave them when it gives null. A
-	 * row stays in its block, by its pin (issue 848) and its tag (issue 1526), and the whole top-level order is saved as
-	 * shown.
+	 * Give a repository's rows the order `orderOf` makes of the whole saved one, or leave them when it gives null. A row
+	 * moves in its block, by its pin (issue 848) and its tag (issue 1526), and only the block's rows change places in the
+	 * saved order, so the grouping is never written into it. An arena's attempts and agent worktrees (issue 503) are in
+	 * no block, and keep their places. Nothing moves but in My order (issue 1635).
 	 */
-	function rearrange(repository: string, orderOf: (shown: string[], rank: BlockRank) => string[] | null): Promise<void> {
+	function rearrange(repository: string, orderOf: (saved: string[], rank: BlockRank) => string[] | null): Promise<void> {
 		const listed = state.repositories.find(candidate => candidate.path === repository);
-		if (!listed) return Promise.resolve();
-		const order = orderOf(movableWorktrees(listed), sidebarRank(state, repository));
-		return order === null ? Promise.resolve() : showWorktreeOrder(listed, order);
+		if (!listed || state.preferences.worktreeSort !== "my-order") return Promise.resolve();
+		const movable = nestingOf(state, listed).top.map(worktree => worktree.path);
+		const order = orderOf(listed.worktrees.map(worktree => worktree.path), rankAmong(sidebarRank(state, repository), movable));
+		return order === null ? Promise.resolve() : arrangement.moveWorktrees(listed.path, order, () => engine.reorderWorktrees(listed.path, order));
 	}
 
 	/** Move a row before `before` in its block, or with null to the block's end. */
 	function moveWorktree(repository: string, path: string, before: string | null): Promise<void> {
-		return rearrange(repository, (shown, rank) => moveInBlock(shown, rank, path, before));
+		return rearrange(repository, (saved, rank) => moveInBlock(saved, rank, path, before));
 	}
 
 	function stepWorktree(repository: string, path: string, step: -1 | 1): Promise<void> {
-		return rearrange(repository, (shown, rank) => stepInBlock(shown, rank, path, step));
+		return rearrange(repository, (saved, rank) => stepInBlock(saved, rank, path, step));
 	}
 
 	function stepRepository(path: string, step: -1 | 1): Promise<void> {
@@ -6018,6 +6015,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		setChangesSectionShown,
 		arrangeChangesSections,
 		resetChangesSectionOrder,
+		setRowArrangement,
 		setCommitDetailsOnHover,
 		setPlanLimitsColors,
 		setLandingColors,

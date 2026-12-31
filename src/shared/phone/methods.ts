@@ -567,6 +567,8 @@ export const PHONE_METHODS = {
 	readShowOrchestration: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1190: the color of a merged worktree's name, the one setting alone. A change of it arrives with `sidebarChanged`.
 	readMergedName: { kind: "engine", writes: false, wait: "answer", params: none },
+	// Issue 1635: how rows are grouped and sorted, those two settings alone. A change arrives with `sidebarChanged` too.
+	readRowArrangement: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1193: the plan limits the window's readout shows, and its colors. It asks no vendor. agentUsage, which may, is not here.
 	readPlanLimits: { kind: "engine", writes: false, wait: "answer", params: none },
 	// Issue 1357: the phone's Refresh. The desktop reads the limits anew; what they are arrives with `planLimitsChanged`.

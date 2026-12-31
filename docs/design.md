@@ -1152,13 +1152,15 @@ change them here first when they change.
   stay. Alt+Up and Alt+Down move a focused row one place and the keyboard
   stays on it; the row's tooltip ends with "Drag to reorder, or press Alt+Up
   or Alt+Down." and its `aria-keyshortcuts` names the keys. A row never
-  leaves its repository, nor its tag's rows (issue 1526, below): the places
+  leaves its repository, nor, with Group by tag on, its tag's rows (issue
+  1526, below): the places
   are the other rows of its tag in its own list, so a
   pointer above them lands first, below them last, and over another
   repository, a group, or outside the sidebar lands at one of those two ends,
   never in another place. The Landing row, while it shows, stays first,
   backups stay last, and an arena's attempts keep to their arena and do not move. While a filter is
-  typed, or one of the Filters menu is on, nothing moves, the rows do not
+  typed, one of the Filters menu is on, or Sort by is not My order (issue
+  1635), nothing moves, the rows do not
   say they can, and with only one row there is nothing to move. The order is saved per repository by worktree
   path, next to the repository order, and survives a restart; a worktree
   made later shows at the end, and one removed drops out and leaves the rest
@@ -1166,8 +1168,8 @@ change them here first when they change.
   old place until the next move.
   The first worktree selected when the app opens is the first in the saved
   order, so with `main` moved down it is no longer the primary checkout.
-  Pins and tag groups do not change it: a row drawn above it for its pin or
-  its tag is not the one selected. That row may turn
+  Pins, tag groups, and Sort by do not change it: a row drawn above it for
+  its pin, its tag, or the sort is not the one selected. That row may turn
   out to be an agent worktree once the transcripts are read (issue 503);
   its list then opens, so it stays in sight.
 - A worktree row can be pinned (issue 848): Pin in its menu, Unpin once it
@@ -1183,8 +1185,8 @@ change them here first when they change.
   1526 each tag's rows are a block of their own, among the pinned rows and
   among the others. A row alone in
   its block does not say it can move. Unpinning puts the row back at its
-  place in the saved order; a move while it was pinned saved the order with
-  it near the top, so it returns there. Only a top-level row has Pin: an arena's
+  place in the saved order, which a move changes only for the rows that
+  traded places. Only a top-level row has Pin: an arena's
   attempts and agent worktrees stay with their arena or parent. Pins are
   kept per repository in the saved layout, so they survive a restart; a
   worktree that a read of its repository no longer lists drops its pin,
@@ -1192,7 +1194,25 @@ change them here first when they change.
   window's own: phones do not show them. A repository cannot be pinned:
   repositories already move by drag and into groups, and pinning them is a
   follow-up if it is missed.
-- A Filters button sits between the filter box and Refresh (issue 848). It
+- How every repository's rows are arranged is two choices (issue 1635),
+  made from the Group and sort button after Filters, or in Settings, Layout,
+  "Worktree rows", and saved in the app's preferences. **Group by tag**, on
+  by default, keeps each tag's rows together as below; off, a row's tag
+  changes only its color. **Sort by** is My order (the default, the dragged
+  order), Issue, or Name. Issue puts the highest number first, by the issue
+  Timber linked to the worktree: GitHub numbers, then Jira and Linear keys by
+  project and number; worktrees with no linked issue, or one that cannot be
+  read, follow by branch name. Name is A to Z by the name on the row, with
+  numbers in number order. Pinned rows stay first and follow both choices,
+  the list of agent worktrees under a row is sorted too, and arenas, the
+  Issues row, and backups stay where they are. In Issue and Name nothing is
+  dragged, Alt+Up and Alt+Down do nothing, and the saved order is not
+  changed, so My order brings it back. The button's menu has a check box,
+  Group by tag, and after a line one entry for each sort, the chosen one
+  marked; its name and tooltip are "Group and sort", or "Group and sort: by
+  Name" in another sort. Changing a choice keeps the selection. The phone
+  follows both.
+- A Filters button sits after the filter box (issue 848). It
   opens a menu of check box entries, each turning on or off on its own:
   first four filters, Hide snoozed worktrees (except the selected one and any with a
   review not seen yet, issue 1488), Hide the primary checkout (which holds
@@ -1453,12 +1473,12 @@ change them here first when they change.
   letters, and shapes. The row is also tinted in its tag's color, unless
   Settings, Tags, "Worktree colors" is Left edge only (issue 1414), and a
   merged pull request draws the row's name in the merged purple (see Look).
-- Inside each repository the rows of one tag sit together, one tag after
+- Inside each repository, with Group by tag on, as it is by default, the rows of one tag sit together, one tag after
   another in the order of the tags in Settings: Work first, then Review,
   then the others (issue 1526). A tag with no worktrees takes no space, and
-  there is no heading and no setting: the colors already mark each group.
+  there is no heading: the colors already mark each group.
   Pinned rows stay first, grouped by tag among themselves. In a group the
-  rows keep their saved order, and a drag, Alt+Up, and Alt+Down move a row
+  rows keep the order Sort by gives them (the saved one in My order), and a drag, Alt+Up, and Alt+Down move a row
   only inside its group: the line never shows outside it, a move never
   changes a tag, and a row alone in its group does not say it can move.
   Setting a row's tag, here or on a phone, moves it to that tag's group at
@@ -6385,8 +6405,10 @@ approval. How it works is in
   what is wrong. A status that cannot be read shows "Could not read the
   agent skill" with the command, and no buttons. The group is read again
   each time the section shows, and when the saved agent rows change.
-  Settings, Layout has seven groups, in this order: "Window" (Sidebar side,
-  then Side panel side, then Side panel order, then Agent status, then Zoom, then Review text size), "Plan limits" ("Where the limits
+  Settings, Layout has eight groups, in this order: "Window" (Sidebar side,
+  then Side panel side, then Side panel order, then Agent status, then Zoom, then Review text size), "Worktree
+  rows" (Group worktrees by tag, then Sort worktrees by, issue 1635, both
+  saved as they are clicked), "Plan limits" ("Where the limits
   show": in the title bar or at the foot of the sidebar, and "Usage colors", with one picker for each
   range and "Restore default colors"), "Files" (Show ignored files),
   "Changes" (Show commit details on hover, issue 1214, on by default and

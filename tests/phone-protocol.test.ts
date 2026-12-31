@@ -131,6 +131,7 @@ describe("the allowlist", () => {
 			"readReviewRound",
 			"readReviewSend",
 			"readReviewShot",
+			"readRowArrangement",
 			"readSetupWait",
 			"readShowIgnoredFiles",
 			"readShowOrchestration",

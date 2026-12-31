@@ -4,6 +4,7 @@ import { sampleRepositories } from "../src/mainview/engine/mock";
 import { MOVE_OFFLINE, type Movable, type ShownList } from "../src/phone/moves";
 import { ColorSheet } from "../src/phone/screens/ColorSheet";
 import { MoveRows, type MoveRowsProps } from "../src/phone/screens/MoveRows";
+import { DEFAULT_ROW_ARRANGEMENT } from "../src/shared/row-sort";
 import type { Repository } from "../src/shared/model";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 
@@ -19,7 +20,7 @@ const list: ShownList = {
 	repositories: [repo("api", ["main", "fix", "wip"]), repo("billing"), repo("web")],
 	groups: { groups: [{ id: "w", name: "Work" }, { id: "t", name: "Tools" }], membership: { "/r/api": "w", "/r/billing": "w" } },
 	tags: DEFAULT_TAGS,
-	sidebarTags: emptySidebarTags(),
+	sidebarTags: emptySidebarTags(), rowArrangement: DEFAULT_ROW_ARRANGEMENT,
 	folded: [],
 };
 const ignore = () => {};
@@ -59,6 +60,16 @@ describe("Move up and Move down in a thing's sheet", () => {
 		const bottom = sheet({ kind: "worktree", repository: "/r/api", path: "/r/api/wip" });
 		expect(rowOf(bottom, "down")).toContain("Already at the bottom");
 		expect(top).not.toMatch(/\bdisabled(?!=)|disabled=""/);
+	});
+
+	test("while the desktop sorts, a worktree says why in place of both moves, and a repository keeps them (issue 1635)", () => {
+		const sorted: ShownList = { ...list, rowArrangement: { groupByTag: true, sort: "name" } };
+		const markup = sheet(middle, { list: sorted });
+		expect(markup).toContain('data-move-sorted="true">Sorted by Name on the desktop, so rows do not move. Choose My order there to move them.</p>');
+		expect(markup).not.toContain("data-move-step");
+		const repository = sheet({ kind: "repository", path: "/r/billing" }, { list: sorted });
+		expect(repository).not.toContain("data-move-sorted");
+		expect(repository.match(/data-move-step=/g)).toHaveLength(2);
 	});
 
 	test("a repository's and a group's places are named as the desktop names them", () => {

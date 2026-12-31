@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { otherReads } from "./support/phone";
+import { DEFAULT_ROW_ARRANGEMENT } from "../src/shared/row-sort";
 import type { Repository, Worktree } from "../src/shared/model";
 import { AGENTS } from "../src/shared/agent-registry";
 import type { TerminalSession } from "../src/shared/terminal";
@@ -176,7 +177,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 		expect(await phone!.evaluate(`[...document.querySelectorAll(".repository-name")].map(label => label.textContent)`)).toEqual(shownOrder.map(repository => repository.name));
 		// The rows of one tag sit together (issue 1526). The demo's sample arena (issue 920) adds three attempts, which the list draws under its header.
 		const shown = (await shownRows()).map(row => row.id);
-		expect(shown.filter(id => !id.includes("arena-retry-backoff"))).toEqual(shownOrder.flatMap(repository => drawnRowsOf({ ...browserSampleTags, arenas: undefined }, repository).plain.map(worktree => worktree.id)));
+		expect(shown.filter(id => !id.includes("arena-retry-backoff"))).toEqual(shownOrder.flatMap(repository => drawnRowsOf({ ...browserSampleTags, rowArrangement: DEFAULT_ROW_ARRANGEMENT, arenas: undefined }, repository).plain.map(worktree => worktree.id)));
 		expect(shown.filter(id => id.includes("arena-retry-backoff"))).toHaveLength(3);
 		const rows = Object.fromEntries((await shownRows()).map(row => [row.name, row]));
 		expect(rows["feat/github-issue-lookup"]).toMatchObject({ ahead: "2", behind: "" });

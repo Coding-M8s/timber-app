@@ -121,7 +121,7 @@ import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar
 import { type RemoteControls, createMockRemotes } from "./mock-remotes";
 import { createMockPortAddresses } from "./mock-port-addresses";
 import { createMockSidebarTags } from "./mock-sidebar-tags";
-import { type SidebarState, sameSidebarState } from "../../shared/sidebar-state";
+import { type SidebarState, rowArrangementOf, sameSidebarState } from "../../shared/sidebar-state";
 import { DEFAULT_TAGS, type SidebarTags, type Tag, writeTags } from "../../shared/worktree-tags";
 import { chopOptionsOf } from "../../shared/chop-options";
 import { type ChopList, samePersonalChops } from "../../shared/chops";
@@ -1254,6 +1254,7 @@ export function createMockEngine(
 		sidebarTags: sidebarTagsNow(),
 		tags: structuredClone(preferences.tags),
 		mergedName: preferences.mergedName,
+		rowArrangement: rowArrangementOf(preferences),
 	});
 	let lastSidebar = sidebarNow();
 	function checkSidebar(): void {
@@ -2318,6 +2319,7 @@ export function createMockEngine(
 		readShowIgnoredFiles: async () => preferences.showIgnoredFiles,
 		readShowOrchestration: async () => preferences.showOrchestration,
 		readMergedName: async () => preferences.mergedName,
+		readRowArrangement: async () => rowArrangementOf(preferences),
 		readPlanLimits: async () => ({ accounts: shownAccounts, colors: { ...preferences.planLimitsColors } }),
 		...workflows,
 		...createMockIssueTrackers(request => timberConfig.readTimberSettings(request)),

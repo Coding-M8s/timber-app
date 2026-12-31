@@ -1,3 +1,4 @@
+import { ROW_SETTINGS_TEXT } from "./row-sort-format";
 import { FIND_AND_REPLACE_TEXT } from "./find-and-replace-format";
 import { RECORDINGS_GROUP_TITLE, RECORD_TERMINALS_LABEL } from "./kept-sessions-format";
 import { COPY_PASTE_GROUP_TITLE, CTRL_COPY_PASTE_LABEL, EMOJI_GROUP_TITLE, EMOJI_WIDTH_LABEL, PROGRAM_COPY_LABEL } from "./terminal-format";
@@ -87,6 +88,9 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: AGENT_STATUS_LABEL, group: "Window", keywords: ["needs you", "working"] },
 		{ label: "Zoom", group: "Window" },
 		{ label: "Review text size", group: "Window" },
+		{ label: ROW_SETTINGS_TEXT.group },
+		{ label: ROW_SETTINGS_TEXT.groupByTag, group: ROW_SETTINGS_TEXT.group, keywords: ["tag groups"] },
+		{ label: ROW_SETTINGS_TEXT.sort, group: ROW_SETTINGS_TEXT.group, keywords: ["order", "issue", "name", "drag"] },
 		...inGroup("Plan limits", ["Where the limits show", "Usage colors", ...Object.values(PLAN_LIMITS_COLOR_LABELS)]),
 		...inGroup("Files", ["Show ignored files"]),
 		{ label: "Changes" },

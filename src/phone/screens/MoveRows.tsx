@@ -63,11 +63,15 @@ export function MoveRows({ list, movable, connected, running, problem, onMove, o
 	const can = (step: -1 | 1) => connected && !running && stepPlace(list, movable, step) !== null;
 	return (
 		<>
-			<p className="sheet-note" aria-live="polite" data-move-here="true">{`Place: ${describeHere(list, movable)}`}</p>
-			<div className="sheet-rows" role="group" aria-label="Move">
-				<StepRow id="up" label="Move up" detail={rowDetail(list, movable, -1, connected)} on={can(-1)} onChoose={() => onMove(-1)} />
-				<StepRow id="down" label="Move down" detail={rowDetail(list, movable, 1, connected)} on={can(1)} onChoose={() => onMove(1)} />
-			</div>
+			{movable.kind === "worktree" && list.rowArrangement.sort !== "my-order" ? <p className="sheet-note" data-move-sorted="true">{whyFixed(list, movable)}</p> : (
+				<>
+					<p className="sheet-note" aria-live="polite" data-move-here="true">{`Place: ${describeHere(list, movable)}`}</p>
+					<div className="sheet-rows" role="group" aria-label="Move">
+						<StepRow id="up" label="Move up" detail={rowDetail(list, movable, -1, connected)} on={can(-1)} onChoose={() => onMove(-1)} />
+						<StepRow id="down" label="Move down" detail={rowDetail(list, movable, 1, connected)} on={can(1)} onChoose={() => onMove(1)} />
+					</div>
+				</>
+			)}
 			{problem !== null && <MoveProblem className="repository-problem" problem={problem} onDismiss={onDismiss} />}
 		</>
 	);

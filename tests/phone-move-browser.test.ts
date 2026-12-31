@@ -43,6 +43,7 @@ function model() {
 type Model = ReturnType<typeof model>;
 
 const stateOf = (desktop: Model): SidebarState => ({
+	rowArrangement: { groupByTag: true, sort: "my-order" },
 	repositories: desktop.repositories.map(each => each.path),
 	worktreeOrders: Object.fromEntries(desktop.repositories.map(each => [each.path, each.worktrees.map(row => row.path)])),
 	groups: desktop.groups, sidebarTags: desktop.sidebarTags, tags: [...DEFAULT_TAGS], mergedName: "purple",
@@ -208,7 +209,8 @@ describe.skipIf(browserPath === null)("moving in the phone's list", () => {
 		await phone!.until(`document.querySelector("[data-drop=after]") !== null`, "a line showed under the last Review row");
 		await phone!.finger.up();
 		await phone!.until(`${drawn} === "a,c,d,e,f,g,b,main"`, "the row went to the end of Review");
-		expect(calls).toEqual([{ method: "reorderWorktrees", repository: "/r/web", order: ["a", "c", "d", "e", "f", "g", "b", "main"].map(name => `/r/web/${name}`) }]);
+		// Only the Review rows changed places in the saved order (issue 1635).
+		expect(calls).toEqual([{ method: "reorderWorktrees", repository: "/r/web", order: ["b", "a", "main", "c", "d", "e", "f", "g"].map(name => `/r/web/${name}`) }]);
 		await phone!.until(`document.querySelector("[data-move-said]").textContent === "main moved, 2 of 2 in Review"`, "the move was said");
 	});
 

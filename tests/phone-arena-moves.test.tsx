@@ -4,6 +4,7 @@ import { sampleRepositories } from "../src/mainview/engine/mock";
 import { type Boxes, landingAt } from "../src/phone/move-drag";
 import { ATTEMPT_FIXED, MOVE_OFFLINE, type Movable, type ShownList, callFor, canMove, describeHere, movingWith, stepPlace, structureKey, whyFixed } from "../src/phone/moves";
 import { MoveRows } from "../src/phone/screens/MoveRows";
+import { DEFAULT_ROW_ARRANGEMENT } from "../src/shared/row-sort";
 import type { ArenaAttempt, ArenaList } from "../src/shared/arenas";
 import type { Repository } from "../src/shared/model";
 import { emptyGroups } from "../src/shared/repository-groups";
@@ -23,15 +24,15 @@ const attempt = (label: string): ArenaAttempt => ({ label, tool: label.split("-"
 const arenas: Record<string, ArenaList> = {
 	"/r/api": { state: "listed", arenas: [{ outcome: "read", name: "demo", winner: null, base: { ref: "refs/heads/main", commit: "abc1234def" }, attempts: [attempt("codex-1"), attempt("claude-1")] }] } as ArenaList,
 };
-const list = (over: Partial<ShownList> = {}): ShownList => ({ repositories: [repository], arenas, tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), groups: emptyGroups(), folded: [], ...over });
+const list = (over: Partial<ShownList> = {}): ShownList => ({ repositories: [repository], arenas, tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), rowArrangement: DEFAULT_ROW_ARRANGEMENT, groups: emptyGroups(), folded: [], ...over });
 const thing = (name: string): Movable => ({ kind: "worktree", repository: "/r/api", path: pathOf(name) });
 
 describe("a plain worktree beside an arena", () => {
-	test("moves among the plain rows only, and the order sent keeps every attempt, after them, as the desktop saves it", () => {
+	test("moves among the plain rows only, and every attempt keeps its place in the saved order (issue 1635)", () => {
 		expect(movingWith(list(), { repository: "/r/api", path: pathOf("main") })).toEqual(["main", "fix", "wip"].map(pathOf));
 		expect(stepPlace(list(), thing("main"), 1)).toEqual({ kind: "worktree", before: pathOf("wip") });
 		expect(callFor(list(), thing("wip"), { kind: "worktree", before: pathOf("fix") })).toEqual({
-			method: "reorderWorktrees", repository: "/r/api", order: ["main", "wip", "fix", "arena-demo-codex-1", "arena-demo-claude-1"].map(pathOf),
+			method: "reorderWorktrees", repository: "/r/api", order: ["main", "arena-demo-codex-1", "wip", "arena-demo-claude-1", "fix"].map(pathOf),
 		});
 		expect(describeHere(list(), thing("fix"))).toBe("2 of 3");
 		expect(whyFixed(list(), thing("fix"))).toBeNull();

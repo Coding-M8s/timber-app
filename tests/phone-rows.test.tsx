@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRepositoryReader } from "../src/bun/repository-reader";
 import { unseenStatuses } from "../src/mainview/seen-status";
+import { DEFAULT_ROW_ARRANGEMENT } from "../src/shared/row-sort";
 import { summarizeStatuses } from "../src/shared/session-status";
 import { describeRepositoryHead } from "../src/mainview/repository-head-format";
 import { type RowLook, describeWorktreeRow, markersAt, withRowDefaults } from "../src/mainview/components/WorktreeRow";
@@ -128,7 +129,7 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 
 	const found = (): PullRequestList => ({ ok: true, host: "github", worktrees: [{ path: feature, branch: "feature", outcome: "found", pullRequest: pull(447) }, { path: mine, branch: "main", outcome: "found", pullRequest: { ...pull(12), state: "merged" } }] });
 	const props = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
-		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), pullRequests: { [mine]: found() }, fetches: {}, arenas: {}, dispatches: {}, groups: emptyGroups(),
+		repositories: [repository], sessions: [], tags: DEFAULT_TAGS, sidebarTags: emptySidebarTags(), rowArrangement: DEFAULT_ROW_ARRANGEMENT, pullRequests: { [mine]: found() }, fetches: {}, arenas: {}, dispatches: {}, groups: emptyGroups(),
 		fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: () => undefined, onOpenArena: () => undefined, onOpenPullRequest: () => undefined, onOpenReview: () => undefined, onPush: () => undefined, onFetch: () => undefined, onNewWorktree: () => undefined, onIssues: () => {}, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: () => undefined, folded: [], onToggleFold: () => undefined, theme: appearanceTheme("light", false), look: NO_DRAG, onPress: () => undefined, ...over,
 	});
 	/** One worktree's markup of the list. */
@@ -623,7 +624,7 @@ describe("a new review round on a snoozed worktree's row (issue 1488)", () => {
 		const seen = repository.worktrees.find(worktree => !worktree.primary)!;
 		const line = (worktree: Worktree) => {
 			const markup = renderToStaticMarkup(<WorkspaceList
-				repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{}} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()}
+				repositories={[{ ...repository, worktrees: [worktree] }]} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} rowArrangement={DEFAULT_ROW_ARRANGEMENT} pullRequests={{}} fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()}
 				asleep={{ [worktree.id]: { worktree: worktree.id, sessions: 2, snoozed: true } }} fetchAsked={new Set()} fetchNotes={{}} connected now={0} removals={[]} permissions={null} cleanUpAsked={null} folded={[]} theme={appearanceTheme("light", false)} look={NO_DRAG}
 				onOpen={() => {}} onOpenArena={() => {}} onOpenPullRequest={() => {}} onOpenReview={() => {}} onPush={() => {}} onFetch={() => {}} onNewWorktree={() => {}} onIssues={() => {}} onCleanUp={() => {}} onToggleFold={() => {}} onPress={() => {}}
 			/>);

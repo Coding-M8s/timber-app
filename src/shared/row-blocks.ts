@@ -21,6 +21,21 @@ export function tagRank(tags: readonly Tag[], sidebarTags: SidebarTags, reposito
 	};
 }
 
+/** A row's block by the choice of Group by tag (issue 1635): its tag's, or with grouping off the one block of them all. */
+export function rowRank(tags: readonly Tag[], sidebarTags: SidebarTags, repository: string, groupByTag: boolean): BlockRank {
+	return groupByTag ? tagRank(tags, sidebarTags, repository) : () => 0;
+}
+
+/**
+ * `rank` for the rows in `movable` alone, every other row in no block. A move made with it on a whole saved order
+ * changes places only among rows that can move, and leaves an arena's attempts and agent worktrees where they are.
+ */
+export function rankAmong(rank: BlockRank, movable: readonly string[]): BlockRank {
+	const rows = new Set(movable);
+	// NaN equals nothing, itself included.
+	return path => (rows.has(path) ? rank(path) : Number.NaN);
+}
+
 /** The rows block after block, each block in the order it had. */
 export function inBlocks<Row extends { path: string }>(rows: readonly Row[], rank: BlockRank): Row[] {
 	return [...rows].sort((one, other) => rank(one.path) - rank(other.path));

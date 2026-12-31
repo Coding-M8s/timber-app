@@ -13,6 +13,11 @@ describe("the Settings search", () => {
 		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);
 	});
 
+	test("finds how worktree rows are grouped and sorted (issue 1635)", () => {
+		expect(rows("by tag")).toContain("setting: Group worktrees by tag (Appearance › Layout › Worktree rows)");
+		expect(rows("sort worktrees")).toContain("setting: Sort worktrees by (Appearance › Layout › Worktree rows)");
+	});
+
 	test("shows the full list while nothing, or only spaces and punctuation, is typed", () => {
 		expect(settingsSearch("")).toBeNull();
 		expect(settingsSearch("   ")).toBeNull();

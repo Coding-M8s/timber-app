@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Repository } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
 import type { TerminalSession } from "../../shared/terminal";
-import { REMOVE_NOTE, removeOff, removeProblem, removeTitle, removeWarning, runningCount } from "../repository-words";
+import { REMOVE_NOTE, removeProblem, removeTitle, removeWarning, runningCount } from "../repository-words";
 import { runTooSoon } from "../run-guard";
 import { useBackCloses } from "../use-back-closes";
-import type { PhonePermissions } from "../../shared/phone/settings";
 
 /** Remove the repository once: whether it runs, why it did not remove, and the press that starts it. Removed closes the sheet. */
 function useRemove(engine: PhoneEngine, path: string, onClose: () => void) {
@@ -49,25 +48,6 @@ export function RemoveRepositoryHost({ engine, repository, sessions, onClose }: 
 		return true;
 	});
 	return <RemoveConfirmSheet repository={repository} count={runningCount(sessions, repository.path)} running={busy} problem={problem} onRemove={() => void remove()} onCancel={onClose} />;
-}
-
-/**
- * The last row of a repository's sheet (issue 914), in the error color. While phones may not remove a repository, or the
- * desktop cannot be asked, it is off and says why. `aria-disabled`, not `disabled`, as the move rows above it.
- */
-export function RemoveRow({ permissions, connected, busy, onRemove }: { permissions: PhonePermissions | null; connected: boolean; busy: boolean; onRemove: () => void }) {
-	const off = removeOff(permissions, connected);
-	const on = off === null && !busy;
-	return (
-		<div className="sheet-rows">
-			<button type="button" className="row action-row remove-row" data-action="remove-repository" aria-disabled={!on} onClick={() => on && onRemove()}>
-				<span className="row-text">
-					<span className="row-name">Remove repository</span>
-					{off !== null && <span className="row-detail" data-permission="repositories">{off}</span>}
-				</span>
-			</button>
-		</div>
-	);
 }
 
 export interface RemoveConfirmSheetProps {

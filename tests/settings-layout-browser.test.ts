@@ -42,19 +42,19 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page?.close();
 	});
 
-	test("shows Window, Plan limits, Files, Changes, Issues board, Workspace, and Dialogs in order, and Tab follows them to Save", async () => {
+	test("shows Window, Worktree rows, Plan limits, Files, Changes, Issues board, Workspace, and Dialogs in order, and Tab follows them to Save", async () => {
 		await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "layout" })`);
 		await page.until(`${PANEL}?.querySelector('input[name="sidebar-side"]') != null`, "Layout showed");
-		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Plan limits", "Files", "Changes", "Issues board", "Workspace", "Dialogs"]);
+		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`)).toEqual(["Window", "Worktree rows", "Plan limits", "Files", "Changes", "Issues board", "Workspace", "Dialogs"]);
 		// Each group is drawn below the one before it.
 		expect(await page.evaluate<boolean>(`[...${PANEL}.querySelectorAll(".settings-group")].map(group => group.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])`)).toBe(true);
 		await page.evaluate(`${PANEL}.querySelector('input[name="sidebar-side"]:checked').focus()`);
 		const order = [await page.evaluate<string>(FOCUSED)];
-		for (let step = 0; step < 29; step += 1) {
+		for (let step = 0; step < 31; step += 1) {
 			await page.press("Tab");
 			order.push(await page.evaluate<string>(FOCUSED));
 		}
-		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows", "Containers"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show commit details on hover", "Show the new worktree after Start work", "Copy text when it is selected", "Copy text when it is selected in file tabs", "Remember each dialog's size and place", "Save"]);
+		expect(order).toEqual(["sidebar-side:left", "side-panel-side:right", ...["Files", "Changes", "Chops", "Bots", "Workflows", "Containers"].flatMap(view => [`Move ${view} up`, `Move ${view} down`]), "Reset to default", "agent-chips-place:right", "Zoom", "Review text size", "Group worktrees by tag", "worktree-sort:my-order", "plan-limits-place:title-bar", "Below 50%", "50% to below 80%", "80% to below 95%", "95% and above", "Show ignored files", "Show commit details on hover", "Show the new worktree after Start work", "Copy text when it is selected", "Copy text when it is selected in file tabs", "Remember each dialog's size and place", "Save"]);
 		await page.evaluate(`${STORE}.closeDialog()`);
 	}, 30_000);
 
@@ -270,7 +270,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await pickZoom(page, "1.25", "Review text size");
 		await page.evaluate(`${PANEL}.querySelector('input[name="agent-chips-place"][value="after-name"]').click()`);
 		await page.evaluate(`${PANEL}.querySelector('input[name="plan-limits-place"][value="sidebar"]').click()`);
-		await page.evaluate(`${PANEL}.querySelector('input[type="checkbox"]').click()`);
+		// Files' switch: the Worktree rows one before it is saved at once, with no Save.
+		await page.evaluate(`[...${PANEL}.querySelectorAll("label.check")].find(label => label.textContent.startsWith("Show ignored files")).querySelector("input").click()`);
 		await page.until(`${SAVE}.getAttribute("aria-disabled") === "false"`, "Save was offered");
 		await page.evaluate(`${SAVE}.click()`);
 		await page.until(`${PANEL}.textContent.includes("Saved")`, "Layout said Saved");

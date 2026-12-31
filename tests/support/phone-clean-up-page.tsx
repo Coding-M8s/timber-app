@@ -8,6 +8,7 @@ import { createFileDrafts, memoryDrafts } from "../../src/phone/file-drafts";
 import { DoneSheet } from "../../src/phone/screens/DoneSheet";
 import { WorkspaceScreen } from "../../src/phone/screens/WorkspaceScreen";
 import { useRemovals } from "../../src/phone/use-removals";
+import { DEFAULT_ROW_ARRANGEMENT } from "../../src/shared/row-sort";
 import type { PhoneEngine } from "../../src/shared/phone/methods";
 import { emptyGroups } from "../../src/shared/repository-groups";
 import { DEFAULT_TAGS, emptySidebarTags } from "../../src/shared/worktree-tags";
@@ -61,7 +62,7 @@ function Page() {
 	if (finishing !== undefined) return <DoneSheet engine={engine} repository={repository} worktree={finishing} sessions={[]} drafts={drafts} pullRequests={pullRequests} connected={true} onRemoved={ignore} onCancel={ignore} onRunning={ignore} />;
 	return (
 		<WorkspaceScreen
-			repositories={repositories} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} pullRequests={{ [repository.path]: pullRequests }} drafts={drafts} removals={removals}
+			repositories={repositories} sessions={[]} tags={DEFAULT_TAGS} sidebarTags={emptySidebarTags()} rowArrangement={DEFAULT_ROW_ARRANGEMENT} pullRequests={{ [repository.path]: pullRequests }} drafts={drafts} removals={removals}
 			fetches={{}} arenas={{}} dispatches={{}} groups={emptyGroups()} engine={engine} waitingOrder={[]} problem={null} status="connected" notice={[]} refreshing={false} onRefresh={ignore}
 			onOpen={ignore} onOpenArena={ignore} keepNotice={null} onDismissKeepNotice={ignore} onOpenPullRequest={ignore} onOpenReview={ignore} onFetch={async () => null} onNewWorktree={ignore} onIssues={ignore} folded={[]}
 			onToggleFold={ignore} onReadAgain={ignore} vibrate={ignore} reveal={null} onRevealed={ignore} onSynced={read} onAddRepository={ignore} onSettings={ignore} appearance="light"

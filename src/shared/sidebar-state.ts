@@ -1,6 +1,7 @@
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
-import { defaultPreferences } from "./preferences";
+import { type Preferences, defaultPreferences } from "./preferences";
 import { type RepositoryGroup, type RepositoryGroups, groupsOfList } from "./repository-groups";
+import { DEFAULT_ROW_ARRANGEMENT, type RowArrangement, readRowArrangement } from "./row-sort";
 import type { Settings } from "./settings";
 import { type SidebarTags, type Tag, type TagColor, emptySidebarTags, isTagColor, readTags } from "./worktree-tags";
 
@@ -22,7 +23,12 @@ export interface SidebarState {
 	tags: Tag[];
 	/** The color of a merged worktree's name. The window reads it from its preferences; a phone takes it from here. */
 	mergedName: MergedNameColor;
+	/** How rows are grouped and sorted (issue 1635), taken as `mergedName` is. */
+	rowArrangement: RowArrangement;
 }
+
+/** The row arrangement the settings hold. */
+export const rowArrangementOf = ({ groupByTag, worktreeSort }: Pick<Preferences, "groupByTag" | "worktreeSort">): RowArrangement => ({ groupByTag, sort: worktreeSort });
 
 /** The tags as the interface reads them: only tags that are saved, of repositories and groups in the list. */
 export function sidebarTagsOf(settings: Settings): SidebarTags {
@@ -53,6 +59,7 @@ export function sidebarStateOf(settings: Settings): SidebarState {
 		sidebarTags: sidebarTagsOf(settings),
 		tags: (settings.preferences ?? defaultPreferences()).tags.map(tag => ({ ...tag })),
 		mergedName: (settings.preferences ?? defaultPreferences()).mergedName,
+		rowArrangement: rowArrangementOf(settings.preferences ?? defaultPreferences()),
 	};
 }
 
@@ -158,6 +165,7 @@ export function readSidebarState(data: unknown): SidebarState | null {
 	const tags = readTags(data.tags);
 	// A desktop older than this sends none, which is the default.
 	const mergedName = data.mergedName === undefined ? DEFAULT_MERGED_NAME_COLOR : readMergedNameColor(data.mergedName);
-	if (groupList === null || membership === null || sidebarTags === null || tags === undefined || mergedName === undefined) return null;
-	return { repositories: data.repositories, worktreeOrders, groups: { groups: groupList, membership }, sidebarTags, tags, mergedName };
+	const rowArrangement = data.rowArrangement === undefined ? { ...DEFAULT_ROW_ARRANGEMENT } : readRowArrangement(data.rowArrangement);
+	if (groupList === null || membership === null || sidebarTags === null || tags === undefined || mergedName === undefined || rowArrangement === undefined) return null;
+	return { repositories: data.repositories, worktreeOrders, groups: { groups: groupList, membership }, sidebarTags, tags, mergedName, rowArrangement };
 }

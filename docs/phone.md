@@ -443,8 +443,8 @@ traffic metadata named above.
 
 Since issue 1354 the page's first load holds what has to work with no desktop:
 Welcome, Confirm, Workspace, Settings, the connection log, and the problem
-report. The screens reached from another screen load as soon as the page has
-drawn, and the demo loads when it starts. See "What the page loads first" in
+report. The screens reached from another screen, and Remove repository's
+confirm sheet, load as soon as the page has drawn, and the demo loads when it starts. See "What the page loads first" in
 [the architecture](architecture.md).
 
 ## Issue 1520: the Review tab
@@ -628,6 +628,8 @@ other arena calls are not on the list, so a phone starts an arena only as a
 race through Dispatch, and never an attempt's agent by itself.
 Issue 1190 adds the read `readMergedName`, with no arguments: the color of a
 merged worktree's name, and nothing else of the settings.
+Issue 1635 adds the read `readRowArrangement`, with no arguments: Group by tag
+and Sort by.
 Issue 1093 adds the reads `readShowOrchestration`, with no arguments, and
 `readDispatches`, exactly one repository (see
 [Orchestration](#issue-1093-the-orchestration-row-and-board)).
@@ -1078,11 +1080,20 @@ of its own is not saved yet.
   or into another, never into itself or too deep.
 - **Rows of one tag sit together** (issue 1526), one tag after another in the
   order of Settings, as in the sidebar. `drawnRowsOf` in `src/phone/moves.ts`
-  sorts the rows with the window's own functions (`src/shared/row-blocks.ts`).
+  arranges the rows with the window's own functions (`src/shared/row-blocks.ts`
+  and `src/shared/row-sort.ts`).
   A drag's line, Move up, and Move down stay inside the group, a worktree alone
   in its tag has nowhere else to go, and a tag set on either side moves the row
   at once. A tag that changes during a drag of the list ends the drag, as any
   change of the list does; a tag's new name or color does not.
+- **The desktop chooses how rows are arranged** (issue 1635): Group by tag and
+  Sort by, with no control on the phone. The page reads them with the list
+  (`readRowArrangement`; a desktop older than it leaves the defaults) and hears
+  a change with `sidebarChanged`. In Issue or Name no worktree lifts, and its
+  sheet says, in place of Move up and Move down, "Sorted by Name on the desktop,
+  so rows do not move. Choose My order there to move them." An agent's
+  worktrees, which the phone cannot tell from the others, are sorted among
+  them.
 - **One press and hold, then drag or let go.** A finger held 500 ms within 10px
   (issue 912's hold) on a repository header, a group header, or a worktree row
   lifts it: the phone vibrates where it can, and the thing is drawn half faded.
@@ -1128,12 +1139,10 @@ of its own is not saved yet.
   "Move it on the desktop.", since one message holds 64 KiB. The phone draws an
   agent's worktrees and an arena's attempts as plain rows, where the desktop
   nests them, and cannot tell an agent's from the others, so on the phone it sits
-  with its own tag's rows. A worktree moved past only such rows
-  looks the same on the desktop, and the desktop's next move of a worktree in that
-  repository puts those rows after the others. Fetch and + stay 36px, as before;
-  everything this issue added is at least 44px. The desktop's pins are not shown,
-  so a move on the phone may put a pinned row after one that is not; the desktop
-  still draws its pinned rows first.
+  with its own tag's rows. Fetch and + stay 36px, as before;
+  everything this issue added is at least 44px. The desktop's pins are not
+  shown. A move from either side changes only the places of the rows it moved
+  past in the saved order (issue 1635).
 
 The hold is a state machine with no page in it (`src/phone/move-drag.ts`), fed
 by one set of listeners on the list (`src/phone/press-touch.ts`), so the drag and
