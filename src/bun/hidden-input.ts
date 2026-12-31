@@ -7,8 +7,8 @@
  *
  * On Windows a ConPTY session's console input mode can be read from outside without changing it, but it does not
  * tell a hidden prompt (issue 1598): programs there read keys one at a time and draw them, or not, themselves, so
- * each password prompt tried had the same mode as a prompt that shows its letters. See
- * docs/verification/1598-windows-hidden-input.md.
+ * password prompts read the same modes as prompts and menus that show what is typed, and an agent's mode changes from
+ * screen to screen. See docs/verification/1598-windows-hidden-input.md.
  */
 
 /** Whether `stty -a` says that a line is read with its letters not shown. */

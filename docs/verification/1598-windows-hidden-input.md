@@ -25,8 +25,8 @@ could never run in the app's main process.
 Why it cannot tell: on Linux a password prompt is the one thing that reads a
 line with echo off. On Windows almost nothing uses the console's own line
 editing: each program reads keys one at a time and draws them, or not, itself.
-Every hidden prompt tried has exactly the mode of a prompt that shows its
-letters:
+All but one of the hidden prompts tried have exactly the mode of a prompt
+that shows its letters:
 
 - `0x0`: Python's `getpass` and Windows OpenSSH's passphrase prompt, and also
   cmd's `pause`.
@@ -35,11 +35,17 @@ letters:
 - `0x2e8`: Git Bash's `read -s` and Git for Windows' `ssh-keygen`, and also
   Git Bash's prompt, `read`, `less`, and Vim.
 
-The Linux rule (line input on, echo off) matched no hidden prompt. The closest
-other rule, echo and line input off without VT input, would also take `pause`,
-`choice`, and Codex (`0x98`) for a password, so the phone would keep nothing
-typed for a Codex session, and would still miss everything under Git for
-Windows.
+`Read-Host -AsSecureString` (`0x1e0`) shares its mode with nothing tried, but
+no rule takes it and the others without visible prompts too. The Linux rule
+(line input on, echo off) matched no hidden prompt. The closest other rule,
+line input, echo, window input, and VT input all off (`mode & 0x20e` is 0),
+takes `getpass`, OpenSSH, `runas`, and `Read-Host -AsSecureString`, and leaves
+out cmd, PowerShell, Claude Code, Node, and the Python REPL. But it also takes
+`pause` and `choice`, and, in the second run below, `gh auth login`'s menu,
+which shows what is typed to filter it (`0x1f0`), and Codex's trust menu
+(`0x1f0`; Codex's update notice before it read `0x98`). Codex's mode changes
+from screen to screen, so the phone could keep nothing typed in an agent
+session, and the rule would still miss everything under Git for Windows.
 
 ## The experiment
 
@@ -185,8 +191,56 @@ It printed, exit code 0 (Mode bits: 0x1 processed, 0x2 line input, 0x4 echo,
 
 For the PSReadLine rows Enter is a real Enter key: PSReadLine took the
 experiment's first try, a carriage return with no virtual key, as a letter, and
-did not run the command. `Get-Credential` in Windows PowerShell 5.1 opens a
-window instead of asking in the console, so it is not in the table.
+did not run the command. `Get-Credential -UserName bob -Message m` in Windows
+PowerShell 5.1 showed no prompt in the console, and the mode read `0x1f7`, so
+it is not in the table.
+
+A second run, `drive7.ts` beside `probe.ts`, read programs that show what is
+typed while they read keys one at a time, and checked each against the rule
+`mode & 0x20e` is 0. Codex was given Esc to pass its update notice; Claude
+Code ran in this worktree, which it already trusted. `GH_CONFIG_DIR` pointed
+at an empty folder, so `gh auth login` asked from the start.
+
+```ts
+import { join } from "node:path";
+const root = "<worktree>";
+const { startPseudoTerminal } = await import(join(root, "src/bun/pseudo-terminal.ts"));
+const { asWin32KeyEvents } = await import(join(root, "src/shared/win32-input.ts"));
+const start = startPseudoTerminal();
+const ESC = "\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_";
+async function probe(pid: number) {
+	const c = Bun.spawn([process.execPath, join(import.meta.dir, "probe.ts"), String(pid)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+	const t = (await new Response(c.stdout).text()).trim(); await c.exited; return t;
+}
+const cases: [string, string[], string, string[], number][] = [
+	["Codex input box", ["codex.exe"], root, [ESC], 12000],
+	["Claude Code input box", ["claude.exe"], root, [], 15000],
+	["Python REPL", ["python.exe"], root, [], 4000],
+	["Node REPL", ["node.exe"], root, [], 4000],
+	["gh auth login first menu", ["gh.exe", "auth", "login"], root, [], 5000],
+];
+for (const [label, argv, cwd, keys, wait] of cases) {
+	let output = "";
+	const term = start({ argv, cwd, env: { ...process.env, GH_CONFIG_DIR: join(import.meta.dir, "ghcfg") }, cols: 120, rows: 30, data: (t: string) => { output += t; } });
+	await Bun.sleep(wait);
+	for (const k of keys) { term.write(k); await Bun.sleep(4000); }
+	const m = JSON.parse(await probe(term.pid));
+	const screen = output.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?<>=]*[A-Za-z]/g, "").replace(/\s+/g, " ").trim().slice(-70);
+	console.log(`${label} | ${m.mode} | rule (mode & 0x20e) === 0: ${(parseInt(m.mode, 16) & 0x20e) === 0} | ${JSON.stringify(screen)}`);
+	term.kill(); term.close(); await Bun.sleep(500);
+}
+process.exit(0);
+```
+
+It printed, exit code 0:
+
+| What runs | Mode | Taken by the rule | Last words on the screen |
+| --- | --- | --- | --- |
+| Codex, after Esc | 0x1f0 | yes | `› 1. Trust and continue 2.Quitenter continue · esc quit` |
+| Claude Code input box | 0x208 | no | `auto mode on(shift+tab to cycle) · ← for agents` |
+| Python REPL | 0x3f7 | no | `or "license" for more information. >>>` |
+| Node REPL | 0x208 | no | `Type ".help" for more information. >` |
+| `gh auth login` first menu | 0x1f0 | yes | `[Use arrows to move, type to filter] > GitHub.com Other` |
 
 ## Tests
 
