@@ -12,7 +12,7 @@ import { shownOrder } from "../shared/repository-groups";
 import { type ShownStatus, alertStatus, describeTaskCount } from "../shared/session-status";
 import { WORKER_GROUP_ORDER } from "../shared/worker-groups";
 import { ASKS_WORDS, type WorkerTile, type WorkerWait, describeWorkerIssue, needsYouCount, orchestrates, questionsIn, workersOf } from "./orchestration-format";
-import { ORCHESTRATOR_TEXT, type OrchestratorTile, orchestratorHolds, orchestratorTile } from "./orchestrator-format";
+import { ORCHESTRATOR_TEXT, type OrchestratorTile, orchestratorHolds, orchestratorTile, type OrchestratorSources } from "./orchestrator-format";
 import { type AppState, repositoryPick, rowSessionsOf, sessionsOf, sleepingOf, sleepsAnAgent } from "./store/state";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 
@@ -40,11 +40,11 @@ export function workersIn(state: AppState, repository: string): WorkerTile[] {
 const primaryOf = (state: AppState, repository: string) =>
 	state.repositories.find(candidate => candidate.path === repository)?.worktrees.find(worktree => worktree.path === repository);
 
-/** The orchestrator's tile of one repository, as the store holds it now. */
-export function orchestratorIn(state: AppState, repository: string): OrchestratorTile {
+/** What the orchestrator of one repository is judged from. */
+export function orchestratorSources(state: AppState, repository: string): OrchestratorSources {
 	const listed = state.repositories.find(candidate => candidate.path === repository);
 	const primary = primaryOf(state, repository);
-	return orchestratorTile({
+	return {
 		listed: listed?.available === true && primary?.pathExists === true,
 		sessions: primary === undefined ? [] : sessionsOf(state, primary.id),
 		sleeping: primary === undefined ? [] : sleepingOf(state, primary.id),
@@ -54,7 +54,12 @@ export function orchestratorIn(state: AppState, repository: string): Orchestrato
 		signInKinds: state.preferences.agentSignInKinds,
 		role: roleFor(state.preferences.crews, repository, "orchestrator"),
 		seen: state.seenStatuses,
-	});
+	};
+}
+
+/** The orchestrator's tile of one repository, as the store holds it now. */
+export function orchestratorIn(state: AppState, repository: string): OrchestratorTile {
+	return orchestratorTile(orchestratorSources(state, repository));
 }
 
 /** The questions of the primary checkout while the tile holds it, and so it has no worker's card (issue 1235). */
@@ -98,7 +103,7 @@ export interface RowShown {
 }
 
 export interface OrchestratorRow extends RowShown {
-	/** The session or sleeping chip the row opens, or null when it opens the board: a plan is decided only there. */
+	/** The session or sleeping chip the row opens, or null with none, when it opens the board. */
 	opens: string | null;
 }
 
@@ -123,7 +128,7 @@ export interface RepositoryOrchestration {
 export const NOT_WORKERS_NOTE = "Its agents are in worktrees that are not workers.";
 
 /** The mark of a session or sleeping chip of a worktree; with none named, of its first sleeping agent. */
-function markIn(state: AppState, worktree: string, id: string | null): RowSessionMark | null {
+export function markIn(state: AppState, worktree: string, id: string | null): RowSessionMark | null {
 	const { marks } = describeRowSessions(rowSessionsOf(state, worktree), state.seenStatuses);
 	return marks.find(mark => id === null ? mark.asleep : mark.id === id) ?? null;
 }
@@ -163,7 +168,7 @@ function orchestratorRow(state: AppState, repository: string, tile: Orchestrator
 		seen: tile.seen,
 		waits: wait !== null,
 		mark: conversation === null ? null : markIn(state, primaryOf(state, repository)?.id ?? "", conversation.id),
-		opens: decisions.length > 0 ? null : conversation?.id ?? null,
+		opens: conversation?.id ?? null,
 	};
 }
 

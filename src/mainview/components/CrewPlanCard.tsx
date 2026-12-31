@@ -14,7 +14,7 @@ import { type AddDrafts, CrewAddRequests } from "./CrewAddRequests";
 import { MergeTick } from "./MergeControls";
 import { RaceFields } from "./RaceFields";
 import { useArenaTools } from "./use-arena-tools";
-import { PLAN_TEXT, type PlanDraft, type RowChange, type RowRacing, briefLine, changedIssue, describeRowState, describeRowWho, hasPlanToShow, rowCommands, workerCommands } from "../crew-plan-format";
+import { PLAN_TEXT, type PlanDraft, type RowChange, type RowRacing, briefLine, changedIssue, describeRowState, describeRowWho, hasPlanToShow, rowCommands, workerCommands, planWaitsFor } from "../crew-plan-format";
 import { TRACKER_NAMES } from "../issue-format";
 import { useAppState, useStore } from "../store/react";
 import { useModelLists } from "../use-model-lists";
@@ -172,7 +172,7 @@ function proposedPlan(props: CrewPlanViewProps) {
 		<div className="crew-plan-part" role="group" aria-label={PLAN_TEXT.proposed}>
 			<h4 className="crew-plan-heading">{PLAN_TEXT.proposed}</h4>
 			{proposed.goal !== "" && <p className="crew-plan-goal">{proposed.goal}</p>}
-			<p className="crew-plan-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
+			<p className="crew-plan-note">{planWaitsFor(proposed)}</p>
 			{proposed.review !== undefined && <p className="crew-plan-note">{proposed.review}</p>}
 			{added !== null && <p className="crew-plan-note">{added}</p>}
 			<ol className="crew-plan-rows">

@@ -7,6 +7,7 @@ import { type FindWaitingAsks, createWaitingAsks } from "../src/bun/crew-waiting
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions, sessionEnvironment } from "../src/bun/terminals";
 import type { Repository } from "../src/shared/model";
 import { crewSessionOf } from "../src/bun/engine-parts";
+import { MOVED_ORCHESTRATOR } from "../src/shared/orchestrator";
 import type { TerminalSession } from "../src/shared/terminal";
 import { type CrewQuestion, CREW_NOTE_LIMIT, CREW_OFF, CREW_QUESTION_LIMIT, crewNoteFile, waitingReason, CREW_TEXT_LIMIT, CREW_VARIABLE, crewChoices, crewReplyFile, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, parseCrewRequest, whyNotAnswer } from "../src/shared/crew";
 import { TIMBER_PIN, vendorFolder } from "../src/shared/timber-pin";
@@ -63,6 +64,16 @@ describe("a crew request", () => {
 
 describe("who may hand out work", () => {
 	const session = (change: Partial<TerminalSession>) => ({ repository: "/r", worktree: "w", path: "/r", name: "Claude Code", kind: "agent", state: { kind: "running" }, orchestrator: true, ...change }) as TerminalSession;
+
+	test("a chat another took over from is told so, and one that never led is not (issue 1557)", () => {
+		const { orchestrator: _mark, ...plain } = session({});
+		const leads = session({ id: "next" });
+		const asked = (chat: object, others = [leads]) => crewSessionOf({ ...plain, ...chat } as TerminalSession, others).moved;
+		expect(asked({ briefed: true })).toBe(true);
+		expect(asked({ briefed: false })).toBe(true);
+		expect(asked({})).toBeUndefined();
+		expect(asked({ briefed: true }, [])).toBeUndefined();
+	});
 
 	test("only the orchestrator the app started, at work in the primary checkout", () => {
 		expect(crewSessionOf(session({})).orchestrator).toBe(true);
@@ -392,6 +403,13 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 	});
 
 	const command = (folder: string, fields: Record<string, unknown>) => leave(folder, { command: "propose", text: "{}", ...fields });
+
+	test("a command from a chat another took over from says another chat orchestrates now (issue 1557)", async () => {
+		const { crew, folder } = await session(start({ session: () => ({ ...running, moved: true as const }) }));
+		command(folder, {});
+		await crew.beat();
+		expect(json(reply(folder))).toMatchObject({ outcome: "refused", reason: MOVED_ORCHESTRATOR });
+	});
 
 	test("a command from a session that is not the orchestrator is refused, and reaches nothing", async () => {
 		const heard: unknown[] = [];

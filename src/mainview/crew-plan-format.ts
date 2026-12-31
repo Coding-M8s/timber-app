@@ -1,12 +1,12 @@
 import type { AgentSetting } from "../shared/agent";
 import { choiceOf } from "../shared/agent-model";
-import { OUTSIDE_PLAN, type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, issueWorker, parseWorker, rowWorker } from "../shared/crew-plan";
-import { type DispatchState, type DispatchTask, dispatchWorktreeRequest, isFix, notStartedWorkers } from "../shared/dispatch";
+import { OUTSIDE_PLAN, type CrewAddRequest, type CrewPlanView, type CrewRow, type RowIssue, delegatedLine, parseWorker } from "../shared/crew-plan";
+import { type RowStanding, rowStanding } from "../shared/plan-standing";
+import { type DispatchState, type DispatchTask, dispatchWorktreeRequest } from "../shared/dispatch";
 import { issueCreateCommand } from "../shared/issue-create";
 import type { IssueTracker } from "../shared/model";
 import { describeTaskCount } from "../shared/session-status";
 import { raceCommands } from "../shared/race";
-import { isRacing } from "../shared/race-attempt";
 import type { Racer } from "../shared/racers";
 import { RACE_CARD_TEXT } from "./orchestration-format";
 import { MEMBERSHIP_TEXT } from "./plan-membership-format";
@@ -45,6 +45,7 @@ export const PLAN_TEXT = {
 	approved: "Approved plan",
 	asks: OUTSIDE_PLAN.heading,
 	nothingYet: "Nothing is made or started until you approve.",
+	handedOn: "The new orchestrator is asked to propose this plan again, so it hears your answer. Nothing is made or started until you approve.",
 	unheard: "The orchestrator's session ended, so it will not hear your decision. An orchestrator started later reads an approved plan with timber crew status.",
 	approve: "Approve",
 	approving: "Approving…",
@@ -75,6 +76,12 @@ export const PLAN_TEXT = {
 	runsAlready: "It runs already: nothing is started for it, and nothing is typed.",
 	reason: "Reason, if you refuse",
 } as const;
+
+/** What the proposed plan waits for, in words, on the desktop and the phone. */
+export function planWaitsFor({ heard, handedOn }: { heard: boolean; handedOn?: true }): string {
+	if (!heard) return PLAN_TEXT.unheard;
+	return handedOn === true ? PLAN_TEXT.handedOn : PLAN_TEXT.nothingYet;
+}
 
 /** The approved plan's heading: collapsed, the one line that stands for it (issue 1513). */
 export const approvedHeading = (tasks: number, open: boolean): string => open ? PLAN_TEXT.approved : `${PLAN_TEXT.approved}: ${describeTaskCount(tasks)}`;
@@ -141,29 +148,6 @@ export function changedIssue(issue: RowIssue, kind: RowIssue["kind"], title: str
 	if (kind === "use") return { kind, tracker: tracker ?? "github", key: "" };
 	if (kind === "new") return { kind, tracker, title, body: "" };
 	return { kind, branch: "" };
-}
-
-const workerOf = (task: DispatchTask) => task.delegated ?? (isFix(task) ? `worker:${task.branch}` : issueWorker(task.tracker, task.key));
-
-/** Where an approved row stands. `queued` has the queue's words for it, and `unmade` neither waits nor has a worker. */
-export type RowStanding =
-	| { kind: "not-handed-out" | "racing" | "pick" | "failed" | "unmade" | "finished" | "running" }
-	| { kind: "queued"; held: string | undefined };
-
-/** An approved row's standing, read by its words and by what a phone's clear counts (issue 1560). */
-export function rowStanding(row: CrewRow, dispatches: DispatchState | undefined): RowStanding {
-	if (row.delegatedBy === undefined) return { kind: "not-handed-out" };
-	const worker = rowWorker(row)!;
-	const is = (task: DispatchTask) => workerOf(task) === worker;
-	const queued = dispatches?.queue.find(is);
-	if (queued !== undefined) return { kind: "queued", held: queued.held };
-	// A race (issue 1244) has a worker for each agent until the person picks, and one that did not start is not the row's failure.
-	const made = dispatches?.workers.find(is);
-	const racing = dispatches?.workers.filter(worker => is(worker) && isRacing(worker)) ?? [];
-	if (racing.length > 0) return { kind: racing.every(worker => worker.attempt!.stopped === true) ? "pick" : "racing" };
-	if (dispatches !== undefined && notStartedWorkers(dispatches).includes(worker)) return { kind: "failed" };
-	if (made === undefined) return { kind: "unmade" };
-	return { kind: made.place === undefined ? "finished" : "running" };
 }
 
 const ROW_STATE_TEXT: Record<Exclude<RowStanding["kind"], "queued">, string> = {

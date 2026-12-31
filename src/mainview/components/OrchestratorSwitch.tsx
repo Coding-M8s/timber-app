@@ -126,10 +126,10 @@ function useShownLead(repository: string, told: OrchestratorSwitch | null, open:
 }
 
 /** The orchestrator tile's "Switch orchestrator" (issue 1249): its button, and the panel under the tile. */
-export function useOrchestratorSwitch(repository: string): { button: ReactNode; panel: ReactNode } {
+export function useOrchestratorSwitch(repository: string, opened = false): { button: ReactNode; panel: ReactNode } {
 	const store = useStore();
 	const told = useAppState().orchestratorSwitches[repository] ?? null;
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(opened);
 	useEffect(() => {
 		void store.readOrchestratorSwitch(repository, false);
 	}, [store, repository]);

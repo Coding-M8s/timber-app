@@ -3,7 +3,7 @@
  * sidebar, and the screen it opens, a header with tabs over the dashboard or
  * one repository's board.
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { DISPATCH_LABEL } from "../dispatch-format";
 import { onScreen } from "../on-screen";
 import { DASHBOARD_TEXT, ORCHESTRATION_LABEL, describeOrchestrationSummary, describeWaitingForYou, describeWorkerCount } from "../orchestration-format";
@@ -14,6 +14,7 @@ import type { AppStore } from "../store/store";
 import { CountBadge, GlobalHeader, GlobalRow, RepositoryCard, useTabFocus } from "./GlobalView";
 import { OrchestrationBoard, openWorker } from "./OrchestrationBoard";
 import { OrchestrationIcon } from "./OrchestrationIcon";
+import { OrchestratorPicker } from "./OrchestratorPicker";
 import { Scorecard } from "./Scorecard";
 import { NotStartedGlyph, StatusGlyph } from "./StatusGlyph";
 import { SessionMark } from "./WorktreeRow";
@@ -35,11 +36,11 @@ export function OrchestrationRow() {
 	);
 }
 
-/** One agent on a card: its mark, what it is and why it waits, and its state. It opens with one click. */
-function agentRow(key: string, row: RowShown, open: () => void) {
+/** One agent on a card: its mark, what it is and why it waits, and its state. It opens with one click. `beside` is a control of its own after it. */
+function agentRow(key: string, row: RowShown, open: () => void, beside?: ReactNode) {
 	const color = row.waits ? " status-needs-you" : row.status === null ? "" : ` status-${row.status.kind}${row.seen ? " seen" : ""}`;
 	return (
-		<li key={key}>
+		<li key={key} className={beside === undefined ? undefined : "dashboard-row-beside"}>
 			<button type="button" className="dashboard-row" onClick={open}>
 				<span className="dashboard-row-mark" title={row.mark?.words}>
 					{row.mark !== null ? <SessionMark mark={row.mark} /> : <span className={`screen-tile-status${color}`}>{row.status === null ? <NotStartedGlyph /> : <StatusGlyph status={row.status} seen={row.seen} />}</span>}
@@ -50,14 +51,15 @@ function agentRow(key: string, row: RowShown, open: () => void) {
 				</span>
 				<span className={`dashboard-row-words${color}`}>{row.words}</span>
 			</button>
+			{beside}
 		</li>
 	);
 }
 
-/** A plan is decided only on the board, so its row opens that; otherwise the row opens the orchestrator's conversation. */
+/** The row opens the orchestrator's chat (issue 1557); with none yet, the board. */
 function openOrchestrator(store: AppStore, repository: string, { opens }: OrchestratorRow): void {
 	if (opens === null) store.openOrchestration(repository);
-	else store.revealSession(opens);
+	else store.revealSession(opens, true);
 }
 
 /** A race's one row opens its board, where the arena is; any other opens its worktree. */
@@ -83,7 +85,7 @@ function card(store: AppStore, repository: RepositoryOrchestration) {
 			{note !== null && <p className="dashboard-note">{note}</p>}
 			{(orchestrator !== null || workers.length > 0) && (
 				<ul className="dashboard-rows">
-					{orchestrator !== null && agentRow("orchestrator", orchestrator, () => openOrchestrator(store, path, orchestrator))}
+					{orchestrator !== null && agentRow("orchestrator", orchestrator, () => openOrchestrator(store, path, orchestrator), <OrchestratorPicker repository={path} />)}
 					{workers.map(row => agentRow(row.worker.worktree.id, row, () => openRow(store, path, row)))}
 				</ul>
 			)}

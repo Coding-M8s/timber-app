@@ -127,7 +127,8 @@ interface SavedParts {
 export function savedPartsOf(request: OpenTerminalRequest, own: boolean, agentFound: boolean, chop: ChopInput | undefined): SavedParts {
 	return {
 		resume: own && agentFound && isConversationId(request.resume) ? request.resume : null,
-		name: own && chop === undefined ? cleanSessionName(request.name) : null,
+		// What a chop starts is named after it. A chat picked as the orchestrator comes with one and keeps its name (issue 1557).
+		name: own && (chop === undefined || (chop.kind === "prompt" && chop.takes === true)) ? cleanSessionName(request.name) : null,
 		restored: own && isRestoreTag(request.restore) ? { worktree: request.restore.worktree, index: request.restore.index } : null,
 	};
 }

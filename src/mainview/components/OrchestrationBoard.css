@@ -290,6 +290,19 @@
 	background: var(--fill-hover);
 }
 
+/* The orchestrator's row, with its list button beside it (issue 1557). */
+.dashboard-row-beside {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-right: 4px;
+}
+
+.dashboard-row-beside .dashboard-row {
+	flex: 1;
+	min-width: 0;
+}
+
 .dashboard-row-mark {
 	display: flex;
 	flex: none;

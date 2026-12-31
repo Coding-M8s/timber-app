@@ -6,6 +6,7 @@
  * repository only. The changes a person makes to them are here too, with what
  * to say when nobody heard back, and what is written and not sent.
  */
+import type { PickOrchestratorAnswer, PickOrchestratorRequest } from "../../shared/orchestrator-pick";
 import type { CrewMergeRequest } from "../../shared/crew-merge";
 import type { CrewAnswerRequest, CrewAnswerResult, CrewQuestion } from "../../shared/crew";
 import type { CrewWorkersRequest } from "../../shared/crew-added";
@@ -32,7 +33,7 @@ type OrchestrationEngine = Pick<Engine,
 	| "readCrewPlan" | "onCrewPlanChanged" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge"
 	| "readFollowUps" | "onFollowUpsChanged" | "changeFollowUp"
 	| "readWorkerLimits" | "onWorkerLimitsChanged" | "changeWorkerLimit"
-	| "readOrchestratorSwitch" | "onOrchestratorSwitchChanged" | "changeOrchestrator"
+	| "readOrchestratorSwitch" | "onOrchestratorSwitchChanged" | "changeOrchestrator" | "pickOrchestrator"
 	| "readReviewLoops" | "onReviewLoopsChanged" | "changeReviewLoop">;
 
 interface Host {
@@ -229,6 +230,8 @@ function orchestratorSwitchReads({ engine, state, update }: Host) {
 			},
 			changeOrchestrator: (request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer> =>
 				orRefused(engine.changeOrchestrator(request), "the switch", "Look at the orchestrator before trying again."),
+			pickOrchestrator: (request: PickOrchestratorRequest): Promise<PickOrchestratorAnswer> =>
+				orRefused(engine.pickOrchestrator(request), "the pick", "Look at who orchestrates before trying again."),
 		},
 	};
 }

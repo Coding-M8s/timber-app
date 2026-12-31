@@ -41,6 +41,8 @@ import { HeaderColorDialog } from "./HeaderColorDialog";
 import { SetTagDialog } from "./TagField";
 import { DispatchDialog } from "./DispatchDialog";
 import { PlanDialog } from "./PlanDialog";
+import { PickOrchestratorDialog } from "./PickOrchestratorDialog";
+import { SwitchOrchestratorDialog } from "./SwitchOrchestratorDialog";
 import { StartWorkDialog } from "./StartWorkDialog";
 import { NewIssueDialog } from "./NewIssueDialog";
 import { SetupWizardDialog } from "./SetupWizardDialog";
@@ -48,7 +50,7 @@ import { SyncActionDialog } from "./SyncActionDialog";
 import { UnsavedFileDialog } from "./UnsavedFileDialog";
 
 /** A dialog that runs in a repository's folder, so the repository has to be listed and there. */
-const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "remove-leftover", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "plan-orchestrator", "new-issue", "set-up-timber", "container-action"] as const satisfies readonly DialogRequest["kind"][];
+const REPOSITORY_DIALOG_KINDS = ["new-worktree", "restore-backup", "delete-backup", "remove-leftover", "arena-compare", "new-bot", "slack-connect", "slack-callers", "check-out-pull-request", "start-work", "dispatch-issues", "plan-orchestrator", "pick-orchestrator", "switch-orchestrator", "new-issue", "set-up-timber", "container-action"] as const satisfies readonly DialogRequest["kind"][];
 
 type RepositoryDialogRequest = Extract<DialogRequest, { kind: (typeof REPOSITORY_DIALOG_KINDS)[number] }>;
 
@@ -104,6 +106,10 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 		case "plan-orchestrator":
 			// The orchestrator runs in the repository's folder, so the repository has to be listed and there.
 			return <PlanDialog key={repository.path} repository={repository} />;
+		case "pick-orchestrator":
+			return <PickOrchestratorDialog key={`${repository.path}\n${dialog.chat ?? ""}`} repository={repository} chat={dialog.chat} />;
+		case "switch-orchestrator":
+			return <SwitchOrchestratorDialog key={repository.path} repository={repository} />;
 		case "new-issue":
 			// Timber runs in the repository's folder, so the repository has to be listed and there. A key per tracker, so another starts from nothing.
 			return <NewIssueDialog key={`${dialog.repository}\n${dialog.tracker}`} request={dialog} repository={repository} />;

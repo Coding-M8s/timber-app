@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowWho, rowCommands } from "../../mainview/crew-plan-format";
+import { PLAN_TEXT, type PlanDraft, type RowChange, briefLine, changedIssue, describeRowWho, planWaitsFor, rowCommands } from "../../mainview/crew-plan-format";
 import { type PlanAgents, askedModel, problemOf, raceHereOf, rowControls, sentRow } from "../../mainview/crew-plan-rows";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { addedNote } from "../../shared/crew-added";
@@ -251,7 +251,7 @@ function PlanForm({ repository, proposed, approved, unavailable, draft, write, f
 	return (
 		<>
 			{proposed.goal !== "" && <p className="sheet-note">{proposed.goal}</p>}
-			<p className="sheet-note">{proposed.heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard}</p>
+			<p className="sheet-note">{planWaitsFor(proposed)}</p>
 			{proposed.review !== undefined && <p className="sheet-note">{proposed.review}</p>}
 			{added !== null && <p className="sheet-note">{added}</p>}
 			<ol className="plan-rows">

@@ -1,7 +1,7 @@
 import { isFullPath } from "./agent-lookup";
 import { type ModelChoice, choiceOf, isEffortLevel, isModelName } from "./agent-model";
 import { AGENTS, type AgentId } from "./agent-registry";
-import { orchestratorMark } from "./orchestrator";
+import { briefedMark, isBriefed, orchestratorMark } from "./orchestrator";
 import { type PaneRef, type SavedPanes, type SavedTab, isDocRef, mapPanes, readDocRef, readPanes, savedTabKey, withDocLimit, withoutDocs } from "./saved-panes";
 import { cleanSessionName } from "./terminal";
 
@@ -110,11 +110,19 @@ export type SavedSession = SleepMarks & KeptMark & (
 	 * `missed`: how many launches in a row it failed to open, from 1 up to `SAVED_MISS_LIMIT` - 1.
 	 * `model` and `effort` (issue 1226) are what was chosen for it in place of its command's own.
 	 * `orchestrator` (issue 1229): it was the repository's orchestrator. An older version reads none.
+	 * `briefed` (issue 1557): as `TerminalSession.briefed`.
 	 */
-	| ({ kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number; orchestrator?: true } & ModelChoice)
+	| ({ kind: "agent"; agent: string; conversation?: string; name?: string; missed?: number; orchestrator?: true; briefed?: boolean } & ModelChoice)
 	/** A multiplexer by its name in Settings (issue 1115), which gives its command when it starts again. An older version leaves it out. */
 	| { kind: "multiplexer"; multiplexer: string; name?: string; missed?: number }
 );
+
+/** A saved session once another chat takes over as the orchestrator (issue 1557). */
+export function unmarkedSaved(saved: SavedSession): SavedSession {
+	if (saved.kind !== "agent" || saved.orchestrator !== true) return saved;
+	const { orchestrator: _was, ...rest } = saved;
+	return { ...rest, briefed: isBriefed(saved) };
+}
 
 /** Whether a saved session comes back as an agent: one from Settings, or one typed into a Terminal chip. */
 export function isSavedAgent(saved: SavedSession): boolean {
@@ -242,7 +250,7 @@ function readSession(value: unknown): SavedSession | null {
 	if (value.kind !== "agent") return null;
 	const agent = value.agent;
 	if (!isSettingsName(agent)) return null;
-	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...readSavedChoice(value), ...orchestratorMark(value.orchestrator), ...extra };
+	return { kind: "agent", agent, ...(isConversationId(value.conversation) ? { conversation: value.conversation } : {}), ...readSavedChoice(value), ...orchestratorMark(value.orchestrator), ...briefedMark(value.briefed), ...extra };
 }
 
 /**
@@ -368,6 +376,8 @@ export interface LiveSession extends ModelChoice {
 	restored?: RestoreTag | null;
 	/** It is the repository's orchestrator (`TerminalSession.orchestrator`). */
 	orchestrator?: true;
+	/** As `TerminalSession.briefed`. */
+	briefed?: boolean;
 	/** Set when the session runs in the session host (`RunningSession.kept`): its id there, saved so the next launch finds it. */
 	kept?: string | null;
 	/** For a terminal: the agent typed into it, when it can come back in its conversation (`conversation`), and its folder when not the app's (`SavedTyped.folder`). */
@@ -432,6 +442,8 @@ export interface SavedCarry {
 	 * moves, when `to` already has sessions carried or is `from`.
 	 */
 	move(from: string, to: string): boolean;
+	/** Take the orchestrator's mark from a worktree's carried sessions (issue 1557). */
+	unmark(worktree: string): void;
 	/** The saved sessions to carry, by worktree id, each with its index, in order. */
 	pending(): Map<string, { index: number; session: SavedSession }[]>;
 }
@@ -541,6 +553,12 @@ function carryMove(state: CarryState, from: string, to: string): boolean {
 	return true;
 }
 
+/** `SavedCarry.unmark` on a carry's state. */
+function carryUnmark(state: CarryState, worktree: string): void {
+	const saved = state.previous === null || !Object.hasOwn(state.previous.worktrees, worktree) ? undefined : state.previous.worktrees[worktree];
+	if (saved !== undefined) saved.sessions = saved.sessions.map(unmarkedSaved);
+}
+
 /** `SavedCarry.pending` on a carry's state. */
 function carryPending(state: CarryState): Map<string, { index: number; session: SavedSession }[]> {
 	const carried = new Map<string, { index: number; session: SavedSession }[]>();
@@ -587,6 +605,7 @@ export function createSavedCarry(read: SavedSessions | null): SavedCarry {
 		miss: tag => carryMiss(state, tag),
 		forget: worktrees => carryForget(state, worktrees),
 		move: (from, to) => carryMove(state, from, to),
+		unmark: worktree => carryUnmark(state, worktree),
 		pending: () => carryPending(state),
 	};
 }
@@ -601,7 +620,7 @@ function copySaved(saved: SavedSessions): SavedSessions {
 /** What is saved of one running session: its kind, a name the person gave, and an agent's name and conversation, a multiplexer's name, or a typed agent with its conversation. */
 export function savedSessionOf(session: LiveSession): SavedSession {
 	const named = session.name === null ? {} : { name: session.name };
-	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...choiceOf(session), ...(session.orchestrator ? { orchestrator: true as const } : {}), ...named };
+	if (session.kind === "agent") return { kind: "agent", agent: session.agent!, ...(session.conversation === null ? {} : { conversation: session.conversation }), ...choiceOf(session), ...(session.orchestrator ? { orchestrator: true as const } : {}), ...briefedMark(session.briefed), ...named };
 	if (session.kind === "multiplexer") return { kind: "multiplexer", multiplexer: session.multiplexer!, ...named };
 	if (!session.typed || session.conversation === null) return { kind: "terminal", ...named };
 	const { program, row, executable, folder, cwd } = session.typed;

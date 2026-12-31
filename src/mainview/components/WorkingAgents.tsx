@@ -6,7 +6,8 @@ import { timberReady, workingAgents } from "../store/state";
 import { WORKING_MENU_LABEL, describeWorking, describeWorkingButton, describeWorkingFor, describeWorkingWhere, workingHint } from "../working-agents";
 import { StatusGlyph } from "./StatusGlyph";
 import { typedAgentName } from "../terminal-format";
-import { chipKind, focusSoon, focusedItem, useSessionMenuClosing } from "./TerminalPanel";
+import { focusedItem, useSessionMenuClosing } from "./menu-parts";
+import { chipKind, focusSoon } from "./TerminalPanel";
 
 /** The clock while `ticking`, once a second, so the times in the open menu go on. Read again before the menu is first painted, so no time shows short. */
 function useNow(ticking: boolean): number {

@@ -1,6 +1,10 @@
+import { NOT_ORCHESTRATOR } from "./crew";
 import { type AgentRuleChoices, whyAgentMayNot } from "./agent-rules";
 import { type AgentId, agentById } from "./agent-registry";
 import { PASS_WORDS } from "./crew-answers";
+import type { FollowUpSettled, FollowUpTyped } from "./follow-up";
+import type { ChopInput } from "./open-request";
+import { stillWorking } from "./session-status";
 import { PLAN_FORMAT } from "./crew-plan";
 import { type IssueRef, readIssueRef, sameIssue } from "./dispatch";
 import { type OpenTerminalRequest, type OpenTerminalResult, type PasteResult, type TerminalSession, pasteProblem } from "./terminal";
@@ -81,6 +85,143 @@ export function orchestratorPrompt(plan: OrchestratorPlan | null): string {
 	return `${ORCHESTRATOR_BRIEF}\n\n${plan === null ? WAIT_FOR_PLAN : planMessage(plan)}`;
 }
 
+/** What a chat picked as the orchestrator is told while a plan of the one before it waits to be heard (issue 1557). */
+export const PLAN_WAITS_NOTE = "The orchestrator before you proposed a plan, and you have not heard the person's decision on it. Run `timber crew status --json`, then propose its \"proposed\" plan again, unchanged, with `timber crew propose <file>`, so that you hear the decision.";
+
+/** What it is told of the tasks outside a plan that wait for the person already. */
+export const asksWaitNote = (workers: readonly string[]) => `These tasks outside the approved plan wait for the person already, so do not ask for them again: ${workers.join(", ")}.`;
+
+/** What waits with the person, which a new orchestrator is told of. */
+export interface Waiting {
+	/** A plan the one before proposed has not been heard by the new one. */
+	planWaits: boolean;
+	/** The workers of the tasks outside the plan that wait. */
+	asks: readonly string[];
+}
+
+export const NOTHING_WAITS: Waiting = { planWaits: false, asks: [] };
+
+/**
+ * What a chat is sent as it is picked as the orchestrator (issue 1557): the
+ * starting prompt unless it was sent it before, then what waits with the
+ * person. Null when there is nothing to send. The window shows it and the
+ * engine sends it, so both make it here.
+ */
+export function pickMessage(briefed: boolean, { planWaits, asks }: Waiting): string | null {
+	const notes = [...planWaits ? [PLAN_WAITS_NOTE] : [], ...asks.length > 0 ? [asksWaitNote(asks)] : []];
+	if (!briefed) return [ORCHESTRATOR_BRIEF, ...notes.length > 0 ? notes : [WAIT_FOR_PLAN]].join("\n\n");
+	return notes.length > 0 ? notes.join("\n\n") : null;
+}
+
+/** What a plan is sent as: a chat sent the starting prompt before gets the plan alone (issue 1557). */
+export const planText = (plan: OrchestratorPlan, briefed: boolean): string => briefed ? planMessage(plan) : orchestratorPrompt(plan);
+
+/** Whether a chat was sent the starting prompt. One marked before that was kept counts as sent it. */
+export const isBriefed = (chat: { briefed?: boolean; orchestrator?: true }): boolean => chat.briefed ?? chat.orchestrator === true;
+
+/** The mark of a chat sent the prompt, or known not to be, as a record holds it. */
+export const briefedMark = (value: unknown): { briefed?: boolean } => typeof value === "boolean" ? { briefed: value } : {};
+
+/**
+ * A session another chat took over from as the orchestrator (issue 1557):
+ * unmarked, still knowing whether it was sent the prompt, and no longer
+ * waiting to be sent it.
+ */
+export function unmarked(session: TerminalSession): TerminalSession {
+	const { orchestrator, prompt, ...rest } = session;
+	const delivered = prompt === undefined || prompt.state === "sent";
+	const waits = orchestrator === true && prompt?.state === "pending" && prompt.what === undefined;
+	return { ...rest, ...(prompt === undefined || waits ? {} : { prompt }), ...(orchestrator ? { briefed: session.briefed ?? delivered } : {}) };
+}
+
+/** Why a chat that runs cannot be sent the prompt now, by what holds its input back (issue 1557). */
+export const PICK_BLOCKS = {
+	starting: "It is still starting. Try again in a moment.",
+	asking: "It is waiting for an answer. Answer it in its terminal, then pick it again.",
+	busy: "In the middle of a turn. Try again when it is done.",
+	unknown: "Timber cannot tell whether it is in the middle of a turn, so nothing was sent.",
+	typing: "Text is typed into it and not sent. Send or clear it, then pick it again.",
+	awaiting: "It has not started on what it was last sent. Try again when it is done.",
+	"no-paste": "It cannot take a pasted message now.",
+	gone: "It no longer runs.",
+} as const;
+
+/** Whether a running chat took the mark, with the message it needed, or why nothing changed. */
+export type LeadAnswer = { ok: true; session: TerminalSession } | { ok: false; message: string };
+
+/** A chat that runs, as far as picking it asks of it. */
+export interface ChatToPick {
+	session: TerminalSession;
+	program: AgentId | null;
+	/** Its own agent's name. */
+	name: string;
+}
+
+/** Why a chat that runs cannot be the orchestrator, whatever it is doing, or null. */
+export function whyNotPicked({ session, program, name }: ChatToPick, repository: string, choices: AgentRuleChoices): string | null {
+	const agent = session.kind === "agent" && session.endedAgent === undefined && session.reviewer !== true;
+	if (!agent || session.state.kind !== "running" || session.repository !== repository || session.path !== repository) return "That chat is no agent running in this repository's main checkout.";
+	return whyNotOrchestrator(program, name, choices);
+}
+
+/**
+ * Send a picked chat its message, as both engines do: only when nothing holds
+ * its input back, and answering only once its Enter went. Null when it did, or
+ * with nothing to send; else why the orchestrator stays as it was.
+ */
+export async function sendPick(session: TerminalSession, message: string | null, followUp: (text: string, settled: (outcome: FollowUpSettled) => void) => FollowUpTyped): Promise<string | null> {
+	if (message === null) return null;
+	// Its own turn may be over while its subagents go on.
+	if (stillWorking(session)) return PICK_BLOCKS.busy;
+	return new Promise(resolve => {
+		const why = { entered: null, asked: PICK_NOT_SENT, ended: PICK_BLOCKS.gone };
+		const typed = followUp(message, outcome => resolve(why[outcome]));
+		if (typed.outcome === "waits") resolve(PICK_BLOCKS[typed.block]);
+	});
+}
+
+/** A running chat and the two things picking it does to it. */
+export interface LeadingChat extends ChatToPick {
+	followUp(text: string, settled: (outcome: FollowUpSettled) => void): FollowUpTyped;
+	/** Every other chat leads no more and this one does, answering its record; null once it no longer runs. */
+	lead(): TerminalSession | null;
+}
+
+/** Make a running chat the orchestrator, as both engines do: the mark moves only once it has what it needed. */
+export async function leadChat(chat: LeadingChat | null, repository: string, message: string | null, choices: AgentRuleChoices): Promise<LeadAnswer> {
+	const no = (message: string) => ({ ok: false as const, message });
+	if (chat === null) return no(PICK_BLOCKS.gone);
+	const refusal = whyNotPicked(chat, repository, choices) ?? await sendPick(chat.session, message, chat.followUp);
+	if (refusal !== null) return no(refusal);
+	const session = chat.lead();
+	return session === null ? no(PICK_BLOCKS.gone) : { ok: true, session };
+}
+
+/** Whether a session loses the mark once `to` leads the repository, also the shell an ended orchestrator left. */
+export const losesMark = (session: TerminalSession, repository: string, to: string): boolean => session.id !== to && session.repository === repository && session.orchestrator === true;
+
+/** Said when the message went in but no Enter did, so the chat did not get it. */
+export const PICK_NOT_SENT = "The message was pasted and not sent: its input holds it. The orchestrator did not change.";
+
+/** Said when what the person saw is not what would be sent or started now. */
+export const PICK_CHANGED = "This changed meanwhile. Look at the list again.";
+
+/** Said while an approved plan's work is not finished. */
+export const PICK_LOCKED = "An approved plan is under way. Another agent can take it over with a handover.";
+
+/** Said to a `timber crew` command of a chat another one took over from. */
+export const MOVED_ORCHESTRATOR = "Another chat is the orchestrator now.";
+
+/** Whether a session that does not lead did once, or was to (issue 1557): another leads now. */
+export const movedFrom = (chat: { briefed?: boolean } | undefined, led: boolean): boolean => led && chat?.briefed !== undefined;
+
+/**
+ * What a `timber crew` command of a chat that does not orchestrate is refused
+ * with. `led` is whether another one does; only a chat that was marked before
+ * (`briefed` is kept from then) lost it to that one.
+ */
+export const whyNotCommanding = (chat: { briefed?: boolean } | undefined, led: boolean): string => movedFrom(chat, led) ? MOVED_ORCHESTRATOR : NOT_ORCHESTRATOR;
+
 /** The issues of a plan, checked, or null when one is not an issue or is named twice. */
 function readIssues(value: unknown): IssueRef[] | null {
 	if (!Array.isArray(value) || value.length > PLAN_ISSUE_LIMIT) return null;
@@ -132,7 +273,9 @@ export function plannedRecord(session: TerminalSession, typed: boolean): Termina
 	const marks = !typed && session.orchestrator !== true;
 	if (!stale && !marks) return session;
 	const { prompt, ...rest } = session;
-	return { ...rest, ...(stale || prompt === undefined ? {} : { prompt }), ...(marks ? { orchestrator: true as const } : {}) };
+	// One newly marked is not known to hold the prompt until its Enter goes.
+	const briefed = marks && session.briefed === undefined ? { briefed: false } : {};
+	return { ...rest, ...(stale || prompt === undefined ? {} : { prompt }), ...(marks ? { orchestrator: true as const } : {}), ...briefed };
 }
 
 /** Whether a session is an orchestrator that runs. The mark stays on the shell an ended one left, which is not. */
@@ -150,18 +293,64 @@ export function orchestratorSession(sessions: readonly TerminalSession[], reposi
 /** The mark as a record holds it: there only when it is set. */
 export const orchestratorMark = (value: unknown): { orchestrator?: true } => value === true ? { orchestrator: true } : {};
 
+/** A start refused before anything started. */
+type OpenFailure = { ok: false; result: Extract<OpenTerminalResult, { outcome: "failed" }> };
+const nothingStarted = (why: string): OpenFailure => ({ ok: false, result: { outcome: "failed", message: `${why} Nothing was started.` } });
+
 /**
  * How a request for the orchestrator starts, as both engines decide it: what
  * it is sent, or null for nothing, and whether it is marked. A saved one woken
  * with no plan is sent nothing, is not held to the provider rules, and comes
  * back unmarked beside another that runs.
  */
-export function orchestratorStart({ orchestrator, restore }: Pick<OpenTerminalRequest, "orchestrator" | "restore">, runs: boolean, refusal: () => string | null): { ok: true; marked: boolean; prompt: string | null } | { ok: false; result: Extract<OpenTerminalResult, { outcome: "failed" }> } {
+export function orchestratorStart({ orchestrator, restore }: Pick<OpenTerminalRequest, "orchestrator" | "restore">, runs: boolean, refusal: () => string | null, briefed = false): { ok: true; marked: boolean; prompt: string | null } | OpenFailure {
 	const plan = orchestrator?.plan;
 	if (restore !== undefined && plan === undefined) return { ok: true, marked: !runs, prompt: null };
 	const why = runs ? ORCHESTRATOR_RUNS : refusal();
-	if (why !== null) return { ok: false, result: { outcome: "failed", message: `${why} Nothing was started.` } };
-	return { ok: true, marked: true, prompt: orchestratorPrompt(plan ?? null) };
+	if (why !== null) return nothingStarted(why);
+	return { ok: true, marked: true, prompt: plan === undefined ? orchestratorPrompt(null) : planText(plan, briefed) };
+}
+
+type PromptChop = Extract<ChopInput, { kind: "prompt" }>;
+
+/** What a start as the orchestrator makes of the engine's own plan of it. */
+export interface OrchestratorOpened {
+	orchestrator: boolean;
+	chop: ChopInput | undefined;
+	briefed?: boolean;
+	/** A picked chat, which takes the mark over once it runs. */
+	takes?: true;
+}
+
+/** A picked chat starts beside the one that leads, with its own words or none, unless `why` bars it. */
+function openedPicked(chop: PromptChop, briefed: boolean, why: string | null): { ok: true; as: OrchestratorOpened } | OpenFailure {
+	if (why !== null) return nothingStarted(why);
+	return { ok: true, as: { orchestrator: true, briefed, takes: true, chop: chop.silent === true ? undefined : chop } };
+}
+
+/**
+ * How a session starts as the orchestrator, or does not, as both engines
+ * decide it: whether it is marked, what it is known to have been sent, and
+ * what it is sent now. A `chop` the main process passed is a switch's or a
+ * pick's own words, which take the place of the starting prompt. `resumed` is
+ * whether it goes on in the conversation the request names.
+ */
+export function orchestratorOpen(
+	request: Pick<OpenTerminalRequest, "orchestrator" | "restore" | "briefed">,
+	{ chop, resumed, runs, refusal }: { chop: ChopInput | undefined; resumed: boolean; runs: boolean; refusal: () => string | null },
+): { ok: true; as: OrchestratorOpened } | OpenFailure {
+	const passed = chop?.kind === "prompt" ? chop : undefined;
+	// What it was sent is in its conversation: a new one holds nothing.
+	const briefed = resumed && request.briefed === true;
+	// What goes to a picked chat was made for one sent the prompt, and this one starts anew.
+	if (passed?.takes === true) return openedPicked(passed, briefed, request.briefed === true && !resumed ? PICK_CHANGED : refusal());
+	const start = orchestratorStart(request, runs, refusal, briefed);
+	if (!start.ok) return start;
+	// Left unmarked beside another, it keeps what it is known to have been sent.
+	if (!start.marked) return { ok: true, as: { orchestrator: false, chop, ...(request.restore === undefined ? {} : { briefed }) } };
+	// One that takes over from another comes with its own prompt (issue 1249, ./orchestrator-switch-runner.ts).
+	const own = start.prompt === null ? undefined : { kind: "prompt" as const, text: start.prompt, orchestrator: true as const };
+	return { ok: true, as: { orchestrator: true, briefed, chop: passed?.orchestrator === true ? passed : own ?? chop } };
 }
 
 /** What the engine knows of the session a plan is meant for. `program` and `name` are those of its own agent. */

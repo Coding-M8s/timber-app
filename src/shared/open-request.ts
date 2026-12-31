@@ -107,9 +107,12 @@ export type ChopInput =
 	 * agent's. With `review`, the text is a review from the window
 	 * (`OpenTerminalRequest.review`), pasted with no Enter. With `brief`, it is
 	 * a quick fix's brief from Dispatch (issue 1233). `chop` is as for a
-	 * command, left out for a prompt that is no chop of the person's.
+	 * command, left out for a prompt that is no chop of the person's. With
+	 * `takes`, the chat was picked as the orchestrator (issue 1557): it may
+	 * start beside the one that leads, which it takes over from. With `silent`,
+	 * nothing is sent to it, and `text` is empty.
 	 */
-	| { kind: "prompt"; text: string; chop?: SessionChop; review?: boolean; orchestrator?: true; brief?: true };
+	| { kind: "prompt"; text: string; chop?: SessionChop; review?: boolean; orchestrator?: true; brief?: true; takes?: true; silent?: true };
 
 const failed = (message: string): OpenRefusal => ({ ok: false, result: { outcome: "failed", message } });
 
@@ -131,7 +134,7 @@ function commandChopProblem(request: OpenTerminalRequest, chop: Extract<ChopInpu
 function promptChopProblem(request: OpenTerminalRequest, chop: Extract<ChopInput, { kind: "prompt" }>): string | null {
 	// A prompt goes to an agent from Settings only, never to a shell, where Enter would run it.
 	if (typeof request.agent !== "string" || startsOther(request)) return "A prompt goes to an agent from Settings only. Nothing was started.";
-	if (pasteProblem(chop.text) !== null) return "The prompt cannot be sent to an agent. Nothing was started.";
+	if (chop.silent !== true && pasteProblem(chop.text) !== null) return "The prompt cannot be sent to an agent. Nothing was started.";
 	return null;
 }
 

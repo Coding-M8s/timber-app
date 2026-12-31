@@ -82,6 +82,13 @@ export interface TerminalSession {
 	 */
 	orchestrator?: true;
 	/**
+	 * Whether it was sent the orchestrator's starting prompt (issue 1557), which
+	 * a chat is sent once. Left out for a chat that was never the orchestrator,
+	 * and on one marked before this was kept, which counts as sent it
+	 * (`isBriefed` in ./orchestrator.ts).
+	 */
+	briefed?: boolean;
+	/**
 	 * Set on the review loop's reviewer (issue 1245), an agent session beside
 	 * a worker in its worktree. It is not the worktree's agent: nothing is
 	 * typed to it for the worker, and it is not saved. Left out for every other
@@ -381,6 +388,8 @@ export interface OpenTerminalRequest {
 	 * a new one, while the repository's orchestrator runs.
 	 */
 	orchestrator?: { plan?: OrchestratorPlan; shown?: ShownOrchestrator };
+	/** The saved session (`restore`) was sent the orchestrator's starting prompt, which its conversation then holds (issue 1557). */
+	briefed?: boolean;
 }
 
 /**

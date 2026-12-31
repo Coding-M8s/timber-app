@@ -24,7 +24,7 @@ import { agentBrand } from "../src/shared/session-status";
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import { createStatusAlerts } from "../src/shared/status-notices";
 import { PROMPT_STILL_STARTING } from "../src/shared/agent-prompt";
-import { ORCHESTRATOR_ASKS, ORCHESTRATOR_RUNS, orchestratorPrompt } from "../src/shared/orchestrator";
+import { ORCHESTRATOR_ASKS, ORCHESTRATOR_RUNS, PICK_BLOCKS, orchestratorPrompt } from "../src/shared/orchestrator";
 import { CHOP_NOT_TYPED, type OpenTerminalRequest, PASTE_NOT_READY, SCROLLBACK_LIMIT, type SessionNaming, type TerminalChange, type TerminalOutput, type TerminalSession, TERMINAL_UNSUPPORTED_REASON, WORKTREE_SETUP_SESSION_NAME, bracketedPaste } from "../src/shared/terminal";
 import { REDRAW_LIMIT_MILLISECONDS } from "../src/shared/terminal-redraw";
 import type { WorkflowList } from "../src/shared/workflows";
@@ -1592,10 +1592,64 @@ sleep 5
 				return result.session;
 			}
 
+			test("three chats picked in turn each lead alone, all keep running, and one is sent the starting prompt once (issue 1557)", async () => {
+				const extra = ["", "-two", "-three"].map((suffix, index) => ({ name: `Chat ${index + 1}`, command: `fake-recorder ${suffix}` }));
+				startOrchestrators({ agents: async () => [...AGENTS, ...extra] });
+				const kept = (suffix: string) => existsSync(join(root, `recorded${suffix}`)) ? readFileSync(join(root, `recorded${suffix}`), "utf8") : "";
+				for (const suffix of ["", "-two", "-three"]) rmSync(join(root, `recorded${suffix}`), { force: true });
+				// Says it is at its prompt, as an agent does that can be sent something.
+				writeFileSync(join(agentsBin(), "fake-recorder"), `#!/bin/sh\nstty raw -echo\nprintf '\\033[?2004h\\033]7501;?\\033\\\\'\nhead -c ${PROBE_ANSWER.length} > /dev/null\nprintf '\\033]7501;state=idle\\033\\\\recorder ready\\r\\n'\nexec cat > "$HOME/recorded$1"\n`);
+				const chats = [];
+				for (const { name } of extra) {
+					const chat = await openedAgent(name, repository);
+					await seen(chat.id, "recorder ready");
+					chats.push(chat);
+				}
+				const leading = () => sessions.list().filter(session => session.orchestrator === true).map(session => session.id);
+				for (const chat of chats) {
+					expect(await sessions.lead(chat.id, repository, "Lead now.")).toMatchObject({ ok: true, session: { orchestrator: true, briefed: true } });
+					expect(leading()).toEqual([chat.id]);
+				}
+				// Picked again with nothing to say, it takes the mark back and is sent nothing.
+				expect(await sessions.lead(chats[0]!.id, repository, null)).toMatchObject({ ok: true });
+				expect(leading()).toEqual([chats[0]!.id]);
+				expect(sessions.list().filter(session => session.state.kind === "running")).toHaveLength(3);
+				expect(await until(() => kept("-three") === entered("Lead now."))).toBe(true);
+				expect(kept("")).toBe(entered("Lead now."));
+			});
+
+			test("one that asks something is sent nothing, and the orchestrator stays as it was (issue 1557)", async () => {
+				startOrchestrators();
+				const first = await orchestrator();
+				const asking = await openedAgent("Reporter", repository);
+				await seen(asking.id, "trust this folder?");
+				expect(await sessions.lead(asking.id, repository, "Lead now.")).toEqual({ ok: false, message: PICK_BLOCKS.asking });
+				expect(sessions.list().filter(session => session.orchestrator === true).map(session => session.id)).toEqual([first.id]);
+			});
+
+			test("one picked while the first still waits to be sent the prompt takes over, and the first is not sent it (issue 1557)", async () => {
+				startOrchestrators({ promptWaitMilliseconds: 5_000, promptQuietMilliseconds: 2_000 });
+				const first = await orchestrator();
+				const other = await openedAgent("Claude Code", repository);
+				expect(await sessions.lead(other.id, repository, null)).toMatchObject({ ok: true });
+				const left = sessions.list().find(session => session.id === first.id)!;
+				expect(left).toMatchObject({ briefed: false });
+				expect(left.orchestrator).toBeUndefined();
+				expect(left.prompt).toBeUndefined();
+			});
+
+			test("a shell, a chat elsewhere, and one that is gone cannot be picked (issue 1557)", async () => {
+				startOrchestrators();
+				const elsewhere = await openedAgent("Recorder", worktree);
+				const shell = await opened(repository);
+				for (const id of [elsewhere.id, shell.session.id, "no-such-session"]) expect(await sessions.lead(id, repository, null)).toMatchObject({ ok: false });
+				expect(sessions.list().some(session => session.orchestrator === true)).toBe(false);
+			});
+
 			test("a new one is marked, named, and sent the starting prompt with Enter, and no second one starts", async () => {
 				startOrchestrators();
 				const session = await orchestrator();
-				expect(session).toMatchObject({ orchestrator: true, name: "Orchestrator", prompt: { state: "pending" } });
+				expect(session).toMatchObject({ orchestrator: true, name: "Recorder", prompt: { state: "pending" } });
 				// Dispatch keeps more of its plan (issue 1230).
 				expect(sessions.orchestratorAgents()).toEqual(["Recorder"]);
 				expect(await until(() => recorded() === entered(orchestratorPrompt(null)))).toBe(true);
@@ -1671,6 +1725,23 @@ sleep 5
 				// Another agent there is not the orchestrator while this one runs.
 				const other = await openedAgent("Claude Code", repository);
 				expect(await sessions.plan({ repository, session: other.id, ...PLAN })).toEqual({ outcome: "refused", message: ORCHESTRATOR_RUNS });
+			});
+
+			test("a plan whose Enter did not go leaves the starting prompt for the next one (issue 1557)", async () => {
+				const bytes = Buffer.byteLength(bracketedPaste(orchestratorPrompt(PLAN)));
+				startOrchestrators({ promptEnterMilliseconds: 400, agents: async () => [...AGENTS, { name: "Late asker", command: "fake-late-asker" }] });
+				const script = join(agentsBin(), "fake-late-asker");
+				// At its prompt, then asks something as soon as the paste is in, before its Enter.
+				writeFileSync(script, `#!/bin/sh\nstty raw -echo\nprintf '\\033[?2004h\\033]7501;?\\033\\\\'\nhead -c ${PROBE_ANSWER.length} > /dev/null\nprintf '\\033]7501;state=idle\\033\\\\asker ready\\r\\n'\nhead -c ${bytes} > /dev/null\nprintf '\\033]7501;state=blocked:kind=permission\\033\\\\asking\\r\\n'\nsleep 1\nprintf '\\033]7501;state=idle\\033\\\\idle again\\r\\n'\nexec cat > "$HOME/recorded"\n`);
+				chmodSync(script, 0o755);
+				const agent = await openedAgent("Late asker", repository);
+				await seen(agent.id, "asker ready");
+				expect(await sessions.plan({ repository, session: agent.id, ...PLAN })).toEqual({ outcome: "pasted" });
+				await seen(agent.id, "idle again");
+				expect(sessions.list()[0]!.briefed).not.toBe(true);
+				expect(await sessions.plan({ repository, session: agent.id, ...PLAN })).toEqual({ outcome: "pasted" });
+				expect(await until(() => recorded().includes(entered(orchestratorPrompt(PLAN))))).toBe(true);
+				expect(await until(() => sessions.list()[0]?.briefed === true)).toBe(true);
 			});
 
 			test("no plan is written to an agent that asks something, waits for its prompt, or is not of the main checkout, nor to a shell", async () => {

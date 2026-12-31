@@ -2572,8 +2572,11 @@ but while its agent asks a question with `timber crew ask` it has a card too
   you first. A row has the agent's mark as the sidebar draws it, the name of
   the task, under it why it waits, or what the agent last reported, or the
   worktree's name, and its state at the right. One click opens its session or
-  worktree. The orchestrator's row opens the board instead while its plan
-  waits, since a plan is decided there, and so does a race's row. A card with
+  worktree. The orchestrator's row opens its chat full size, also while its
+  plan waits, where a line above the chat leads to the plan on the board; with
+  no chat yet, it opens the board, as a race's row does. Beside it is the
+  button with the chat's name (see
+  [Picking the orchestrator](#picking-the-orchestrator)). A card with
   only other agents says "Its agents are in worktrees that are not workers."
   Under the cards, "No agents running:" names the other repositories; a click
   on a name opens its board, where Start starts an orchestrator. Only the
@@ -2791,7 +2794,8 @@ does without it.
   with a tick each, or both. It shows the command (or that nothing starts)
   and the exact message before "Plan" sends it. A new or sleeping
   orchestrator starts and gets the starting prompt with the plan; a running
-  one gets them in its session. The board stays on screen. An issue goes as
+  one gets them in its session. A chat that was sent the starting prompt
+  before gets the plan alone (issue 1557). The board stays on screen. An issue goes as
   its number and tracker, never its title.
 - **Nothing is sent** while the agent asks something (as far as the app can
   tell: an agent that does not report it may still be asking, and the box
@@ -2804,6 +2808,40 @@ does without it.
 - **On the phone** it is the first card of the board (issue 1243; see Phone
   orchestration below). Like the tile, that card holds the primary checkout's
   conversation, so it is no worker there.
+
+### Picking the orchestrator
+
+With several chats in the main checkout, you choose which one orchestrates
+(issue 1557).
+
+- **Where.** A button with the leading chat's name on the repository's
+  dashboard card and on the orchestrator's tile, and an arrow on that chat's
+  chip in the main checkout, which also carries the Orchestration mark. All
+  three name the same chat. Nothing of it shows with Orchestration off.
+- **The list.** The main checkout's agent chats, those running and then those
+  asleep, each with its name, mark and state, the current one ticked. One that
+  cannot be picked is listed with why: the provider rules, or an agent typed
+  into a terminal. It is reached with the keyboard, so its reason is read.
+  Under them, "+ New chat".
+- **What a pick does.** The picked chat orchestrates and the others run on as
+  ordinary chats. The first time a chat is picked it is sent the starting
+  prompt, never again. A dialog shows the message and what runs before the
+  press; a sleeping chat is woken first. A running chat with nothing to be
+  sent is picked at once. Nothing is sent while a chat asks something, is in a
+  turn, or does not say which: the pick is refused with why, and the old
+  orchestrator stays. An agent that reports no status can therefore be picked
+  only when there is nothing to send it; "New chat" works for any.
+- **A plan that waits** stays on its card, with your edits. The command the
+  old chat waits on is refused, saying another chat is the orchestrator now,
+  and the new one is asked to propose the plan again, so that it hears your
+  answer. Decided before it does, the answer is given to it as it proposes.
+- **Locked.** While an approved plan's work is not finished (a task not handed
+  out, queued or running, or its pull request opened or stuck), no chat can
+  be picked, and the list leads to "Switch orchestrator". It opens again once
+  each pull request is ready, merged or closed; "Clear plan" ends it at once.
+- **Commands.** Only the picked chat's `timber crew` commands that lead the
+  work are accepted. `timber crew ask` works from any chat.
+- **The phone** picks nothing; its board shows the orchestrator as before.
 
 ### The orchestrator's plan
 

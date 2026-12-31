@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { type Orchestration, type OrchestrationMachine, createOrchestration } from "../shared/orchestration-wiring";
 import type { TerminalSession } from "../shared/terminal";
-import { leadsRepository } from "../shared/orchestrator";
+import { leadsRepository, movedFrom } from "../shared/orchestrator";
 import { createHandoverChanges } from "./handover-changes";
 import type { UsageReader } from "./agent-usage";
 import type { TimberStatus } from "../shared/model";
@@ -109,8 +109,11 @@ export interface SessionParts {
 }
 
 /** A session as the crew folder knows it. Only the orchestrator the app started, at work in the primary checkout, may hand out work. */
-export function crewSessionOf(session: TerminalSession): CrewSession {
-	return { repository: session.repository, worktree: session.worktree, path: session.path, name: session.name, orchestrator: leadsRepository(session) };
+export function crewSessionOf(session: TerminalSession, others: readonly TerminalSession[] = []): CrewSession {
+	const orchestrator = leadsRepository(session);
+	// Which refusal it gets: another chat took over (issue 1557), or none orchestrates.
+	const moved = !orchestrator && movedFrom(session, others.some(other => other.repository === session.repository && leadsRepository(other)));
+	return { repository: session.repository, worktree: session.worktree, path: session.path, name: session.name, orchestrator, ...(moved ? { moved: true as const } : {}) };
 }
 
 export function createSessionParts({ repositories }: Pick<ListParts, "repositories">, options: SessionPartsOptions): SessionParts {
@@ -118,8 +121,9 @@ export function createSessionParts({ repositories }: Pick<ListParts, "repositori
 	const crew = createCrewAsks({
 		...options.crew,
 		session: id => {
-			const session = sessions.list().find(candidate => candidate.id === id && candidate.state.kind === "running");
-			return session === undefined ? null : crewSessionOf(session);
+			const all = sessions.list();
+			const session = all.find(candidate => candidate.id === id && candidate.state.kind === "running");
+			return session === undefined ? null : crewSessionOf(session, all);
 		},
 	});
 	const find = { known: (path: string) => repositories.findKnown(path), fresh: (path: string) => repositories.findRecent(path) };
@@ -153,7 +157,7 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
 	return createSessionWakes({
 		saved,
 		terminals: { list: () => terminals.list(), close: id => terminals.close(id) },
-		start: (request, gate) => gate === undefined ? terminals.open(request) : terminals.open(request, undefined, undefined, gate),
+		start: (request, gate, chop) => terminals.open(request, chop, undefined, gate),
 		preview: request => terminals.preview(request),
 		find: ({ repository, worktree }) => findListedWorktree(find, repository, worktree, "Nothing was started."),
 		digest: text => new Bun.CryptoHasher("sha256").update(text).digest("hex"),
@@ -162,7 +166,7 @@ export function createWakes(saved: SessionWakesDependencies["saved"], terminals:
 
 /** What the machine facts of Orchestration differ in between the app and the engine contract suites. */
 export type OrchestrationOptions =
-	Pick<OrchestrationMachine, "saved" | "create" | "workflows" | "setupWait" | "changed" | "setMergeBase" | "listIssues" | "readIssueDetails" | "searchIssues" | "arenas" | "updateIssue" | "readPullRequests" | "history" | "readReview" | "createIssue" | "trackers" | "checkLog" | "readAgain" | "tellStuck" | "sleeping" | "sleepingOrchestrators" | "sleepingOrchestratorWorktrees" | "copy" | "tell" | "merging" | "landing">
+	Pick<OrchestrationMachine, "saved" | "create" | "workflows" | "setupWait" | "changed" | "setMergeBase" | "listIssues" | "readIssueDetails" | "searchIssues" | "arenas" | "updateIssue" | "readPullRequests" | "history" | "readReview" | "createIssue" | "trackers" | "checkLog" | "readAgain" | "tellStuck" | "sleeping" | "sleepingOrchestrators" | "sleepingOrchestratorWorktrees" | "openPicked" | "unleadSleeping" | "copy" | "tell" | "merging" | "landing">
 	& { usage: Pick<UsageReader, "planFor" | "accountFor"> };
 
 /**
@@ -190,6 +194,7 @@ export function createAppOrchestration(
 		agentsIn: worktree => terminals.followUpSessions(worktree),
 		type: (session, text, enter, settled) => terminals.followUp(session, text, enter, settled),
 		open: (request, prompt) => terminals.open(request, prompt),
+		lead: (session, repository, message) => terminals.lead(session, repository, message),
 		close: session => terminals.close(session),
 		orchestratorAgents: () => terminals.orchestratorAgents(),
 		locateAgents: () => terminals.locateAgents(),

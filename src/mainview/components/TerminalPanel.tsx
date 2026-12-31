@@ -19,10 +19,15 @@ import type { AppStore } from "../store/store";
 import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf, chopsEnabled, docById, docId, docsOf, isBeingRemoved, repositoryPick, sessionsOf, shownChip, shownDoc, shownSession, staysAsleep, wakeAwaited } from "../store/state";
 import { DocChip, DocPane, closeDoc } from "./DocTabs";
 import { type SleepingSession, sleepingChipName } from "../../shared/sleeping-sessions";
+import { OrchestrationIcon } from "./OrchestrationIcon";
+import { OrchestratorPicker, orchestratorChatIn } from "./OrchestratorPicker";
+import { OrchestratorPlanLine } from "./OrchestratorPlanLine";
+import { ORCHESTRATOR_TEXT } from "../orchestrator-format";
+import { focusedItem, useClosesWhenMoved, useSessionMenuClosing } from "./menu-parts";
 import { useSleepingSessions } from "./use-sleeping-sessions";
 import { sleepingChipBrand } from "../sleeping-chip";
 import { ALL_CHOPS_HINT, ALL_CHOPS_LABEL, type ChopEntry, chopAction, chopButtonLabel, chopTitle, describeSessionChipMenu, sessionChipMenuChop, sessionChipMenuItems } from "../chop-format";
-import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, describeFreshStart, describeSleeping, newSessionTitle, refocusesNewSession, savesRename, sessionMenuMoved, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
+import { type TerminalPanelLook, chipClassName, chipDescription, chipTabTitle, describeTerminalPanel, keyboardIsFree, describeFreshStart, describeSleeping, newSessionTitle, refocusesNewSession, savesRename, sessionMenuPlace, startButtonTitle, type SessionMenuPlace } from "./terminal-panel-parts";
 import { showSidePanel } from "./SidePanel";
 import type { ChopList } from "../../shared/chops";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, opensWorktreeMenu } from "../worktree-menu-format";
@@ -360,6 +365,8 @@ interface ChipProps {
 	/** Why the session cannot be put to sleep, as last asked, if it cannot (issue 533). */
 	sleepRefusal: string | undefined;
 	onRename: () => void;
+	/** Its chat is the repository's orchestrator (issue 1557). */
+	orchestrates?: boolean;
 }
 
 type MenuAt = { left: number; top: number };
@@ -467,7 +474,7 @@ export function chipKind(session: TerminalSession) {
 }
 
 /** What a chip's tab shows, and its description for assistive technology. */
-function chipTabContent({ session, seen, unseen, descriptionId, description }: { session: TerminalSession; seen: boolean; unseen: boolean; descriptionId: string; description: string }) {
+function chipTabContent({ session, seen, unseen, descriptionId, description, orchestrates }: { session: TerminalSession; seen: boolean; unseen: boolean; descriptionId: string; description: string; orchestrates: boolean }) {
 	const exit = shortExit(session.state);
 	const badge = childBadge(session);
 	const running = typedAgentName(session);
@@ -476,6 +483,7 @@ function chipTabContent({ session, seen, unseen, descriptionId, description }: {
 			{chipMark(session, seen)}
 			{badge !== null && <ChildBadge badge={badge} />}
 			{chipKind(session)}
+			<OrchestratorMark on={orchestrates} />
 			<span className="session-name">{session.name}</span>
 			{isPinned(session.id) && <span className="session-exit" title="Pinned">📌</span>}
 			{running !== null && <span className="visually-hidden">, running {running}</span>}
@@ -485,6 +493,21 @@ function chipTabContent({ session, seen, unseen, descriptionId, description }: {
 			<span id={descriptionId} hidden>{description}</span>
 		</>
 	);
+}
+
+/** The mark of the chat that orchestrates the repository, on its chip (issue 1557). */
+function OrchestratorMark({ on }: { on: boolean }) {
+	return on && (
+		<span className="session-orchestrates" title={ORCHESTRATOR_TEXT.heading}>
+			<OrchestrationIcon className="session-orchestrates-icon" />
+			<span className="visually-hidden">{ORCHESTRATOR_TEXT.heading}</span>
+		</span>
+	);
+}
+
+/** The arrow that picks another, on that chat's chip alone. */
+function ChipPicker({ on, repository }: { on: boolean; repository: string }) {
+	return on && <OrchestratorPicker repository={repository} arrow />;
 }
 
 /** A chip's tab: chosen or reached by the arrows, it shows its session or hands the keyboard to it. */
@@ -522,7 +545,7 @@ function chipTab({ props, menuOpen, descriptionId, description, onKeyDown }: {
 			onDoubleClick={onRename}
 			onKeyDown={onKeyDown}
 		>
-			{chipTabContent({ session, seen, unseen, descriptionId, description })}
+			{chipTabContent({ session, seen, unseen, descriptionId, description, orchestrates: props.orchestrates === true })}
 		</button>
 	);
 }
@@ -610,6 +633,7 @@ function Chip(props: ChipProps) {
 			onContextMenu={menu.onContextMenu}
 		>
 			{chipTab({ props, menuOpen: menu.menuAt !== null, descriptionId, description, onKeyDown })}
+			<ChipPicker on={props.orchestrates === true} repository={session.repository} />
 			<button type="button" className="session-chip-close" tabIndex={-1} aria-label={closeTerminalLabel(session)} title={closeTerminalLabel(session)} disabled={closing} onClick={close}>
 				<span aria-hidden="true">×</span>
 			</button>
@@ -622,8 +646,10 @@ function Chip(props: ChipProps) {
  * The chip of a saved session that has not started: its mark, name, and a close control. A click starts it (issue 1221);
  * shown any other way, one put to sleep or snoozed stays asleep.
  */
-function SleepingChip({ chip, read, agents, selected, ids, shownId, closingIds }: {
+function SleepingChip({ chip, read, agents, selected, ids, shownId, closingIds, orchestrates }: {
 	chip: SavedChip;
+	/** Its chat is the repository's orchestrator (issue 1557). */
+	orchestrates: boolean;
 	/** What a click starts, once read. */
 	read: SleepingSession | undefined;
 	agents: AppState["preferences"]["agents"];
@@ -672,9 +698,11 @@ function SleepingChip({ chip, read, agents, selected, ids, shownId, closingIds }
 				{brand !== null
 					? <span className="session-kind branded" aria-hidden="true"><AgentIcon brand={brand} /></span>
 					: <span className="session-kind" aria-hidden="true">{sessionKindMark(chip.saved.kind)}</span>}
+				<OrchestratorMark on={orchestrates} />
 				<span className="session-name">{name}</span>
 				<span id={descriptionId} hidden>{description}</span>
 			</button>
+			<ChipPicker on={orchestrates} repository={chip.repository} />
 			<button type="button" className="session-chip-close" tabIndex={-1} aria-label={`Close ${name}`} title={`Close ${name}`} onClick={close}>
 				<span aria-hidden="true">×</span>
 			</button>
@@ -780,53 +808,11 @@ interface SessionMenuProps {
 	onSetUp: (section?: "multiplexers") => void;
 }
 
-/** The "+" menu closes on a press outside it and "+", and when nothing can start. The title bar's working agents menu closes the same way. */
-export function useSessionMenuClosing(open: boolean, disabled: boolean, menu: RefObject<HTMLDivElement | null>, button: RefObject<HTMLButtonElement | null>, setOpen: (open: boolean) => void) {
-	useEffect(() => {
-		if (!open) return;
-		const away = (event: PointerEvent) => {
-			const target = event.target as Node | null;
-			if (target && !menu.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
-		};
-		document.addEventListener("pointerdown", away);
-		return () => document.removeEventListener("pointerdown", away);
-	}, [open]);
-	useEffect(() => {
-		if (disabled) setOpen(false);
-	}, [disabled]);
-}
-
-/**
- * The "+" menu stays where it opened, so it closes when "+" moves: something
- * that holds "+" scrolls, such as the chips, or the window changes size.
- * Another scroll, such as a terminal's output or the menu's own list, leaves it open.
- */
-function useClosesWhenMoved(open: boolean, button: RefObject<HTMLButtonElement | null>, setOpen: (open: boolean) => void) {
-	useEffect(() => {
-		if (!open) return;
-		const moved = (event: Event) => {
-			if (sessionMenuMoved(event.type, event.target instanceof Node ? event.target : null, button.current)) setOpen(false);
-		};
-		document.addEventListener("scroll", moved, true);
-		window.addEventListener("resize", moved);
-		return () => {
-			document.removeEventListener("scroll", moved, true);
-			window.removeEventListener("resize", moved);
-		};
-	}, [open]);
-}
-
 /** Do what an entry of the "+" menu was chosen for: start a session, run a chop, or set up the worktree. */
 function runSessionMenuChoice(choice: SessionMenuChoice, run: Pick<SessionMenuProps, "onStart" | "onRunChop" | "onSetUp">) {
 	if (choice.kind === "start") run.onStart(choice.agent, choice.multiplexer === true);
 	else if (choice.kind === "chop") run.onRunChop(choice.name);
 	else run.onSetUp(choice.section);
-}
-
-/** The position of the focused entry among the `entries` of the "+" menu, or the first when none has the keyboard. */
-export function focusedItem(entries: number, itemId: (index: number) => string): number {
-	const ids = Array.from({ length: entries }, (_, index) => itemId(index));
-	return Math.max(0, ids.indexOf(document.activeElement?.id ?? ""));
 }
 
 /** What the "+" menu does: open at an entry, close, run the chosen entry, and follow the keys on "+" and in the menu. */
@@ -1220,6 +1206,8 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 	const { state, worktree, look: { closingIds, starting, startingAgent, offered, chops, keys }, unavailable, agents, multiplexers, start, setUpAgents, runChop, runCommand } = parts;
 	const ids = list.map(panelChipId);
 	const active = list.find(chip => panelChipId(chip) === activeId);
+	// The main checkout's chat that orchestrates, while Settings shows Orchestration; null anywhere else.
+	const lead = state.preferences.showOrchestration ? orchestratorChatIn(state, worktree.path) : null;
 	// "+" in a group's strip starts its session there.
 	const inGroup = (action: () => void) => () => {
 		if (group !== undefined) focusLeaf(group, false);
@@ -1237,7 +1225,7 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 								return <DocChip key={id} doc={chip.doc} selected={id === activeId} ids={ids} onMenu={name => chooseTilingTabItem(parts.store, name, { id, ids, shownId, closingIds, onRename: () => {} })} />;
 							}
 							if (chip.kind === "sleeping") {
-								return <SleepingChip key={chip.chip.id} chip={chip.chip} read={parts.sleeping.get(chip.chip.index)} agents={agents} selected={chip.chip.id === activeId} ids={ids} shownId={shownId} closingIds={closingIds} />;
+								return <SleepingChip key={chip.chip.id} chip={chip.chip} read={parts.sleeping.get(chip.chip.index)} agents={agents} selected={chip.chip.id === activeId} ids={ids} shownId={shownId} closingIds={closingIds} orchestrates={chip.chip.id === lead} />;
 							}
 							const { session } = chip;
 							return renaming === session.id ? (
@@ -1246,6 +1234,7 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 								<Chip
 									key={session.id}
 									session={session}
+									orchestrates={session.id === lead}
 									selected={session.id === activeId}
 									unseen={state.unseenSessions.includes(session.id)}
 									seen={isSeen(state.seenStatuses, session)}
@@ -1263,6 +1252,7 @@ function chipStrip(parts: PanelParts, list: WorktreeChip[], activeId: string, sh
 				<SessionMenu items={sessionMenuItems(agents, multiplexers)} chops={chops} agentsSaved={agents.length} disabled={starting || unavailable !== null} title={newSessionTitle(unavailable, startingAgent, worktree.path, keys)} onStart={(agent, multiplexer) => { inGroup(() => start(agent, multiplexer))(); }} onRunChop={name => inGroup(() => runChop(name))()} onRunCommand={command => inGroup(() => runCommand(command))()} onSetUp={setUpAgents} />
 				</div>
 			{active?.kind === "session" && <SessionControls key={activeId} session={active.session} sleepRefusal={state.sleepRefusals[activeId]} onRename={() => setRenaming(activeId)} />}
+			{lead !== null && activeId === lead && <OrchestratorPlanLine repository={worktree.path} />}
 		</div>
 	);
 }

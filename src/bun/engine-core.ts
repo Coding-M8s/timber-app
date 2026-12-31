@@ -64,7 +64,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -141,7 +141,7 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** The follow-ups that wait for workers (issue 1239, ../shared/follow-up-runner.ts). */
 	followUps: Pick<FollowUpRunner, "read" | "change">;
 	workerLimits: Pick<WorkerLimitRunner, "read" | "change">;
-	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change">;
+	orchestratorSwitches: Pick<OrchestratorSwitchRunner, "read" | "change" | "pick">;
 	/** The review loop over the workers of an approved plan (issue 1245, ../shared/review-loop-runner.ts). */
 	reviewLoops: Pick<ReviewLoopRunner, "read" | "change">;
 	/** A branch's review, its decisions, and its syncs (issue 662, ./review-artifacts.ts). */
@@ -364,6 +364,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		changeWorkerLimit: request => parts.workerLimits.change(request),
 		readOrchestratorSwitch: (repository, offers) => parts.orchestratorSwitches.read(repository, offers),
 		changeOrchestrator: request => parts.orchestratorSwitches.change(request),
+		pickOrchestrator: request => parts.orchestratorSwitches.pick(request),
 		readReviewLoops: repository => parts.reviewLoops.read(repository),
 		changeReviewLoop: request => parts.reviewLoops.change(request),
 		readScorecard: repository => parts.scorecard.read(repository),

@@ -1,3 +1,4 @@
+import type { ChopInput } from "./open-request";
 import type { ConversationLoss, SleepingSession, SleepingSessionsRequest, StartGate, StartPreview, WakeSessionRequest } from "./sleeping-sessions";
 import { SLEEPING_NOTE, asleepNote, describeSleepingChip, savedRequest, sleepingAgentName, sleepingChipName } from "./sleeping-sessions";
 import { conversationMissingText, typedShellText } from "./agent-resume";
@@ -24,7 +25,7 @@ export interface SessionWakes {
 	 * Start a session, telling the saved sessions what came of it. One with a restore tag joins a start of that tag under way, and
 	 * is answered the running session when it was started already. `gate` is asked right before the program starts.
 	 */
-	open(request: OpenTerminalRequest, gate?: StartGate): Promise<OpenTerminalResult>;
+	open(request: OpenTerminalRequest, gate?: StartGate, chop?: ChopInput): Promise<OpenTerminalResult>;
 	/** The sleeping sessions of a listed worktree, as a phone shows them. Starts nothing. Empty for a worktree that is not listed, and throws when its repository or folder could not be read, which says nothing of what sleeps there. */
 	list(request: SleepingSessionsRequest): Promise<SleepingSession[]>;
 	/** Wake a session as it was listed. `whyGone` says why the one who asks may not go on, or null. */
@@ -57,7 +58,7 @@ export interface SessionWakesDependencies {
 	};
 	terminals: { list(): readonly TerminalSession[]; close(id: string): Promise<void> };
 	/** Start a session. `gate` is asked right before its program starts, and its reason not to is answered as a failure. */
-	start(request: OpenTerminalRequest, gate?: StartGate): Promise<OpenTerminalResult>;
+	start(request: OpenTerminalRequest, gate?: StartGate, chop?: ChopInput): Promise<OpenTerminalResult>;
 	/** What a request would start now. Starts nothing. */
 	preview(request: OpenTerminalRequest): Promise<{ ok: true; start: StartPreview } | OpenRefusal>;
 	/** The listed worktree at a path of a listed repository. */
@@ -126,7 +127,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 	const keyOf = (session: SavedSession, start: StartPreview | null) => digest(JSON.stringify([identityOf(session), start?.identity ?? null]));
 
 	/** Start `tag`'s saved session, unless `gate` calls it off, and tell the saved sessions. A window looks after a chip closed meanwhile itself; a session a phone's wake (`gate`) started is ended here, never one that ran before. */
-	async function run(tag: RestoreTag, request: OpenTerminalRequest, gate: StartGate | undefined): Promise<Ended> {
+	async function run(tag: RestoreTag, request: OpenTerminalRequest, gate: StartGate | undefined, chop: ChopInput | undefined): Promise<Ended> {
 		const entry = entryAt(tag);
 		const same = () => {
 			const there = entryAt(tag);
@@ -143,7 +144,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 		};
 		let result: OpenTerminalResult;
 		try {
-			result = await start(request, asked);
+			result = await start(request, asked, chop);
 		} catch (error) {
 			if (same()) saved.restored(tag, "failed");
 			throw error;
@@ -162,9 +163,9 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 		return { calledOff, result };
 	}
 
-	async function open(request: OpenTerminalRequest, gate?: StartGate): Promise<OpenTerminalResult> {
+	async function open(request: OpenTerminalRequest, gate?: StartGate, chop?: ChopInput): Promise<OpenTerminalResult> {
 		const tag = request.restore;
-		if (!isRestoreTag(tag)) return start(request, gate);
+		if (!isRestoreTag(tag)) return start(request, gate, chop);
 		const key = tagKey(tag);
 		for (let going = starting.get(key); going !== undefined; going = starting.get(key)) {
 			const ended = await going;
@@ -177,7 +178,7 @@ export function createSessionWakes({ saved, terminals, start, preview, find, dig
 			// The window still has a chip for one no longer carried, and Start there tries again.
 			if (gate !== undefined) return failed(NOT_ASLEEP);
 		}
-		const going = run(tag, request, gate);
+		const going = run(tag, request, gate, chop);
 		starting.set(key, going);
 		try {
 			return (await going).result;

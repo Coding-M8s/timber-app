@@ -13984,6 +13984,21 @@ orchestrator). Its words and the checks of a request are in
   typed agent of the primary checkout, never while it reports it is blocked
   or its first prompt is pending. A typed agent gets the paste with no
   Enter, since the app cannot tell that the agent is still in front.
+- **Picking** (issue 1557). `Engine.pickOrchestrator` names a chat that runs,
+  or one to start, and the message the window showed. The runner of the
+  orchestrator switch (`src/shared/orchestrator-switch-runner.ts`) does it in
+  the crew plan's turn, the same in both engines: it refuses while an approved
+  plan is under way (`planUnderWay` in `src/shared/plan-standing.ts`, which
+  the window asks too) or when the message would now be another. A running
+  chat is sent it through its session's follow-up input, and takes the mark
+  only once Enter went (`leadChat`). One to start takes the mark over as it
+  joins the list (`orchestratorOpen`). Then sleeping chats lose the mark, and
+  a plan that waits is handed on (`handOn`): its waiting command is refused,
+  and the same tasks proposed again keep the card or hear the decision.
+  `TerminalSession.briefed`, saved with the session, says a chat was sent the
+  starting prompt. The window's list is `pickerEntries`
+  (`src/mainview/orchestrator-pick-format.ts`, pure) and
+  `components/OrchestratorPicker.tsx`.
 - **The tile.** `orchestratorTile` (`src/mainview/orchestrator-format.ts`,
   pure) picks the conversation: the marked agent, running then asleep, else
   an agent or typed agent of the primary checkout, running then asleep, else

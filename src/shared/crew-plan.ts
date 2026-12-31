@@ -85,7 +85,12 @@ export interface ProposedPlan {
 	reviewer?: Role;
 	/** Set once the person's edits were saved, so an approval that needed a second try still says it changed. */
 	changed?: true;
+	/** The request a decision answers, once the plan was proposed again by another orchestrator (issue 1557). `id` else. */
+	request?: string;
 }
+
+/** The request the decision of a proposed plan answers. */
+export const requestOf = ({ id, request }: Pick<ProposedPlan, "id" | "request">): string => request ?? id;
 
 export interface ApprovedPlan {
 	id: string;
@@ -190,9 +195,25 @@ export interface CrewAddRequest extends ModelChoice {
 	running?: true;
 }
 
+/**
+ * A plan handed to a chat picked as the orchestrator after the one that
+ * proposed it (issue 1557), until that chat proposes it again.
+ */
+export interface HandedOnPlan {
+	/** The session it was handed to. */
+	session: string;
+	/**
+	 * What the person decided before it was proposed again, with the plan as it
+	 * was shown then: the reply that proposal gets.
+	 */
+	decided?: { decision: "changed" | "rejected"; text: string; goal: string; rows: CrewRow[] };
+}
+
 /** What the app keeps of a repository's plan, over a restart. */
 export interface CrewPlanSaved {
 	proposed?: ProposedPlan;
+	/** Left out unless a plan waits to be proposed again. */
+	handedOn?: HandedOnPlan;
 	approved?: ApprovedPlan;
 	asks: CrewAsk[];
 	/** What `timber crew add` asked for and the person has not decided (issue 1343). Left out with none. */
@@ -223,6 +244,7 @@ export const CREW_KEPT = 50;
 
 /** Whether nothing of a plan is left to keep. */
 export const isEmptyCrewPlan = (plan: CrewPlanSaved) => plan.proposed === undefined && plan.approved === undefined && plan.paused === undefined && plan.adds === undefined
+	&& plan.handedOn === undefined
 	&& [plan.asks, plan.replies, plan.events, plan.running, plan.reported, plan.pulls, plan.asked, plan.passed].every(list => list.length === 0);
 
 /** A worker's name under Timber's rule for one with no issue. */
@@ -561,6 +583,19 @@ export function approvedPlanText({ goal, rows, reviewer, merge }: Pick<ApprovedP
 /** Whether the person changed what was proposed. */
 export const rowsChanged = (proposed: readonly CrewRow[], approved: readonly CrewRow[]) => JSON.stringify(proposed) !== JSON.stringify(approved);
 
+/** Whether a row and a task of a plan file name the same work. */
+function sameTask({ issue, title }: CrewRow, task: PlanTask): boolean {
+	if (title !== task.title) return false;
+	// An issue that was to be made has a key once it was, so its title is all the two share.
+	if (issue.kind === "new" || task.issue.kind === "new") return true;
+	if (issue.kind === "none") return task.issue.kind === "none" && task.issue.branch === issue.branch;
+	return task.issue.kind === "use" && task.issue.key === issue.key && (task.issue.tracker === null || task.issue.tracker === issue.tracker);
+}
+
+/** Whether a plan file proposes the same tasks as a plan shows (issue 1557), whatever it says of each. */
+export const samePlanTasks = (rows: readonly CrewRow[], tasks: readonly PlanTask[]): boolean =>
+	rows.length === tasks.length && rows.every((row, at) => sameTask(row, tasks[at]!));
+
 /** What a `delegate` asks for. */
 export interface Delegation {
 	worker: string;
@@ -622,8 +657,18 @@ function readProposed(value: unknown): ProposedPlan | null {
 	const plan = readApproved(value);
 	const session = isFields(value) ? value.session : undefined;
 	if (plan === null || typeof session !== "string") return null;
-	const { revision, changed } = value as Record<string, unknown>;
-	return { ...plan, session, revision: Number.isInteger(revision) ? revision as number : 0, ...(changed === true ? { changed: true as const } : {}) };
+	const { revision, changed, request } = value as Record<string, unknown>;
+	return { ...plan, session, revision: Number.isInteger(revision) ? revision as number : 0, ...(changed === true ? { changed: true as const } : {}), ...(typeof request === "string" ? { request } : {}) };
+}
+
+function readHandedOn(value: unknown): HandedOnPlan | null {
+	if (!isFields(value) || typeof value.session !== "string") return null;
+	const { session, decided } = value;
+	if (!isFields(decided)) return { session };
+	const { decision, text, goal } = decided;
+	const rows = readRows(decided.rows, true);
+	if ((decision !== "changed" && decision !== "rejected") || typeof text !== "string" || typeof goal !== "string" || !rows.ok) return { session };
+	return { session, decided: { decision, text, goal, rows: rows.value } };
 }
 
 const readReply = (value: unknown): CrewReply | null => isFields(value) && typeof value.id === "string" && typeof value.session === "string" && typeof value.text === "string"
@@ -692,6 +737,7 @@ const readPulls = (value: unknown, reported: readonly string[]): CrewPullRecord[
 export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 	if (!isFields(value)) return null;
 	const proposed = readProposed(value.proposed);
+	const handedOn = readHandedOn(value.handedOn);
 	const read = readApproved(value.approved);
 	// Only an approved plan says to merge: a proposed one is read by the same reader, and never does.
 	const approved = read !== null && isFields(value.approved) && value.approved.merge === true ? { ...read, merge: true as const } : read;
@@ -701,6 +747,7 @@ export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 	const plan: CrewPlanSaved = {
 		...(adds.length === 0 ? {} : { adds }),
 		...(proposed === null ? {} : { proposed }),
+		...(handedOn === null ? {} : { handedOn }),
 		...(approved === null ? {} : { approved }),
 		asks: listOf(value.asks, readAsk),
 		replies: listOf(value.replies, readReply),
@@ -716,6 +763,12 @@ export function readCrewPlanSaved(value: unknown): CrewPlanSaved | null {
 	return isEmptyCrewPlan(plan) ? null : plan;
 }
 
+/** Where a worker's pull request stands, as `status` says it. `running` is one with none yet, whose end is not told. */
+export interface WorkerPull {
+	worker: string;
+	state: "running" | "opened" | "ready" | "stuck" | "merged" | "closed";
+}
+
 /** A repository's plan as the window shows it. */
 export interface CrewPlanView {
 	repository: string;
@@ -726,7 +779,11 @@ export interface CrewPlanView {
 	 * `heard` is false once the session that proposed it ended, so no decision reaches it. `review` says before
 	 * approval who reviews, how often, and how the review is published.
 	 */
-	proposed: (ProposedPlan & { heard: boolean; review?: string }) | null;
+	proposed: (ProposedPlan & { heard: boolean; review?: string; handedOn?: true }) | null;
+	/** A decided plan still waits to be proposed again, so the next orchestrator hears it (issue 1557). Left out otherwise. */
+	unheard?: true;
+	/** Where the pull requests of the approved plan's workers stand (`planUnderWay` in ./plan-standing.ts). Left out with none. */
+	workerPulls?: WorkerPull[];
 	approved: ApprovedPlan | null;
 	asks: CrewAsk[];
 	/** `heard` is false once the session that asked ended. Left out with none. */

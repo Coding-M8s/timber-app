@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ORCHESTRATOR_RUNS } from "../../../src/shared/orchestrator";
+import { NOTHING_WAITS, ORCHESTRATOR_RUNS, PICK_CHANGED, pickMessage } from "../../../src/shared/orchestrator";
 import { RECORDING_OFF } from "../../../src/shared/terminal-recording";
 import type { OpenTerminalRequest } from "../../../src/shared/terminal";
 import { ANSWER_GONE, NOT_ASKING } from "../../../src/shared/terminal-answer";
@@ -100,7 +100,7 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect(await engine().openTerminal({ ...start, model: "opus" })).toMatchObject({ outcome: "failed", message: expect.stringContaining("takes no model") });
 			const opened = await engine().openTerminal(start);
 			if (opened.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(opened)}`);
-			expect([opened.session.name, opened.session.orchestrator, opened.session.path]).toEqual(["Orchestrator", true, scene().primary]);
+			expect([opened.session.name, opened.session.orchestrator, opened.session.path]).toEqual(["Plain", true, scene().primary]);
 			const before = await ids();
 			expect(await engine().openTerminal(start)).toEqual({ outcome: "failed", message: `${ORCHESTRATOR_RUNS} Nothing was started.` });
 			expect(await engine().openTerminal({ ...start, worktree: scene().linked })).toMatchObject({ outcome: "failed" });
@@ -109,6 +109,20 @@ export function terminalSuite(engineName: string, factory: EngineFactory, { skip
 			expect((await send(opened.session.id, " ")).outcome).toBe("refused");
 			expect((await send("no-such-session", "Ship it")).outcome).toBe("gone");
 			await closeAndWait(opened.session.id);
+		});
+
+		test("a new chat picked as the orchestrator takes the mark, and a stale pick changes nothing (issue 1557)", async () => {
+			const repository = scene().primary;
+			const first = await engine().openTerminal({ ...request(repository), agent: "Plain", orchestrator: {} });
+			if (first.outcome !== "opened") throw new Error(`Not opened: ${JSON.stringify(first)}`);
+			const chat = { open: { ...request(repository), agent: "Plain" } };
+			expect(await engine().pickOrchestrator({ repository, chat, message: "Something else." })).toEqual({ outcome: "refused", message: PICK_CHANGED });
+			const picked = await engine().pickOrchestrator({ repository, chat, message: pickMessage(false, NOTHING_WAITS) });
+			if (picked.outcome !== "picked") throw new Error(`Not picked: ${JSON.stringify(picked)}`);
+			const marked = async () => (await engine().listTerminals()).filter(session => session.orchestrator).map(session => session.id);
+			expect(await marked()).toEqual([picked.session.id]);
+			expect((await ids()).sort()).toEqual([first.session.id, picked.session.id].sort());
+			for (const id of await ids()) await engine().closeTerminal(id);
 		});
 
 		test("a sleeping session is listed with its command, wakes once as it was shown, and leaves the list (issue 1164)", async () => {

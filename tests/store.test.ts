@@ -114,6 +114,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		changeWorkerLimit: async () => ({ outcome: "done" }),
 		readOrchestratorSwitch: async () => null,
 		changeOrchestrator: async () => ({ outcome: "done" }),
+		pickOrchestrator: async () => ({ outcome: "refused", message: "" }),
 		onOrchestratorSwitchChanged: () => () => {},
 		readReviewLoops: async () => null,
 		changeReviewLoop: async () => ({ outcome: "done" }),

@@ -455,3 +455,142 @@
 	font-size: 11px;
 	color: var(--text-3);
 }
+
+/* The list the orchestrator is picked from (issue 1557), and the buttons that open it. */
+.orchestrator-picker {
+	display: inline-flex;
+	flex: none;
+	min-width: 0;
+}
+
+.orchestrator-picker-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 200px;
+	height: 26px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg-main);
+	color: var(--text);
+	font: inherit;
+	font-size: 12px;
+}
+
+.orchestrator-picker-button:hover {
+	background: var(--fill-hover);
+}
+
+.orchestrator-picker-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.orchestrator-picker-arrow {
+	color: var(--text-3);
+}
+
+.session-chip-pick {
+	width: 18px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--text-3);
+}
+
+.session-chip-pick:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.session-orchestrates {
+	display: inline-flex;
+	flex: none;
+}
+
+.session-orchestrates-icon {
+	width: 13px;
+	height: 13px;
+}
+
+.orchestrator-menu {
+	width: 300px;
+	text-align: left;
+	font-weight: 400;
+}
+
+.orchestrator-menu-item {
+	align-items: center;
+}
+
+.orchestrator-menu-item[aria-disabled="true"] {
+	cursor: default;
+}
+
+.orchestrator-menu-item[aria-disabled="true"] .session-menu-label {
+	color: var(--text-3);
+}
+
+.orchestrator-menu-tick,
+.orchestrator-menu-mark {
+	display: flex;
+	flex: none;
+	justify-content: center;
+}
+
+.orchestrator-menu-tick {
+	width: 12px;
+}
+
+.orchestrator-menu-mark {
+	min-width: 34px;
+}
+
+.orchestrator-menu-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+/* A name over its state or its reason, which is read whole. */
+.orchestrator-menu-text .session-menu-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.orchestrator-menu-text .session-menu-detail {
+	margin-left: 0;
+	white-space: normal;
+}
+
+.orchestrator-menu-note {
+	margin: 2px 8px 4px;
+	font-size: 11.5px;
+	color: var(--text-2);
+}
+
+/* A plan that waits, above its orchestrator's chat. */
+.orchestrator-plan-line {
+	flex-basis: 100%;
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	padding: 2px 4px 0;
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.orchestrator-plan-line-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

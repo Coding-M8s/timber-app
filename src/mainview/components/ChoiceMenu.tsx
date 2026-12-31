@@ -1,6 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { assigneeMenuKey } from "../issue-assign-format";
-import { focusedItem, useSessionMenuClosing } from "./TerminalPanel";
+import { focusedItem, useSessionMenuClosing } from "./menu-parts";
 
 export type ChoiceMenuState<Choice> = ReturnType<typeof useChoiceMenu<Choice>>;
 
@@ -50,6 +50,7 @@ export function useChoiceMenu<Choice>(choices: readonly Choice[], keyOf: (choice
 	};
 	return {
 		open, button, list, menuId, itemId, shownIndex,
+		hide: () => setOpen(false),
 		toggle: () => (open ? setOpen(false) : show()),
 		point: (choice: Choice) => setPointed(keyOf(choice)),
 		choose(choice: Choice) {

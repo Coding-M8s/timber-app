@@ -137,7 +137,7 @@ function runningTile(running: { session: TerminalSession; typed: boolean }, sour
 const rulesOf = ({ signInKinds }: OrchestratorSources) => orchestratorRules(signInKinds);
 
 /** Why a plan cannot wake a sleeping chip, or null. */
-function chipBlocked(chip: SavedChip, sources: OrchestratorSources): string | null {
+export function chipBlocked(chip: SavedChip, sources: OrchestratorSources): string | null {
 	const { saved } = chip;
 	// One typed into a terminal comes back as a shell that runs it, which is only known once it started.
 	if (saved.kind !== "agent") return ORCHESTRATOR_TEXT.startFirst;

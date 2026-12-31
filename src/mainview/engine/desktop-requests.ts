@@ -143,6 +143,8 @@ export const REQUEST_TIME_LIMITS = {
 	changeWorkerLimit: Infinity,
 	readOrchestratorSwitch: 120_000,
 	changeOrchestrator: Infinity,
+	// A sleeping or new chat starts, and a running one is waited on for its Enter.
+	pickOrchestrator: 120_000,
 	// It waits its turn behind an approval that is under way.
 	decideCrewTask: 150_000,
 	changeCrewWorkers: 150_000,

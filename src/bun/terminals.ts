@@ -25,7 +25,7 @@ import type { PersonalChop } from "../shared/chops";
 import { bashInFront, shellInFront } from "./foreground";
 import { PROMPT_BUSY_MILLISECONDS, PROMPT_ENTER_MILLISECONDS, PROMPT_QUIET_MILLISECONDS, PROMPT_WAIT_MILLISECONDS, type DeliveredText, isReadyForPrompt, promptEndedMessage, promptQuitMessage, promptNotReadyMessage, waitsForReport } from "../shared/agent-prompt";
 import type { AgentRuleChoices } from "../shared/agent-rules";
-import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator, withoutLostPlan } from "../shared/orchestrator";
+import { type LeadAnswer, type PlanResult, type PlanSessionRequest, checkPlanSession, isBriefed, isRunningOrchestrator, orchestratorOpen, planText, plannedRecord, readPlan, unmarked, whyNotOrchestrator, leadChat, losesMark, withoutLostPlan, type LeadingChat } from "../shared/orchestrator";
 import { PROBE_ANSWER } from "../shared/program-status";
 import { type StatusTracker, createStatusTracker } from "../shared/status-tracker";
 import { type AgentReviewSetting, AGENT_REVIEWS_VARIABLE, REVIEW_PUBLISH_VARIABLE, agentReviewVariables, defaultAgentReviewSetting } from "../shared/agent-review-setting";
@@ -356,6 +356,12 @@ export interface TerminalSessions {
 	 * also over a draft, and never while the agent asks or works.
 	 */
 	followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped;
+	/**
+	 * Make a running agent of the main checkout the repository's orchestrator
+	 * (issue 1557), sending it `message` first when there is one. The mark
+	 * moves only once the message's Enter went. Nothing is closed.
+	 */
+	lead(id: string, repository: string, message: string | null): Promise<LeadAnswer>;
 	/** Pass typed text on to a running session. Anything else is ignored. */
 	write(id: string, data: string): void;
 	/** Answer the question a session's agent waits on with one key, unless `whyNoAnswer` (../shared/terminal-answer.ts) says why not. */
@@ -1114,7 +1120,11 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	/** Paste a ready agent's prompt, or its review. False when the paste could not go yet. */
 	function sendPrompt(live: Live, prompt: NonNullable<Live["prompt"]>): boolean {
 		// A prompt with a line break waits for bracketed paste, until the deadline.
-		return live.input.deliverPrompt(prompt.text, prompt.what, () => { live.prompt = null; }, delivery => promptChanged(live, delivery)).outcome === "pasted";
+		const changed = (delivery: PromptDelivery) => {
+			promptChanged(live, delivery);
+			if (prompt.what === "orchestrator" && delivery.state === "sent") noteBriefed(live);
+		};
+		return live.input.deliverPrompt(prompt.text, prompt.what, () => { live.prompt = null; }, changed).outcome === "pasted";
 	}
 
 	/**
@@ -1245,6 +1255,10 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	interface OpenPlan extends StartPlan {
 		/** It starts as the repository's orchestrator (issue 1229). */
 		orchestrator?: boolean;
+		/** As `TerminalSession.briefed`, for the record this start makes. */
+		briefed?: boolean;
+		/** It was picked as the orchestrator (issue 1557): it takes the mark from the one that leads, once it runs. */
+		takes?: boolean;
 		/** The provider rule choices, read for the orchestrator only. Null when Settings could not be read. */
 		rules: AgentRuleChoices | null;
 		naming: SessionNaming;
@@ -1615,7 +1629,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		if (!planned.ok) return planned.result;
 		const { launch, start, typed, saved } = planned;
 		// After the plan, so a chop added here never drops the saved name.
-		const orchestrated = asOrchestrator(plan, start.program);
+		const orchestrated = asOrchestrator(plan, start.program, plan.request.resume !== undefined && start.conversation === plan.request.resume);
 		if (!orchestrated.ok) return orchestrated.result;
 		const ready = orchestrated.plan;
 		const { chop } = ready;
@@ -1626,7 +1640,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const refusal = inHost ? null : ask();
 		if (refusal !== null) return { outcome: "failed", message: refusal };
 		// A name saved from before comes back as it was, never numbered: names may repeat.
-		const base = ready.orchestrator ? ORCHESTRATOR_NAME : sessionBaseOf({ chop, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
+		const base = sessionBaseOf({ chop, timberRun: run !== null, launched: launch !== null, fixedName: launch?.fixedName === true, naming: plan.naming, base: start.base, branch: plan.worktree.branch });
 		const name = saved.name ?? defaultSessionName(base, namesIn(plan.worktree.id));
 		const carried = { ...saved, typed, attempt: planned.attempt, workflow: planned.workflow };
 		if (inHost) return spawnKept(ready, start, name, carried, ask);
@@ -1883,15 +1897,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 	}
 
 	/** A plan to start, as the orchestrator it asks to be (issue 1229, `orchestratorStart`): its prompt goes as a chop's does. */
-	function asOrchestrator(plan: OpenPlan, program: ResumableAgent | null): { ok: true; plan: OpenPlan } | OpenRefusal {
+	function asOrchestrator(plan: OpenPlan, program: ResumableAgent | null, resumed: boolean): { ok: true; plan: OpenPlan } | OpenRefusal {
 		const { request, agent, rules } = plan;
-		if (request.orchestrator === undefined || agent === null) return { ok: true, plan };
-		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => rules === null ? RULES_UNREAD : whyNotOrchestrator(program, agent.name, rules));
-		if (!start.ok) return start;
-		// One that takes over from another comes with its own prompt (issue 1249, ../shared/orchestrator-switch-runner.ts).
-		const given = plan.chop?.kind === "prompt" && plan.chop.orchestrator === true;
-		const chop = start.prompt === null || given ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
-		return { ok: true, plan: { ...plan, orchestrator: start.marked, ...chop } };
+		// A chat woken in its conversation still holds what it was sent.
+		if (request.orchestrator === undefined || agent === null) return { ok: true, plan: resumed && request.briefed === true ? { ...plan, briefed: true } : plan };
+		const start = orchestratorOpen(request, { chop: plan.chop, resumed, runs: orchestratorRuns(request.repository), refusal: () => rules === null ? RULES_UNREAD : whyNotOrchestrator(program, agent.name, rules) });
+		return start.ok ? { ok: true, plan: { ...plan, ...start.as } } : start;
 	}
 
 	/** Send a plan to a running session (`TerminalSessions.plan`). */
@@ -1906,11 +1917,57 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 		const checked = checkPlanSession({ session: live.session, program: live.program, name: live.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking: live.input.asks() }, request.repository, choices);
 		if (!checked.ok) return checked.refusal;
 		// An agent typed into a shell may have just ended: with no Enter, nothing of the plan can run there.
-		const sent = live.input.deliver(orchestratorPrompt(read.plan), !checked.typed);
+		const briefed = !checked.typed && isBriefed(live.session);
+		const sent = live.input.deliver(planText(read.plan, briefed), !checked.typed, outcome => {
+			if (outcome === "entered") noteBriefed(live);
+		});
 		if (sent.outcome !== "pasted") return sent;
 		const record = plannedRecord(live.session, checked.typed);
 		if (record !== live.session) changed(live, record);
 		return checked.typed ? { outcome: "pasted", waitsForEnter: true } : { outcome: "pasted" };
+	}
+
+	/** A session was sent the orchestrator's starting prompt (`TerminalSession.briefed`). */
+	function noteBriefed(live: Live): void {
+		if (sessions.get(live.session.id) === live && live.session.briefed !== true) changed(live, { ...live.session, briefed: true });
+	}
+
+	/** Every other chat of the repository leads no more (issue 1557). */
+	function takeMark(repository: string, id: string): void {
+		for (const other of sessions.values()) {
+			if (!losesMark(other.session, repository, id)) continue;
+			// One that still waits to be told it leads is not told.
+			if (other.prompt?.what === "orchestrator") {
+				if (other.prompt.timer !== null) clearTimeout(other.prompt.timer);
+				other.prompt = null;
+			}
+			changed(other, unmarked(other.session));
+		}
+	}
+
+	/** A running session, as picking it as the orchestrator takes it. */
+	function leading(live: Live): LeadingChat {
+		const { id, repository } = live.session;
+		return {
+			session: live.session,
+			program: live.program,
+			name: live.launchName,
+			followUp: (text, settled) => live.input.followUp(text, true, settled),
+			lead() {
+				if (sessions.get(id) !== live || live.session.state.kind !== "running") return null;
+				takeMark(repository, id);
+				changed(live, { ...plannedRecord(live.session, false), briefed: true });
+				return { ...live.session };
+			},
+		};
+	}
+
+	/** Make a running chat the orchestrator (`TerminalSessions.lead`). */
+	async function lead(id: string, repository: string, message: string | null): Promise<LeadAnswer> {
+		const choices = await agentRules().catch(() => null);
+		if (choices === null) return { ok: false, message: RULES_UNREAD };
+		const live = sessions.get(id);
+		return leadChat(live === undefined ? null : leading(live), repository, message, choices);
 	}
 
 	/** The kept session a saved session's restore tag was taken over by, or null. */
@@ -1936,6 +1993,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			children: [],
 			...(restored === null ? {} : { restored }),
 			...(plan.orchestrator ? { orchestrator: true as const } : {}),
+			...(plan.briefed === undefined ? {} : { briefed: plan.briefed }),
 			...(request.reviewer === true ? { reviewer: true as const } : {}),
 			...(kept ? { kept: true as const } : {}),
 			...(start.program !== null ? { program: start.program } : {}),
@@ -1943,6 +2001,12 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			// A command's shell says once it takes the line; a prompt waits for its agent from now on.
 			...(chop?.chop === undefined ? {} : { chop: chop.kind === "prompt" ? { ...chop.chop, state: "sent" as const } : chop.chop }),
 		};
+	}
+
+	/** A new session joins the list. A picked chat takes over once it runs (issue 1557), and not before. */
+	function addSession(live: Live, takes?: boolean): void {
+		sessions.set(live.session.id, live);
+		if (takes === true) takeMark(live.session.repository, live.session.id);
 	}
 
 	/** Keep a session that started: set its chop or prompt waiting, tell the window, and note a conversation that could not be gone back to. */
@@ -1956,7 +2020,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			const now = Date.now();
 			live.prompt = { text: chop.text, what: deliveredTextOf(chop), timer: null, deadline: now + promptWaitMilliseconds, probed: false, lastOutput: now, pasteOnSince: null };
 		}
-		sessions.set(live.session.id, live);
+		addSession(live, plan.takes);
 		changed(live, live.session);
 		// The note goes before anything the agent printed, and is kept with it, so drawing the session again shows it too.
 		if (missing && agent !== null) {
@@ -2252,6 +2316,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 			return sessions.get(id)?.input.paste(text) ?? SESSION_GONE;
 		},
 		plan: sendPlan,
+		lead,
 		followUpSessions,
 		followUp: (id, text, enter, settled) => sessions.get(id)?.input.followUp(text, enter, settled) ?? { outcome: "waits", block: "gone" },
 		sendPrompt(id, repository, worktreePath, text, chop) {
@@ -2327,6 +2392,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				pid: live.process.pid, typed: live.typed, attempt: live.attempt, label: live.attempt ? session.name : null, workflow: live.workflow,
 				...(live.kept ? { kept: session.id } : {}),
 				...(session.orchestrator ? { orchestrator: true as const } : {}),
+				...(session.briefed === undefined ? {} : { briefed: session.briefed }),
 				// Launched under its name in Settings, whatever the chip is called now.
 				...(session.kind === "multiplexer" ? { multiplexer: live.launchName } : {}),
 			}];

@@ -9,6 +9,8 @@ import type { DispatchClock, DispatchParts } from "./dispatch-runner";
 import type { SavedDispatches } from "./dispatch-queue";
 import { messageOf } from "./error-message";
 import type { FollowUpSession } from "./follow-up";
+import { type LeadAnswer, PICK_BLOCKS, PICK_CHANGED, PICK_LOCKED, isBriefed, leadsRepository, pickMessage } from "./orchestrator";
+import { type PickOrchestratorAnswer, type PickOrchestratorRequest, readPick } from "./orchestrator-pick";
 import {
 	type LeadRecord, type LedBy, type OrchestratorChangeAnswer, type OrchestratorChangeRequest, type OrchestratorSwitch, type OrchestratorSwitchView,
 	chosenModel, orchestratorHandover, readOrchestratorChange, switchPrompt, whyNotLeading,
@@ -18,7 +20,7 @@ import { lowLimit, planRoom } from "./plan-room";
 import type { Preferences } from "./preferences";
 import { createRunnerCycle } from "./runner-cycle";
 import { createTakeovers, whyUnfinished, withoutSwitch } from "./takeover";
-import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "./terminal";
+import { type OpenTerminalRequest, type OpenTerminalResult, type TerminalSession, pasteProblem } from "./terminal";
 import { type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, workedOn } from "./worker-limit";
 
 /**
@@ -34,7 +36,7 @@ import { type Candidate, type OfferSources, offerOf, offerSources, stoppedBy, wo
  */
 export interface OrchestratorSwitchParts {
 	saved: DispatchParts["saved"];
-	crewPlans: Pick<CrewPlanRunner, "inTurn" | "facts">;
+	crewPlans: Pick<CrewPlanRunner, "inTurn" | "facts" | "underWay" | "waiting" | "handOn" | "decisionsTold">;
 	repositories(): Promise<readonly string[]>;
 	includes(repository: string): Promise<boolean>;
 	preferences(): Promise<Pick<Preferences, "agents" | "agentSignInKinds" | "crews" | "showOrchestration">>;
@@ -49,6 +51,14 @@ export interface OrchestratorSwitchParts {
 	asleep(repository: string): Promise<boolean>;
 	close(session: string): Promise<void>;
 	open(request: OpenTerminalRequest, brief: string): Promise<OpenTerminalResult>;
+	/** A session there is now, by its id, or null. */
+	chat(session: string): TerminalSession | null;
+	/** Make a running chat the orchestrator, sending it `message` first when there is one (issue 1557). */
+	lead(session: string, repository: string, message: string | null): Promise<LeadAnswer>;
+	/** Start a chat picked as the orchestrator, sending it `message` when there is one. */
+	openPicked(request: OpenTerminalRequest, message: string | null): Promise<OpenTerminalResult>;
+	/** Take the mark from the sleeping chats of the repository's primary checkout. */
+	unleadSleeping(repository: string): Promise<void>;
 	/** The `timber crew ask` questions that have no answer. */
 	questions(): readonly CrewQuestion[];
 	/** Resolves once what the closed session's folder held is saved. */
@@ -63,6 +73,11 @@ export interface OrchestratorSwitchRunner {
 	/** Where the orchestrator stands, with who can take over when `offers`, or null for a repository not in the list. */
 	read(repository: string, offers: boolean): Promise<OrchestratorSwitchView | null>;
 	change(request: unknown): Promise<OrchestratorChangeAnswer>;
+	/**
+	 * Make another chat of the main checkout the orchestrator (issue 1557).
+	 * Nothing is closed, and nothing changes unless all of it can.
+	 */
+	pick(request: unknown): Promise<PickOrchestratorAnswer>;
 	/** Look again and tell. */
 	look(repository: string): Promise<void>;
 	lookAll(): void;
@@ -79,6 +94,9 @@ const CHANGED = "The orchestrator changed meanwhile. Look at its tile again.";
 const ASLEEP = "The orchestrator sleeps. Press Start to wake it, or Stop to close it, then switch.";
 const NOTHING = "There is no orchestrator to switch.";
 const NO_OFFER = "No other saved agent can take over now.";
+const SWITCHING = "Another agent is taking over. Wait until it has.";
+
+const noPick = (message: string): PickOrchestratorAnswer => ({ outcome: "refused", message });
 
 type Settings = Awaited<ReturnType<OrchestratorSwitchParts["preferences"]>>;
 
@@ -331,7 +349,10 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 			start: brief => openNew(repository, one, brief),
 			tell: () => tell(repository),
 		});
-		return why === null ? DONE : refused(why);
+		if (why !== null) return refused(why);
+		// What was decided for a chat that never heard it went with the handover (issue 1557).
+		await parts.crewPlans.decisionsTold(repository);
+		return DONE;
 	}
 
 	async function applied({ change, ...request }: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer> {
@@ -348,7 +369,58 @@ export function createOrchestratorSwitchRunner(parts: OrchestratorSwitchParts): 
 		return switchTo(await judged(repository), { ...request, change }, change.agent);
 	}
 
+	/** A chat took over: the sleeping ones lead no more, who led begins again, and a plan that waits is its to propose. */
+	async function leads(repository: string, session: TerminalSession): Promise<PickOrchestratorAnswer> {
+		// The mark has moved: what fails from here is no refusal, and stops none of the rest.
+		for (const step of [() => parts.unleadSleeping(repository), () => save(repository, () => null), () => parts.crewPlans.handOn(repository, session.id)]) {
+			await step().catch((error: unknown) => console.warn(`After another chat was picked as the orchestrator: ${messageOf(error)}`));
+		}
+		return { outcome: "picked", session };
+	}
+
+	/** Pick a chat that runs. */
+	async function pickRunning(repository: string, id: string, message: string | null): Promise<PickOrchestratorAnswer> {
+		const chat = parts.chat(id);
+		if (chat === null) return noPick(PICK_BLOCKS.gone);
+		// The one that orchestrates already, and was told how: there is nothing to do.
+		if (leadsRepository(chat) && isBriefed(chat)) return { outcome: "picked", session: chat };
+		if (pickMessage(isBriefed(chat), await parts.crewPlans.waiting(repository)) !== message) return noPick(PICK_CHANGED);
+		const led = await parts.lead(id, repository, message);
+		return led.ok ? leads(repository, led.session) : noPick(led.message);
+	}
+
+	/** Pick a chat to start: a sleeping one, or a new one. */
+	async function pickStarting(repository: string, request: OpenTerminalRequest, message: string | null): Promise<PickOrchestratorAnswer> {
+		const briefed = request.briefed === true && request.resume !== undefined;
+		if (pickMessage(briefed, await parts.crewPlans.waiting(repository)) !== message) return noPick(PICK_CHANGED);
+		const result = await parts.openPicked(request, message);
+		if (result.outcome !== "opened") return noPick(result.message);
+		// Another start of the same saved chat may have answered, without the mark.
+		return result.session.orchestrator ? leads(repository, result.session) : noPick(PICK_CHANGED);
+	}
+
+	async function picked({ repository, chat, message }: PickOrchestratorRequest): Promise<PickOrchestratorAnswer> {
+		if (takeovers.to(repository) !== undefined) return noPick(SWITCHING);
+		if (await parts.crewPlans.underWay(repository)) return noPick(PICK_LOCKED);
+		return "session" in chat ? pickRunning(repository, chat.session, message) : pickStarting(repository, chat.open, message);
+	}
+
+	async function pick(asked: unknown): Promise<PickOrchestratorAnswer> {
+		const request = readPick(asked);
+		if (request === null) return noPick("The request names no chat to pick.");
+		const { repository } = request;
+		if (!await parts.includes(repository)) return noPick("That repository is not in this app's list.");
+		const why = await whyNot() ?? (takeovers.to(repository) === undefined ? null : SWITCHING);
+		if (why !== null) return noPick(why);
+		return turn(repository, async () => {
+			const answer = await parts.crewPlans.inTurn(repository, () => picked(request)).catch((error: unknown) => noPick(messageOf(error)));
+			await lookNow(repository);
+			return answer;
+		});
+	}
+
 	return {
+		pick,
 		async read(repository, offers) {
 			return await parts.includes(repository) ? viewOf(repository, offers) : null;
 		},
