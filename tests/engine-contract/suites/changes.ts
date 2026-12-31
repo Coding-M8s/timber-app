@@ -96,6 +96,22 @@ export function changesSuite(engineName: string, factory: EngineFactory): void {
 			expect(stashes.outcome === "read" && stashes.stashes[0]?.message).toBe("On feat/x: contract");
 		});
 
+		// The stash the test above made: its tracked change, and its untracked file in a commit of its own (issue 1609).
+		test("readStashes names the commit of a stash's untracked files, which readCommitFiles and readCommitFileDiff read", async () => {
+			const { primary, linked } = scene();
+			const stashes = await engine().readStashes({ repository: primary, worktree: linked });
+			if (stashes.outcome !== "read") throw new Error(stashes.message);
+			const { hash, untracked } = stashes.stashes[0]!;
+			const files = async (commit: string) => {
+				const read = await readOnly(() => engine().readCommitFiles({ repository: primary, worktree: linked, commit }));
+				return read.outcome === "read" ? read.files.map(file => `${file.kind} ${file.path}`) : read.message;
+			};
+			expect(await files(hash)).toEqual(["modified tracked.txt"]);
+			expect(await files(untracked!)).toEqual(["added new.txt"]);
+			const diff = await readOnly(() => engine().readCommitFileDiff({ repository: primary, worktree: linked, commit: untracked!, file: { kind: "added", path: "new.txt", previousPath: null } }));
+			expect(diff).toMatchObject({ outcome: "read", diff: { kind: "text" } });
+		});
+
 		test("stashAction refuses a stash that is not where it was, applies, pops, and drops", async () => {
 			const { primary, linked } = scene();
 			const list = async () => {

@@ -6,7 +6,8 @@ import { createAppStore } from "../src/mainview/store/store";
 import { StoreProvider } from "../src/mainview/store/react";
 import { type GraphContext, refColorFor } from "../src/mainview/commit-graph-format";
 import { NO_PAGES, pagesAfter } from "../src/mainview/commit-graph-pages";
-import { GraphList, graphNote, type Opened, type RowParts } from "../src/mainview/components/CommitGraph";
+import type { OpenedRow } from "../src/mainview/components/CommitFileList";
+import { GraphList, graphNote, type RowParts } from "../src/mainview/components/CommitGraph";
 import { type FactsAnswer, factsBody, readFacts } from "../src/mainview/components/FactsSection";
 import { CommitDiffLines } from "../src/mainview/components/CommitDiffTab";
 import { emptySidebarTags } from "../src/shared/worktree-tags";
@@ -37,7 +38,7 @@ function parts(count: number, card: RowParts["card"] = null): RowParts {
 	return { context, now: Date.now(), drawn: 2, count, tabStop: 0, rows: new Map(), setFocused: () => {}, focus: () => {}, onOpen: () => {}, card };
 }
 
-async function rowsWith(store: Store, opened: (hash: string) => Opened, card: RowParts["card"] = null) {
+async function rowsWith(store: Store, opened: (hash: string) => OpenedRow, card: RowParts["card"] = null) {
 	const page = await store.readHistory(FEATURE.id, BRANCH_GRAPH, null, 0);
 	if (page.outcome !== "read") throw new Error(`No history: ${page.outcome}`);
 	const pages = pagesAfter(NO_PAGES, page, refColorFor(context));
@@ -54,7 +55,7 @@ describe("the commit graph's rows, drawn", () => {
 	test("each commit has a row, and only the opened one shows its files", async () => {
 		const store = await started();
 		const files = await store.readCommitFiles(FEATURE.id, (await store.readHistory(FEATURE.id, BRANCH_GRAPH, null, 0) as { commits: { hash: string }[] }).commits[0]!.hash);
-		const { markup, page } = await rowsWith(store, hash => ({ hash, files }));
+		const { markup, page } = await rowsWith(store, hash => ({ key: hash, files }));
 		expect(markup.match(/class="graph-row[" ]/g)).toHaveLength(page.commits.length);
 		expect(markup.match(/class="graph-item opened"/g)).toHaveLength(1);
 		expect(markup).toContain('class="graph-opened"');
@@ -63,12 +64,12 @@ describe("the commit graph's rows, drawn", () => {
 
 	test("an opened commit says when it is reading, when it changed nothing, when its list is cut, and why it failed", async () => {
 		const store = await started();
-		expect((await rowsWith(store, hash => ({ hash, files: null }))).markup).toContain("Reading");
-		expect((await rowsWith(store, hash => ({ hash, files: { outcome: "read", message: "Empty\n\nNo change at all", files: [], more: false } }))).markup).toContain("No files changed.");
-		const cut = await rowsWith(store, hash => ({ hash, files: { outcome: "read", message: "Big", files: [{ kind: "modified", path: "src/a.ts", previousPath: null, added: 1, removed: 0 }, { kind: "renamed", path: "b.ts", previousPath: "old/b.ts", added: null, removed: null }], more: true } }));
+		expect((await rowsWith(store, hash => ({ key: hash, files: null }))).markup).toContain("Reading");
+		expect((await rowsWith(store, hash => ({ key: hash, files: { outcome: "read", message: "Empty\n\nNo change at all", files: [], more: false } }))).markup).toContain("No files changed.");
+		const cut = await rowsWith(store, hash => ({ key: hash, files: { outcome: "read", message: "Big", files: [{ kind: "modified", path: "src/a.ts", previousPath: null, added: 1, removed: 0 }, { kind: "renamed", path: "b.ts", previousPath: "old/b.ts", added: null, removed: null }], more: true } }));
 		expect(cut.markup).toContain("Only the first 2 files are listed.");
 		expect(cut.markup).toContain("old/b.ts → b.ts");
-		expect((await rowsWith(store, hash => ({ hash, files: { outcome: "failed", message: "Git stopped" } }))).markup).toContain("Git stopped");
+		expect((await rowsWith(store, hash => ({ key: hash, files: { outcome: "failed", message: "Git stopped" } }))).markup).toContain("Git stopped");
 		expect((await rowsWith(store, () => null)).markup).not.toContain('class="graph-opened"');
 	});
 });
@@ -87,10 +88,10 @@ const cardOn = (shown: string | null): RowParts["card"] => ({
 });
 
 describe("the commit graph's rows with Show commit details on hover (issue 1214)", () => {
-	const files: Opened = { hash: "", files: { outcome: "read", message: "Subject\n\nThe body of it", files: [{ kind: "modified", path: "src/a.ts", previousPath: null, added: 1, removed: 0 }], more: false } };
+	const files: NonNullable<OpenedRow> = { key: "", files: { outcome: "read", message: "Subject\n\nThe body of it", files: [{ kind: "modified", path: "src/a.ts", previousPath: null, added: 1, removed: 0 }], more: false } };
 
 	test("off, a row has its tooltip and an opened commit its details and message above the files", async () => {
-		const { markup } = await rowsWith(await started(), hash => ({ ...files, hash }));
+		const { markup } = await rowsWith(await started(), hash => ({ ...files, key: hash }));
 		expect(markup).toMatch(/class="graph-row"[^>]* title="/);
 		expect(markup).toContain('class="graph-opened-head"');
 		expect(markup).toContain("The body of it");
@@ -98,7 +99,7 @@ describe("the commit graph's rows with Show commit details on hover (issue 1214)
 	});
 
 	test("on, a row and its badges have no tooltip, and an opened commit shows only its files and notes", async () => {
-		const { markup } = await rowsWith(await started(), hash => ({ ...files, hash }), cardOn(null));
+		const { markup } = await rowsWith(await started(), hash => ({ ...files, key: hash }), cardOn(null));
 		expect(markup).not.toMatch(/class="graph-row"[^>]* title="/);
 		expect(markup).not.toMatch(/class="graph-badge[^>]* title="/);
 		expect(markup).toContain("graph-file");

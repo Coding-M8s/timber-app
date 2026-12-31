@@ -4564,7 +4564,8 @@ approval. How it works is in
   × to go back to This branch. The arrows move, Enter chooses, and Escape
   closes it and gives the row the keyboard. Scrolling puts it away. Last,
   set apart, is Delete branch (below).
-  Stashes lists each stash's message, branch, and age, with Pop (below).
+  Stashes lists each stash's message, branch, and age, with its files, Pop,
+  and a menu (below).
   Remotes lists
   each remote and its address, without any credentials (below). Repository counts
   local branches, remote branches, and tags, the size on disk, and the
@@ -4720,9 +4721,19 @@ approval. How it works is in
     for each group, and every command, one a line, in the order they run: Unstaged, Untracked, Staged.
     When one fails the later ones do not run; the dialog says what was and
     was not discarded, and then asks about the rest.
+- **Inside a stash (issue 1609):** a click on a row of Stashes, or Enter,
+  lists its files under it, as an opened commit's are, and a second one folds
+  them. One stash is open at a time. Untracked files come last, marked U. A
+  file opens its diff in the preview commit's diff tab, and a double click in
+  a tab of its own. The tab is read-only, names the stash by its message, and
+  shows the file against the commit the stash was made on. A stash that was
+  dropped or popped since the list was read says so in place of its files,
+  and in place of a diff opened or stepped to. A change staged and then undone
+  in the file is not listed, as `git stash show` does not list it. A stash
+  with no file to list says "No files differ from the commit it was made on."
 - **Pop, Apply, and Drop (issue 1608):** each row of Stashes has Pop, and a
-  menu with "Apply…" and "Drop…" (a click, a right-click, Shift+F10, or the
-  menu key). Under the rows: "All worktrees of this repository share these
+  menu with "Apply…" and "Drop…" (its ⋯ button, a right-click, Shift+F10, or
+  the menu key). Under the rows: "All worktrees of this repository share these
   stashes." Each asks first in a dialog that names the worktree it runs in,
   shows the stash's message, branch, and time, and shows the commands. Drop's
   starts on Cancel. The stash is checked by its commit hash just before, and

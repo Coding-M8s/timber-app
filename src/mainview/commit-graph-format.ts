@@ -11,6 +11,7 @@ import type { PullRequestList, PullRequestState } from "../shared/pull-requests"
 import { type Tag, tagColorVariable, tagOf, worktreeTagId } from "../shared/worktree-tags";
 import type { SidebarTags } from "../shared/worktree-tags";
 import type { LaneColor, RefColor } from "./commit-graph-lanes";
+import type { ShownCommit, ShownCommitFile } from "./store/state";
 import { worktreeLabel } from "./format";
 
 export const GRAPH_TITLE = "Graph";
@@ -197,18 +198,29 @@ export function messageBody(message: string): string {
 }
 
 /** A commit's diff tab's tooltip: the file, and the commit it is from. */
-export function commitDiffTabTitle(tab: { file: Pick<CommitFile, "path" | "previousPath">; commit: Pick<CommitSummary, "hash" | "subject"> }): string {
+export function commitDiffTabTitle(tab: { file: Pick<CommitFile, "path" | "previousPath">; commit: ShownCommit }): string {
 	const file = tab.file.previousPath === null ? tab.file.path : `${tab.file.previousPath} → ${tab.file.path}`;
-	return `${file}, in commit ${shortCommit(tab.commit.hash)} ${tab.commit.subject}`;
+	const where = tab.commit.stash ? "stash" : `commit ${shortCommit(tab.commit.hash)}`;
+	return `${file}, in ${where} ${tab.commit.subject}`;
+}
+
+/** The command that shows a diff too large for the tab. `git show` of a stash would mix its parents, so it has its own. */
+function showCommand(tab: { file: Pick<ShownCommitFile, "from">; commit: ShownCommit }): string {
+	if (!tab.commit.stash) return "git show";
+	return tab.file.from === undefined ? `git stash show -p ${shortCommit(tab.commit.hash)}` : `git show ${shortCommit(tab.file.from)}`;
 }
 
 /** Why a commit's file has no lines to show, or null when it has. */
-export function describeCommitDiffNotice(diff: FileDiff): { title: string; text: string } | null {
+export function describeCommitDiffNotice(diff: FileDiff, tab: { file: Pick<ShownCommitFile, "kind" | "from">; commit: ShownCommit }): { title: string; text: string } | null {
+	const noun = tab.commit.stash ? "stash" : "commit";
 	switch (diff.kind) {
-		case "text": return diff.sections.some(section => section.hunks.length > 0) ? null : { title: "No lines changed", text: "Only the file's mode or name changed in this commit." };
+		case "text":
+			if (diff.sections.some(section => section.hunks.length > 0)) return null;
+			if (tab.file.kind === "added") return { title: "Empty file", text: "The new file has no content." };
+			return { title: "No lines changed", text: `Only the file's mode or name changed in this ${noun}.` };
 		case "binary": return { title: "Binary file", text: "Git found the file binary, so there are no lines to show." };
-		case "too-large": return { title: "Too large to show", text: diff.lines === null ? "The diff is too large to show here. Read it in a terminal: git show." : `The diff has ${diff.lines} lines, too many to show here. Read it in a terminal: git show.` };
-		case "unchanged": return { title: "Not in this commit", text: "The commit does not change this file." };
+		case "too-large": return { title: "Too large to show", text: diff.lines === null ? `The diff is too large to show here. Read it in a terminal: ${showCommand(tab)}.` : `The diff has ${diff.lines} lines, too many to show here. Read it in a terminal: ${showCommand(tab)}.` };
+		case "unchanged": return { title: `Not in this ${noun}`, text: `The ${noun} does not change this file.` };
 	}
 }
 

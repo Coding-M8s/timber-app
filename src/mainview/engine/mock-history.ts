@@ -6,7 +6,7 @@ import { diffImageSides } from "../../shared/diff-images";
 import type { Engine, RepositoryRemote } from "../../shared/engine";
 import { isCommitHash, readDiffOutput } from "../../shared/file-changes";
 import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
-import type { MockFileChange, MockImages } from "./mock-file-changes";
+import { type MockFileChange, type MockImages, mockLineCounts, modifiedSample, untrackedSample } from "./mock-file-changes";
 import { mockImage } from "./mock-images";
 import { parseRemoteBranches } from "../../shared/remote-branches";
 import type { LocalBranch, RepositoryFactsRequest, Stash } from "../../shared/repository-facts";
@@ -103,6 +103,33 @@ const SUBJECTS = [
 const AUTHORS = ["Ada Example", "Grace Example", "Rafal", "Sam"];
 const FILE_POOL = ["src/config.ts", "src/app.tsx", "src/list.ts", "docs/design.md", "tests/list.test.ts", "src/format.ts", "README.md"];
 
+/** The pretend commit of a stash's untracked files. */
+const untrackedOf = (stash: string): string => mockHash(`${stash} untracked`);
+
+/** What the sample's stashes hold, the newest first. */
+const sampleStashed = (): MockFileChange[][] => [
+	[modifiedSample("src/lanes.ts"), untrackedSample("src/lanes-canvas.ts", "export const canvas = true;")],
+	[modifiedSample("docs/lanes.md")],
+];
+
+/** Some of a stash's files as one commit's, a file that was staged and edited again listed once, as Git has it. */
+function stashCommit(hash: string, held: readonly MockFileChange[]): MockCommit {
+	const files = new Map<string, CommitFile>();
+	for (const { change } of held) {
+		const before = files.get(change.path);
+		const kind = change.kind === "untracked" ? "added" : change.kind as CommitFile["kind"];
+		files.set(change.path, before ?? { kind, path: change.path, previousPath: change.previousPath, added: null, removed: null });
+	}
+	// The first entry of a path gives its patch, as it gives its kind.
+	const patches = Object.fromEntries(held.toReversed().map(file => [file.change.path, file.patch]));
+	return {
+		hash, parents: [], author: "", at: 0, subject: "A stash",
+		files: [...files.values()].map(file => ({ ...file, ...mockLineCounts(file, patches[file.path]!) })),
+		patches,
+		images: Object.fromEntries(held.flatMap(file => (file.images === undefined ? [] : [[file.change.path, file.images]]))),
+	};
+}
+
 /** A sample history for a repository, built from its worktrees and spare branches. */
 export function sampleHistory(repository: Repository, spare: readonly BranchSuggestion[], now: number): MockHistory {
 	const main = repository.worktrees.find(worktree => worktree.primary)?.branch ?? "main";
@@ -151,8 +178,8 @@ export function sampleHistory(repository: Repository, spare: readonly BranchSugg
 	return {
 		commits,
 		stashes: [
-			{ index: 0, hash: mockHash(`${repository.path} stash 0`), message: `On ${main}: try the lanes as a canvas`, at: at(4) },
-			{ index: 1, hash: mockHash(`${repository.path} stash 1`), message: `WIP on ${main}: ${line[2]!.slice(0, 7)} ${SUBJECTS[2]}`, at: at(50) },
+			{ index: 0, hash: mockHash(`${repository.path} stash 0`), message: `On ${main}: try the lanes as a canvas`, at: at(4), untracked: untrackedOf(mockHash(`${repository.path} stash 0`)) },
+			{ index: 1, hash: mockHash(`${repository.path} stash 1`), message: `WIP on ${main}: ${line[2]!.slice(0, 7)} ${SUBJECTS[2]}`, at: at(50), untracked: null },
 		],
 	};
 }
@@ -224,7 +251,7 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 	const histories = new Map<string, MockHistory>();
 	const asked: CommitHistoryRequest[] = [];
 	const factsAsked: FactsRequest[] = [];
-	/** What each stash made here holds, by its hash. The sample's hold nothing. */
+	/** What each stash holds, by its hash. A dropped one stays readable by it, as in Git. */
 	const stashed = new Map<string, MockFileChange[]>();
 	let stashesMade = 0;
 
@@ -232,10 +259,23 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 		const known = histories.get(path);
 		if (known) return known;
 		const listedRepository = repository(path);
-		const made = listedRepository ? sampleHistory(listedRepository, branches(listedRepository), now()) : { commits: [] };
+		const made: MockHistory = listedRepository ? sampleHistory(listedRepository, branches(listedRepository), now()) : { commits: [] };
+		const samples = sampleStashed();
+		made.stashes?.forEach((stash, at) => stashed.set(stash.hash, samples[at] ?? []));
 		histories.set(path, made);
 		return made;
 	};
+
+	/** A commit by its hash: one of the history's, a stash's, or the one of a stash's untracked files. */
+	function commitOf(path: string, hash: string): MockCommit | undefined {
+		const known = historyOf(path).commits.find(candidate => candidate.hash === hash);
+		if (known) return known;
+		for (const [stash, held] of stashed) {
+			const untracked = hash === untrackedOf(stash);
+			if (hash === stash || untracked) return stashCommit(hash, held.filter(file => (file.change.kind === "untracked") === untracked));
+		}
+		return undefined;
+	}
 
 	/** Where a section's read acts, noted for `factsRequests`: the listed repository's history, worktrees, and branches. */
 	function facts(read: FactsRequest, request: RepositoryFactsRequest, consequence: string) {
@@ -293,7 +333,8 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 			const history = historyOf(path);
 			const hash = mockHash(`${path} made ${stashesMade++}`);
 			stashed.set(hash, structuredClone([...files]));
-			const stashes = [{ index: 0, hash, message, at: now() }, ...(history.stashes ?? [])].map((stash, index) => ({ ...stash, index }));
+			const untracked = files.some(file => file.change.kind === "untracked") ? untrackedOf(hash) : null;
+			const stashes = [{ index: 0, hash, message, at: now(), untracked }, ...(history.stashes ?? [])].map((stash, index) => ({ ...stash, index }));
 			histories.set(path, { ...history, stashes });
 		},
 		stashesOf: path => ({
@@ -326,7 +367,7 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 			if (!isCommitHash(request.commit)) return { outcome: "failed", message: "That is not a commit's full hash. Its files were not read." };
 			const found = listed(request.repository, request.worktree, "Its files were not read.");
 			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitFilesResult;
-			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
+			const commit = commitOf(request.repository, request.commit);
 			if (!commit) return { outcome: "failed", message: `fatal: bad object ${request.commit}` };
 			return { outcome: "read", message: commit.message ?? commit.subject, files: structuredClone(filesOf(commit)), more: false };
 		},
@@ -335,7 +376,7 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 			if (problem !== null) return { outcome: "failed", message: `${problem} The diff was not read.` };
 			const found = listed(request.repository, request.worktree, "The diff was not read.");
 			if (!found.ok) return { outcome: found.outcome, message: found.message } as CommitFileDiffResult;
-			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
+			const commit = commitOf(request.repository, request.commit);
 			const file = commit && filesOf(commit).find(candidate => candidate.path === request.file.path);
 			if (!commit || !file) return { outcome: "read", file: null, diff: { kind: "unchanged" } };
 			if (commit.images?.[file.path] !== undefined) return { outcome: "read", file: null, diff: { kind: "binary" } };
@@ -347,7 +388,7 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 			if (problem !== null) return { outcome: "failed", message: `${problem} ${notRead}` };
 			const found = listed(request.repository, request.worktree, notRead);
 			if (!found.ok) return { outcome: found.outcome, message: found.message };
-			const commit = historyOf(request.repository).commits.find(candidate => candidate.hash === request.commit);
+			const commit = commitOf(request.repository, request.commit);
 			const file = commit && filesOf(commit).find(candidate => candidate.kind === request.file.kind && candidate.path === request.file.path && candidate.previousPath === request.file.previousPath);
 			if (!commit || !file) return { outcome: "failed", message: `That is not a file the commit changed. ${notRead}` };
 			if (!diffImageSides(file.kind).includes(request.side)) return { outcome: "absent" };

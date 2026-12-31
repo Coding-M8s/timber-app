@@ -9684,10 +9684,33 @@ message, the files, and the commands.
   on disk, so they are not stashed, and the tab keeps them. Afterwards the
   list is read again, and Stashes too.
 
+### Reading a stash
+
+A click on a row of Stashes lists the stash's files under it, and a file
+opens in a commit's diff tab (issue 1609). A stash is a commit, so there is
+no request of its own: `readCommitFiles`, `readCommitFileDiff`, and
+`readCommitImage` read it, against its first parent, the commit it was made
+on.
+
+- **Untracked files** are not in that commit. Git keeps them in a third
+  parent, a commit with no parent of its own, which the same reads list as
+  all added. `readStashes` names it (`Stash.untracked`). The window lists
+  those files after the others with the letter U, and reads each one's diff
+  from that commit (`ShownCommitFile.from` in `src/mainview/store/state.ts`).
+  One path can be in both, as after `git rm --cached`, so a file is told
+  apart by that commit too.
+- **A dropped stash** keeps its commit until Git collects it, so it would
+  still read. The window asks `readStashes` before the files and before each
+  diff (`listedStash` in `src/mainview/store/commit-graph.ts`), and says the
+  stash left the list when its commit is no longer there.
+- **Left out**, as by `git stash show`: a change that was staged and then
+  undone in the file is only in the stash's index commit.
+
 ### Acting on a stash
 
-Each row of Stashes has Pop, and Apply and Drop in its menu (issue 1608).
-Every one opens a dialog with the worktree, the stash, and the commands.
+Each row of Stashes has Pop, and Apply and Drop in its menu (issue 1608):
+its ⋯ button, a right-click, Shift+F10, or the menu key. Every one opens a
+dialog with the worktree, the stash, and the commands.
 
 - **The capability.** `stashAction({ repository, worktree, action, stash,
   shown })` on the `Engine` contract, `stash` being its place and commit hash,

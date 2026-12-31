@@ -113,6 +113,10 @@ const tracked = (area: FileChange["area"], kind: FileChange["kind"], path: strin
 export const emptyUntracked = (path: string): MockFileChange =>
 	({ ...tracked("untracked", "untracked", path, [`diff --git a/${path} b/${path}`, "new file mode 100644", "index 0000000..e69de29", ""].join("\n")), text: "" });
 
+/** An untracked file of one line. */
+export const untrackedSample = (path: string, line: string): MockFileChange =>
+	tracked("untracked", "untracked", path, sampleNewFilePatch(path, [line]));
+
 /** A file modified on disk and not staged, as a small edit. */
 export const modifiedSample = (path: string): MockFileChange => tracked("unstaged", "modified", path, samplePatch(path));
 

@@ -64,5 +64,6 @@ export function useRowMenu(content: (key: string) => RowMenuContent | null) {
 			onChoose={id => shown.onChoose(id, open.row.button)}
 		/>
 	);
-	return { row, context, show, menu };
+	// `openKey` is the row whose menu is open, or null.
+	return { row, context, show, menu, openKey: open?.row.name ?? null };
 }

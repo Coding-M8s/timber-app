@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HISTORY_PAGE } from "../src/shared/commit-history";
 import { sectionFolded } from "../src/shared/layout";
+import { modifiedSample, untrackedSample } from "../src/mainview/engine/mock-file-changes";
 import { createMockHistory } from "../src/mainview/engine/mock-history";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { BRANCH_GRAPH, docsOf, shownDoc } from "../src/mainview/store/state";
@@ -179,6 +180,83 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(await store.readRepositoryCounts(FEATURE.id)).toMatchObject({ outcome: "read", counts: { localBranches: branches.branches.length } });
 		expect(await store.readRemoteBranches(FEATURE.id)).toMatchObject({ outcome: "read", remotes: [{ name: "origin" }] });
 		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRepositoryCounts", "readRemoteBranches"]);
+	});
+
+	/** A stash of a staged and edited file, another, and two untracked ones, one at a tracked file's path, as after `git rm --cached`. */
+	async function stashed() {
+		const { engine, store } = await started();
+		engine.addStash(REPOSITORY.path, "On main: both", [
+			modifiedSample("src/a.ts"), modifiedSample("src/b.ts"), untrackedSample("src/a.ts", "again"), untrackedSample("src/new.ts", "new"),
+		]);
+		const read = await store.readStashes(FEATURE.id);
+		if (read.outcome !== "read") throw new Error(read.message);
+		const stash = read.stashes[0]!;
+		const files = await store.readStashFiles(FEATURE.id, stash.hash);
+		if (files.outcome !== "read") throw new Error(files.message);
+		const commit = { hash: stash.hash, subject: "both", stash: true as const };
+		return { engine, store, stash, commit, files: files.files };
+	}
+
+	test("a stash's files are its tracked changes and then its untracked ones, which diff from their own commit (issue 1609)", async () => {
+		const { store, stash, commit, files } = await stashed();
+		expect(files.map(file => [file.path, file.kind, file.from])).toEqual([
+			["src/a.ts", "modified", undefined], ["src/b.ts", "modified", undefined], ["src/a.ts", "added", stash.untracked!], ["src/new.ts", "added", stash.untracked!],
+		]);
+		await store.openCommitFile(FEATURE.id, commit, files, files[2]!);
+		const [tab] = Object.values(store.getState().commitDiffs);
+		const lines = () => {
+			const diff = store.getState().commitDiffs[tab!.id]!.diff;
+			return diff?.outcome === "read" && diff.diff.kind === "text" ? diff.diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.map(line => line.text))) : diff;
+		};
+		expect(lines()).toEqual(["again"]);
+		// The same path as a tracked change is another file.
+		expect(await store.stepCommitFile(tab!.id, 1)).toEqual(files[3]!);
+		expect(lines()).toEqual(["new"]);
+		expect(await store.stepCommitFile(tab!.id, 1)).toEqual(files[0]!);
+		expect(lines()).toContain("export const retries = 5;");
+		await store.stepCommitFile(tab!.id, -1);
+		expect(await store.stepCommitFile(tab!.id, -1)).toEqual(files[2]!);
+	});
+
+	test("a stash of only untracked files lists them", async () => {
+		const { engine, store } = await started();
+		engine.addStash(REPOSITORY.path, "On main: new only", [untrackedSample("src/new.ts", "new")]);
+		const read = await store.readStashes(FEATURE.id);
+		if (read.outcome !== "read") throw new Error(read.message);
+		expect(await store.readStashFiles(FEATURE.id, read.stashes[0]!.hash)).toMatchObject({ outcome: "read", files: [{ path: "src/new.ts" }], more: false });
+	});
+
+	test("files cut from either of a stash's two lists are said", async () => {
+		const { engine, store, stash } = await stashed();
+		const own = engine.readCommitFiles.bind(engine);
+		for (const cut of [stash.hash, stash.untracked!]) {
+			engine.readCommitFiles = async request => {
+				const answer = await own(request);
+				return answer.outcome === "read" && request.commit === cut ? { ...answer, more: true } : answer;
+			};
+			expect(await store.readStashFiles(FEATURE.id, stash.hash)).toMatchObject({ more: true });
+		}
+	});
+
+	test("a stash dropped meanwhile says so for its files, a file opened, and one opened before, though its commit still reads", async () => {
+		const { engine, store, stash, commit, files } = await stashed();
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!, true);
+		const id = Object.keys(store.getState().commitDiffs)[0]!;
+		engine.dropStash(REPOSITORY.path, 0);
+		expect(await engine.readCommitFiles({ repository: REPOSITORY.path, worktree: FEATURE.path, commit: stash.hash })).toMatchObject({ outcome: "read" });
+		const gone = { outcome: "failed", message: "This stash is no longer in the list: it was dropped or popped since the list was read." } as const;
+		expect(await store.readStashFiles(FEATURE.id, stash.hash)).toEqual(gone);
+		await store.openCommitFile(FEATURE.id, commit, files, files[0]!);
+		expect(store.getState().commitDiffs[id]!.diff).toEqual(gone);
+		await store.stepCommitFile(id, 1);
+		expect(store.getState().commitDiffs[id]!.diff).toEqual(gone);
+	});
+
+	test("a list of stashes that cannot be read says why, not that the stash is gone", async () => {
+		const { engine, store, stash } = await stashed();
+		engine.readStashes = async () => ({ outcome: "failed", message: "Git took too long." });
+		expect(await store.readStashFiles(FEATURE.id, stash.hash)).toEqual({ outcome: "failed", message: "Git took too long." });
+		expect(await store.readStashFiles("gone", stash.hash)).toMatchObject({ outcome: "not-listed" });
 	});
 
 	test("branches with no commit of their own keep their order from one read to the next", async () => {

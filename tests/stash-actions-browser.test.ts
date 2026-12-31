@@ -2,19 +2,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
- * Pop, Apply, and Drop on a row of Stashes in a real browser, over the mock
- * engine (issue 1608). Git itself is tested in ./stash-actions.test.ts.
+ * A row of Stashes in a real browser, over the mock engine: its files and
+ * their diffs (issue 1609), then Pop, Apply, and Drop (issue 1608). Git
+ * itself is tested in ./commit-history.test.ts and ./stash-actions.test.ts.
  * Skipped where no browser is installed.
  */
 
 const STORE = "window.timberTestStore";
-const ROWS = `[...document.querySelectorAll('[aria-label="Stashes"] li')]`;
+const ROWS = `[...document.querySelectorAll('[aria-label="Stashes"] > li')]`;
 const NAMES = `${ROWS}.map(row => row.querySelector(".facts-name").textContent)`;
 const DIALOG = `document.querySelector("dialog[open]")`;
 const COMMANDS = `${DIALOG}.querySelector(".dialog-command").textContent`;
 
 // Not tried on Windows yet, so it does not run there.
-describe.skipIf(browserPath === null || process.platform === "win32")("acting on a stash in a real browser", () => {
+describe.skipIf(browserPath === null || process.platform === "win32")("a stash in a real browser", () => {
 	let page: BrowserPage;
 
 	beforeAll(async () => {
@@ -35,6 +36,20 @@ describe.skipIf(browserPath === null || process.platform === "win32")("acting on
 	afterAll(async () => {
 		await page?.close();
 	});
+
+	test("a click lists a stash's files, a file opens its diff read-only, and the window stays its height", async () => {
+		const files = `[...${ROWS}[0].querySelectorAll(".graph-file")]`;
+		await page.click('[aria-label="Stashes"] > li .facts-row');
+		await page.until(`${files}.length === 2`, "the files were listed");
+		expect(await page.evaluate<string[]>(`${files}.map(file => file.querySelector(".change-file-name").textContent + " " + file.querySelector(".change-letter").textContent)`)).toEqual(["lanes.ts M", "lanes-canvas.ts U"]);
+		await page.evaluate(`${files}[1].click()`);
+		await page.until(`document.querySelector(".commit-diff .diff-line.added") !== null`, "the diff opened");
+		expect(await page.evaluate<string>(`document.querySelector(".commit-diff .diff-area").textContent`)).toBe("Stash try the lanes as a canvas");
+		expect(await page.evaluate<string>(`document.querySelector(".commit-diff .diff-body").textContent`)).toContain("export const canvas = true;");
+		expect(await page.evaluate<boolean>(`document.documentElement.scrollHeight <= window.innerHeight`)).toBe(true);
+		await page.click('[aria-label="Stashes"] > li .facts-row');
+		await page.until(`${files}.length === 0`, "the files folded away");
+	}, 30_000);
 
 	test("a row shows its message and branch apart, and Pop asks with the worktree and both commands before it drops the stash", async () => {
 		expect(await page.evaluate<string>(`${ROWS}[0].querySelector(".facts-name").textContent`)).toBe("try the lanes as a canvas");

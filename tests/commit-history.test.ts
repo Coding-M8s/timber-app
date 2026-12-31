@@ -105,9 +105,9 @@ describe("the rules for Branches, Stashes, and Repository", () => {
 	});
 
 	test("reads the stashes and the size of the objects", () => {
-		expect(parseStashes("stash@{0}\x001700000000\x00a1\x00On main: try\nstash@{1}\x001600000000\x00b2\x00WIP on main: abc x\nbroken\n")).toEqual([
-			{ index: 0, hash: "a1", message: "On main: try", at: 1_700_000_000_000 },
-			{ index: 1, hash: "b2", message: "WIP on main: abc x", at: 1_600_000_000_000 },
+		expect(parseStashes("stash@{0}\x001700000000\x00a1\x00h1 i1 u1\x00On main: try\nstash@{1}\x001600000000\x00b2\x00h2 i2\x00WIP on main: abc x\nbroken\n")).toEqual([
+			{ index: 0, hash: "a1", message: "On main: try", at: 1_700_000_000_000, untracked: "u1" },
+			{ index: 1, hash: "b2", message: "WIP on main: abc x", at: 1_600_000_000_000, untracked: null },
 		]);
 		expect(parseObjectSize("count: 3\nsize: 12\nin-pack: 9\nsize-pack: 30\n")).toBe(42);
 		expect(parseObjectSize("")).toBeNull();
@@ -251,6 +251,41 @@ describe.skipIf(windows)("the history of a real repository", () => {
 		const after = await facts.counts({ repository: primary, worktree: primary });
 		expect(after.outcome === "read" && after.counts.fetchedAt).toBeGreaterThan(0);
 		rmSync(own);
+	});
+
+	// What a stash holds (issue 1609): the reads the window makes, over Git's own stash.
+	test("a stash's tracked and staged changes read from its commit, its untracked files from the third parent, and nothing is written", async () => {
+		writeFileSync(join(linked, "renamed.txt"), "changed\n");
+		writeFileSync(join(linked, "staged.txt"), "staged\n");
+		git(linked, "add", "staged.txt");
+		// One path both ways: taken out of the index, and edited, so the stash has it as a change and as untracked.
+		git(linked, "rm", "--cached", "b.txt");
+		writeFileSync(join(linked, "b.txt"), "kept\n");
+		writeFileSync(join(linked, "untracked.txt"), "new file\n");
+		git(linked, "stash", "push", "--include-untracked", "-m", "everything");
+		const state = () => fingerprint(primary) + fingerprint(linked) + git(linked, "stash", "list", "--format=%H %gs");
+		const before = state();
+
+		const place = { repository: primary, worktree: linked };
+		const stashes = await createRepositoryFacts({ findRepository }).stashes(place);
+		if (stashes.outcome !== "read") throw new Error(stashes.message);
+		const { hash, untracked } = stashes.stashes[0]!;
+		expect(untracked).toBe(git(linked, "rev-parse", "stash@{0}^3").trim());
+		const listed = async (commit: string) => {
+			const read = await history().files({ ...place, commit });
+			return read.outcome === "read" ? read.files.map(file => `${file.kind} ${file.path}`) : read.message;
+		};
+		expect(await listed(hash)).toEqual(["modified b.txt", "modified renamed.txt", "added staged.txt"]);
+		expect(await listed(untracked!)).toEqual(["added b.txt", "added untracked.txt"]);
+		const lines = async (commit: string, kind: "added" | "modified", path: string) => {
+			const read = await history().fileDiff({ ...place, commit, file: { kind, path, previousPath: null } });
+			return read.outcome === "read" && read.diff.kind === "text" ? read.diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.map(line => `${line.kind} ${line.text}`))) : read;
+		};
+		expect(await lines(untracked!, "added", "untracked.txt")).toEqual(["added new file"]);
+		expect(await lines(hash, "added", "staged.txt")).toEqual(["added staged"]);
+		expect(await lines(hash, "modified", "b.txt")).toEqual(["removed new", "added kept"]);
+		expect(state()).toBe(before);
+		git(linked, "stash", "drop");
 	});
 
 	// A shell script stands in for Git, so it does not run on Windows.

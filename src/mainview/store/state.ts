@@ -46,7 +46,7 @@ import type { ContainerAction, ContainersResult, StrayContainer } from "../../sh
 import type { ContainerActionTarget } from "../container-action-format";
 import type { PortClash, PortsResult } from "../../shared/ports";
 import type { BaseComparison, Comparison, FileChange, FileChangeTarget, FileDiffResult } from "../../shared/file-changes";
-import type { CommitFile, CommitFileDiffResult, CommitSummary, HistoryScope } from "../../shared/commit-history";
+import type { CommitFile, CommitFileDiffResult, CommitFilesResult, CommitSummary, HistoryScope } from "../../shared/commit-history";
 import type { GenerateKind, GeneratedText, WorktreePart } from "../../shared/generate-text";
 import type { WorktreeFileResult } from "../../shared/worktree-files";
 import type { ListedFile } from "../../shared/worktree-file-list";
@@ -358,9 +358,23 @@ export function fileViewed(state: Pick<AppState, "viewed">, worktree: string, co
 }
 
 /**
+ * A file of a commit as the window lists it. A stash's untracked files (issue
+ * 1609) are in a commit of their own, `from`, which their diff is read from
+ * in place of the stash's.
+ */
+export type ShownCommitFile = CommitFile & { from?: string };
+
+/** `CommitFilesResult` with the files as the window lists them. */
+export type ShownFilesResult = Exclude<CommitFilesResult, { outcome: "read" }> | (Omit<Extract<CommitFilesResult, { outcome: "read" }>, "files"> & { files: ShownCommitFile[] });
+
+/** The commit a diff tab is of. With `stash`, it is a stash, and `subject` is its message. */
+export type ShownCommit = Pick<CommitSummary, "hash" | "subject"> & { stash?: true };
+
+/**
  * A commit's diff tab (issue 836): one file of a commit chosen in the
- * Changes view's graph, against the commit's first parent. Read-only, and
- * apart from the Changes list's diff tabs, which follow the list.
+ * Changes view's graph, or of a stash chosen in Stashes (issue 1609), against
+ * the commit's first parent. Read-only, and apart from the Changes list's
+ * diff tabs, which follow the list.
  */
 export interface CommitDiffTab {
 	/** The tab's id, such as `doc-3`, shared with file and diff tabs. */
@@ -368,11 +382,11 @@ export interface CommitDiffTab {
 	/** The worktree's identity (`Worktree.id`). */
 	worktree: string;
 	/** The commit, as its row showed it. */
-	commit: Pick<CommitSummary, "hash" | "subject">;
+	commit: ShownCommit;
 	/** Every file of the commit, for Previous file and Next file. */
-	files: readonly CommitFile[];
+	files: readonly ShownCommitFile[];
 	/** The file it shows. */
-	file: CommitFile;
+	file: ShownCommitFile;
 	/** A preview tab, as for `FileView.preview`. */
 	preview: boolean;
 	/** The diff, or null while it is read. */
