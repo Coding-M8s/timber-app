@@ -37,6 +37,7 @@
 @import "./components/NewFileBox.css" layer(components);
 @import "./components/Sidebar.css" layer(components);
 @import "./components/RepositorySection.css" layer(components);
+@import "./components/SidebarAgents.css" layer(components);
 @import "./components/RepositoryGroupName.css" layer(components);
 @import "./components/WorktreeRows.css" layer(components);
 @import "./components/WorktreeRow.css" layer(components);

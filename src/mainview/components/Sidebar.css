@@ -51,6 +51,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
+	/* What rows hide from the eye is placed against the list, so it never grows the page. */
+	position: relative;
 	/* Room above the first header for a control's whole focus ring, which the scrolling list would clip. */
 	padding: 3px 6px 8px;
 }

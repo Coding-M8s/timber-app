@@ -12,7 +12,7 @@ import { shownOrder } from "../shared/repository-groups";
 import { type ShownStatus, alertStatus, describeTaskCount } from "../shared/session-status";
 import { WORKER_GROUP_ORDER } from "../shared/worker-groups";
 import { ASKS_WORDS, type WorkerTile, type WorkerWait, describeWorkerIssue, needsYouCount, orchestrates, questionsIn, workersOf } from "./orchestration-format";
-import { ORCHESTRATOR_TEXT, type OrchestratorTile, orchestratorHolds, orchestratorTile, type OrchestratorSources } from "./orchestrator-format";
+import { ORCHESTRATOR_TEXT, type OrchestratorTile, orchestratorHolds, orchestratorTarget, orchestratorTile, type OrchestratorSources } from "./orchestrator-format";
 import { type AppState, repositoryPick, rowSessionsOf, sessionsOf, sleepingOf, sleepsAnAgent } from "./store/state";
 import { type RowSessionMark, describeRowSessions } from "./terminal-format";
 
@@ -55,6 +55,14 @@ export function orchestratorSources(state: AppState, repository: string): Orches
 		role: roleFor(state.preferences.crews, repository, "orchestrator"),
 		seen: state.seenStatuses,
 	};
+}
+
+/** The id of the chat the board shows as the orchestrator, running or asleep, or null. */
+export function orchestratorChatIn(state: AppState, repository: string): string | null {
+	const { sessions, sleeping } = orchestratorSources(state, repository);
+	const target = orchestratorTarget(sessions, sleeping);
+	if (target === null) return null;
+	return target.kind === "running" ? target.session.id : target.chip.id;
 }
 
 /** The orchestrator's tile of one repository, as the store holds it now. */

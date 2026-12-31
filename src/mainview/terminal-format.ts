@@ -341,6 +341,27 @@ function isAsleep(session: RowSession): session is SleepingRowSession {
 	return "sleeping" in session;
 }
 
+/** The mark of one session or sleeping chip, with the icon and letters it is to show. */
+export function sessionMark(session: RowSession, brand: AgentBrand | null, initial: string, seen: SeenStatuses): RowSessionMark {
+	if (isAsleep(session)) return { id: session.id, initial, brand, status: { kind: "unknown" }, subagents: null, review: null, seen: false, asleep: true, words: describeNotStarted(session.name) };
+	const wasSeen = isSeen(seen, session);
+	const name = statusName(session);
+	const subagents = describeSubagents(name, session);
+	const review = describeReview(name, session);
+	return {
+		id: session.id,
+		initial,
+		brand,
+		status: shownStatus(session),
+		subagents,
+		review,
+		seen: wasSeen,
+		asleep: false,
+		// The row says its children with their names, where the chip only counts them.
+		words: describeSessionStatus(session, wasSeen, [subagents?.sentence, review?.sentence].filter(Boolean).join(". ")),
+	};
+}
+
 /**
  * How many places a sidebar row has for marks. With more marks than that, one
  * place goes to a count of the rest, such as "+4", so the row stays inside a
@@ -363,25 +384,9 @@ export function describeRowSessions(sessions: readonly RowSession[], seen: SeenS
 	// Only the sessions shown as letters need telling apart by them.
 	const lettered = marked.filter((_, index) => brands[index] === null);
 	const initials = sessionInitials(lettered.map(session => session.name));
-	const marks = marked.map((session, index): RowSessionMark => {
+	const marks = marked.map((session, index) => {
 		const initial = brands[index] === null ? initials[lettered.indexOf(session)]! : "";
-		if (isAsleep(session)) return { id: session.id, initial, brand: session.brand, status: { kind: "unknown" }, subagents: null, review: null, seen: false, asleep: true, words: describeNotStarted(session.name) };
-		const wasSeen = isSeen(seen, session);
-		const name = statusName(session);
-		const subagents = describeSubagents(name, session);
-		const review = describeReview(name, session);
-		return {
-			id: session.id,
-			initial,
-			brand: brands[index]!,
-			status: shownStatus(session),
-			subagents,
-			review,
-			seen: wasSeen,
-			asleep: false,
-			// The row says its children with their names, where the chip only counts them.
-			words: describeSessionStatus(session, wasSeen, [subagents?.sentence, review?.sentence].filter(Boolean).join(". ")),
-		};
+		return sessionMark(session, brands[index]!, initial, seen);
 	});
 	const others = sessions.filter(session => !isAsleep(session) && !hasStatusMark(session) && session.state.kind === "running").length;
 	const othersWords = others === 0 ? "" : marks.length > 0 ? describeOtherSessions(others) : describeRunningSessions(others);

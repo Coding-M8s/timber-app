@@ -478,6 +478,10 @@ export const WORKTREE_SETUP_SESSION_NAME = "Setup";
 /** The name of the session that runs `timber rebase --resolve`. */
 export const REBASE_RESOLVE_SESSION_NAME = "Resolve";
 
+/** Whether a session runs `timber rebase --resolve`, which starts an agent, as its name says until the person renames it. */
+export const isResolveSession = (session: Pick<TerminalSession, "kind" | "name">): boolean =>
+	session.kind === "timber" && session.name.startsWith(REBASE_RESOLVE_SESSION_NAME);
+
 /** What a kind of session is called, such as "Terminal". */
 export function sessionKindName(kind: SessionKind): string {
 	return KIND_NAMES[kind];

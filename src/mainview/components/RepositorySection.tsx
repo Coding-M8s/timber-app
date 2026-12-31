@@ -18,11 +18,10 @@ import { keyboardToTerminal } from "../palette-run";
 import { BackupsSection } from "./BackupsSection";
 import { WorktreeRow } from "./WorktreeRow";
 import { WorktreeRows } from "./WorktreeRows";
+import { SectionTitle } from "./SectionTitle";
 import { pinsOf } from "../../shared/layout";
 import { blockOf } from "../../shared/row-blocks";
 import { sidebarRank } from "../sidebar-pins";
-import { SidebarIconView } from "./SidebarIcon";
-import { repositoryIcon } from "../../shared/sidebar-icons";
 import { LandingRow } from "./LandingRow";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
@@ -120,11 +119,7 @@ function headerButton({ state, repository, open, movable, header, menuOpen }: Re
 			title={sectionHeaderTitle(describeRepository(repository), menuOpen, movable, MOVE_REPOSITORY_HINT)}
 			{...header}
 		>
-			<svg className={open ? "chevron open" : "chevron"} aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-				<path d="M3.5 2 6.5 5 3.5 8" />
-			</svg>
-			<SidebarIconView icon={repositoryIcon(state.sidebarIcons, repository.path)} />
-			<span className="group-name">{repository.name}</span>
+			<SectionTitle open={open} icons={state.sidebarIcons} path={repository.path} name={repository.name} />
 			{summary && (
 				// Its words are the button's description too.
 				<span className={`group-status status-${mostUrgent(statuses)}`} aria-hidden="true">{summary}</span>

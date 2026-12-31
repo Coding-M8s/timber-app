@@ -79,6 +79,35 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		await page.until(`document.querySelectorAll("${BOARD} .screen-tile").length >= ${WORKERS}`, "a tile for every worker");
 	});
 
+	test("the Orchestration row shares a line with Issues, also at the narrowest sidebar, until Settings puts it under", async () => {
+		const boxes = `[...document.querySelectorAll(".sidebar-global .global-row")].map(row => { const box = row.getBoundingClientRect(); return { name: row.querySelector(".row-name").textContent, top: box.top, bottom: box.bottom, left: box.left, right: box.right }; })`;
+		type Box = { name: string; top: number; bottom: number; left: number; right: number };
+		const narrow = `document.querySelector(".sidebar-global").parentElement.getBoundingClientRect()`;
+		// Both rows with a count: issues are read once their view opens, and one agent needs the person.
+		await page.evaluate(`window.timberTestStore.openBoard(null)`);
+		await page.evaluate(`window.timberTestStore.openTerminal({ repository: "/work/timber", worktree: "/work/timber-worktrees/fix-macos-portability", cols: 80, rows: 24, agent: "Claude Code", name: "counted" }).then(() => window.timberTestEngine.agentStatus(window.timberTestStore.getState().terminals.find(session => session.name === "counted").id, "state=blocked:kind=permission"))`);
+		await page.until(`document.querySelectorAll(".sidebar-global .global-row :is(.count-badge, .global-count)").length === 2`, "both counts");
+		const inside = `[...document.querySelectorAll(".sidebar-global .global-row")].every(row => row.querySelector(":is(.count-badge, .global-count)").getBoundingClientRect().right <= row.getBoundingClientRect().right)`;
+		const issuesWhole = `(() => { const name = document.querySelector(".sidebar-global .row-name"); return name.scrollWidth <= name.clientWidth; })()`;
+		for (const width of [272, 200]) {
+			await page.evaluate(`window.timberTestStore.resizeSidebar(${width})`);
+			await page.until(`Math.round(${narrow}.width) === ${width}`, "the width");
+			const [issues, orchestration] = await page.evaluate<Box[]>(boxes) as [Box, Box];
+			expect([issues.name, orchestration.name]).toEqual(["Issues", "Orchestration"]);
+			expect(orchestration.top).toBe(issues.top);
+			expect(orchestration.left).toBeGreaterThanOrEqual(issues.right);
+			expect(orchestration.right).toBeLessThanOrEqual(await page.evaluate<number>(`${narrow}.right`));
+			expect(await page.evaluate<boolean>(inside)).toBe(true);
+			expect(await page.evaluate<boolean>(issuesWhole)).toBe(true);
+		}
+		await page.evaluate(`window.timberTestStore.savePreferences({ orchestrationPlace: "below" })`);
+		await page.until(`document.querySelector(".sidebar-global:not(.beside)") !== null`, "stacked");
+		const [issues, orchestration] = await page.evaluate<Box[]>(boxes) as [Box, Box];
+		expect(orchestration.top).toBeGreaterThanOrEqual(issues.bottom);
+		await page.evaluate(`window.timberTestStore.savePreferences({ orchestrationPlace: "beside" })`);
+		await page.evaluate(`window.timberTestStore.resizeSidebar(272)`);
+	}, 30_000);
+
 	test("by keyboard: the row, a tab, a card's Open board, and the way back from a worktree each leave the keyboard where it was going", async () => {
 		await page.evaluate(`document.querySelector(${JSON.stringify(ROW)}).focus()`);
 		await page.press("Enter");

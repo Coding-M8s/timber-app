@@ -34,6 +34,9 @@ import { PlanLimits } from "./PlanLimits";
 import { OrchestrationRow } from "./OrchestrationScreen";
 import { IssuesRow } from "./IssuesScreen";
 import { DASHBOARD_TEXT } from "../orchestration-format";
+import type { SidebarListView } from "../../shared/layout";
+import { AGENTS_TEXT } from "../sidebar-agents-format";
+import { SidebarAgents, SidebarSwitch } from "./SidebarAgents";
 import type { Picks } from "../sidebar-picks";
 
 /** Where a menu is asked to be. */
@@ -112,13 +115,15 @@ function sidebarView(hooks: ReturnType<typeof useSidebarHooks>) {
 	// The filter menu (issue 848) narrows the rows as the typed filter does, but opens nothing.
 	const filters = shownFilters(state);
 	const filtering = query !== "" || sidebarFiltersOn(filters) > 0;
+	// With no repository there is nothing to switch between.
+	const agents = state.layout.sidebarView === "agents" && repositories.length > 0;
 	const rows: Row[] = repositories.map(repository => ({
 		repository,
 		matches: repository.worktrees.filter(worktree => (!query || worktreeLabel(worktree).toLowerCase().includes(query)) && passesSidebarFilters(worktree, filters, rowTag(state, repository.path, worktree.path), isSnoozed(state, worktree.id), worktree.id === state.selection?.worktree)),
 	}));
 	const arranged = arrangeSidebar(rows, repositoryGroups, collapsedGroups, query, filtering);
 	return {
-		...hooks, repositories, repositoryGroups, collapsed, collapsedGroups, query, filtering, arranged,
+		...hooks, repositories, repositoryGroups, collapsed, collapsedGroups, query, filtering, arranged, agents,
 		// While an issues board or an arena's dashboard shows, no worktree row is the one shown.
 		selectedId: worktreeShown(onScreen(state)),
 		failure: state.error && describeReloadError(state.error, repositories),
@@ -701,18 +706,23 @@ function filtersControl(view: SidebarView) {
 	);
 }
 
-function sidebarTools(view: SidebarView) {
+/** Show the other list, with nothing left over from this one: no picked rows, open menu, name field, or drag. */
+function showList(view: SidebarView, list: SidebarListView) {
+	view.setPicks(null);
+	view.setMenu(null);
+	view.menuByKey.current = false;
+	view.setNaming(null);
+	view.store.clearGroupNameProblem();
+	onHeaderPointerCancel(view);
+	onGroupPointerCancel(view);
+	view.store.setSidebarView(list);
+}
+
+/** What the Worktrees list has beside the filter: its Filters menu, Refresh, and New group. */
+function worktreeTools(view: SidebarView) {
 	const { store } = view;
 	return (
-		<div className="sidebar-tools">
-			<input
-				className="filter"
-				type="search"
-				aria-label="Filter worktrees"
-				placeholder="Filter worktrees"
-				value={view.filter}
-				onChange={event => view.setFilter(event.target.value)}
-			/>
+		<>
 			{filtersControl(view)}
 			<button
 				type="button"
@@ -741,7 +751,41 @@ function sidebarTools(view: SidebarView) {
 					<path d="M8 7.5v4M6 9.5h4" />
 				</svg>
 			</button>
+		</>
+	);
+}
+
+function sidebarTools(view: SidebarView) {
+	const label = view.agents ? AGENTS_TEXT.filter : "Filter worktrees";
+	return (
+		<div className="sidebar-tools">
+			<input
+				className="filter"
+				type="search"
+				aria-label={label}
+				placeholder={label}
+				value={view.filter}
+				onChange={event => view.setFilter(event.target.value)}
+			/>
+			{!view.agents && worktreeTools(view)}
 		</div>
+	);
+}
+
+/** The repositories with their worktrees, under the headers of their groups. */
+function worktreeList(view: SidebarView) {
+	const { arranged, naming } = view;
+	return (
+		<>
+			<div className="groups">
+				{arranged.grouped.map(shown => groupSection(view, shown))}
+				{naming?.kind === "new" && naming.parent === undefined && pendingGroup(view, "Name of the new group")}
+				{/* Below the groups, so a repository just added shows last (issue 759). */}
+				{arranged.loose.map(row => section(view, row))}
+			</div>
+
+			{view.nothingMatches && <p className="sidebar-note">{describeNothingMatches(view.query !== "", shownFilters(view.state))}</p>}
+		</>
 	);
 }
 
@@ -811,9 +855,15 @@ function sidebarBottom({ state, store }: SidebarView) {
 	);
 }
 
+/** Settings places Orchestration's row beside Issues', on one line; a row on its own keeps the whole width. */
+const globalClass = ({ preferences, repositories }: AppState): string =>
+	preferences.showOrchestration && preferences.orchestrationPlace === "beside" && repositories.length > 0 ? "sidebar-global beside" : "sidebar-global";
+
 export function Sidebar() {
 	const view = sidebarView(useSidebarHooks());
-	const { arranged, naming, selectedId, filtering } = view;
+	const { agents, selectedId } = view;
+	// Only the typed text hides chats; the Filters menu narrows worktrees alone.
+	const filtering = agents ? view.query !== "" : view.filtering;
 	// After each draw, before it shows: a row a session was brought to scrolls into sight once it is drawn (see ../sidebar-reveal.ts).
 	useLayoutEffect(() => {
 		revealWishedRow(selectedId, filtering);
@@ -825,8 +875,8 @@ export function Sidebar() {
 		// Escape clears the picks, unless an open menu took it first. Only in the sidebar: the terminal needs Escape.
 		<aside
 			id={SIDEBAR_ID}
-			className="sidebar"
-			aria-label="Worktrees"
+			className={agents ? "sidebar agents" : "sidebar"}
+			aria-label={agents ? AGENTS_TEXT.agents : AGENTS_TEXT.worktrees}
 			data-worktree-colors={view.state.preferences.worktreeColors}
 			onKeyDown={event => {
 				if (event.key !== "Escape" || event.defaultPrevented || view.picks === null) return;
@@ -836,24 +886,18 @@ export function Sidebar() {
 		>
 			{/* Above the filter, which searches worktrees only. */}
 			{(view.state.preferences.showOrchestration || view.state.repositories.length > 0) && (
-				<nav className="sidebar-global" aria-label={DASHBOARD_TEXT.allRepositories}>
-					{view.state.preferences.showOrchestration && <OrchestrationRow />}
+				<nav className={globalClass(view.state)} aria-label={DASHBOARD_TEXT.allRepositories}>
 					{view.state.repositories.length > 0 && <IssuesRow />}
+					{view.state.preferences.showOrchestration && <OrchestrationRow />}
 				</nav>
 			)}
+			{view.repositories.length > 0 && <SidebarSwitch shown={view.state.layout.sidebarView} onShow={list => showList(view, list)} />}
 			{sidebarTools(view)}
 
 			{!view.state.loaded && !view.failure && <p className="sidebar-note">Reading worktrees</p>}
 			{failureNote(view)}
 
-			<div className="groups">
-				{arranged.grouped.map(shown => groupSection(view, shown))}
-				{naming?.kind === "new" && naming.parent === undefined && pendingGroup(view, "Name of the new group")}
-				{/* Below the groups, so a repository just added shows last (issue 759). */}
-				{arranged.loose.map(row => section(view, row))}
-			</div>
-
-			{view.nothingMatches && <p className="sidebar-note">{describeNothingMatches(view.query !== "", shownFilters(view.state))}</p>}
+			{agents ? <SidebarAgents filter={view.filter} /> : worktreeList(view)}
 
 			{sidebarFoot(view)}
 

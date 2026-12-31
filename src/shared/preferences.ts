@@ -77,6 +77,10 @@ export type LandingView = typeof LANDING_VIEWS[number];
 export const FILE_OPENS_IN = ["preview", "tab"] as const;
 export type FileOpensIn = typeof FILE_OPENS_IN[number];
 
+/** Where the Orchestration row sits against the Issues row, both at the top of the sidebar. */
+export const ORCHESTRATION_PLACES = ["beside", "below"] as const;
+export type OrchestrationPlace = typeof ORCHESTRATION_PLACES[number];
+
 export interface Preferences {
 	/** Which side of the window the sidebar is on. */
 	sidebarSide: SidebarSide;
@@ -230,6 +234,8 @@ export interface Preferences {
 	 * hidden; no agent stops and no worktree goes.
 	 */
 	showOrchestration: boolean;
+	/** Where the sidebar's Orchestration row sits while it shows: beside the Issues row on one line (the default), or under it. */
+	orchestrationPlace: OrchestrationPlace;
 	/**
 	 * The agents whose automatic follow-ups the person turned off (issue 1227,
 	 * ./agent-rules.ts). None by default. Which agent may have any at all is
@@ -734,6 +740,12 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	fileOpensIn: {
 		fallback: () => "preview",
 		read: value => FILE_OPENS_IN.includes(value as FileOpensIn) ? value as FileOpensIn : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	orchestrationPlace: {
+		fallback: () => "beside",
+		read: value => ORCHESTRATION_PLACES.includes(value as OrchestrationPlace) ? value as OrchestrationPlace : undefined,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

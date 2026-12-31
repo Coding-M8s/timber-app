@@ -68,7 +68,7 @@ import { type ListedChop, commandChops, findListedChop, listedChops } from "../.
 import { describePromptCopied, describePromptCopiedNoAgentFound } from "../chop-format";
 import { type Comparison, type FileChange, type FileChangeTarget, sameFileChange } from "../../shared/file-changes";
 import { reorderShown } from "../../shared/own-order";
-import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, chooseChopGroup, chooseComparison, chooseExpectedContainer, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, dismissSetup, forgetGroup, forgetRepository, keepListedPins, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
+import { type DiffLayout, type IssueView, type Layout, type PickedMilestone, type SidePanelView, type SidebarListView, chooseChopGroup, chooseComparison, chooseExpectedContainer, chooseIssueView, clampChopsWidth, clampSidebarWidth, choosePinned, choosePlanCollapsed, chooseSidebarFilters, chooseSidebarView, dismissSetup, forgetGroup, forgetRepository, keepListedPins, rememberRecentFile, revealRow, sameLayout, toggleAgentList, toggleCollapsed, toggleGroupCollapsed } from "../../shared/layout";
 import { type SidebarFilters, knownTagFilters } from "../../shared/sidebar-filters";
 import type { BranchSuggestion, NewWorktreeRequest, OpenInEditorRequest, OpenInEditorResult, OpenWorktreeRequest, ReportedWorktree, SavePreferencesResult, ShowInFileManagerResult, TimberFailure, TimberStatus, Worktree, WorktreeCommandResult } from "../../shared/model";
 import type { Repository } from "../../shared/model";
@@ -92,7 +92,7 @@ import { type ZoomStep, stepZoom, zoomLabel } from "../../shared/zoom";
 import type { Theme } from "../../shared/theme";
 import type { ChooseSoundResult, SoundChoice, SoundOutcome } from "../../shared/sound-setting";
 import type { ExportThemeResult, ImportThemeResult } from "../../shared/theme-file";
-import { type KeptSessionsPlan, type OpenTerminalRequest, type PasteResult, type StopKeptResult, type TerminalChange, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, agentRuns, pasteProblem } from "../../shared/terminal";
+import { type KeptSessionsPlan, type OpenTerminalRequest, type PasteResult, type StopKeptResult, type TerminalChange, type TerminalSession, agentRuns, isResolveSession, pasteProblem } from "../../shared/terminal";
 import { type ReviewNote, buildReviewMessage, normalizeNoteText, notedFiles, noteLinesShown, noteProblem } from "../../shared/review";
 import type { ReportDecision } from "../../shared/review-artifact";
 import {
@@ -394,6 +394,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	setPinned(repository: string, worktree: string, pinned: boolean): void;
 	/** Set the sidebar's filter menu (issue 848), and remember it. */
 	setSidebarFilters(filters: SidebarFilters): void;
+	/** Show the worktrees or the agents' chats in the sidebar (issue 1656), remembered between runs. */
+	setSidebarView(view: SidebarListView): void;
 	/** Collapse a repository's approved crew plan to one line, or open it (issue 1513), and remember it. */
 	setPlanCollapsed(repository: string, planId: string, collapsed: boolean): void;
 	/** Hide snoozed worktrees in the sidebar, or show them again: the shortcut's and the palette's way (issue 848). */
@@ -5209,7 +5211,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ tab: "workspace" });
 		select(worktree.id);
 		// One Timber resolving a rebase at a time: a second would back up and start another agent on the same paused rebase.
-		const running = sessionsOf(state, worktree.id).find(session => session.kind === "timber" && session.name.startsWith(REBASE_RESOLVE_SESSION_NAME) && session.state.kind === "running");
+		const running = sessionsOf(state, worktree.id).find(session => isResolveSession(session) && session.state.kind === "running");
 		if (running !== undefined) {
 			showSession(running.id);
 			showToast(RESOLVE_ALREADY_RUNNING);
@@ -5828,6 +5830,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		},
 		setPlanCollapsed(repository, planId, collapsed) {
 			showLayout(choosePlanCollapsed(state.layout, repository, planId, collapsed));
+		},
+		setSidebarView(view) {
+			showLayout(chooseSidebarView(state.layout, view));
 		},
 		setSidebarFilters(filters) {
 			showLayout(chooseSidebarFilters(state.layout, filters));

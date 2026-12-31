@@ -166,8 +166,8 @@ describe("the row, the tabs, the cards, and the header", () => {
 		expect(total).toBeGreaterThan(0);
 		const markup = renderToStaticMarkup(<App store={store} />);
 		const cards = all.filter(repository => repository.card);
-		// The Issues row, under Orchestration's, has no badge.
-		expect(badges(markup, "row global-row")).toEqual([String(total), "0"]);
+		// The Issues row, before Orchestration's, has no badge.
+		expect(badges(markup, "row global-row")).toEqual(["0", String(total)]);
 		expect(badges(markup, "global-tab")).toEqual(["0", ...cards.map(repository => String(repository.waiting))]);
 		expect(badges(markup, "repository-card-head")).toEqual(cards.map(repository => String(repository.waiting)));
 		expect(markup).toContain(`${total} waiting for you \u00b7 ${cards.reduce((sum, each) => sum + each.workers.length, 0)} workers in ${cards.length} `);

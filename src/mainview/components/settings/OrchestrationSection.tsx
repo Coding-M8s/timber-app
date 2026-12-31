@@ -7,8 +7,9 @@ import { useModelLists } from "../../use-model-lists";
 import { type LandingDraft, LandingSettings, keptChecks, sameLandingDraft } from "./LandingSettings";
 import { CrewsGroup, type CrewsGroupProps } from "./CrewsGroup";
 import { type CrewAnswerers, answererBoxes, withAnswerer } from "../../../shared/crew-answers";
-import { CREW_ANSWERERS_TEXT, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, REVIEW_LOOP_SETTINGS_TEXT, planAmountLabel } from "../../orchestration-format";
+import { CREW_ANSWERERS_TEXT, ORCHESTRATION_PLACE_LABELS, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, REVIEW_LOOP_SETTINGS_TEXT, planAmountLabel } from "../../orchestration-format";
 import { REVIEW_ROUND_CHOICES, publishesUnasked, reviewRoundsLabel } from "../../../shared/review-loop";
+import { ORCHESTRATION_PLACES, type OrchestrationPlace } from "../../../shared/preferences";
 import { describeQueuedCount } from "../../dispatch-queue-format";
 import { useAppState, useStore } from "../../store/react";
 import { ProviderRulesGroup } from "./ProviderRulesGroup";
@@ -18,6 +19,7 @@ import { type SectionSave, SettingsGroup, SettingsRows, SettingsSection, useDraf
 export interface OrchestrationDraft extends AgentRuleChoices, PlanAmounts {
 	landing: LandingDraft;
 	shown: boolean;
+	place: OrchestrationPlace;
 	answerers: CrewAnswerers;
 	rounds: number;
 	/** Whether passing checks alone may merge what the review loop never saw (issue 1554). */
@@ -45,7 +47,8 @@ export interface OrchestrationSectionViewProps {
 /** The Orchestration section as drawn from its data, so it can be tested without a window. */
 export function OrchestrationSectionView({ draft, queued = null, unasked = false, saved, crews, save, onEdit, onSave, onOpenLink, landingGroup }: OrchestrationSectionViewProps) {
 	const hintId = useId();
-	const changed = draft.shown !== saved.shown || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve || draft.rounds !== saved.rounds || draft.mergeUnreviewed !== saved.mergeUnreviewed
+	const placeHintId = useId();
+	const changed = draft.shown !== saved.shown || draft.place !== saved.place || draft.answerers !== saved.answerers || draft.floor !== saved.floor || draft.reserve !== saved.reserve || draft.rounds !== saved.rounds || draft.mergeUnreviewed !== saved.mergeUnreviewed
 		|| !sameFollowUpsOff(draft.agentFollowUpsOff, saved.agentFollowUpsOff) || !sameSignInKinds(draft.agentSignInKinds, saved.agentSignInKinds)
 		|| crews?.changed === true || !sameLandingDraft(draft.landing, saved.landing);
 	return (
@@ -58,6 +61,18 @@ export function OrchestrationSectionView({ draft, queued = null, unasked = false
 							<span className="check-text">{ORCHESTRATION_SETTINGS_TEXT.label}</span>
 						</label>
 						<span id={hintId} className="field-hint">{ORCHESTRATION_SETTINGS_TEXT.hint}{queued !== null && ` ${queued}`}</span>
+					</div>
+					<div className="field">
+						<fieldset className="settings-choice" disabled={!draft.shown} aria-describedby={placeHintId}>
+							<legend className="field-label">{ORCHESTRATION_SETTINGS_TEXT.place}</legend>
+							{ORCHESTRATION_PLACES.map(place => (
+								<label key={place} className="check">
+									<input type="radio" name="orchestration-place" value={place} checked={draft.place === place} onChange={() => onEdit({ place })} />
+									<span className="check-text">{ORCHESTRATION_PLACE_LABELS[place]}</span>
+								</label>
+							))}
+						</fieldset>
+						<span id={placeHintId} className="field-hint">{ORCHESTRATION_SETTINGS_TEXT.placeHint}</span>
 					</div>
 				</SettingsRows>
 			</SettingsGroup>
@@ -181,7 +196,7 @@ export function OrchestrationSection() {
 	const { agentFollowUpsOff, agentSignInKinds } = preferences;
 	const savedCrews = useMemo(() => crewsDraftOf(preferences.crews), [preferences.crews]);
 	const saved: OrchestrationDraft = {
-		shown: preferences.showOrchestration, answerers: preferences.crewAnswerers, agentFollowUpsOff, agentSignInKinds,
+		shown: preferences.showOrchestration, place: preferences.orchestrationPlace, answerers: preferences.crewAnswerers, agentFollowUpsOff, agentSignInKinds,
 		floor: preferences.planHoldPercent, reserve: preferences.orchestratorReservePercent, rounds: preferences.reviewRounds, mergeUnreviewed: preferences.mergeUnreviewed, crews: savedCrews,
 		landing: { shown: preferences.showLanding, view: preferences.landingView, checks: preferences.landingChecks },
 	};
@@ -197,7 +212,7 @@ export function OrchestrationSection() {
 			save={save}
 			onEdit={edit => change(current => ({ ...current, ...edit }))}
 			onSave={() => void commit({
-				showOrchestration: draft.shown, crewAnswerers: draft.answerers, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
+				showOrchestration: draft.shown, orchestrationPlace: draft.place, crewAnswerers: draft.answerers, agentFollowUpsOff: draft.agentFollowUpsOff, agentSignInKinds: draft.agentSignInKinds,
 				showLanding: draft.landing.shown, landingView: draft.landing.view, landingChecks: keptChecks(draft.landing.checks),
 				planHoldPercent: draft.floor, orchestratorReservePercent: draft.reserve, reviewRounds: draft.rounds, mergeUnreviewed: draft.mergeUnreviewed, ...(crews.changed ? { crews: crews.group.model.settings } : {}),
 			})}

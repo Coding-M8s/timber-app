@@ -137,6 +137,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 	],
 	orchestration: [
 		...inGroup(ORCHESTRATION_SETTINGS_TEXT.group, [ORCHESTRATION_SETTINGS_TEXT.label]),
+		{ label: ORCHESTRATION_SETTINGS_TEXT.place, group: ORCHESTRATION_SETTINGS_TEXT.group, keywords: ["side by side", "beside", "under"] },
 		...inGroup(LANDING_SETTINGS_TEXT.group, [LANDING_SETTINGS_TEXT.label]),
 		{ label: LANDING_TEXT.viewLabel, group: LANDING_SETTINGS_TEXT.group, keywords: ["list", "cards", "landing"] },
 		{ label: LANDING_SETTINGS_TEXT.colorsLegend, group: LANDING_SETTINGS_TEXT.group, keywords: ["reset colors", "default", "landing"] },

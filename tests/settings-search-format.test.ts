@@ -9,6 +9,10 @@ import { SETTINGS_SECTIONS } from "../src/mainview/store/state";
 const rows = (text: string) => settingsSearch(text)?.map(result => `${result.kind}: ${result.label} (${placeWords(result.place)})`);
 
 describe("the Settings search", () => {
+	test("finds where the Orchestration row sits", () => {
+		expect(rows("side by side")).toEqual(["setting: Orchestration row (Workflow › Orchestration › Orchestration board)"]);
+	});
+
 	test("shows the full list while nothing, or only spaces and punctuation, is typed", () => {
 		expect(settingsSearch("")).toBeNull();
 		expect(settingsSearch("   ")).toBeNull();

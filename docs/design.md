@@ -1892,14 +1892,56 @@ change them here first when they change.
   repository's name, "backups unknown". Compare comes later.
 - Settings is a cogwheel at the bottom of the sidebar.
 
+### The Agents view
+
+Issue 1656. A switch under the global rows says **Worktrees** or **Agents**.
+Worktrees is the list above; Agents lists the chats, so you can find one
+without knowing which worktree it runs in. The choice is kept with the layout
+and survives a restart. With no repository there is no switch.
+
+- **What is listed.** Every agent chat, once: a running one, one whose agent
+  exited, one that sleeps, an agent typed into a terminal, a reviewer, and
+  Timber's resolve while it runs. A shell is no chat, also one an agent left
+  behind.
+- **Order.** Repositories in the sidebar's order, without the headers of
+  repository groups. In each, the orchestrator, then its workers' chats under
+  it, then the rest under "Other chats"; in the last two, the chat that asks
+  most of you is first. Workers are the
+  [Orchestration board](#orchestration-board)'s workers, so a chat in a
+  worktree with no issue is under "Other chats".
+- **A row.** The chat's name over its worktree, and at the right the mark its
+  chip has. The orchestrator's row says "Orchestrator" over its chat and
+  worktree, such as "Claude Code in main", and has the arrow that opens
+  [the list another is picked from](#picking-the-orchestrator). A worker's
+  chat is called by its issue's title, and a second chat in that worktree by
+  its own name. A click opens the chat in its worktree, and starts one that
+  sleeps. The chat on screen is marked.
+- **No orchestrator.** A repository with no chat to lead it says "No
+  orchestrator yet", with what one does and **Start orchestrator**, whose
+  tooltip has the command and says that the starting prompt is sent. With no
+  agent that can start, the button is off and the card says why.
+- **With Orchestration off** there is no orchestrator row, no card, and no
+  "Other chats": each repository's chats are one list. A repository with no
+  chat is left out, and with none anywhere the view says "No chats yet."
+- **Folding.** A repository folds as it does under Worktrees, and the two
+  views share that. A folded one says what its agents need.
+- **Filter.** "Filter chats" matches a chat's name, its worktree, its
+  repository, and its issue's key, opens what matches, and hides the offers.
+  The typed text is the same in both views. The Filters menu, Refresh, and
+  New group belong to Worktrees and are not shown.
+- **Keyboard.** The switch and each row are buttons. A row that moves as its
+  state changes keeps the keyboard. Where a dialog would give the keyboard
+  back to a worktree row, the chat on screen takes it, or the switch. Only
+  the list scrolls.
+
 ## Issues board
 
 Each repository's work that is waiting, read by Timber with its own
 logins. The app never reads a tracker login and never signs in.
 
 - **One Issues row** (issue 1655). "Issues" sits at the top of the sidebar,
-  under Orchestration's row and above the filter, for every repository, with
-  Orchestration on or off. At its right, in quiet text, is how many issues are
+  above the filter, for every repository, with Orchestration on or off;
+  Orchestration's row is beside it or under it. At its right, in quiet text, is how many issues are
   open, once the dashboard or a board read any repository's open issues. A "+"
   after the number says it may not be all of them: a repository was not read,
   its latest read failed, or its list was cut off; the row's tooltip says so in
@@ -2533,7 +2575,10 @@ but while its agent asks a question with `timber crew ask` it has a card too
 - **The switch.** Settings, Orchestration, in the Workflow group after
   Agents, has the group "Orchestration board", with one switch, "Show
   Orchestration", and the hint "Adds an Orchestration row at the top of the
-  sidebar, for every repository." It saves with the section's Save. The group
+  sidebar, for every repository." Under it, "Orchestration row" chooses
+  where the row sits against the Issues row: "Beside Issues", the default,
+  or "Under Issues", off while the switch is off. Both save with the
+  section's Save. The group
   says that turning it off hides the row and the board, that
   agents can then use no `timber crew` command, and that nothing that waits in
   the queue starts; it stops no agent and removes no worktree. With issues
@@ -2542,7 +2587,9 @@ but while its agent asks a question with `timber crew ask` it has a card too
   nothing asks about it at start. The Settings search finds it.
 - **The row** (issue 1654). With the switch on, one "Orchestration" row, with
   a grid of four squares, sits at the top of the sidebar, above the filter,
-  which searches worktrees only. In an amber pill at its right it shows how
+  which searches worktrees only, after the Issues row: on the same line, or
+  under it as Settings places it. On one line, Issues keeps its name whole
+  and a narrow sidebar shortens Orchestration's. In an amber pill at its right it shows how
   much waits for you in every repository, folded ones and folded groups too,
   and nothing when nothing does. It opens the dashboard in place of the
   workspace, and stays selected while the dashboard or a board shows.
