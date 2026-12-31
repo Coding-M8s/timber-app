@@ -7,7 +7,7 @@
  */
 import { constants } from "node:fs";
 import { open, readFile, readdir, stat } from "node:fs/promises";
-import { isAbsolute, win32 } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { CREW_TEXT_LIMIT, CREW_VARIABLE } from "../shared/crew";
 import { type AskProcess, type ListAskProcesses, windowsAskProcesses } from "./windows-crew-processes";
 
@@ -66,7 +66,8 @@ function windowsWaitingAsks(list: ListAskProcesses | null): FindWaitingAsks {
 		if (environment === null || cwd === null) return "unreadable";
 		const folder = folderIn(environment);
 		if (folder === undefined || !folders.has(folder)) return "none";
-		const text = read.get(key) ?? await questionText(win32.resolve(cwd, file));
+		// By this system's path rules, which are Windows' wherever real Windows processes are read.
+		const text = read.get(key) ?? await questionText(resolve(cwd, file));
 		if (text !== null) kept.set(key, text);
 		return { folder, text };
 	}
