@@ -6969,11 +6969,18 @@ and Dispatch and the plan an event each.
   there (Timber's docs/ide-contract.md, "Crew commands"). The app, not the
   session host, makes one folder for each session it starts, kept or not,
   with `mkdtemp` under /tmp (`timber-app-crew-`, mode 0700), so a host of any
-  version passes it on and the host protocol did not change. `terminals.ts`
+  version passes it on and the host protocol did not change. On Windows
+  (issue 1591), which has no /tmp or modes and whose temporary folder lets
+  other accounts in, they go under `%LOCALAPPDATA%\timber-app\crew`: before
+  the first folder, `src/bun/windows-crew-folder.ts` makes it and has
+  `icacls` (run as an argument list) drop what it inherits and let in only
+  the person, SYSTEM, and Administrators, which all in it inherits. Timber
+  checks no owner or mode there (Coding-M8s/timber issue 397 puts the place
+  in its contract). `terminals.ts`
   removes an inherited variable, sets the session's own, and gives Codex,
   which can trim its shell's environment, a `-c
-  shell_environment_policy.set.TIMBER_APP_CREW=...` at its start only. None
-  on Windows. `src/shared/crew.ts` is the records' parsing;
+  shell_environment_policy.set.TIMBER_APP_CREW=...` at its start only.
+  `src/shared/crew.ts` is the records' parsing;
   `src/bun/crew.ts` does the files: every 2 seconds it touches each folder's
   `app` file, also while Orchestration is off (issue 1343), so a command is
   told that it is off and not that no app runs; reads the requests without
@@ -6987,9 +6994,17 @@ and Dispatch and the plan an event each.
   and path, in
   `crew-folders.json` beside the settings: a quit keeps their folders without
   `app`, the next launch takes them up and removes those of sessions that are
-  gone, and only when the host's sessions are all known. Sessions another copy
+  gone, and only when the host's sessions are all known. That launch also
+  removes any other folder of this app's in the parent that no session holds
+  and none recorded, left by a run that was killed or crashed (issue 1591),
+  unless its `app` file was touched in the last 20 seconds, as another
+  running copy does; nothing says where its session worked, so its report
+  is not kept. Sessions another copy
   of the app took are left alone. Request files do not say whether their
-  command still runs, so `src/bun/crew-waiting.ts` reads /proc (Linux) for the
+  command still runs, so `src/bun/crew-waiting.ts` reads /proc (Linux), or on
+  Windows the system's own process calls through `bun:ffi`
+  (`src/bun/windows-crew-processes.ts`: each command line, then a `crew ask`'s
+  working folder and environment), for the
   user's `crew ask` processes with one of these folders: a question seen
   waiting and then not for 30 seconds leaves the card and stays off over a
   restart until it is asked again. Where that cannot be read, no question

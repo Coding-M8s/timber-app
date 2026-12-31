@@ -4,7 +4,11 @@
  *
  * - The app, never the session host, makes one folder for each session it
  *   starts, under /tmp with `mkdtemp` and mode 0700, so a session kept by any
- *   host version has it in its environment.
+ *   host version has it in its environment. On Windows they go under
+ *   %LOCALAPPDATA%\timber-app\crew, which only the person, SYSTEM, and
+ *   Administrators may open (issue 1591; see ./windows-crew-folder.ts).
+ * - At each launch, the copy that owns the sessions removes the folders a
+ *   killed or crashed run left behind (issue 1591).
  * - While the app can show a question it keeps an `app` file there and touches
  *   it every 2 seconds. It reads requests, refuses what it will not take, and
  *   writes at most one reply for each, so the first answer wins. It never
@@ -39,6 +43,7 @@ import { messageOf } from "../shared/error-message";
 import { MOVED_ORCHESTRATOR } from "../shared/orchestrator";
 import { isFields } from "../shared/timber-record";
 import { type FindWaitingAsks, createWaitingAsks } from "./crew-waiting";
+import { lockWindowsCrewRoot, windowsCrewRoot } from "./windows-crew-folder";
 
 /** How often the folders are read and the `app` files touched. */
 export const CREW_BEAT_MILLISECONDS = 2000;
@@ -49,6 +54,9 @@ export const CREW_BEAT_MILLISECONDS = 2000;
  * run it again.
  */
 export const CREW_ENDED_MILLISECONDS = 30_000;
+
+/** How lately a folder's `app` file was touched when a running copy of the app holds it. */
+const LIVE_MILLISECONDS = 10 * CREW_BEAT_MILLISECONDS;
 
 /** What the crew reads of a running session. */
 export interface CrewSession {
@@ -64,8 +72,13 @@ export interface CrewSession {
 }
 
 export interface CrewAsksDependencies {
-	/** Where the folders are made. Every agent's sandbox lets it read and write there. */
+	/** Where the folders are made: /tmp, where every agent's sandbox on Linux lets it read and write, and on Windows the folder `windowsCrewRoot` names. */
 	root?: string;
+	/**
+	 * Make `root` ready before the first folder, and say why it cannot be used,
+	 * or null. On Windows it is made and kept to the person (issue 1591).
+	 */
+	prepareRoot?: (root: string) => string | null;
 	/** Where kept sessions' folders are recorded. */
 	mapFile: string;
 	/** A running session by its id, or null. */
@@ -126,7 +139,7 @@ export interface CrewAsks {
 	abandon(session: string): void;
 	/** A shell took over from the session's agent: what it asked and no longer waits for leaves the card. */
 	agentEnded(session: string): void;
-	/** Remove the recorded folders of sessions that are not alive. Only the copy that owns the sessions asks. */
+	/** Remove the recorded folders of sessions that are not alive, and those a killed or crashed run left. Only the copy that owns the sessions asks. */
 	cleanup(alive: ReadonlySet<string>): void;
 	/** Read the folders and touch the `app` files now. */
 	beat(): Promise<void>;
@@ -326,6 +339,16 @@ async function readRequest(path: string, session: string): Promise<{ reading: Cr
 }
 
 /**
+ * Whether a folder, never followed if it is a link, is private as this app
+ * makes its crew folders: the user's with mode 0700. Windows has no owner or
+ * mode here: its crew parent is the person's alone, and all in it inherits that.
+ */
+function privateFolder(info: Stats, windows: boolean): boolean {
+	if (!info.isDirectory() || info.isSymbolicLink()) return false;
+	return windows || (info.uid === process.getuid?.() && (info.mode & 0o777) === 0o700);
+}
+
+/**
  * Whether this launch knows every session the host keeps, so that the folders
  * of the others may go: no other copy of the app owns them, and the host
  * answered, or none listens, and none of them is of a version it cannot read.
@@ -343,8 +366,13 @@ function waitingIn(waiting: Map<string, string[] | null> | null, folder: string)
 
 export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 	const {
-		root = "/tmp", mapFile, session: sessionOf, enabled, onChange, platform = process.platform, now = Date.now, beatMilliseconds = CREW_BEAT_MILLISECONDS,
+		mapFile, session: sessionOf, enabled, onChange, platform = process.platform, now = Date.now, beatMilliseconds = CREW_BEAT_MILLISECONDS,
 	} = dependencies;
+	const windows = platform === "win32";
+	const root = dependencies.root ?? (windows ? windowsCrewRoot() : "/tmp");
+	const prepareRoot = dependencies.prepareRoot ?? (windows ? lockWindowsCrewRoot : () => null);
+	/** Why `root` cannot be used, once it was made ready or found unusable; undefined before the first folder. */
+	let rootProblem: string | null | undefined;
 	const findWaiting = dependencies.waiting ?? createWaitingAsks({ platform });
 	const sessions = new Map<string, Tracked>();
 	/** The settings were read and say Orchestration is off. */
@@ -427,12 +455,43 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 
 	/** Whether a recorded path is a folder this app could have made: the file outlives a restart, and `root` is shared. */
 	function ours(folder: string): boolean {
-		if (dirname(folder) !== root || !basename(folder).startsWith(CREW_FOLDER_PREFIX)) return false;
+		if (root === null || dirname(folder) !== root || !basename(folder).startsWith(CREW_FOLDER_PREFIX)) return false;
 		try {
-			const info = lstatSync(folder);
-			return info.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o777) === 0o700;
+			return privateFolder(lstatSync(folder), windows);
 		} catch {
 			return false;
+		}
+	}
+
+	/** Whether a folder's `app` file was touched lately, as a running copy of the app does every beat. */
+	function touchedLately(folder: string): boolean {
+		try {
+			return Date.now() - lstatSync(appOf(folder)).mtimeMs < LIVE_MILLISECONDS;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
+	 * Remove the folders a run left behind when it ended without letting go,
+	 * killed or crashed (issue 1591): this app's, in `root`, that no session
+	 * here holds and no kept session has recorded. One another copy of the app
+	 * still touches is left alone. Nothing says where such a folder's session
+	 * worked, so a report in it has nowhere to go.
+	 */
+	function removeLeftovers(): void {
+		if (root === null) return;
+		let names: string[];
+		try {
+			names = readdirSync(root);
+		} catch {
+			return;
+		}
+		const held = new Set([...sessions.values()].map(known => known.folder));
+		for (const { folder } of readMap().values()) held.add(folder);
+		for (const name of names) {
+			const folder = join(root, name);
+			if (name.startsWith(CREW_FOLDER_PREFIX) && !held.has(folder) && ours(folder) && !touchedLately(folder)) removeFolder(folder);
 		}
 	}
 
@@ -660,9 +719,13 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 	}
 
 	function add(id: string): string | null {
-		if (platform === "win32") return null;
+		if (rootProblem === undefined) {
+			rootProblem = root === null ? "there is no %LOCALAPPDATA%" : prepareRoot(root);
+			if (rootProblem !== null) console.warn(`timber crew finds no app in this app's sessions: ${rootProblem}.`);
+		}
+		if (rootProblem !== null) return null;
 		try {
-			const folder = mkdtempSync(join(root, CREW_FOLDER_PREFIX));
+			const folder = mkdtempSync(join(root!, CREW_FOLDER_PREFIX));
 			// mkdtemp makes it 0700 already; this says so where a umask or platform might not.
 			chmodSync(folder, 0o700);
 			const known = tracked(folder, false);
@@ -778,7 +841,6 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 		},
 		cleanup(alive) {
 			const gone = [...readMap()].filter(([id]) => !alive.has(id) && !sessions.has(id));
-			if (gone.length === 0) return;
 			for (const [id, entry] of gone) {
 				if (!ours(entry.folder)) continue;
 				// It ended while the app was closed: what it reported is read first.
@@ -786,9 +848,12 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 				tellLast(id, entry.folder, entry.place ?? null);
 				removeFolder(entry.folder);
 			}
-			record(map => {
-				for (const [id] of gone) map.delete(id);
-			});
+			if (gone.length > 0) {
+				record(map => {
+					for (const [id] of gone) map.delete(id);
+				});
+			}
+			removeLeftovers();
 		},
 		beat,
 		questions,

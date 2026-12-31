@@ -1,14 +1,15 @@
 /**
  * Which questions have a `timber crew ask` waiting for them now (issue 1235).
  * Timber leaves its request behind however the command ends, so only the
- * processes can tell. Linux only, from /proc: the caller's own processes
- * whose arguments are `crew ask <file>` and whose environment names a crew
- * folder. Reads only.
+ * processes can tell. On Linux from /proc, and on Windows from the system's
+ * own calls (issue 1591): the caller's own processes whose arguments are
+ * `crew ask <file>` and whose environment names a crew folder. Reads only.
  */
 import { constants } from "node:fs";
 import { open, readFile, readdir, stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, win32 } from "node:path";
 import { CREW_TEXT_LIMIT, CREW_VARIABLE } from "../shared/crew";
+import { type AskProcess, type ListAskProcesses, windowsAskProcesses } from "./windows-crew-processes";
 
 /**
  * For each of the folders, the questions its waiting commands were given; a
@@ -46,7 +47,53 @@ function add(found: Map<string, string[] | null>, { folder, text }: { folder: st
 	found.set(folder, known === null || text === null ? null : [...known, text]);
 }
 
-export function createWaitingAsks({ proc = "/proc", platform = process.platform }: { proc?: string; platform?: NodeJS.Platform } = {}): FindWaitingAsks {
+/** The folder a command's environment names, or undefined when it names none. */
+const folderIn = (environment: readonly string[]) => environment.find(line => line.startsWith(`${CREW_VARIABLE}=`))?.slice(CREW_VARIABLE.length + 1);
+
+/**
+ * On Windows, from the running `crew ask` commands the system lists (issue
+ * 1591). One whose folder or environment cannot be read, such as one run as
+ * administrator, makes the whole answer unknown, as a session's command it
+ * is may be any. A process whose command line cannot be read either is left
+ * out, as on Linux another user's is.
+ */
+function windowsWaitingAsks(list: ListAskProcesses | null): FindWaitingAsks {
+	let read = new Map<string, string>();
+
+	async function look({ key, argv, cwd, environment }: AskProcess, folders: ReadonlySet<string>, kept: Map<string, string>): Promise<Seen> {
+		const file = askedFile(argv);
+		if (file === null) return "none";
+		if (environment === null || cwd === null) return "unreadable";
+		const folder = folderIn(environment);
+		if (folder === undefined || !folders.has(folder)) return "none";
+		const text = read.get(key) ?? await questionText(win32.resolve(cwd, file));
+		if (text !== null) kept.set(key, text);
+		return { folder, text };
+	}
+
+	return async folders => {
+		const processes = list?.() ?? null;
+		if (processes === null) return null;
+		const kept = new Map<string, string>();
+		const seen = await Promise.all(processes.map(each => look(each, folders, kept)));
+		read = kept;
+		return gathered(seen);
+	};
+}
+
+/** What one command was seen to wait for: its folder and question, nothing of this app's, or something that cannot be read. */
+type Seen = { folder: string; text: string | null } | "none" | "unreadable";
+
+/** The questions each folder's commands wait for, or null when one of them could not be read. */
+function gathered(seen: readonly Seen[]): Map<string, string[] | null> | null {
+	if (seen.includes("unreadable")) return null;
+	const found = new Map<string, string[] | null>();
+	for (const each of seen) if (each !== "none" && each !== "unreadable") add(found, each);
+	return found;
+}
+
+export function createWaitingAsks({ proc = "/proc", platform = process.platform, windows }: { proc?: string; platform?: NodeJS.Platform; windows?: ListAskProcesses | null } = {}): FindWaitingAsks {
+	if (platform === "win32") return windowsWaitingAsks(windows === undefined ? windowsAskProcesses() : windows);
 	/** What each command seen was asked, by process and start time: the file may be written over while it waits. */
 	let read = new Map<string, string>();
 
@@ -61,7 +108,7 @@ export function createWaitingAsks({ proc = "/proc", platform = process.platform 
 		const environment = await readFile(`${at}/environ`, "utf8").catch(() => null);
 		const started = (await readFile(`${at}/stat`, "utf8").catch(() => "")).split(") ").at(-1)?.split(" ")[19];
 		if (environment === null) return "unreadable";
-		const folder = environment.split("\0").find(line => line.startsWith(`${CREW_VARIABLE}=`))?.slice(CREW_VARIABLE.length + 1);
+		const folder = folderIn(environment.split("\0"));
 		if (folder === undefined || !folders.has(folder)) return "none";
 		const key = `${pid}:${started}`;
 		// Through the process's own root and folder, which a sandbox may have changed.
