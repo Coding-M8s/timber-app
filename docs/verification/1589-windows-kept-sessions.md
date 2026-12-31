@@ -421,3 +421,13 @@ that need no Windows (a stand-in bundle and a stand-in access list).
 - `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
   `bunx --no-install fallow audit --base origin/main`: 13 inherited findings
   excluded, none new.
+
+## The person's check in the installed app (2026-12-31)
+
+The person installed a canary build of this branch on Windows 11 x64 and
+quit Timber with sessions running: the sessions kept running, and came back
+when Timber was opened again. Not tried, and left for when they come up (see
+[the gaps file](../windows-gaps/1589-windows-kept-sessions.md)): ending
+Timber in Task Manager, the quit table, closing a session and Stop all, the
+setting off, an update, an uninstall from Settings, toasts while Timber is
+closed, watching for a console window, and a second Windows account.

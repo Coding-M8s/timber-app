@@ -1,10 +1,10 @@
 # Sessions kept running after Timber quits, on Windows (issue 1589)
 
 - **Try:** in the installed app, with "Keep sessions running when Timber
-  quits" on, start a command that prints for a while and an agent at work,
-  quit, wait, and open Timber again: both are there with what they printed
-  meanwhile, under their names, with the agent's status and conversation.
-  Do the same after ending Timber in Task Manager. Quit with only kept
+  quits" on (quitting and opening Timber again with sessions running works,
+  see [the record](../verification/1589-windows-kept-sessions.md)): check
+  that an agent's status and conversation come back too, and that sessions
+  come back after ending Timber in Task Manager. Quit with only kept
   sessions (no question), and with a session the app runs (Cancel, "Stop all
   and quit", "Quit"). Close one kept session, Stop all, and "Stop all and
   quit", and check Task Manager for what the sessions ran. Install an update
