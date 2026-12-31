@@ -22,6 +22,8 @@ export const SLACK_ANSWER_FAILED = "I could not answer this one.";
 
 /** Why a bot cannot answer: the agent it runs has no read-only mode in the registry. Its row shows invalid with these words. */
 export const noAnswerMode = (agent: string) => `${agent} cannot answer from Slack: it has no read-only mode Timber knows`;
+/** Why a watch bot with an agent job is invalid on this machine (issue 1553). */
+export const noWatchAgentMode = (agent: string) => `${agent} cannot pick a watch bot's findings: it has no read-only mode Timber knows`;
 
 // Built so this file's text never names a token kind literally, as in ./slack.ts: any Slack token, and an app-level one.
 const SLACK_TOKEN = new RegExp(`${["xo", "x"].join("")}[a-z]-|${["xa", "pp-"].join("")}`, "u");
@@ -47,6 +49,18 @@ export function answerPrompt(instructions: string, thread: readonly ThreadLine[]
 }
 
 /**
+ * A text with `<!channel>`, `<!here>`, `<!everyone>`, and a user group's
+ * `<!subteam^...>` written as plain words, so it never notifies a whole
+ * channel or group; with `members`, `<@U...>` mentions too.
+ */
+export function plainMentions(text: string, { members = false } = {}): string {
+	const said = text
+		.replace(/<!(channel|here|everyone)(?:\|[^>]*)?>/gu, "@$1")
+		.replace(/<!subteam\^[A-Z0-9]+(?:\|@?([^>]*))?>/gu, (_, name: string | undefined) => `@${name ?? "group"}`);
+	return members ? said.replace(/<@([A-Z0-9]+)(?:\|[^>]*)?>/gu, "@$1") : said;
+}
+
+/**
  * The reply for what the agent printed: as it is up to `SLACK_ANSWER_LIMIT`
  * characters; past it, cut so that a blank line and `SLACK_ANSWER_CUT` fit
  * within the limit, never in the middle of a character or of a `<...>`
@@ -56,9 +70,7 @@ export function answerPrompt(instructions: string, thread: readonly ThreadLine[]
  * notifies a whole channel or group.
  */
 export function cutAnswer(text: string): string {
-	const said = text
-		.replace(/<!(channel|here|everyone)(?:\|[^>]*)?>/gu, "@$1")
-		.replace(/<!subteam\^[A-Z0-9]+(?:\|@?([^>]*))?>/gu, (_, name: string | undefined) => `@${name ?? "group"}`);
+	const said = plainMentions(text);
 	if (said.length <= SLACK_ANSWER_LIMIT) return said;
 	let kept = said.slice(0, SLACK_ANSWER_LIMIT - SLACK_ANSWER_CUT.length - 2);
 	// A high surrogate at the end is half a character.

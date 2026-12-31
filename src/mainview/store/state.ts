@@ -701,7 +701,8 @@ export type DialogRequest =
 	 * `text` the file as read while that pair held (or why it could not be
 	 * read, in `problem`). Approve approves that pair.
 	 */
-	| { kind: "approve-bot"; repository: string; bot: ListedBot; text: string | null; problem: string | null }
+	| { kind: "approve-bot"; repository: string; bot: ListedBot; text: string | null; problem: string | null; watchFiles: readonly { path: string; text: string }[] }
+	| { kind: "run-watch-job"; repository: string; bot: string; job: string; run: readonly string[] }
 	/** Search the chops of the selected worktree's repository and run one, from the keyboard. */
 	| { kind: "run-chop" }
 	/**

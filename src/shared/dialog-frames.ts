@@ -59,6 +59,7 @@ export const DIALOG_KINDS = [
 	"remove-leftover",
 	"restore-backup",
 	"retired-hook",
+	"run-watch-job",
 	"run-setup",
 	"send-prompt",
 	"send-review",

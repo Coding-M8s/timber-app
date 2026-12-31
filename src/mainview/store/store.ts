@@ -50,8 +50,9 @@ import { createBotWork } from "./bot-work";
 import { createReviewRuns } from "./review-runs";
 import { createRemovals } from "./removals";
 import type { CleanUpItem } from "./clean-up-session";
-import { type BotItem, type BotsView, listedBot, withBotItem, withBotList, withBotLog, withSkippedKey, withSlackStates } from "./bots-state";
+import { type BotItem, type BotsView, emptyBotsView, listedBot, withBotItem, withBotList, withBotLog, withSkippedKey, withSlackStates } from "./bots-state";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackMembersResult, SlackState } from "../../shared/slack";
+import type { WatchJobs } from "../../shared/watch";
 import { describeSlackActivity, slackBotsOf } from "../slack-format";
 import { botFileInCheckout, describeBotFileUnread } from "../bots-format";
 import type { WorktreeFilesResult } from "../../shared/worktree-file-list";
@@ -1091,6 +1092,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	turnBotOn(repository: string, name: string): Promise<void>;
 	/** Show a bot's file in the approval dialog again, for a bot that is on but changed since it was approved. Never throws. */
 	askBotApproval(repository: string, name: string): Promise<void>;
+	/** Run one job of a watch bot now, as the dialog that showed its command asked (issue 1553). */
+	runWatchJob(repository: string, bot: string, job: string): Promise<BotSettingResult>;
 	/** Approve the pair of digests the dialog was shown for and turn the bot on, then read the bots again. Never throws. */
 	approveAndTurnOnBot(repository: string, bot: ListedBot): Promise<BotApproveResult>;
 	/** Turn a bot off, keeping its approval. Never throws. */
@@ -3657,12 +3660,28 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (!reading.latest()) return botsReads.get(repositoryPath)!;
 			update({ bots: { ...state.bots, [repositoryPath]: withBotList(state.bots[repositoryPath], answer) } });
 			// The worktrees bots took and the skip lists are read with every list, so badges and Retry stay current; so are the Slack states.
-			await Promise.all([botWork.readRecords(repositoryPath), readSlackStates(repositoryPath)]);
+			await Promise.all([botWork.readRecords(repositoryPath), readSlackStates(repositoryPath), readWatchJobs(repositoryPath)]);
 			botWork.listed(repositoryPath, answer);
 			return answer;
 		})();
 		botsReads.set(repositoryPath, read);
 		return read;
+	}
+
+	const watchReads = latestReads<string>();
+	/** Read how the jobs of the repository's watch bots stand, when its latest list has one. */
+	async function readWatchJobs(repositoryPath: string): Promise<void> {
+		const list = state.bots[repositoryPath]?.list ?? null;
+		if (list?.state !== "listed" || !list.bots.some(bot => bot.settings?.watch !== undefined)) return;
+		const reading = watchReads.begin(repositoryPath);
+		let jobs: WatchJobs;
+		try {
+			jobs = await engine.readWatchJobs(repositoryPath);
+		} catch {
+			// Kept as last read: the next read tries again.
+			return;
+		}
+		if (reading.latest()) changeBots(repositoryPath, view => ({ ...(view ?? emptyBotsView()), jobs }));
 	}
 
 	const slackReads = latestReads<string>();
@@ -3674,7 +3693,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const bots = list.slack ? slackBotsOf(list.bots) : [];
 		const read = await Promise.all(bots.map(async ({ name, slack }): Promise<[string, SlackState][]> => {
 			try {
-				return [[name, await engine.slackState(repositoryPath, name, slack.app, slack.owner)]];
+				return [[name, await engine.slackState(repositoryPath, name, slack.app, slack.owner, slack.mode === "watch")]];
 			} catch {
 				// Kept as last read: the next read tries again.
 				return [];
@@ -3701,14 +3720,18 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				showToast(refused, true);
 				return;
 			}
-			const { text, problem } = await readBotText(repositoryPath, name, before!.path);
+			const read = await readBotText(repositoryPath, name, before!.path);
+			const { files, problem: unread } = await readWatchFiles(repositoryPath, name, before!.settings?.watch?.files ?? []);
+			// Nothing unread is approved, the files a watch bot runs included.
+			const problem = read.problem ?? unread;
+			const text = problem === null ? read.text : null;
 			const after = listedBot(await readBots(repositoryPath), name);
 			if (!sameBotDigests(after, before!)) continue;
 			if (state.dialog !== null && state.dialog.kind !== "palette") {
 				showToast(`${name} needs your approval. Turn it on again once this dialog is closed.`, true);
 				return;
 			}
-			update({ dialog: { kind: "approve-bot", repository: repositoryPath, bot: after, text, problem } });
+			update({ dialog: { kind: "approve-bot", repository: repositoryPath, bot: after, text, problem, watchFiles: files } });
 			return;
 		}
 		showToast(`${name} kept changing while it was read. Turn it on again.`, true);
@@ -3718,6 +3741,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	async function readBotText(repositoryPath: string, name: string, path: string): Promise<{ text: string | null; problem: string | null }> {
 		const relative = botFileInCheckout(repositoryPath, path);
 		if (relative === null) return { text: null, problem: describeBotFileUnread(path, "it is not a file in .timber/bots of the primary checkout.") };
+		return readForApproval(repositoryPath, name, relative);
+	}
+
+	/** Read one file of the primary checkout for the approval dialog: its text, or why it shows none. */
+	async function readForApproval(repositoryPath: string, name: string, relative: string): Promise<{ text: string | null; problem: string | null }> {
 		let read: Awaited<ReturnType<Engine["readWorktreeFile"]>>;
 		try {
 			read = await engine.readWorktreeFile({ repository: repositoryPath, worktree: repositoryPath, path: relative });
@@ -3725,6 +3753,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			read = { outcome: "failed", message: unheard(`the file of ${name}`, error) };
 		}
 		return botFileText(relative, read);
+	}
+
+	/** Read each file a watch bot's approval covers, in the order the bot file lists them, until one cannot be shown. */
+	async function readWatchFiles(repositoryPath: string, name: string, paths: readonly string[]): Promise<{ files: { path: string; text: string }[]; problem: string | null }> {
+		const files: { path: string; text: string }[] = [];
+		for (const path of paths) {
+			const { text, problem } = await readForApproval(repositoryPath, name, path);
+			if (text === null) return { files, problem };
+			files.push({ path, text });
+		}
+		return { files, problem: null };
 	}
 
 	/** Open a bot file, by the absolute path Timber gave, in a file tab of the repository's primary checkout. */
@@ -5644,6 +5683,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onBotsChanged(repository => {
 					if (state.repositories.some(each => each.path === repository)) void readBots(repository);
 				}),
+				// A watch bot's job started, ended, or was queued: its row reads how its jobs stand again.
+				engine.onWatchJobsChanged(repository => void readWatchJobs(repository)),
 			];
 			// What was heard while the first answer was on its way is newer than it.
 			const heardFetches = new Set<string>();
@@ -5984,6 +6025,19 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			else await showBotApproval(repository, name);
 		},
 		askBotApproval: (repository, name) => showBotApproval(repository, name),
+		async runWatchJob(repository, bot, job) {
+			let result: BotSettingResult;
+			try {
+				result = await engine.runWatchJob(repository, bot, job);
+			} catch (error) {
+				result = { ok: false, message: notHeard(`back about running ${job}`, error, ". Read the bots again to see how it stands.") };
+			}
+			if (result.ok && state.dialog?.kind === "run-watch-job") update({ dialog: null });
+			// A refusal may mean the bot changed: its row is read again, which reads its jobs too.
+			if (result.ok) await readWatchJobs(repository);
+			else await readBots(repository);
+			return result;
+		},
 		async approveAndTurnOnBot(repository, bot) {
 			let result: BotSettingResult;
 			try {

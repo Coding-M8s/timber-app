@@ -40,7 +40,7 @@ export interface SlackWorkspace {
 	savedAt: number;
 }
 
-/** One bot's Slack app on this machine. Both tokens are null while the app waits for them, and after Disconnect. */
+/** One bot's Slack app on this machine. Both tokens are null while the app waits for them, and after Disconnect. A watch bot's app has no app-level token. */
 export interface SlackBotTokens {
 	app: string;
 	team: string;
@@ -206,7 +206,7 @@ export function createSlackTokens(file: string, keeper: SecretKeeper = createSec
 		bot,
 		held(repository, name) {
 			const entry = bot(repository, name);
-			return entry === null ? null : { app: entry.app, owner: entry.owner, connected: entry.botToken !== null && entry.appToken !== null };
+			return entry === null ? null : { app: entry.app, owner: entry.owner, connected: entry.botToken !== null && entry.appToken !== null, posts: entry.botToken !== null };
 		},
 		setBot(repository, name, entry) {
 			if (entry !== null && readBot(entry) === null) return "Slack gave an app this version of Timber cannot keep.";

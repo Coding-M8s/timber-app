@@ -21,7 +21,11 @@ import { createShownLimits, readAnew } from "../../src/bun/shown-limits";
 import { createUsageReader } from "../../src/bun/agent-usage";
 import { createAppOrchestration, createLandingParts, createListParts, createSessionParts } from "../../src/bun/engine-parts";
 import type { Orchestration } from "../../src/shared/orchestration-wiring";
-import { createSettingsHolder } from "../../src/bun/settings";
+import { type SettingsHolder, createSettingsHolder } from "../../src/bun/settings";
+import { createSavedWatchRecords } from "../../src/bun/watch-records";
+import { type WatchRunner, createWatchRunner } from "../../src/bun/watch-runner";
+import { type BotEntry, type BotList, withBotApproval, withBotEnabled } from "../../src/shared/bots";
+import { programByName } from "../../src/shared/dispatch-offer";
 import { readBranches } from "../../src/bun/git-engine";
 import { createAlignReader } from "../../src/bun/align";
 import { createContainers } from "../../src/bun/containers";
@@ -70,7 +74,7 @@ export type ContractEngine = Pick<Engine,
 	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileImage" | "readCommitImage" | "readFileOverlaps" | "stageFiles" | "unstageFiles" | "stashFiles" | "stashAction"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
-	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
+	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "readWatchJobs" | "runWatchJob" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
 	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
@@ -296,6 +300,72 @@ function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (t
 	};
 }
 
+/**
+ * The watch bot both engines have in the scene, on, approved, and connected to Slack (issue 1553). No released Timber lists
+ * watch bots yet, so each engine is given the list: its job finds nothing, and its schedule comes round once a year.
+ */
+export const CONTRACT_WATCH = { bot: "vulnerability-watch", job: "daily" } as const;
+const WATCH_APP = "A0CONTRACT1";
+const WATCH_OWNER = "U0MOCK0001";
+const WATCH_DIGESTS = { digest: "a".repeat(64), workflowDigest: "b".repeat(64) };
+// Built so this file never holds a token kind literally, as src/shared/slack.ts does.
+const slackToken = (kind: string) => `${kind}-1-contract`;
+
+function watchBotEntry(repository: string): Extract<BotEntry, { error: null }> {
+	const slack = { mode: "watch" as const, app: WATCH_APP, owner: WATCH_OWNER, channels: ["C0CONTRACT1"], direct: false, callers: [] };
+	const noEvent = () => ({ status: null, fields: {}, comment: null });
+	return {
+		name: CONTRACT_WATCH.bot, path: `${repository}/.timber/bots/${CONTRACT_WATCH.bot}.md`, ...WATCH_DIGESTS, error: null,
+		settings: {
+			name: CONTRACT_WATCH.bot, level: null, trigger: null, claim: { kind: "none" }, agent: null, workflow: null, cap: 2, everyMs: 300_000, draft: true, tracker: null,
+			events: { claimed: noEvent(), pr: noEvent(), done: noEvent() }, slack, instructions: "",
+			watch: {
+				timezone: "UTC", files: [],
+				jobs: {
+					[CONTRACT_WATCH.job]: {
+						cron: "0 9 1 1 *", minutes: [0], hours: [9], days: [1], months: [1], weekdays: [0, 1, 2, 3, 4, 5, 6], agent: false, post: ["channel"],
+						run: [process.execPath, "-e", "console.log(JSON.stringify({ schemaVersion: 1, findings: [] }))"],
+					},
+				},
+			},
+		},
+	};
+}
+
+/** The main process's runner of the scene's watch bot, with a pretend Slack that keeps no token and posts nothing. */
+function contractWatchRunner(scene: Scene, settings: SettingsHolder, isListed: (path: string) => Promise<boolean>): { runner: WatchRunner; listed: () => Promise<void> } {
+	const approvals = withBotEnabled(withBotApproval({}, scene.primary, CONTRACT_WATCH.bot, WATCH_DIGESTS), scene.primary, CONTRACT_WATCH.bot, true);
+	const listBots = async (repository: string): Promise<BotList> => {
+		const list: BotList = { state: "listed", slack: true, bots: repository === scene.primary ? [{ ...watchBotEntry(repository), on: true, approval: "approved" }] : [] };
+		runner.sync(repository, list);
+		return list;
+	};
+	const runner = createWatchRunner({
+		listBots,
+		isListed,
+		approvals: async () => approvals,
+		tokens: { bot: () => ({ app: WATCH_APP, team: "T1", user: WATCH_OWNER, owner: WATCH_OWNER, botToken: slackToken("bot"), appToken: null }) },
+		api: { post: async () => ({ ts: "1.0" }) },
+		records: createSavedWatchRecords(settings),
+		agents: async () => [],
+		locate: () => ({ state: "not-found" }),
+		repositoryAgent: async () => null,
+		programOf: programByName,
+		agentRules: async () => ({ agentFollowUpsOff: [], agentSignInKinds: {} }),
+		changed: () => {},
+		outdated: () => {},
+		log: () => {},
+	});
+	return {
+		runner,
+		/** As the app's first list of the bots: the runner knows the schedule once it has read its records. */
+		async listed() {
+			await listBots(scene.primary);
+			while ((await runner.jobs(scene.primary))[CONTRACT_WATCH.bot]?.[CONTRACT_WATCH.job]?.nextRunAt == null) await Bun.sleep(5);
+		},
+	};
+}
+
 /** The mock engine, given the scene as its pretend data. */
 export const mockEngine: EngineFactory = async scene => {
 	const repository: Repository = {
@@ -344,6 +414,14 @@ export const mockEngine: EngineFactory = async scene => {
 	engine.setBackups(scene.primary, { state: "listed", backups: [], unfinished: [], notUsable: [{ name: LEFTOVER, reason: "incomplete creation left by an interrupted backup; not a usable backup", removable: true }], totalBytes: 0 });
 	// No keys are saved yet, as in the main process's engine's scene.
 	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none" });
+	// The scene's watch bot, approved, on, and connected, as the main process's engine has it.
+	engine.setBots(scene.primary, { state: "listed", slack: true, bots: [watchBotEntry(scene.primary)] });
+	const watchBot = [scene.primary, CONTRACT_WATCH.bot] as const;
+	await engine.approveBot(...watchBot, WATCH_DIGESTS.digest, WATCH_DIGESTS.workflowDigest);
+	await engine.setBotEnabled(...watchBot, true);
+	await engine.slackConnectStart(...watchBot, { configToken: slackToken("config"), refreshToken: slackToken("refresh") });
+	const connected = await engine.slackConnectFinish(...watchBot, slackToken(["xo", "xb"].join("")), "");
+	if (connected.outcome !== "connected") throw new Error(`The mock's watch bot was not connected: ${connected.message}`);
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
 	engine.missingExecutables([CONTRACT_AGENTS[1]!.command, CONTRACT_AGENTS[3]!.command]);
 	const reviewChanges: unknown[] = [];
@@ -492,12 +570,15 @@ function bunEngineBy(by: By): EngineFactory {
 			// No chops file and no Slack bot is in the scene.
 			chopsWatcher: { sync: () => {} },
 			slackBots: { forget: () => {} },
+			watchRunner: { forget: () => {} },
 			orchestration: () => orchestrationMade!,
 			announce: () => {},
 			createWatcher: quietWatcher,
 		});
 		const added = await upkeep.add();
 		if (added.outcome !== "added") throw new Error(`The scene was not added: ${JSON.stringify(added)}`);
+		const watch = contractWatchRunner(scene, settings, path => repositories.includes(path));
+		await watch.listed();
 		// A phone is answered where Dispatch stands only while Orchestration is on (issue 1093).
 		await preferences.save({ showOrchestration: true });
 		const bin = contractClaude(scene);
@@ -682,6 +763,7 @@ function bunEngineBy(by: By): EngineFactory {
 			baseRefs: createBaseRefs({ includes: path => repositories.includes(path), runGit: createGitRunner(), turns: createRepositoryTurns(), fetch: async () => null }),
 			readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
 			readForcePush: createForcePushReader({ findRepository: path => repositories.find(path), runGit: createGitRunner() }),
+			watchRunner: watch.runner,
 			readContainers: request => containers.read(request),
 			actOnContainers: request => containers.act(request),
 			// The saved agents as the terminals have them, so what each runs is answered beside whether it was found.
@@ -786,6 +868,7 @@ function bunEngineBy(by: By): EngineFactory {
 			removeWorktree: async () => void git(scene.primary, "worktree", "remove", "--force", scene.linked),
 			awaitRemoval: waits => removals.windowRemoving(waits ? [{ repository: scene.primary, path: scene.linked, status: "waiting" }] : []),
 			async close() {
+				watch.runner.stopAll();
 				upkeep.stop();
 				fetcher.stop();
 				speech.service.stop();
@@ -818,7 +901,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "stashFiles", "stashAction", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "pickOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
+const WINDOW_ONLY = ["readLocalBranches", "readStashes", "stashFiles", "stashAction", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "readWatchJobs", "runWatchJob", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "pickOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

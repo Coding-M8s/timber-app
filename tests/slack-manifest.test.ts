@@ -20,6 +20,19 @@ describe("slackManifest", () => {
 		});
 	});
 
+	test("a watch bot's app only posts: two scopes, no events, and no Socket Mode", () => {
+		expect(slackManifest("vulnerability-watch", "watch")).toEqual({
+			display_information: { name: "vulnerability-watch" },
+			features: {
+				app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: true },
+				bot_user: { display_name: "vulnerability-watch", always_online: false },
+			},
+			oauth_config: { scopes: { bot: ["chat:write", "users:read"] } },
+			settings: { interactivity: { is_enabled: false }, org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false },
+		});
+		expect(slackManifest("helper", "answer")).toEqual(slackManifest("helper"));
+	});
+
 	test("a name longer than Slack takes is cut to 35 characters", () => {
 		expect(slackManifest("a".repeat(40)).display_information.name).toBe("a".repeat(35));
 	});
@@ -105,7 +118,7 @@ describe("withSlackCallers", () => {
 });
 
 describe("slackStateOf", () => {
-	const held = { app: "A0456KLMNP", owner: "U0789QRSTU", connected: true };
+	const held = { app: "A0456KLMNP", owner: "U0789QRSTU", connected: true, posts: true };
 	test("each state", () => {
 		expect(slackStateOf(null, null).state).toBe("not-connected");
 		expect(slackStateOf(null, "A0456KLMNP").state).toBe("owned-elsewhere");
@@ -114,6 +127,9 @@ describe("slackStateOf", () => {
 		expect(slackStateOf({ ...held, connected: false }, "A0456KLMNP").state).toBe("not-connected");
 		expect(slackStateOf(held, "A0456KLMNP", { ownerName: "Sam" })).toEqual({ state: "connected", reason: null, ownerName: "Sam" });
 		expect(slackStateOf(held, "A9999ZZZZZ").state).toBe("owned-elsewhere");
+		// A watch bot only posts: its bot token is all it needs.
+		expect(slackStateOf({ ...held, connected: false }, "A0456KLMNP", { watch: true }).state).toBe("connected");
+		expect(slackStateOf({ ...held, connected: false, posts: false }, "A0456KLMNP", { watch: true }).state).toBe("not-connected");
 	});
 
 	test("lost, with the socket's reason, only for a bot connected here", () => {

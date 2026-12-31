@@ -480,6 +480,16 @@ change them here first when they change.
   the palette, the view gives the keyboard to the first card that needs
   the person, else to the first bot's switch (its "⋯" when it has none),
   or to Retry or New bot in those states.
+- **A watch bot's row** (issue 1553) says "Runs on a schedule · 2 jobs"
+  under its name, and lists each job under its Slack line: its name (its
+  schedule in the tooltip), Next run or Not scheduled, Last run or Not run
+  yet, "Last run failed." with why, and "Could not read:" with the sources
+  the run could not read. While the bot is on, each job has Run now, which
+  opens a dialog with the job's command before running it. Its approval
+  says it posts to Slack, shows each job's command and every file in
+  `watch.files`, and cannot be approved while one of them cannot be shown.
+  Its Connect Slack asks for the bot token alone, and says to invite the bot
+  to its channels. A phone shows the bot and its switch, without the jobs.
 - **A bot that may not start its agent** (issue 1254) still takes the issue
   and makes the worktree, then stages it: the item under "needs you" says why
   in the provider's words, such as "Timber cannot start Grok by itself." with

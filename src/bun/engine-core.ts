@@ -19,6 +19,7 @@ import type { BackupCommands } from "./backups";
 import type { PhoneReportStore } from "./phone-reports";
 import type { BaseRefs } from "./base-refs";
 import type { BotOverviews } from "./bot-overviews";
+import type { WatchRunner } from "./watch-runner";
 import type { CommitHistory } from "./commit-history";
 import type { DispatchRunner } from "../shared/dispatch-runner";
 import type { FollowUpRunner } from "../shared/follow-up-runner";
@@ -64,7 +65,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -123,6 +124,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	repositoryFacts: RepositoryFacts;
 	botOverviews: Pick<BotOverviews, "share" | "read">;
+	/** The jobs of watch bots (see ./watch-runner.ts). */
+	watchRunner: Pick<WatchRunner, "jobs" | "runNow">;
 	/** A bot's switch, as each side may press it (see ./bot-overviews.ts). */
 	botSwitch: {
 		byWindow(repository: string, name: string, on: boolean): ReturnType<Engine["setBotEnabled"]>;
@@ -350,6 +353,8 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		shareBotOverview: (repository, overview) => parts.botOverviews.share(repository, overview),
 		readBotOverview: repository => parts.botOverviews.read(repository),
 		setBotEnabled: (repository, name, on) => parts.botSwitch.byWindow(repository, name, on),
+		readWatchJobs: repository => parts.watchRunner.jobs(repository),
+		runWatchJob: (repository, bot, job) => parts.watchRunner.runNow(repository, bot, job),
 		readCrewQuestions: async () => parts.crew.questions(),
 		answerCrewQuestion: request => parts.crew.answer(request),
 		readCrewPlan: repository => parts.crewPlans.read(repository),

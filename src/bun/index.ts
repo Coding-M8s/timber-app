@@ -151,6 +151,8 @@ import { createSlackAnswers, withAnswerModes } from "./slack-answer";
 import { createSlackBots } from "./slack-bots";
 import { createSavedSlackItems } from "./slack-items";
 import { createSlackSetup } from "./slack-setup";
+import { createSavedWatchRecords } from "./watch-records";
+import { createWatchRunner } from "./watch-runner";
 import { createSlackTokens, slackTokensFilePath } from "./slack-tokens";
 import { createRepositoryTurns } from "./repository-turns";
 import { createWorkflowReader } from "./workflows";
@@ -548,11 +550,30 @@ const slackAnswers = createSlackAnswers({
 	thread: call => slackBots.thread(call),
 	reply: (call, text) => slackBots.reply(call.repository, call.bot, { channel: call.channel, threadTs: call.threadTs }, text),
 });
-/** Timber's list of a repository's bots, which also opens and closes their Slack sockets. */
+// The jobs of watch bots (see ./watch-runner.ts), run while the app is open. Findings and messages are never logged.
+const watchRunner = createWatchRunner({
+	...answerAgents,
+	listBots: repository => listBots(repository),
+	isListed: path => repositories.includes(path),
+	approvals: () => botApprovals.load(),
+	tokens: slackTokens,
+	api: slackApi,
+	records: createSavedWatchRecords(settings),
+	// What holds an agent back from a bot's own start holds it back here too (issue 1254).
+	programOf: (executable, args, chosen) => terminals.commandProgram(executable, args, chosen),
+	agentRules: async () => {
+		const { agentFollowUpsOff, agentSignInKinds } = await preferences.load();
+		return { agentFollowUpsOff, agentSignInKinds };
+	},
+	changed: repository => events.tell("watchJobsChanged", { repository }),
+	outdated: repository => events.tellWindow("botsChanged", { repository }),
+});
+/** Timber's list of a repository's bots, which also opens and closes their Slack sockets and schedules watch bots' jobs. */
 async function listBots(repository: string): Promise<BotList> {
 	// An answer bot whose agent has no read-only mode is listed invalid, so it gets no socket (./slack-answer.ts).
 	const list = await withAnswerModes(repository, await bots.list(repository), answerAgents);
 	slackBots.sync(repository, list);
+	watchRunner.sync(repository, list);
 	return list;
 }
 /** Have the window read a repository's bots again, for a phone (issue 917). */
@@ -561,7 +582,11 @@ const botSwitch = createBotSwitch({
 	includes: path => repositories.includes(path),
 	listBots,
 	setEnabled: (repository, name, on, whyNot) => bots.setEnabled(repository, name, on, whyNot),
-	dropSlack: (repository, name) => slackBots.drop(repository, name),
+	// A bot turned off stops listening to Slack, and running its jobs, at once.
+	dropSlack: (repository, name) => {
+		slackBots.drop(repository, name);
+		watchRunner.drop(repository, name);
+	},
 	tellWindow: readBotsAgain,
 });
 const slackSetup = createSlackSetup({
@@ -625,7 +650,7 @@ const dispatchedWorkers = createDispatchedWorkers(settings);
  * through `repositoryChanges`.
  */
 const upkeep = createRepositoryUpkeep({
-	repositories, hostFolders, listings, fetcher, chopsWatcher, sidebarTags, reviewsSeen, slackBots, botOverviews,
+	repositories, hostFolders, listings, fetcher, chopsWatcher, sidebarTags, reviewsSeen, slackBots, watchRunner, botOverviews,
 	workers: dispatchedWorkers,
 	// Made further down.
 	orchestration: () => orchestration,
@@ -986,6 +1011,7 @@ const shutdown = createShutdown({
 	stopSlack: () => {
 		slackAnswers.stopAll();
 		slackBots.stopAll();
+		watchRunner.stopAll();
 	},
 });
 
@@ -1249,7 +1275,7 @@ const engineParts: EngineCoreParts = {
 	readLimitsAgain: name => readAnew(shownLimits, () => usage.read(name === undefined ? { fresh: true } : { fresh: true, name }), () => events.tell("agentUsageChanged", {})),
 	reviews: reviewArtifacts,
 	reviewSeen: seeReview,
-	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, repositoryFacts, botOverviews, botSwitch, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
+	repositories, preferences, fileChanges, terminals, crew, recordings, commitHistory, repositoryFacts, botOverviews, botSwitch, watchRunner, sidebarTags, done, windowPick, sessionLayout, events, alerts, phoneAlerts, phoneBells, watching, worktreeEdits,
 	shown: { list: upkeep.list, reload: upkeep.load },
 	readBranches,
 	baseRefs,
@@ -1575,10 +1601,13 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			},
 			slackDisconnect: async ([repository, bot]) => {
 				const result = await slackSetup.disconnect(repository, bot);
-				if (result.outcome === "disconnected") slackBots.drop(repository, bot);
+				if (result.outcome === "disconnected") {
+					slackBots.drop(repository, bot);
+					watchRunner.drop(repository, bot);
+				}
 				return result;
 			},
-			slackState: ([repository, bot, app, owner]) => slackSetup.state(repository, bot, app, owner),
+			slackState: ([repository, bot, app, owner, watch]) => slackSetup.state(repository, bot, app, owner, watch === true),
 			// Issue mode (see ./slack-items.ts): a reply only in a thread a call was handed on for, or an item holds.
 			slackReply: async ([repository, bot, thread, text]) => await slackItems.knows(repository, bot, thread, text)
 				? slackBots.reply(repository, bot, { channel: thread.channel, threadTs: thread.threadTs }, text)

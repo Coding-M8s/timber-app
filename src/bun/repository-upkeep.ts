@@ -17,6 +17,7 @@ import type { RepositoryList, WhyNot } from "./repository-list";
 import { type RepositoryWatcher, type RepositoryWatcherOptions, type WatchTarget, createRepositoryWatcher } from "./repository-watcher";
 import type { ReviewsSeen } from "./reviews-seen";
 import type { SidebarTagStore } from "./sidebar-tags";
+import type { WatchRunner } from "./watch-runner";
 import type { SlackBots } from "./slack-bots";
 import { type ReadStamp, createWorktreeLooks, createWorktreeStamps } from "./worktree-stamp";
 
@@ -42,6 +43,8 @@ export interface RepositoryUpkeepOptions {
 	/** The workers Dispatch made (see ./dispatched-workers.ts). */
 	workers: Pick<ReturnType<typeof createDispatchedWorkers>, "mark" | "forgetRemoved">;
 	slackBots: Pick<SlackBots, "forget">;
+	/** The watch bots' jobs (see ./watch-runner.ts). */
+	watchRunner: Pick<WatchRunner, "forget">;
 	botOverviews: Pick<BotOverviews, "forget">;
 	/** A function, as the app makes Orchestration later. It is asked only once a repository is listed or removed. */
 	orchestration: () => Pick<Orchestration, "listed" | "repositoryRemoved">;
@@ -88,7 +91,7 @@ export interface RepositoryUpkeep {
 }
 
 export function createRepositoryUpkeep(options: RepositoryUpkeepOptions): RepositoryUpkeep {
-	const { repositories, hostFolders, listings, fetcher, chopsWatcher, sidebarTags, reviewsSeen, workers, slackBots, botOverviews, orchestration, announce } = options;
+	const { repositories, hostFolders, listings, fetcher, chopsWatcher, sidebarTags, reviewsSeen, workers, slackBots, watchRunner, botOverviews, orchestration, announce } = options;
 	const { shownChanges = async () => null, createWatcher = createRepositoryWatcher } = options;
 	let watchTargets: readonly WatchTarget[] = [];
 	const targets = () => watchTargets;
@@ -187,6 +190,7 @@ export function createRepositoryUpkeep(options: RepositoryUpkeepOptions): Reposi
 				fetcher.remove(path);
 				reviewsSeen.remove(path);
 				slackBots.forget(path);
+				watchRunner.forget(path);
 				botOverviews.forget(path);
 				orchestration().repositoryRemoved(path);
 			}

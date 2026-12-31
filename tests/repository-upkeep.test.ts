@@ -79,6 +79,7 @@ function logged(given: Partial<RepositoryUpkeepOptions> = {}) {
 			forgetRemoved: async (repositories, since) => (log.push(`workers.forgetRemoved ${repositories.map(each => each.path)} ${since}`), ["gone"]),
 		},
 		slackBots: { forget: path => void log.push(`slack.forget ${path}`) },
+		watchRunner: { forget: path => void log.push(`watch.forget ${path}`) },
 		botOverviews: { forget: path => void log.push(`bots.forget ${path}`) },
 		orchestration: () => ({
 			listed: (repositories, forgotten) => void log.push(`orchestration.listed ${repositories.map(each => each.path)} ${forgotten}`),
@@ -150,7 +151,8 @@ describe("adding and removing", () => {
 		expect(await upkeep.remove("/one")).toEqual({ outcome: "removed" });
 		expect(log).toEqual([
 			"remove /one null",
-			"fetcher.remove /one", "reviews.remove /one", "slack.forget /one", "bots.forget /one", "orchestration.removed /one",
+			"fetcher.remove /one", "reviews.remove /one", "slack.forget /one",
+			"watch.forget /one", "bots.forget /one", "orchestration.removed /one",
 			...watchSync("/two"),
 		]);
 	});

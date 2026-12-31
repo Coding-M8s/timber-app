@@ -43,7 +43,8 @@ export function slackLine(bot: Pick<ListedBot, "settings" | "error">, listSuppor
 	const slack = bot.settings?.slack ?? null;
 	if (slack === null) return null;
 	if (state === null) return plain("Slack: reading", "reading");
-	const canPickCallers = slack.mode !== "answer";
+	// Only an issue bot has callers.
+	const canPickCallers = slack.mode === "issue";
 	switch (state.state) {
 		case "not-connected":
 			// A file that names an app held here without tokens: a second Disconnect forgets it, so Connect makes a new one.
@@ -129,6 +130,9 @@ export const SLACK_CONNECT_WORDS = {
 	createApp: "Make the app",
 	createdIntro: (app: string) => `The app ${app} is made, and its settings page opened. Install it to the workspace there, then make its two tokens.`,
 	resumeIntro: (app: string) => `The app ${app} waits for its tokens. Install it to the workspace on its settings page, then make its two tokens.`,
+	// A watch bot only posts, so its app has one token.
+	createdWatchIntro: (app: string) => `The app ${app} is made, and its settings page opened. Install it to the workspace there, then paste its token.`,
+	resumeWatchIntro: (app: string) => `The app ${app} waits for its token. Install it to the workspace on its settings page, then paste its token.`,
 	openSettings: "Open the app's settings",
 	botToken: "Bot User OAuth Token",
 	botTokenWhere: "Starts with xoxb-. On the app's Install App page, after installing it to the workspace.",
@@ -137,11 +141,13 @@ export const SLACK_CONNECT_WORDS = {
 	appTokenWhere: "Starts with xapp-. On the app's Basic Information page, under App-Level Tokens: generate one with the connections:write scope.",
 	openBasicInfo: "Open Basic Information",
 	finish: "Connect",
+	invite: "Invite the bot to each channel it posts to, such as with /invite in the channel.",
 	commit: (bot: string) => `${bot} is connected. Its file now names the app and you as its owner: commit it, so teammates see who owns it.`,
 } as const;
 
-/** Why a step's form cannot be sent yet, or null. Whether Slack takes the tokens is Slack's to say. */
-export function slackTokensProblem(first: string, second: string): string | null {
+/** Why a step's form cannot be sent yet, or null. Whether Slack takes the tokens is Slack's to say. `one` for a step with one token. */
+export function slackTokensProblem(first: string, second: string, one = false): string | null {
+	if (one) return first.trim() === "" ? "Paste the token." : null;
 	return first.trim() === "" || second.trim() === "" ? "Paste both tokens." : null;
 }
 

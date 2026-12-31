@@ -17,6 +17,7 @@ import { repositorySuite } from "./suites/repositories";
 import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
 import { upkeepSuite } from "./suites/upkeep";
+import { watchSuite } from "./suites/watch";
 import { searchSuite } from "./suites/search";
 
 // The engine contract suites over the mock engine. ./bun.test.ts runs the same suites over the main process's engine,
@@ -28,6 +29,7 @@ reportsSuite("mock engine", mockEngine);
 changesSuite("mock engine", mockEngine);
 overlapsSuite("mock engine", mockEngine);
 containersSuite("mock engine", mockEngine);
+watchSuite("mock engine", mockEngine);
 crewSuite("mock engine", mockEngine);
 conflictsSuite("mock engine", mockEngine);
 dispatchesSuite("mock engine", mockEngine);

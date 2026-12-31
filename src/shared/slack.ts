@@ -13,6 +13,9 @@ export const SLACK_BOT_EVENTS = ["app_mention", "message.im"] as const;
 /** The bot token scopes a bot's Slack app asks for, and no other. */
 export const SLACK_BOT_SCOPES = ["app_mentions:read", "im:history", "channels:history", "groups:history", "chat:write", "reactions:write", "users:read"] as const;
 
+/** The bot token scopes a watch bot's Slack app asks for, and no other (issue 1553): it only posts. */
+export const SLACK_WATCH_SCOPES = ["chat:write", "users:read"] as const;
+
 /** The longest name Slack takes for an app. A bot's name may be longer (40), so it is cut. */
 const SLACK_APP_NAME_LIMIT = 35;
 
@@ -20,9 +23,23 @@ const SLACK_APP_NAME_LIMIT = 35;
  * The manifest of a bot's Slack app (`apps.manifest.create`): named after the
  * bot, on Socket Mode (Slack makes no request to this machine), with a
  * messages tab so people can write to it directly.
+ *
+ * A watch bot's app only posts: no Socket Mode, no events, and a messages tab
+ * that shows its direct messages and takes none.
  */
-export function slackManifest(botName: string) {
+export function slackManifest(botName: string, mode: SlackMode = "issue") {
 	const name = botName.slice(0, SLACK_APP_NAME_LIMIT);
+	if (mode === "watch") {
+		return {
+			display_information: { name },
+			features: {
+				app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: true },
+				bot_user: { display_name: name, always_online: false },
+			},
+			oauth_config: { scopes: { bot: [...SLACK_WATCH_SCOPES] } },
+			settings: { interactivity: { is_enabled: false }, org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false },
+		};
+	}
 	return {
 		display_information: { name },
 		features: {
@@ -40,9 +57,13 @@ export function slackManifest(botName: string) {
 	};
 }
 
+export const SLACK_MODES = ["issue", "answer", "watch"] as const;
+export type SlackMode = typeof SLACK_MODES[number];
+
 /**
  * A bot file's `slack` block, as Timber reads it (Coding-M8s/timber#282):
- * `issue` makes a tracker issue of a message, `answer` answers in the thread.
+ * `issue` makes a tracker issue of a message, `answer` answers in the thread,
+ * and `watch` only posts what its scheduled jobs find (issue 1553).
  * `channels` null takes a mention in any channel the bot is in; `direct`
  * takes direct messages; `callers` are member IDs (people) and bot IDs
  * (other apps) who may call an `issue` bot, besides its owner; an `answer`
@@ -50,7 +71,7 @@ export function slackManifest(botName: string) {
  * file for it: Timber's list carries it (issue 670).
  */
 export interface BotSlack {
-	mode: "issue" | "answer";
+	mode: SlackMode;
 	app: string | null;
 	owner: string | null;
 	channels: readonly string[] | null;
@@ -97,7 +118,10 @@ export interface SlackState {
 export interface SlackBotHeld {
 	app: string;
 	owner: string | null;
+	/** Both tokens are held. */
 	connected: boolean;
+	/** The bot token is held, which is all a watch bot, that only posts, needs. */
+	posts: boolean;
 }
 
 /**
@@ -107,12 +131,12 @@ export interface SlackBotHeld {
  * person of a workspace saved here, so their second machine may connect too.
  * `lost` is why the bot's socket cannot reach Slack, for a connected bot.
  */
-export function slackStateOf(held: SlackBotHeld | null, fileApp: string | null, options: { mine?: boolean; ownerName?: string | null; lost?: string | null } = {}): SlackState {
+export function slackStateOf(held: SlackBotHeld | null, fileApp: string | null, options: { mine?: boolean; ownerName?: string | null; lost?: string | null; watch?: boolean } = {}): SlackState {
 	const state = (name: SlackStateName): SlackState => ({ state: name, reason: null, ownerName: name === "connected" ? options.ownerName ?? null : null });
 	if (held !== null && (fileApp === null || fileApp === held.app)) {
 		// The socket's failure, for a bot connected here (./slack-socket.ts).
 		if (held.connected && options.lost) return { state: "lost", reason: options.lost, ownerName: options.ownerName ?? null };
-		if (held.connected) return state("connected");
+		if (options.watch === true ? held.posts : held.connected) return state("connected");
 		return state(held.owner === null ? "connecting" : "not-connected");
 	}
 	return state(fileApp === null || options.mine === true ? "not-connected" : "owned-elsewhere");

@@ -5,7 +5,7 @@ import { messageOf } from "../shared/error-message";
 import {
 	SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_REFUSED, SLACK_CONFIG_WRONG, type SlackConfigTokens, type SlackConnectFinishResult, type SlackConnectStartResult,
 	type SlackAddCallersResult, type SlackDisconnectResult, type SlackMembersResult, type SlackPerson, type SlackState, appOfAppToken, cleanSlackToken, isDeadTokenCode, isSlackAppToken, isSlackBotToken, readSlackIds, slackAppSettingsUrl,
-	slackBlockProblem, slackManifest, slackStateOf, withSlackCallers, withSlackIds,
+	slackBlockProblem, slackManifest, slackStateOf, type SlackMode, withSlackCallers, withSlackIds,
 } from "../shared/slack";
 import { type RepositoryTurns, createRepositoryTurns } from "./repository-turns";
 import { type SlackApi, SlackError, type SlackMember } from "./slack-api";
@@ -63,8 +63,8 @@ export interface SlackSetup {
 	finish(repository: string, bot: string, botToken: string, appToken: string): Promise<SlackConnectFinishResult>;
 	/** Forget the bot's tokens on this machine, keeping its app so Connect uses it again; when they are gone already, forget the app too. Deleting the app is the person's, in Slack. */
 	disconnect(repository: string, bot: string): Promise<SlackDisconnectResult>;
-	/** The bot's state, from what this machine holds and the file's `slack.app` and `slack.owner` as listed (null when unknown). */
-	state(repository: string, bot: string, fileApp: string | null, fileOwner: string | null): Promise<SlackState>;
+	/** The bot's state, from what this machine holds and the file's `slack.app` and `slack.owner` as listed (null when unknown). `watch` for a watch bot, which needs no app-level token. */
+	state(repository: string, bot: string, fileApp: string | null, fileOwner: string | null, watch?: boolean): Promise<SlackState>;
 	/** The owner's display name, read once with the bot's own token; null when it cannot be read. */
 	ownerName(repository: string, bot: string): Promise<string | null>;
 	/** The people of the bot's workspace, read with its own token: only for a bot connected here. */
@@ -116,6 +116,9 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		return entry as Extract<ListedBot, { error: null }>;
 	}
 
+	/** The kind of Slack app the bot's file asks for. */
+	const modeOf = (entry: ListedBot): SlackMode => entry.settings?.slack?.mode ?? "issue";
+
 	/** A Slack call whose dead configuration token is forgotten, so the next Connect asks for a new one. */
 	async function withConfig<Result>(workspace: SlackWorkspace, act: () => Promise<Result>): Promise<Result> {
 		try {
@@ -157,7 +160,7 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 	}
 
 	/** The app the bot file names, refused when it is another person's and not this machine's. */
-	async function fileApp(repository: string, bot: string): Promise<{ app: string | null; mine: boolean }> {
+	async function fileApp(repository: string, bot: string): Promise<{ app: string | null; mine: boolean; mode: SlackMode }> {
 		const entry = await listedBot(repository, bot);
 		const text = readFileSync(entry.path, "utf8");
 		const problem = slackBlockProblem(text);
@@ -165,7 +168,7 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		const file = readSlackIds(text);
 		const mine = file.owner !== null && tokens.isMe(file.owner);
 		if (file.app !== null && file.app !== tokens.bot(repository, bot)?.app && !mine) refuse(`${bot}'s Slack app is connected on its owner's machine. Ask its owner to change it.`);
-		return { app: file.app, mine };
+		return { app: file.app, mine, mode: modeOf(entry) };
 	}
 
 	/** Keep an app for a bot, waiting for its tokens. */
@@ -200,19 +203,19 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		if (workspace === null) return { outcome: "needs-config" };
 		// The file names this person's app, connected on their other machine: this one takes its tokens too.
 		const reused = file.mine ? file.app : null;
-		const app = reused ?? (await withConfig(workspace, () => api.createApp(workspace.configToken, slackManifest(bot)))).app;
+		const app = reused ?? (await withConfig(workspace, () => api.createApp(workspace.configToken, slackManifest(bot, file.mode)))).app;
 		keepApp(repository, bot, app, workspace, problem => reused === null ? `The Slack app ${app} was made, but ${problem} Delete it in Slack and connect again.` : problem);
 		return created(app);
 	}
 
-	/** Check that both tokens belong to the bot's app in its workspace. */
-	async function checkTokens(held: { app: string; team: string }, botToken: string, appToken: string): Promise<void> {
-		if (appOfAppToken(appToken) !== held.app) refuse("The app-level token belongs to another Slack app. Make one on this app's Basic Information page.");
+	/** Check that the tokens belong to the bot's app in its workspace. A watch bot has no app-level token (null). */
+	async function checkTokens(held: { app: string; team: string }, botToken: string, appToken: string | null): Promise<void> {
+		if (appToken !== null && appOfAppToken(appToken) !== held.app) refuse("The app-level token belongs to another Slack app. Make one on this app's Basic Information page.");
 		const who = await api.authTest(botToken);
 		if (who.team !== held.team || who.botId === null) refuse("The Bot User OAuth Token belongs to another workspace or is not a bot's. Copy it from this app's Install App page.");
 		const info = await api.botInfo(botToken, who.botId!);
 		if (info.app !== held.app) refuse("The Bot User OAuth Token belongs to another Slack app. Copy it from this app's Install App page.");
-		await api.openConnection(appToken);
+		if (appToken !== null) await api.openConnection(appToken);
 	}
 
 	/**
@@ -286,20 +289,22 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 
 	async function finish(repository: string, bot: string, botTokenText: string, appTokenText: string): Promise<SlackConnectFinishResult> {
 		const botToken = cleanSlackToken(botTokenText);
-		const appToken = cleanSlackToken(appTokenText);
 		if (botToken === null || !isSlackBotToken(botToken)) refuse(SLACK_BOT_TOKEN_WRONG);
-		if (appToken === null || !isSlackAppToken(appToken)) refuse(SLACK_APP_TOKEN_WRONG);
 		if (!await isListed(repository)) refuse(`${repository} is not a repository in the app's list.`);
 		refuseWhileBlocked();
+		// Whether an app-level token is needed is the file's to say, as Timber lists it, never an empty field's.
+		const posting = modeOf(await listedBot(repository, bot)) === "watch";
+		const appToken = posting ? null : cleanSlackToken(appTokenText);
+		if (!posting && (appToken === null || !isSlackAppToken(appToken))) refuse(SLACK_APP_TOKEN_WRONG);
 		const held = tokens.bot(repository, bot);
 		if (held === null) refuse(`No Slack app was made for ${bot} on this machine. Connect Slack first.`);
 		const owner = held!.owner ?? held!.user;
-		await checkTokens(held!, botToken!, appToken!);
+		await checkTokens(held!, botToken!, appToken);
 		await turns.inTurn(repository, () => writeIds(repository, bot, { app: held!.app, owner }));
 		const saved = tokens.setBot(repository, bot, { ...held!, owner, botToken, appToken });
 		if (saved !== null) refuse(`The bot file names the app, but ${saved}`);
 		ownerNames.delete(`${repository}\0${bot}`);
-		return { outcome: "connected", state: await state(repository, bot, held!.app, owner) };
+		return { outcome: "connected", state: await state(repository, bot, held!.app, owner, posting) };
 	}
 
 	async function disconnect(repository: string, bot: string): Promise<SlackDisconnectResult> {
@@ -331,11 +336,11 @@ export function createSlackSetup(options: SlackSetupOptions): SlackSetup {
 		}
 	}
 
-	async function state(repository: string, bot: string, fileApp: string | null, fileOwner: string | null): Promise<SlackState> {
+	async function state(repository: string, bot: string, fileApp: string | null, fileOwner: string | null, watch = false): Promise<SlackState> {
 		const held = tokens.held(repository, bot);
 		const mine = fileOwner !== null && tokens.isMe(fileOwner);
-		const named = held?.connected === true ? await ownerName(repository, bot) : null;
-		return slackStateOf(held, fileApp, { mine, ownerName: named, lost: lost(repository, bot) });
+		const named = (watch ? held?.posts : held?.connected) === true ? await ownerName(repository, bot) : null;
+		return slackStateOf(held, fileApp, { mine, ownerName: named, lost: lost(repository, bot), watch });
 	}
 
 	/** Turn a refusal or a Slack error into a failure with its message, which never holds a token. */

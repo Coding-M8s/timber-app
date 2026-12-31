@@ -1,7 +1,7 @@
 import {
-	BOT_LIST_ANSWER_ARGUMENTS, BOT_LIST_ANSWER_COMMAND, BOT_LIST_ARGUMENTS, BOT_LIST_COMMAND, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotFinishResult, type BotList, type BotNewResult, type BotPullRequestResult, type BotSettingResult, type BotTake, type BotVerify,
+	BOT_LIST_ANSWER_ARGUMENTS, BOT_LIST_ANSWER_COMMAND, BOT_LIST_ARGUMENTS, BOT_LIST_COMMAND, BOT_LIST_WATCH_ARGUMENTS, BOT_LIST_WATCH_COMMAND, type BotApprovals, type BotCheck, type BotDigests, type BotFailureReason, type BotFinishResult, type BotList, type BotNewResult, type BotPullRequestResult, type BotSettingResult, type BotTake, type BotVerify,
 	type BotIssue, type BotRecords, type BotSettings, type BotWorktree, type BotWorktreeRequest, type IssueUpdate, type IssueUpdateResult, type StartBotAgentRequest, type TakeBotOptions, UNSUPPORTED_BOTS_MESSAGE, UNSUPPORTED_SLACK_TAKE_MESSAGE, botAgent, botEventSent, botEventUpdate, botPrompt, botApproval, botCheckArguments, botCommand, botNewArguments,
-	botPullRequestRequest, botTakeArguments, botVerifyArguments, isAnswerBotsUnknown, isBotDigest, isBotOperand, isTakeBotOptions, isTakeSlackUnknown, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
+	botPullRequestRequest, botTakeArguments, botVerifyArguments, isAnswerBotsUnknown, isWatchBotsUnknown, isBotDigest, isBotOperand, isTakeBotOptions, isTakeSlackUnknown, isIssueUpdate, issueUpdateArguments, issueUpdateCommand, readBotCheck, readBotList, readBotNew, readBotTake, readBotVerify, readIssueUpdate, savedBot, withApprovals,
 } from "../shared/bots";
 import type { CreatePullRequestRequest, CreatePullRequestResult } from "../shared/timber-pr";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
@@ -80,13 +80,13 @@ export interface BotCommandsOptions {
  * Bots of a repository in the app's list (see ../shared/bots.ts). Timber owns
  * every rule about them; nothing here repeats one. Each call runs Timber at
  * most once and never again by itself, except that a list Timber refuses for
- * `--with-answer-bots` is run again without it. Records, instructions,
+ * `--with-watch-bots` or `--with-answer-bots` is run again without it. Records, instructions,
  * comments, and field values are never logged.
  */
 export interface BotCommands {
 	/**
-	 * `timber __app-bot list --with-answer-bots`, with whether each bot is
-	 * approved and on here; a Timber older than the flag (and `slack` blocks)
+	 * `timber __app-bot list --with-answer-bots --with-watch-bots`, with
+	 * whether each bot is approved and on here; a Timber older than a flag
 	 * lists again without it. Read-only.
 	 */
 	list(repository: string): Promise<BotList>;
@@ -230,7 +230,7 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 			const found = await approvedBotOf(repository, worktree, "turn it on again", consequence, true);
 			if (!found.ok) return failed(found.message);
 			const { link, settings, digests } = found;
-			if (settings.level !== "pr") return failed(`${link.bot} is ${settings.level === null ? "an answer" : `a ${settings.level}`} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}`);
+			if (settings.level !== "pr") return failed(`${link.bot} is ${settings.level === null ? settings.watch === undefined ? "an answer" : "a watch" : `a ${settings.level}`} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}`);
 			return await act({ repository, link, settings, digests });
 		} catch (error) {
 			return failed(`Could not go on with ${worktree}: ${messageOf(error)}. ${consequence}`);
@@ -266,11 +266,16 @@ export function createBotCommands(options: BotCommandsOptions): BotCommands {
 		async list(repository) {
 			if (!isBotOperand(repository)) return { state: "failed", message: "The request for bots names no repository." };
 			return attempt<BotList>(repository, `read the bots of ${repository}`, (_, message) => ({ state: "failed", message }), async executable => {
-				// The flag first: a Timber with `slack` blocks then runs once. One older than it refuses the flag, and lists again without.
-				let output = await run(executable, BOT_LIST_ANSWER_ARGUMENTS, repository, timeouts.list, LIST_LIMIT_BYTES);
-				let command = BOT_LIST_ANSWER_COMMAND;
+				// The flags first: a Timber with `watch` blocks then runs once. One older than a flag refuses it, and lists again without.
+				const listing = (args: readonly string[]) => run(executable, args, repository, timeouts.list, LIST_LIMIT_BYTES);
+				let output = await listing(BOT_LIST_WATCH_ARGUMENTS);
+				let command = BOT_LIST_WATCH_COMMAND;
+				if (output.ok && isWatchBotsUnknown(output.record, output.diagnostic, output.exitCode)) {
+					output = await listing(BOT_LIST_ANSWER_ARGUMENTS);
+					command = BOT_LIST_ANSWER_COMMAND;
+				}
 				if (output.ok && isAnswerBotsUnknown(output.record, output.diagnostic, output.exitCode)) {
-					output = await run(executable, BOT_LIST_ARGUMENTS, repository, timeouts.list, LIST_LIMIT_BYTES);
+					output = await listing(BOT_LIST_ARGUMENTS);
 					command = BOT_LIST_COMMAND;
 				}
 				if (!output.ok) return { state: "failed", message: output.message };

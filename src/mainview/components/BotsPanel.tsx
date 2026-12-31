@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import {
 	BOTS_CLOSE_LABEL, type BotsPanelModel, BOTS_LOG_EMPTY, BOTS_NEEDS_YOU_HEADING, BOTS_FILTER_FROM, BOTS_NEW_LABEL, NEEDS_YOU_SHOWN, BOTS_SKIP_HEADING, type BotRow,
-	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, botMenuEntries, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE,
+	botSwitchHint, botSwitchLabel, botsPanelModel, describeBotItem, describeIssueKey, botMenuEntries, filterBotRows, newBotBlockedReason, BOTS_NO_WORKTREE, WATCH_RUN_NOW_LABEL,
 } from "../bots-format";
 import { SLACK_ACTION_WORDS, type SlackLine } from "../slack-format";
 import type { BotItem, BotsView } from "../store/bots-state";
@@ -120,6 +120,42 @@ function BotLog({ store, repository, row, id, open }: { store: AppStore; reposit
 	);
 }
 
+/** A watch bot's jobs, each with its next and last run, what went wrong last, and Run now while the bot is on. */
+function WatchJobList({ store, repository, row }: { store: AppStore; repository: string; row: BotRow }) {
+	const { bot, jobs } = row;
+	if (jobs.length === 0) return null;
+	return (
+		<ul className="bots-jobs" aria-label={`Jobs of ${bot.name}`}>
+			{jobs.map(job => (
+				<li key={job.name} className="bots-job" data-bot-job={job.name}>
+					<div className="bots-job-head">
+						<span className="bots-job-name" title={job.schedule}>{job.name}</span>
+						{row.state === "on" && (
+							<button
+								type="button"
+								className="button small quiet"
+								aria-label={`${WATCH_RUN_NOW_LABEL}: ${job.name} of ${bot.name}`}
+								aria-disabled={job.running}
+								onClick={() => {
+									if (!job.running) store.openDialog({ kind: "run-watch-job", repository, bot: bot.name, job: job.name, run: job.run });
+								}}
+							>
+								{WATCH_RUN_NOW_LABEL}
+							</button>
+						)}
+					</div>
+					<div className="bots-job-times">
+						<span>{job.next}</span>
+						<span>{job.last}</span>
+					</div>
+					{job.failure !== null && <div className="bots-row-problem" role="note">{job.failure}</div>}
+					{job.sources !== null && <div className="bots-job-sources">{job.sources}</div>}
+				</li>
+			))}
+		</ul>
+	);
+}
+
 /** A bot's actions line, as the approved mock (issue 757): Approve… when it needs it and Log on the left, its ⋯ menu at the right. */
 function BotActions({ store, repository, row, first, logOpen, logId, onLog }: { store: AppStore; repository: string; row: BotRow; first: boolean; logOpen: boolean; logId: string; onLog: () => void }) {
 	const { bot } = row;
@@ -170,6 +206,7 @@ function BotRowView({ store, repository, row, first }: { store: AppStore; reposi
 			{row.summary !== null && <div className="bots-row-summary" title={row.summary}>{row.summary}</div>}
 			{row.problem !== null && <div className="bots-row-problem" role="note">{row.problem}</div>}
 			{row.slack !== null && <SlackLineView store={store} repository={repository} name={bot.name} line={row.slack} />}
+			<WatchJobList store={store} repository={repository} row={row} />
 			{row.last !== null && <div className="bots-row-last" title={`Last: ${row.last}`}>Last: {row.last}</div>}
 			<BotActions store={store} repository={repository} row={row} first={first} logOpen={logOpen} logId={logId} onLog={() => setLogOpen(value => !value)} />
 			<BotLog store={store} repository={repository} row={row} id={logId} open={logOpen} />

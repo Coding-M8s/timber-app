@@ -127,6 +127,7 @@ export const REQUEST_TIME_LIMITS = {
 	pickArena: Infinity,
 	// Each is longer than the main process waits for Timber (BOT_TIMEOUTS_MS in src/bun/bots.ts).
 	listBots: 60_000,
+	runWatchJob: 60_000,
 	checkBot: 90_000,
 	// A take waits for the repository's turn, behind setup that takes as long as it takes.
 	takeBot: Infinity,

@@ -3,7 +3,7 @@ import type { AgentLookup } from "../shared/agent-lookup";
 import type { AgentDefinition } from "../shared/agent-registry";
 import { type BotList, type ListedBot, botAgent } from "../shared/bots";
 import { messageOf } from "../shared/error-message";
-import { SLACK_ANSWER_FAILED, SLACK_ANSWER_LATE, SLACK_ANSWER_MS, type ThreadLine, answerEnvironment, answerPrompt, cutAnswer, holdsSlackToken, noAnswerMode } from "../shared/slack-answer";
+import { SLACK_ANSWER_FAILED, SLACK_ANSWER_LATE, SLACK_ANSWER_MS, type ThreadLine, answerEnvironment, answerPrompt, cutAnswer, holdsSlackToken, noAnswerMode, noWatchAgentMode } from "../shared/slack-answer";
 import type { SlackCall } from "../shared/slack-events";
 import type { SlackReplyResult } from "../shared/slack-items";
 import { findRowAgent } from "./agent-ask";
@@ -200,25 +200,33 @@ export function createSlackAnswers(options: SlackAnswersOptions): SlackAnswers {
 	};
 }
 
+/** What to say of a bot that runs its agent read-only when it has no such mode, or null for a bot that runs none so. */
+function readOnlyRefusal(bot: ListedBot): ((agent: string) => string) | null {
+	if (bot.settings?.slack?.mode === "answer") return noAnswerMode;
+	return Object.values(bot.settings?.watch?.jobs ?? {}).some(job => job.agent) ? noWatchAgentMode : null;
+}
+
 /**
- * A list of a repository's bots with each `answer` bot whose agent has no
- * read-only mode (`answerAgent` gives `no-mode`) made invalid, with
- * `noAnswerMode` as its error: its row shows Invalid and it gets no Slack
- * socket. Its approval and switch are kept, so it runs again once its agent
- * changes. A list without a valid answer bot reads no agents. The mark
+ * A list of a repository's bots with each bot whose agent runs read-only,
+ * an `answer` bot or a watch bot with an agent job, and has no read-only mode
+ * (`answerAgent` gives `no-mode`) made invalid, with `noAnswerMode` or
+ * `noWatchAgentMode` as its error: its row shows Invalid, it gets no Slack
+ * socket, and no job of it runs. Its approval and switch are kept, so it runs
+ * again once its agent changes. A list without such a bot reads no agents. The mark
  * follows this machine's saved agents, not the bot's file. An agent that
  * cannot be read or found now leaves the bot as it is: a call says why.
  */
 export async function withAnswerModes(
 	repository: string, list: BotList, agents: Pick<SlackAnswersOptions, "agents" | "locate" | "repositoryAgent">,
 ): Promise<BotList> {
-	if (list.state !== "listed" || !list.bots.some(bot => bot.settings?.slack?.mode === "answer")) return list;
+	if (list.state !== "listed" || !list.bots.some(bot => readOnlyRefusal(bot) !== null)) return list;
 	const choice = await readAgentChoice(agents.agents, agents.repositoryAgent, agents.locate, repository);
 	if (!choice.ok) return list;
 	const bots = list.bots.map((bot): ListedBot => {
-		if (bot.settings?.slack?.mode !== "answer") return bot;
-		const found = answerAgent(bot.name, bot.settings, choice, agents.locate);
-		return found.kind === "no-mode" ? { ...bot, settings: null, error: noAnswerMode(found.name) } : bot;
+		const refusal = readOnlyRefusal(bot);
+		if (refusal === null) return bot;
+		const found = answerAgent(bot.name, bot.settings!, choice, agents.locate);
+		return found.kind === "no-mode" ? { ...bot, settings: null, error: refusal(found.name) } : bot;
 	});
 	return { ...list, bots };
 }
