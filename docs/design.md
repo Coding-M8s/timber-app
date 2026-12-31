@@ -8008,8 +8008,9 @@ gave would. A workflow whose command is a wrapper, such as a
 claude-personal script that sets the config folder and runs claude, sleeps
 the same way, and Start brings the agent back in that config folder. Only an agent found by its own process, such as Claude Code,
 or one started with nothing that could pick a conversation, such as a
-Codex with no prompt after its name, can be found; on macOS and Windows a
-workflow's own agent always stays awake with that reason. A workflow's
+Codex with no prompt after its name, can be found; on macOS a
+workflow's own agent always stays awake with that reason, while Linux and
+Windows read its process (issue 1593). A workflow's
 own agent that is still running when the app quits comes back after a
 restart the same way, as a sleeping chip under its chip's name that Start
 brings back in its conversation; one whose conversation is not found does
@@ -8020,8 +8021,8 @@ or Timber's other arguments, so Start resumes its conversation and never
 reruns the task. One whose conversation is not found, such as a one-turn
 Amp mid-turn, does not come back, as before. Put to sleep for Keep, it
 keeps no name, as before, unless it came back from a restart, whose chip
-keeps its label as a name. On macOS and Windows finding it reads /proc, so
-nothing changes there. For
+keeps its label as a name. On macOS finding it reads nothing, so nothing
+changes there; Linux and Windows read its process (issue 1593). For
 a session that is working or waits for the person it says "It is working:
 sleeping stops it." and asks nothing more. Snooze sits before Done in a
 worktree's menu and reads Wake while the worktree is snoozed. A snoozed row
