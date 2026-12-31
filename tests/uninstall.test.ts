@@ -450,8 +450,8 @@ describe("deleting the app's settings", () => {
 	test("the file, a kept damaged copy, a leftover temporary file, and the status hook script go, and then the folder", async () => {
 		const folder = folderOf();
 		mkdirSync(folder, { recursive: true });
-		// The status hook script is the app's too (issue 350).
-		for (const name of ["settings.json", "settings.json.damaged", "settings.json.4242.0b9a.tmp", "status-hook"]) writeFileSync(join(folder, name), "{}");
+		// The status hook script is the app's too (issue 350), in its Windows form as well (issue 1595).
+		for (const name of ["settings.json", "settings.json.damaged", "settings.json.4242.0b9a.tmp", "status-hook", "status-hook.ps1"]) writeFileSync(join(folder, name), "{}");
 		await removeSettings(join(folder, "settings.json"));
 		expect(existsSync(folder)).toBe(false);
 		// The folder above is not the app's.

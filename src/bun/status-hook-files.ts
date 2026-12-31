@@ -6,8 +6,8 @@ import { type AgentHook, type AgentId, agentById } from "../shared/agent-registr
 import { messageOf } from "../shared/error-message";
 import {
 	type HookDetails, type HookState, RETIRED_GEMINI_FILE, type RetiredHookRequest, type RetiredHookResult, type RetiredHookView,
-	STATUS_HOOK_SCRIPT, type StatusHookRequest, type StatusHookResult, type StatusHookView,
-	hookCommand, hookKind, hookedAgent, planHook, planRetiredGeminiHook, reportedStates,
+	type StatusHookRequest, type StatusHookResult, type StatusHookView,
+	hookCommand, hookKind, hookedAgent, isPowerShellScript, planHook, planRetiredGeminiHook, reportedStates, statusHookScript,
 } from "../shared/status-hooks";
 
 /** An agent's file larger than this is not read: hook files are a few kilobytes. */
@@ -16,7 +16,11 @@ const FILE_LIMIT = 1024 * 1024;
 export interface StatusHookFilesDependencies {
 	/** The home folder the agents read their files from. */
 	home: string;
-	/** Where the script the entries run is written: the app's settings folder. */
+	/**
+	 * Where the script the entries run is written: the app's settings folder,
+	 * named by `statusHookName`. A `.ps1` gets the PowerShell script, which
+	 * Cursor CLI runs on Windows, and entries that call it with `&`.
+	 */
 	scriptPath: string;
 	/** The agent each saved row runs, in the order saved (`TerminalSessions.savedPrograms`). */
 	savedPrograms: () => Promise<{ name: string; agent: AgentId | null }[]>;
@@ -26,7 +30,7 @@ export interface StatusHookFilesDependencies {
 	 * environment, not a session's.
 	 */
 	xdgConfigHome?: string | undefined;
-	/** The operating system, as `process.platform` names it. The agents' files on Windows are not confirmed, so Windows gets none yet. */
+	/** The operating system, as `process.platform` names it. An earlier version wrote no Gemini CLI entries on Windows, so none are looked for there. */
 	platform?: NodeJS.Platform;
 }
 
@@ -134,8 +138,10 @@ export function removedMessage(name: string, label: string, own: boolean, delete
 }
 
 export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConfigHome, platform = process.platform }: StatusHookFilesDependencies): StatusHookFiles {
-	// The script is `sh`, and the agents' files on Windows, OpenCode's plugins folder too, are not confirmed: nothing there is offered or written.
-	const supported = platform !== "win32";
+	// Status hooks were not offered on Windows before issue 1595, so no retired Gemini CLI entries of the app's are there.
+	const retiredHere = platform !== "win32";
+	// The script as the app writes it at its path.
+	const scriptText = statusHookScript(scriptPath);
 	// As xdg-basedir reads it, but only a full path: a relative one would follow each session's folder.
 	const xdg = xdgConfigHome !== undefined && isAbsolute(xdgConfigHome) ? resolve(xdgConfigHome) : null;
 
@@ -213,7 +219,9 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 	/** The script as found: as the app writes it, missing, unreadable or not to be run, or something else. */
 	async function scriptState(): Promise<ScriptState> {
 		try {
-			if ((await readFile(scriptPath, "utf8")) !== STATUS_HOOK_SCRIPT) return "different";
+			if ((await readFile(scriptPath, "utf8")) !== scriptText) return "different";
+			// PowerShell runs a script with `&` whatever its mode, and Windows keeps no execute bit.
+			if (isPowerShellScript(scriptPath)) return "same";
 			return (await stat(scriptPath)).mode & 0o100 ? "same" : "unusable";
 		} catch (error) {
 			return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unusable";
@@ -237,7 +245,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 			details: {
 				agent, agentName: definition.name, file: shown(path), exists: file.exists, state, byHand, token: file.token,
 				entries: plan.entries, present: plan.present, kind,
-				script: kind === "entries" ? STATUS_HOOK_SCRIPT : null, scriptPath: kind === "entries" ? shown(scriptPath) : null,
+				script: kind === "entries" ? scriptText : null, scriptPath: kind === "entries" ? shown(scriptPath) : null,
 				checked: hook.checked, run: hook.run,
 			},
 			file,
@@ -252,7 +260,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		const views: StatusHookView[] = [];
 		for (const row of rows) {
 			const definition = row.agent === null ? null : agentById(row.agent);
-			if (supported && row.agent !== null && definition?.status.source === "hook" && !found.has(row.agent)) found.set(row.agent, (await inspect(row.agent))?.details ?? null);
+			if (row.agent !== null && definition?.status.source === "hook" && !found.has(row.agent)) found.set(row.agent, (await inspect(row.agent))?.details ?? null);
 			views.push({
 				name: row.name,
 				agent: row.agent,
@@ -283,7 +291,6 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 
 	async function change(request: StatusHookRequest, action: "install" | "remove"): Promise<StatusHookResult> {
 		const rows = await savedPrograms();
-		if (!supported) return answer("refused", "Status hooks are not built for Windows yet. Nothing was written.");
 		if (!rows.some(row => row.agent === request.agent)) return answer("refused", "No saved agent in Settings, Agents runs that agent. Nothing was written.");
 		const found = await inspect(request.agent);
 		if (found === null) return answer("refused", "That agent has no status hook. Nothing was written.");
@@ -310,7 +317,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 		const refused = scriptRefusal(script, details.scriptPath);
 		if (refused !== null) return ["refused", refused];
 		try {
-			if (script === "missing") await replace(scriptPath, STATUS_HOOK_SCRIPT, 0o755);
+			if (script === "missing") await replace(scriptPath, scriptText, 0o755);
 		} catch (error) {
 			return ["failed", `Could not write ${details.scriptPath}: ${messageOf(error)}.`];
 		}
@@ -326,7 +333,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 			const script = await scriptState();
 			const refused = scriptRefusal(script, details.scriptPath);
 			if (refused !== null) return ["refused", refused];
-			if (script === "missing") await replace(scriptPath, STATUS_HOOK_SCRIPT, 0o755);
+			if (script === "missing") await replace(scriptPath, scriptText, 0o755);
 		}
 		// Read again just before writing: what is written is what was shown.
 		if ((await readAgentFile(file.path)).token !== request.token) return changedSince(details.file);
@@ -349,7 +356,7 @@ export function createStatusHookFiles({ home, scriptPath, savedPrograms, xdgConf
 
 	/** The app's retired Gemini CLI entries, with the file as read, or null when there are none it can tell apart. */
 	async function inspectRetired(): Promise<{ view: RetiredHookView; file: FileRead; removed: string | null | undefined } | null> {
-		if (!supported) return null;
+		if (!retiredHere) return null;
 		const path = join(home, ...RETIRED_GEMINI_FILE);
 		const file = await readAgentFile(path);
 		if (file.unreadable !== null) return null;

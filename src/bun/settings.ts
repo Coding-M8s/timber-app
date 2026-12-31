@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, posix, win32 } from "node:path";
 import { type Settings, emptySettings, parseSettings, serializeSettings } from "../shared/settings";
 import { messageOf } from "../shared/error-message";
-import { STATUS_HOOK_NAME } from "../shared/status-hooks";
+import { STATUS_HOOK_NAME, STATUS_HOOK_POWERSHELL_NAME } from "../shared/status-hooks";
 
 type Environment = Record<string, string | undefined>;
 
@@ -104,7 +104,7 @@ export async function removeSettings(file: string): Promise<void> {
 		throw error;
 	}
 	for (const entry of entries) {
-		const ours = entry === name || entry === `${name}.damaged` || entry === STATUS_HOOK_NAME || (entry.startsWith(`${name}.`) && entry.endsWith(".tmp"));
+		const ours = entry === name || entry === `${name}.damaged` || entry === STATUS_HOOK_NAME || entry === STATUS_HOOK_POWERSHELL_NAME || (entry.startsWith(`${name}.`) && entry.endsWith(".tmp"));
 		if (ours) await rm(join(folder, entry), { force: true });
 	}
 	try {

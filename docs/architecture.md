@@ -16312,7 +16312,13 @@ Off for every agent until the person turns it on.
   needs you, and done."
 - **The script.** `status-hook` in the app's settings folder
   (`~/.config/timber-app/status-hook` on Linux), written on Turn on with
-  mode 0755 (`STATUS_HOOK_SCRIPT` in `src/shared/status-hooks.ts`). It does
+  mode 0755 (`STATUS_HOOK_SCRIPT` in `src/shared/status-hooks.ts`). On
+  Windows it is `status-hook.ps1` (`%APPDATA%\timber-app\status-hook.ps1`,
+  `STATUS_HOOK_POWERSHELL_SCRIPT`), since Cursor CLI runs a hook's command
+  there in Windows PowerShell, with `-NoProfile -NonInteractive
+  -ExecutionPolicy Bypass` (read from Cursor CLI 2026.12.29-c9d2c23's own
+  code; issue 1595). Windows keeps no execute bit and PowerShell needs none,
+  so only its text is checked there. Either one does
   nothing unless `TIMBER_APP_STATUS` is set, appends
   `agent=<id>:event=<event>` to that file, prints nothing, and exits 0. Every
   install of the app that shares the settings folder shares the script and
@@ -16320,14 +16326,27 @@ Off for every agent until the person turns it on.
   take them out first with Remove in Settings, Agents. Forgetting the
   settings on uninstall removes the script; the entries left then name a
   missing command, which Cursor CLI takes as a hook that failed.
-- **Platforms.** Built and checked on Linux only. On Windows no status line
-  shows for a hooked agent and nothing is written, since the script is `sh`
-  and the agents' files there are not confirmed. macOS is not tried.
-  OpenCode's plugin was also run in OpenCode 1.19.6.
+- **Platforms.** Built and checked on Linux, and on Windows 11 (issue 1595,
+  see [its verification](verification/1595-windows-status-hooks.md)). On
+  Windows the agents read the same files under the home folder
+  (`%USERPROFILE%`): Cursor CLI 2026.12.29-c9d2c23 reads
+  `os.homedir()\.cursor\hooks.json` (from its own code), and OpenCode
+  1.19.6 names `~\.config\opencode` as its config folder
+  (`opencode debug paths`) and loaded the app's plugin from its `plugins`
+  folder there. Cursor CLI picks the shell for a hook by `MSYSTEM`: in
+  an environment that has it, as Git Bash sets, it runs the command it
+  wrapped for PowerShell in Git Bash, which cannot parse it, so every user
+  hook, the app's among them, fails with exit code 2 and reports nothing
+  (2026.12.29-c9d2c23, issue 1595). Started from a session without it, as
+  the app's own environment is, its hooks run. macOS is not tried.
 - **The entries.** One per event, added after the entries already there.
-  Cursor CLI: `{ "command": "'<script>' cursor <event>", "timeout": 5 }`.
+  Cursor CLI: `{ "command": "'<script>' cursor <event>", "timeout": 5 }`,
+  and on Windows `{ "command": "& '<script>' cursor <event>", "timeout": 5 }`,
+  as PowerShell runs a quoted path only after `&` (a path with a single
+  quote, curly ones included, gets the entries by hand).
   The app's entries are known by a command that starts with the script's
-  quoted path and a space, and nothing else records what it installed.
+  quoted path (after `& ` on Windows) and a space, and nothing else records
+  what it installed.
   OpenCode's plugin is a file, not entries (below).
 - **What a file reads as** (`planCursorHooks`): Off (none of the app's
   entries), On (each exactly as written), Changed (an entry not as written,

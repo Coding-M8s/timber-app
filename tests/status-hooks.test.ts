@@ -5,7 +5,7 @@ import { type AlertAction, type AlertSettings, createAlertRunner } from "../src/
 import { defaultStateSounds } from "../src/shared/sound-setting";
 import type { TerminalSession } from "../src/shared/terminal";
 import {
-	STATUS_HOOK_SCRIPT, describeStates, hookCommand, hookedAgent, isOwnCommand, parseStatusLine, planCursorHooks, planRetiredGeminiHook, reportedStates, statusFromLine, stripJsonComments,
+	STATUS_HOOK_POWERSHELL_SCRIPT, STATUS_HOOK_SCRIPT, describeStates, hookCommand, hookedAgent, isOwnCommand, parseStatusLine, planCursorHooks, planRetiredGeminiHook, reportedStates, statusFromLine, statusHookName, statusHookScript, stripJsonComments,
 } from "../src/shared/status-hooks";
 
 const SCRIPT = "/home/you/.config/timber-app/status-hook";
@@ -165,6 +165,29 @@ describe("the script and its command", () => {
 	test("the command quotes the script's path, and a path with a quote gets none", () => {
 		expect(hookCommand("/home/a b/status-hook", "cursor", "stop")).toBe("'/home/a b/status-hook' cursor stop");
 		expect(hookCommand("/home/o'neil/status-hook", "cursor", "stop")).toBeNull();
+	});
+
+	test("on Windows the script is PowerShell, named .ps1, and does nothing outside the app's sessions (issue 1595)", () => {
+		expect(statusHookName("win32")).toBe("status-hook.ps1");
+		expect(statusHookName("linux")).toBe("status-hook");
+		expect(statusHookScript("C:\\Users\\a\\status-hook.ps1")).toBe(STATUS_HOOK_POWERSHELL_SCRIPT);
+		expect(statusHookScript("/home/a/status-hook")).toBe(STATUS_HOOK_SCRIPT);
+		expect(STATUS_HOOK_POWERSHELL_SCRIPT).toContain("if ($env:TIMBER_APP_STATUS) {");
+		expect(STATUS_HOOK_POWERSHELL_SCRIPT.trimEnd().endsWith("exit 0")).toBe(true);
+		// Windows PowerShell reads a script without a byte order mark in the system's code page.
+		expect(/^[\x09\x0a\x20-\x7e]*$/.test(STATUS_HOOK_POWERSHELL_SCRIPT)).toBe(true);
+	});
+
+	test("the PowerShell script's command calls it with & and quotes its path; a path with any single quote gets none", () => {
+		const ps = "C:\\Users\\a b\\AppData\\Roaming\\timber-app\\status-hook.ps1";
+		expect(hookCommand(ps, "cursor", "stop")).toBe(`& '${ps}' cursor stop`);
+		for (const quote of ["'", "\u2018", "\u2019", "\u201A", "\u201B"]) expect(hookCommand(`C:\\Users\\o${quote}neil\\status-hook.ps1`, "cursor", "stop")).toBeNull();
+		// Only PowerShell takes a curly quote for one.
+		expect(hookCommand("/home/o\u2019neil/status-hook", "cursor", "stop")).toBe("'/home/o\u2019neil/status-hook' cursor stop");
+		expect(isOwnCommand(`& '${ps}' cursor stop`, ps)).toBe(true);
+		expect(isOwnCommand(`'${ps}' cursor stop`, ps)).toBe(false);
+		expect(isOwnCommand(`& '${ps}.bak' cursor stop`, ps)).toBe(false);
+		expect(isOwnCommand(`powershell -File '${ps}' cursor stop`, ps)).toBe(false);
 	});
 
 	test("an entry is the app's only when its command starts with the quoted path and a space", () => {
