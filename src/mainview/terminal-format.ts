@@ -391,13 +391,18 @@ export function describeRowSessions(sessions: readonly RowSession[], seen: SeenS
 	return { marks, shown, hidden, others, othersWords, sentence: parts.join(" ") };
 }
 
+/**
+ * How much an agent's mark asks of the person: the smaller, the more. A child
+ * that needs the person makes its session need them too, an unseen status asks
+ * more than the same status seen, and an agent not started asks nothing.
+ */
+export const markUrgency = (mark: RowSessionMark): number =>
+	mark.asleep ? Number.MAX_SAFE_INTEGER : Math.min(urgencyRank(mark.status.kind) * 2 + (mark.seen ? 1 : 0), mark.subagents ? urgencyRank(mark.subagents.status.kind) * 2 : Infinity);
+
 /** The marks a row has places for, as `describeRowSessions` says, and the rest as a count with their words. */
 function fitMarks(marks: readonly RowSessionMark[]): { shown: RowSessionMark[]; hidden: { count: number; words: string } } {
 	if (marks.length <= ROW_AGENT_MARKS) return { shown: [...marks], hidden: { count: 0, words: "" } };
-	// A child that needs the person makes its session need them too. An unseen status asks more of the person than the same status seen.
-	// An agent not started asks nothing of the person, so it is the first to go behind the count.
-	const rank = (mark: RowSessionMark) => mark.asleep ? Number.MAX_SAFE_INTEGER : Math.min(urgencyRank(mark.status.kind) * 2 + (mark.seen ? 1 : 0), mark.subagents ? urgencyRank(mark.subagents.status.kind) * 2 : Infinity);
-	const kept = new Set([...marks].sort((one, other) => rank(one) - rank(other)).slice(0, ROW_AGENT_MARKS - 1));
+	const kept = new Set([...marks].sort((one, other) => markUrgency(one) - markUrgency(other)).slice(0, ROW_AGENT_MARKS - 1));
 	const rest = marks.filter(mark => !kept.has(mark));
 	const words = `${rest.length} more: ${rest.map(mark => `${mark.words}.`).join(" ")}`;
 	return { shown: marks.filter(mark => kept.has(mark)), hidden: { count: rest.length, words } };

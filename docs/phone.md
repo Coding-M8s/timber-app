@@ -4932,7 +4932,8 @@ phone.
 The desktop's issues board of a repository, one column at a time.
 
 - **How to open it.** The Issues row of an open repository on Workspace, first
-  in its list before the worktrees, as on the desktop's sidebar. It is marked
+  in its list before the worktrees (the desktop has one row for every
+  repository since issue 1655). It is marked
   off, with the reason, while the phone is not connected. A folded repository,
   and one that is unavailable or could not be read, shows no rows, so none. The
   issue asked for a button on the repository's header; a row keeps the header as

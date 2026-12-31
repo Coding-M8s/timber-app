@@ -1,4 +1,6 @@
 import { useRef } from "react";
+import type { RowSessionMark } from "../terminal-format";
+import { SessionMark } from "./WorktreeRow";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import { CHECK_OUT_LABEL } from "../check-out-format";
 import { describeOpenIssue, issueKeyLabel } from "../issue-format";
@@ -38,6 +40,8 @@ export interface IssueActions {
 	onDetails: (issue: SuggestedIssue) => void;
 	/** Whether the details beside the board are this issue's. */
 	shown: (issue: SuggestedIssue) => boolean;
+	/** The agent's mark of the issue's worktree, where the host has agents to show. */
+	agentMark?: (issue: SuggestedIssue) => RowSessionMark | null;
 	/** Whether the issue's details open beside the board; else its title opens it in the browser. */
 	detailsHere: (issue: SuggestedIssue) => boolean;
 	assign: AssignActions;
@@ -86,13 +90,24 @@ function CardAssignee({ issue, actions }: { issue: SuggestedIssue; actions: Issu
 	return <AssignToMe issue={issue} busy={assign.busy(issue)} onPick={() => assign.onPick(issue, { assignee: "me", name: "Me", current: false, me: true })} />;
 }
 
+/** An agent's mark, as on its worktree's row, with its words for a screen reader. */
+export function AgentMark({ mark }: { mark: RowSessionMark }) {
+	return <span className="issue-agent" role="img" aria-label={mark.words}><SessionMark mark={mark} /></span>;
+}
+
+function IssueAgent({ issue, actions }: { issue: SuggestedIssue; actions: IssueActions }) {
+	const mark = actions.agentMark?.(issue) ?? null;
+	return mark === null ? null : <AgentMark mark={mark} />;
+}
+
 /** The id of the details panel, which every title controls. */
 export const DETAILS_PANEL_ID = "issue-details";
 
 /** Give the keyboard to an issue's title on the board, when the board shows it. */
-export function focusIssueTitle(url: string): void {
+export function focusIssueTitle(url: string): boolean {
 	const title = [...document.querySelectorAll<HTMLElement>(".issues-board [data-issue-url]")].find(element => element.dataset.issueUrl === url);
 	title?.focus();
+	return title !== undefined;
 }
 
 /** An issue's title, a button that opens its details beside the board, or the issue in the browser when its details are not read here. */
@@ -193,6 +208,7 @@ function IssueCard({ issue, actions, showStatus, dragged, handlers }: { issue: S
 				<PriorityMark priority={issue.priority} />
 				<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 				<BlockedMark issue={issue} />
+				<IssueAgent issue={issue} actions={actions} />
 				{showStatus ? <StatusMark issue={issue} options={null} /> : <span className="issue-card-status" />}
 				<IssueMoveMenu issue={issue} actions={actions} className="icon-button issue-card-move">
 					<svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
@@ -284,6 +300,7 @@ export function IssueTable({ issues, options, actions }: { issues: readonly Sugg
 							<td className="issue-row-key">
 								<span className="issue-card-key">{issueKeyLabel(issue.tracker, issue.key)}</span>
 								<BlockedMark issue={issue} />
+								<IssueAgent issue={issue} actions={actions} />
 								<OpenInBrowser issue={issue} onOpen={() => actions.onOpen(issue)} />
 							</td>
 							<td className="issue-row-title"><IssueTitle issue={issue} actions={actions} className="issue-row-title-button" /></td>

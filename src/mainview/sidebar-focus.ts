@@ -25,8 +25,8 @@ export interface FocusRoot {
 export function focusFirstWorktree(repository: string, root: FocusRoot = document as unknown as FocusRoot, groups: readonly string[] = []): boolean {
 	for (const section of root.querySelectorAll("[data-repository]")) {
 		if (section.dataset.repository !== repository) continue;
-		// The Issues row comes first in each repository, and is not a worktree.
-		const target = section.querySelector(".row:not(.issues-row)") ?? section.querySelector(".group-header");
+		// The Landing row comes first in a repository that shows it, and is not a worktree.
+		const target = section.querySelector(".row:not(.landing-row)") ?? section.querySelector(".group-header");
 		target?.focus();
 		return target !== null;
 	}

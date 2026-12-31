@@ -789,7 +789,8 @@ export type WorkspaceTab = typeof WORKSPACE_TABS[number];
 
 /** What the main pane can show in place of the selected worktree: a repository's issues board, its Orchestration board (issue 1090), or an arena's dashboard (issue 782), or a repository's Landing screen (issue 1538). */
 export type MainView =
-	| { kind: "board"; repository: string }
+	/** Every repository's issues dashboard with a null repository, or one's board (issue 1655). */
+	| { kind: "board"; repository: string | null }
 	/** Every repository's dashboard with a null repository, or one's board (issue 1654). */
 	| { kind: "orchestration"; repository: string | null }
 	| { kind: "arena"; repository: string; arena: string }
@@ -1277,8 +1278,8 @@ export interface AppState {
 	 * (../on-screen.ts), which drops one whose repository or arena is gone.
 	 */
 	main: MainView | null;
-	/** The Orchestration dashboard (null) or board a worktree was opened from, which its header goes back to (issue 1654); null with none. */
-	orchestrationReturn: { repository: string | null } | null;
+	/** The dashboard (null) or board of Orchestration or Issues a worktree was opened from, which its header goes back to (issues 1654 and 1655); null with none. */
+	viewReturn: { view: "orchestration" | "issues"; repository: string | null } | null;
 	/** Each repository's issues board as last read, by the path of its primary checkout (./issue-board.ts). Kept for the run. */
 	issueBoards: Readonly<Record<string, IssueBoard>>;
 	/** Where Dispatch stands in each repository (issue 1091), by the path of its primary checkout. Missing until read at launch while Orchestration shows, or something is dispatched. */
@@ -1463,7 +1464,7 @@ export const initialState: AppState = {
 	pullRequests: {},
 	issues: {},
 	main: null,
-	orchestrationReturn: null,
+	viewReturn: null,
 	issueBoards: {},
 	dispatches: {},
 	crewQuestions: [],

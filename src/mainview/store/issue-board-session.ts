@@ -3,7 +3,7 @@ import type { BoardFiltersResult, FilterRef } from "../../shared/board-filters";
 import type { Engine } from "../../shared/engine";
 import { messageOf, notHeard } from "../../shared/error-message";
 import type { IssueCreateRequest, IssueCreateResult } from "../../shared/issue-create";
-import type { IssueList, IssueListResult } from "../../shared/issue-lists";
+import { type IssueList, type IssueListResult, issueListFailed } from "../../shared/issue-lists";
 import { moveUpdate, readMove } from "../../shared/issue-moves";
 import type { SuggestedIssue } from "../../shared/issue-search";
 import type { AllowedStatus, IssueStatusesResult } from "../../shared/issue-statuses";
@@ -16,8 +16,9 @@ import { type IssueFieldChange, fieldUpdate } from "../issue-fields-format";
 import { issueKeyLabel } from "../issue-format";
 import { describeMoved } from "../issue-move-format";
 import { projectIssueKey } from "../issue-view-format";
-import { FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, boardKey, boardView, emptyBoard, fieldKey, goneFilters, goneSavedFilters, isMilestoneGone, labelRead, listsToRead, milestonesKey, peopleKey, toggledFilters, toggledSavedFilters, viewFilters, withAssigning, withChanging, withFilters, withMilestones, withPeople, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
-import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, withDetails, withPosted, withPosting } from "./issue-details";
+import { DASHBOARD_KEY, FILTERS_KEY, type IssueBoard, type ListFilters, NO_FILTERS, SAVED_FILTERS_KEY, STATUSES_KEY, assignKey, boardKey, boardView, emptyBoard, fieldKey, goneFilters, goneSavedFilters, isMilestoneGone, labelRead, listsToRead, milestonesKey, peopleKey, toggledFilters, toggledSavedFilters, viewFilters, withAssigning, withChanging, withFilters, withMilestones, withPeople, withRead, withReading, withSavedFilters, withStatuses } from "./issue-board";
+import { boardTracker } from "../issue-board-format";
+import { type DetailsTarget, commentOutcome, openedPanel, showsIssue, showsListed, withDetails, withPosted, withPosting } from "./issue-details";
 import { MOVE_SUPPORT_KEY, moveStatusKey, movesOn, needsOwnStatuses, withMoveEnded, withMoveRefused, withMoveStarted, withMovesForgotten, withStatusesRead, withStatusesSeen } from "./issue-moves";
 
 /**
@@ -75,6 +76,9 @@ export interface IssueWrite {
 	result: IssueUpdateResult;
 	settled: Promise<void>;
 }
+
+/** How many repositories the dashboard reads at a time. */
+export const DASHBOARD_AT_ONCE = 3;
 
 /** One engine, and the reads of it that run now. */
 interface Connection {
@@ -252,6 +256,13 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 		return read;
 	}
 
+	/** A toggle turned to a list that turned out not to be set up goes back to the one shown before, which is remembered again. */
+	function turnBack(repository: string, { tracker, list, filters, back }: { tracker: IssueTracker; list: IssueList; filters: ListFilters; back: IssueList }, before: ReturnType<typeof boardNow>): void {
+		const after = boardNow(repository);
+		const wasShown = before.list === list && boardKey(tracker, list, viewFilters(before)) === boardKey(tracker, list, filters);
+		if (wasShown && after.list !== list && choices().issueLists[repository] === list && !after.hidden.includes(back)) host.choices.save(chooseIssueList(choices(), repository, back));
+	}
+
 	/**
 	 * Read one list onto the board, narrowed by custom and saved filters when
 	 * `filters` names their IDs. `back` is the list shown before a toggle was turned to
@@ -261,17 +272,13 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	async function listOnBoard(on: Connection, repository: string, tracker: IssueTracker, list: IssueList, back: IssueList | null = null, filters: ListFilters = NO_FILTERS): Promise<void> {
 		// Kept under its own tracker, list, and filters, so an answer that comes late never shows on another list.
 		const key = boardKey(tracker, list, filters);
+		const shown = boardNow(repository);
+		// Null when a read waited for is new enough. What follows a list still runs: that
+		// read may be the dashboard's, which does none of it, and each part skips what is done.
 		const read = await keepList(on, repository, key, engine => engine.listIssues({ repository, list, tracker, ...narrowedBy(filters) }));
-		// The read waited for is new enough, and its own caller does what follows it.
-		if (read === null) return;
-		const { result, before } = read;
-		renameFromList(repository, result);
-		let after = boardNow(repository);
-		const wasShown = before.list === list && boardKey(tracker, list, viewFilters(before)) === key;
-		if (back !== null && wasShown && after.list !== list && choices().issueLists[repository] === list && !after.hidden.includes(back)) {
-			host.choices.save(chooseIssueList(choices(), repository, back));
-			after = boardNow(repository);
-		}
+		const before = read?.before ?? shown;
+		if (read !== null) renameFromList(repository, read.result);
+		if (back !== null) turnBack(repository, { tracker, list, filters, back }, before);
 		await readShownWhenChanged(on, repository, tracker, before);
 		await statusesOnBoard(on, repository);
 		await movesOnBoard(on, repository);
@@ -298,9 +305,9 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	 * repository on the Project (`projectIssueKey`); with none, nothing is
 	 * read and the Board shows Open and Done.
 	 */
-	async function statusesOnBoard(on: Connection, repository: string): Promise<void> {
+	async function statusesOnBoard(on: Connection, repository: string, shown: Pick<ReturnType<typeof boardNow>, "tracker" | "good"> = boardNow(repository)): Promise<void> {
 		const board = boardOf(repository);
-		const { tracker, good } = boardNow(repository);
+		const { tracker, good } = shown;
 		const trackers = board.trackers;
 		if (tracker !== "github" || !trackers?.ok || trackers.githubProject === null || good?.result.outcome !== "found") return;
 		if ((board.statusesFresh && board.statuses !== undefined) || board.reading.includes(STATUSES_KEY)) return;
@@ -448,6 +455,76 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 		const reads = listsNow(repository).filter(read => !first || !readSince(read));
 		await Promise.all([filters, ...reads.map(read => listOnBoard(on, repository, tracker, read.list, null, read.filters))]);
 		await labelOnBoard(on, repository, true);
+		await panelListOnBoard(on, repository);
+	}
+
+	/** Read a list with no filters, one the board may not show. An engine that does not answer is that list's failure. */
+	async function plainOnBoard(on: Connection, repository: string, tracker: IssueTracker, list: "open" | "sprint"): Promise<void> {
+		await keepList(on, repository, boardKey(tracker, list), engine => engine.listIssues({ repository, list, tracker }).catch((error: unknown) => issueListFailed(unheard(`the ${list === "open" ? "open issues" : "sprint"}`, error))));
+	}
+
+	/**
+	 * The panel's issue may be one the list shown leaves out, as one opened
+	 * from the dashboard can be. The panel then takes what it offers from the
+	 * open issues, so they are read again with the list.
+	 */
+	async function panelListOnBoard(on: Connection, repository: string): Promise<void> {
+		const { details, good } = boardOf(repository);
+		if (details === null) return;
+		const holds = (result: IssueListResult | undefined) => result?.ok === true && result.outcome === "found" && result.issues.some(issue => showsListed(details, issue));
+		const { tracker } = details.target;
+		if (holds(boardNow(repository).good?.result) || !holds(good[boardKey(tracker, "open")]?.result)) return;
+		await plainOnBoard(on, repository, tracker, "open");
+	}
+
+	/**
+	 * What the dashboard shows of one repository: its trackers, the open issues,
+	 * and the statuses, which say which of them are in progress. Timber's GitHub
+	 * open list carries no Project Status, so with a Project the sprint is read
+	 * too: it does.
+	 */
+	async function dashboardOnBoard(on: Connection, repository: string): Promise<void> {
+		await trackersOnBoard(on, repository);
+		const { trackers, picked } = boardOf(repository);
+		const tracker = boardTracker(trackers, picked);
+		if (tracker === null) return;
+		changeBoard(repository, board => ({ ...board, statusesFresh: false }));
+		await plainOnBoard(on, repository, tracker, "open");
+		if (tracker !== "github" || !trackers?.ok || trackers.githubProject === null) return;
+		await plainOnBoard(on, repository, tracker, "sprint");
+		await statusesOnBoard(on, repository, { tracker, good: boardOf(repository).good[boardKey(tracker, "sprint")] ?? null });
+	}
+
+	/** The repositories the dashboard still has to read, and those it reads now. One queue, so no two openings read more at once. */
+	const waiting = new Set<string>();
+	const reading = new Set<string>();
+	const marked = (repository: string, mark: boolean) => changeBoard(repository, board => {
+		const others = board.reading.filter(key => key !== DASHBOARD_KEY);
+		return { ...board, reading: mark ? [...others, DASHBOARD_KEY] : others };
+	});
+
+	function readWaiting(): void {
+		for (const repository of waiting) {
+			if (reading.size >= DASHBOARD_AT_ONCE) return;
+			if (reading.has(repository)) continue;
+			waiting.delete(repository);
+			reading.add(repository);
+			void whileConnected(on => dashboardOnBoard(on, repository)).finally(() => {
+				reading.delete(repository);
+				if (!waiting.has(repository)) marked(repository, false);
+				readWaiting();
+			});
+		}
+	}
+
+	/** Read the dashboard's repositories, a few at a time. One being read already is read once more after. */
+	function readDashboard(repositories: readonly string[]): void {
+		if (connected() === null) return;
+		for (const repository of repositories) {
+			waiting.add(repository);
+			marked(repository, true);
+		}
+		readWaiting();
 	}
 
 	/** Read the list shown, under the filters chosen now. */
@@ -472,7 +549,7 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 
 	async function readTrackersOnBoard(on: Connection, repository: string): Promise<void> {
 		markReading(on, repository, "trackers");
-		const trackers = await ask(on, engine => engine.readIssueTrackers(repository));
+		const trackers = await ask(on, engine => engine.readIssueTrackers(repository), error => ({ ok: false as const, message: unheard("the issue trackers", error) }));
 		// A read that failed keeps the trackers read before, so the last list stays on screen.
 		changeBoard(repository, board => ({ ...board, trackers: !trackers.ok && board.trackers?.ok ? board.trackers : trackers, reading: board.reading.filter(key => key !== "trackers") }));
 	}
@@ -510,6 +587,12 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 	}
 
 	const refreshBoard = (repository: string) => whileConnected(on => refreshOn(on, repository));
+
+	/** Open an issue on a board that opens now: the panel names it at once, and the Refresh that follows reads its details. */
+	function openBoardIssue(repository: string, target: DetailsTarget): Promise<void> {
+		changeBoard(repository, board => ({ ...board, details: openedPanel(board.details, target) }));
+		return refreshBoard(repository);
+	}
 
 	/** Read a tracker's people onto the board, unless they were read or are being read; `again` reads them anyway, as on Refresh. */
 	async function peopleOnBoard(on: Connection, repository: string, tracker: IssueTracker, again = false): Promise<void> {
@@ -695,6 +778,8 @@ export function createIssueBoardSession(host: IssueBoardHost) {
 
 	return {
 		refreshBoard,
+		openBoardIssue,
+		readDashboard,
 		/** Read which trackers a repository has. A failed read keeps the ones read before. */
 		readBoardTrackers: (repository: string) => whileConnected(on => trackersOnBoard(on, repository)),
 		/** Read a tracker's open issues, with no filters. */

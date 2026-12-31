@@ -3,7 +3,7 @@
  * sidebar, and the screen it opens, a header with tabs over the dashboard or
  * one repository's board.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { DISPATCH_LABEL } from "../dispatch-format";
 import { onScreen } from "../on-screen";
 import { DASHBOARD_TEXT, ORCHESTRATION_LABEL, describeOrchestrationSummary, describeWaitingForYou, describeWorkerCount } from "../orchestration-format";
@@ -11,7 +11,7 @@ import { type OrchestratorRow, type RepositoryOrchestration, type RowShown, type
 import { SCORECARD_TEXT } from "../scorecard-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
-import { GlobalHeader, GlobalRow, RepositoryCard } from "./GlobalView";
+import { CountBadge, GlobalHeader, GlobalRow, RepositoryCard, useTabFocus } from "./GlobalView";
 import { OrchestrationBoard, openWorker } from "./OrchestrationBoard";
 import { OrchestrationIcon } from "./OrchestrationIcon";
 import { Scorecard } from "./Scorecard";
@@ -28,8 +28,7 @@ export function OrchestrationRow() {
 			name={ORCHESTRATION_LABEL}
 			icon={<OrchestrationIcon className="orchestration-row-icon" />}
 			title={DASHBOARD_TEXT.rowTitle}
-			count={waiting}
-			countLabel={describeWaitingForYou(waiting)}
+			badge={<CountBadge count={waiting} label={describeWaitingForYou(waiting)} />}
 			selected={onScreen(state).kind === "orchestration"}
 			onClick={() => store.openOrchestration(null)}
 		/>
@@ -117,12 +116,8 @@ export function OrchestrationScreen({ repository }: { repository: string | null 
 	const all = allOrchestration(state);
 	const shown = all.find(candidate => candidate.path === repository) ?? null;
 	const [scorecard, setScorecard] = useState<string | null>(null);
-	const current = useRef<HTMLButtonElement>(null);
 	useEffect(() => setScorecard(null), [repository]);
-	// What was pressed to come here may be gone, as a card's Open board is: the chosen tab takes the keyboard.
-	useEffect(() => {
-		if (document.activeElement === document.body) current.current?.focus();
-	}, [repository, scorecard]);
+	const current = useTabFocus(`${repository}\n${scorecard}`);
 	if (shown !== null && scorecard === shown.path) return <Scorecard repository={shown.path} name={shown.name} onBack={() => setScorecard(null)} />;
 
 	// A repository with no agents has its tab while its board shows.

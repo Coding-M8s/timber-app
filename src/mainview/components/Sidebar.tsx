@@ -32,6 +32,7 @@ import { revealWishedRow } from "../sidebar-reveal";
 import { shortcutKeys } from "../../shared/shortcuts";
 import { PlanLimits } from "./PlanLimits";
 import { OrchestrationRow } from "./OrchestrationScreen";
+import { IssuesRow } from "./IssuesScreen";
 import { DASHBOARD_TEXT } from "../orchestration-format";
 import type { Picks } from "../sidebar-picks";
 
@@ -834,9 +835,10 @@ export function Sidebar() {
 			}}
 		>
 			{/* Above the filter, which searches worktrees only. */}
-			{view.state.preferences.showOrchestration && (
+			{(view.state.preferences.showOrchestration || view.state.repositories.length > 0) && (
 				<nav className="sidebar-global" aria-label={DASHBOARD_TEXT.allRepositories}>
-					<OrchestrationRow />
+					{view.state.preferences.showOrchestration && <OrchestrationRow />}
+					{view.state.repositories.length > 0 && <IssuesRow />}
 				</nav>
 			)}
 			{sidebarTools(view)}

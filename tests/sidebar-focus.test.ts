@@ -8,11 +8,11 @@ function sidebar(groups: { repository: string; rows: string[] }[]) {
 	const root: FocusRoot = {
 		querySelectorAll: () => groups.map(group => ({
 			dataset: { repository: group.repository },
-			// Each group's Issues row comes first, as in the sidebar. It is a row, and not a worktree's.
+			// Each group's Landing row comes first, as in the sidebar while it shows. It is a row, and not a worktree's.
 			querySelector: (selectors: string) => {
-				const rows = ["Issues", ...group.rows];
+				const rows = ["Landing", ...group.rows];
 				if (selectors === ".row") return target(rows[0]!);
-				if (selectors === ".row:not(.issues-row)") return group.rows[0] === undefined ? null : target(group.rows[0]);
+				if (selectors === ".row:not(.landing-row)") return group.rows[0] === undefined ? null : target(group.rows[0]);
 				return selectors === ".group-header" ? target(`${group.repository} header`) : null;
 			},
 		})),

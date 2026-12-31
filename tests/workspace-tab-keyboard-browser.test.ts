@@ -140,7 +140,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the keybo
 	test("with two panes, revealing the other pane's session, as the jump to a waiting one does, gives the keyboard to it only", async () => {
 		await splitPane();
 		// The keyboard leaves the terminals, so a wrong pane taking it shows.
-		await page.evaluate(`document.querySelector(".row:not(.issues-row)").focus()`);
+		await page.evaluate(`document.querySelector("[data-worktree-path] .row").focus()`);
 		await onlyTerminalFocused(session, () => page.evaluate(`${STORE}.revealSession(${JSON.stringify(session)})`));
 	}, 30_000);
 });

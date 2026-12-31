@@ -1126,8 +1126,8 @@ change them here first when they change.
   are the other rows of its tag in its own list, so a
   pointer above them lands first, below them last, and over another
   repository, a group, or outside the sidebar lands at one of those two ends,
-  never in another place. The Issues row stays first, backups stay last, and
-  an arena's attempts keep to their arena and do not move. While a filter is
+  never in another place. The Landing row, while it shows, stays first,
+  backups stay last, and an arena's attempts keep to their arena and do not move. While a filter is
   typed, or one of the Filters menu is on, nothing moves, the rows do not
   say they can, and with only one row there is nothing to move. The order is saved per repository by worktree
   path, next to the repository order, and survives a restart; a worktree
@@ -1142,7 +1142,7 @@ change them here first when they change.
   its list then opens, so it stays in sight.
 - A worktree row can be pinned (issue 848): Pin in its menu, Unpin once it
   is pinned, both acting at once with no confirm, as Snooze does. Pinned
-  rows sit first in their repository, right under the Issues row,
+  rows sit first in their repository, under the Landing row while it shows,
   grouped by tag (issue 1526), each tag's in their saved drag order; the rest
   follow in the same way. A pinned
   row shows a small pin before its name, and its description starts with
@@ -1186,7 +1186,7 @@ change them here first when they change.
   it matches what is typed and passes every filter on. A group with no row
   that shows is hidden, as with a typed filter, but unlike typing, the
   menu's filters open no folded group, repository, or list of agent
-  worktrees, and the Issues row and backups stay. A repository with no row
+  worktrees, and the Landing row and backups stay. A repository with no row
   that shows keeps its header. An arena whose attempts are all hidden is
   not drawn. A menu too tall for the window scrolls inside itself, as does
   every menu drawn the same way. A top-level row that is hidden still shows while an agent
@@ -1435,7 +1435,7 @@ change them here first when they change.
   once, at its place in the saved order, and the selected row stays
   selected. A tag removed in Settings puts its rows among Work's. The
   primary checkout follows its tag like any other row. Agent worktrees stay
-  under their parent, whatever their own tag, and the Issues row, arenas,
+  under their parent, whatever their own tag, and the Landing row, arenas,
   and backups stay where they are. The filters keep the groups, and
   Shift-click picks rows in the order shown. The phone's Workspace list
   groups the same way.
@@ -1886,12 +1886,43 @@ change them here first when they change.
 Each repository's work that is waiting, read by Timber with its own
 logins. The app never reads a tracker login and never signs in.
 
-- An "Issues" row sits first in each repository in the sidebar, with the
-  sprint's name beside it once a read found one. It opens the board in place
-  of the workspace, the way a worktree row opens its workspace; the title bar
-  says "repository / Issues". Choosing a worktree puts the board away. Its
-  sessions keep running meanwhile. While a filter is typed, the row steps
-  aside with the backups.
+- **One Issues row** (issue 1655). "Issues" sits at the top of the sidebar,
+  under Orchestration's row and above the filter, for every repository, with
+  Orchestration on or off. At its right, in quiet text, is how many issues are
+  open, once the dashboard or a board read any repository's open issues. A "+"
+  after the number says it may not be all of them: a repository was not read,
+  its latest read failed, or its list was cut off; the row's tooltip says so in
+  words. The row opens the dashboard in place of the workspace and stays
+  selected while the dashboard or a board shows. Choosing a worktree puts them
+  away. Its sessions keep running meanwhile.
+- **The header and tabs.** "Issues", then "12 open in 4 repositories", or on a
+  board "5 open" once that repository's open issues were read. Under it, tabs:
+  "Dashboard", then each repository whose folder is there, in the sidebar's
+  order. The dashboard has Refresh at the right. The title bar says "Issues",
+  and on a board "Issues / repository".
+- **The dashboard.** A card for each repository: its header color, name,
+  tracker, how many are open, and "Open board"; then up to four issues, those
+  in progress first, then those in review, then the rest, each with its key,
+  title, its worktree's agent mark when it has one, and its status as the
+  tracker names it (a status in progress whose name says "review" is set apart
+  in the merged color, on the dashboard only, not on the board). Timber's GitHub
+  open list carries no Project Status, so with a GitHub Project the dashboard
+  reads the current sprint too and takes each issue's Status from it; an issue
+  outside the sprint, or of a Project with no iterations, reads "Open". An issue
+  in progress past the end of a cut-off open list does not show on its card. Under them "1 more", or "46+ more" for a list cut off,
+  which opens the board. A repository with no tracker set up says so, with
+  "Open Issue tracking settings". A read that failed shows on its card alone,
+  beside the issues read before. Open issues are read when the dashboard opens,
+  on Refresh, and after Issue tracking settings are saved while it shows, never
+  on a timer, and three repositories at a time. What was read before shows at
+  once while it is read again.
+- **Opening an issue.** A click on a card's issue opens it on its repository's
+  board with its details, even when the board's list or filters leave it out;
+  the details then offer Start work, Open worktree, and the rest from the open
+  issues. A GitHub issue of another repository opens in the browser. A worktree
+  opened from the dashboard or a board has "Back to Issues" in its header.
+- A repository's board is the board below, under the tabs, without a title of
+  its own.
 - Two toggles at the top filter the tracker's issues: Current sprint
   (Jira's active sprint of a board or a saved query, a GitHub project's
   current iteration or an open milestone, Linear's current cycle) and
@@ -7279,11 +7310,10 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   and the steps as they are now. A list that could not be read gives Timber's reason in `error` with
   Retry, and an empty one the desktop's words.
 - **Issues** (issue 919), from the Issues row of an open repository on
-  Workspace: the first row of its list, before the worktrees, as the desktop
-  sidebar's Issues row is, at least 44px high on the surface with the rows'
+  Workspace: the first row of its list, before the worktrees, at least 44px high on the surface with the rows'
   `line` divider, the sidebar's 13px board icon in `text2` and "Issues" in 15px.
-  The issue asked for a button in the repository's header, but the phone follows
-  the sidebar's row, which leaves the header as it is and leaves room for more
+  The issue asked for a button in the repository's header, but the phone has a
+  row, which leaves the header as it is and leaves room for more
   rows of the repository. A folded repository shows no rows, so no Issues row.
   The screen's header has Back, "Issues",
   and the repository's name. Under it a row of the same tabs as Worktree's, one

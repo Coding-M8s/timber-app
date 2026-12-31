@@ -166,7 +166,8 @@ describe("the row, the tabs, the cards, and the header", () => {
 		expect(total).toBeGreaterThan(0);
 		const markup = renderToStaticMarkup(<App store={store} />);
 		const cards = all.filter(repository => repository.card);
-		expect(badges(markup, "row global-row")).toEqual([String(total)]);
+		// The Issues row, under Orchestration's, has no badge.
+		expect(badges(markup, "row global-row")).toEqual([String(total), "0"]);
 		expect(badges(markup, "global-tab")).toEqual(["0", ...cards.map(repository => String(repository.waiting))]);
 		expect(badges(markup, "repository-card-head")).toEqual(cards.map(repository => String(repository.waiting)));
 		expect(markup).toContain(`${total} waiting for you \u00b7 ${cards.reduce((sum, each) => sum + each.workers.length, 0)} workers in ${cards.length} `);
@@ -277,11 +278,11 @@ describe("the way back from a worktree", () => {
 			expect(worktreeShown(onScreen(store.getState()))).not.toBeNull();
 			store.select(other.id);
 			expect(header(renderToStaticMarkup(<App store={store} />))).toBe(true);
-			store.returnToOrchestration();
+			store.returnToView();
 			expect(onScreen(store.getState())).toEqual({ kind: "orchestration", repository: from });
 			store.select(lookup.id);
 			store.openBoard(TIMBER);
-			expect(store.getState().orchestrationReturn).toBeNull();
+			expect(store.getState().viewReturn).toBeNull();
 			store.select(lookup.id);
 			expect(header(renderToStaticMarkup(<App store={store} />))).toBe(false);
 		}
@@ -295,7 +296,7 @@ describe("the way back from a worktree", () => {
 		store.openOrchestration(null);
 		store.revealSession(session.id, true);
 		await settle();
-		expect(store.getState().orchestrationReturn).toEqual({ repository: null });
+		expect(store.getState().viewReturn).toEqual({ view: "orchestration", repository: null });
 	});
 
 	test("is hidden while Orchestration is off, and goes to the dashboard once the repository left the list", async () => {
@@ -308,7 +309,7 @@ describe("the way back from a worktree", () => {
 		engine.setRepositories([timber, docs]);
 		await store.refresh();
 		await settle();
-		store.returnToOrchestration();
+		store.returnToView();
 		expect(onScreen(store.getState())).toEqual({ kind: "orchestration", repository: null });
 	});
 });

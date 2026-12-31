@@ -126,11 +126,6 @@ export function describePartial(tracker: IssueTracker): string {
 	return `This Timber cannot list only your issues in the sprint, so these are the sprint's issues among the first ${LIST_LIMIT} open issues assigned to you. Done issues${others} and any past those ${LIST_LIMIT} may be missing. A Timber built from its main branch lists them all.`;
 }
 
-/** The short label beside the sidebar's Issues row: the sprint's name, once a read found one. */
-export function sprintLabel(sprint: Sprint | null): string | null {
-	return sprint?.name ?? null;
-}
-
 /** The line at the end of a list the tracker cut off. */
 export function describeTruncated(list: IssueList, tracker: IssueTracker): string {
 	return isSprintList(list)
