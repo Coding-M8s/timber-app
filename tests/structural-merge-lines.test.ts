@@ -9,16 +9,35 @@ import { mergeLines } from "../src/shared/structural-merge/lines";
 const folder = mkdtempSync(join(tmpdir(), "merge-lines-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-/** What `git merge-file` makes of the three, or null for a conflict. */
-function byGit(base: string, ours: string, theirs: string): string | null {
+/** What `git merge-file` makes of the three, or null for a conflict. `name` keeps each call's files apart. */
+async function byGit(name: string, base: string, ours: string, theirs: string): Promise<string | null> {
 	const paths = [ours, base, theirs].map((text, index) => {
-		const path = join(folder, String(index));
+		const path = join(folder, `${name}-${index}`);
 		writeFileSync(path, text);
 		return path;
 	});
-	const run = Bun.spawnSync(["git", "merge-file", "-p", ...paths]);
-	if (run.exitCode < 0 || run.exitCode > 127) throw new Error(run.stderr.toString());
-	return run.exitCode === 0 ? run.stdout.toString() : null;
+	const run = Bun.spawn(["git", "merge-file", "-p", ...paths], { stdout: "pipe", stderr: "pipe" });
+	const [exitCode, stdout, stderr] = await Promise.all([
+		run.exited,
+		new Response(run.stdout).text(),
+		new Response(run.stderr).text(),
+	]);
+	if (exitCode < 0 || exitCode > 127) throw new Error(stderr);
+	return exitCode === 0 ? stdout : null;
+}
+
+/** Runs `work` on every item, at most `width` at a time, and gives the results in order. */
+async function inTurns<T, R>(items: readonly T[], width: number, work: (item: T, index: number) => Promise<R>): Promise<R[]> {
+	const results: R[] = new Array(items.length);
+	let taken = 0;
+	const worker = async () => {
+		while (taken < items.length) {
+			const index = taken++;
+			results[index] = await work(items[index] as T, index);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(width, items.length) }, worker));
+	return results;
 }
 
 describe("mergeLines", () => {
@@ -46,7 +65,7 @@ describe("mergeLines", () => {
 		expect(mergeLines("a\r\nb\r\nc", "A\r\nb\r\nc", "a\r\nb\r\nc\n")).toBe("A\r\nb\r\nc\n");
 	});
 
-	test("agrees with git merge-file on small random texts", () => {
+	test("agrees with git merge-file on small random texts", async () => {
 		let seed = 1538;
 		const random = (below: number) => {
 			seed = (seed * 48271) % 2147483647;
@@ -65,15 +84,15 @@ describe("mergeLines", () => {
 			}
 			return result.join("");
 		};
-		const differing: [string, string, string][] = [];
-		let clean = 0;
-		for (let round = 0; round < 400; round++) {
+		const cases = Array.from({ length: 400 }, (): [string, string, string] => {
 			const base = Array.from({ length: 4 + random(8) }, line);
-			const [text, ours, theirs] = [base.join(""), edit(base), edit(base)];
-			const expected = byGit(text, ours, theirs);
-			if (expected !== null) clean++;
-			if (mergeLines(text, ours, theirs) !== expected) differing.push([text, ours, theirs]);
-		}
+			return [base.join(""), edit(base), edit(base)];
+		});
+		// One Git process per case is most of the time, above all on Windows, where
+		// starting one costs tens of milliseconds: run several at once (issue 1710).
+		const byGitResults = await inTurns(cases, 8, ([text, ours, theirs], index) => byGit(String(index), text, ours, theirs));
+		const clean = byGitResults.filter((expected) => expected !== null).length;
+		const differing = cases.filter(([text, ours, theirs], index) => mergeLines(text, ours, theirs) !== byGitResults[index]);
 		expect(differing).toEqual([]);
 		expect(clean).toBeGreaterThan(50);
 	});
