@@ -6300,7 +6300,7 @@ kept on that phone. With it off nothing is kept, and the field is off while not 
   desktop always answers no, and those words are all the phone has (issue 1598). A ConPTY session's console input mode
   can be read without changing it, but it does not say whether a prompt hides what is typed: Python's `getpass` and
   `pause` read the same mode, as do `runas` and `choice`, Git's password and user name prompts, and Git Bash's `read -s`,
-  `read`, and Vim. Programs there read keys one at a time and draw them, or not, themselves (the experiment is in
+  `read`, and Vim, and a rule that takes the rest would take `gh`'s menus and Codex's too. Programs there read keys one at a time and draw them, or not, themselves (the experiment is in
   [docs/verification/1598-windows-hidden-input.md](verification/1598-windows-hidden-input.md)). So on Windows a program
   that hides its input without words such as "Password:" before the cursor can have what is typed kept. Until the
   desktop has answered nothing is kept. A program is known only by those words when it
