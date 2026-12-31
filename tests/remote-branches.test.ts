@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { createCommitHistory } from "../src/bun/commit-history";
 import { createRepositoryFacts } from "../src/bun/repository-facts";
 import { openRemoteBranch } from "../src/mainview/remote-menu-format";
@@ -27,16 +27,16 @@ afterAll(() => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-/** The worktrees Git has, as Timber lists them. */
+/** The worktrees Git has, as Timber lists them: in this system's path form, which on Windows has backslashes where Git has slashes. */
 function worktreesOf(primary: string): Worktree[] {
 	return git(primary, "worktree", "list", "--porcelain").trim().split("\n\n").map((block, index) => {
 		const value = (key: string) => block.split("\n").find(line => line.startsWith(`${key} `))?.slice(key.length + 1);
-		const path = value("worktree")!;
+		const path = normalize(value("worktree")!);
 		return { id: path, path, branch: value("branch")?.replace("refs/heads/", "") ?? null, primary: index === 0 } as Worktree;
 	});
 }
 
-/** A new repository, by its path in Git's spelling, which on Windows differs from the one the folder was made with. */
+/** A new repository, by its path as Timber lists it, which on Windows may differ from the one the folder was made with. */
 const made = (name: string) => worktreesOf(makeRepository(root, name))[0]!.path;
 
 /**

@@ -1,8 +1,8 @@
 import { readdir, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, normalize } from "node:path";
 import { messageOf } from "../shared/error-message";
 import { parseBranchSync } from "../shared/git-parse";
-import { type RemoteBranchesResult, parseRemoteBranches, remoteBranchArguments } from "../shared/remote-branches";
+import { type RemoteBranchesResult, type RemoteWithBranches, parseRemoteBranches, remoteBranchArguments } from "../shared/remote-branches";
 import { parseRemoteList, remoteListArguments } from "../shared/remotes";
 import {
 	type FactsProblem, type LocalBranchesResult, type RepositoryCountsResult, type RepositoryFactsRequest, type StashesResult,
@@ -62,6 +62,18 @@ export interface RepositoryFacts {
 }
 
 /**
+ * The remotes with each follower's worktree in this system's path form, as
+ * the worktrees Timber lists are: Git spells `%(worktreepath)` with forward
+ * slashes on Windows too, so it would match no listed worktree there.
+ */
+function inPlatformForm(remotes: RemoteWithBranches[]): RemoteWithBranches[] {
+	return remotes.map(remote => ({
+		...remote,
+		branches: remote.branches.map(branch => ({ ...branch, followers: branch.followers.map(follower => ({ ...follower, worktree: follower.worktree === null ? null : normalize(follower.worktree) })) })),
+	}));
+}
+
+/**
  * Reads what the Changes view's Branches, Stashes, Remotes, and Repository
  * sections show (issues 836, 1215, and 1618): every local branch with its
  * sync and commit time, the stashes, each remote's branches, and the
@@ -98,7 +110,7 @@ export function createRepositoryFacts({ findRepository, git = "git" }: Repositor
 			if (refs.started && refs.truncated) return { outcome: "failed", message: "There are too many branches to list." };
 			const problem = runProblem(refs) ?? runProblem(remotes);
 			if (problem !== null) return { outcome: "failed", message: problem };
-			return { outcome: "read" as const, remotes: parseRemoteBranches(output(refs), parseRemoteList(output(remotes))), fetchedAt: await lastFetch(cwd, common) };
+			return { outcome: "read" as const, remotes: inPlatformForm(parseRemoteBranches(output(refs), parseRemoteList(output(remotes)))), fetchedAt: await lastFetch(cwd, common) };
 		}),
 		branches: reading("The branches were not read.", async run => {
 			const [syncs, dates] = await Promise.all([run(branchSyncArguments()), run(refDatesArguments())]);
