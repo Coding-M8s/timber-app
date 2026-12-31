@@ -24,7 +24,7 @@ describe("the questions waited for on Windows", () => {
 		const work = mkdtempSync(join(tmpdir(), "timber-app-crew-ask-"));
 		try {
 			writeFileSync(join(work, "q.md"), "Which port?");
-			const list = () => [
+			const list = async () => [
 				ask({ cwd: work, environment: ["PATH=x", `${CREW_VARIABLE}=C:\\crew\\one`] }),
 				ask({ key: "11:1", cwd: work, environment: [`${CREW_VARIABLE}=C:\\crew\\other`] }),
 				ask({ key: "12:1", argv: ["timber.exe", "crew", "wait"], cwd: null, environment: null }),
@@ -37,9 +37,9 @@ describe("the questions waited for on Windows", () => {
 	});
 
 	test("cannot be told when a command's environment or folder cannot be read, or the processes cannot be listed", async () => {
-		expect(await createWaitingAsks({ platform: "win32", windows: () => [ask({ cwd: "C:\\", environment: null })] })(new Set(["C:\\crew"]))).toBeNull();
-		expect(await createWaitingAsks({ platform: "win32", windows: () => [ask({ cwd: null })] })(new Set(["C:\\crew"]))).toBeNull();
-		expect(await createWaitingAsks({ platform: "win32", windows: () => null })(new Set(["C:\\crew"]))).toBeNull();
+		expect(await createWaitingAsks({ platform: "win32", windows: async () => [ask({ cwd: "C:\\", environment: null })] })(new Set(["C:\\crew"]))).toBeNull();
+		expect(await createWaitingAsks({ platform: "win32", windows: async () => [ask({ cwd: null })] })(new Set(["C:\\crew"]))).toBeNull();
+		expect(await createWaitingAsks({ platform: "win32", windows: async () => null })(new Set(["C:\\crew"]))).toBeNull();
 		expect(await createWaitingAsks({ platform: "win32", windows: null })(new Set(["C:\\crew"]))).toBeNull();
 	});
 
@@ -52,7 +52,7 @@ describe("the questions waited for on Windows", () => {
 		try {
 			const list = windowsAskProcesses()!;
 			let mine: AskProcess | undefined;
-			await until(() => (mine = list()?.find(each => each.key.startsWith(`${child.pid}:`))) !== undefined);
+			await until(async () => (mine = (await list())?.find(each => each.key.startsWith(`${child.pid}:`))) !== undefined);
 			expect(mine!.argv.slice(-3)).toEqual(["crew", "ask", "question.md"]);
 			expect(mine!.cwd?.replace(/\\$/, "").toLowerCase()).toBe(work.toLowerCase());
 			expect(mine!.environment).toContain(`${CREW_VARIABLE}=${folder}`);
