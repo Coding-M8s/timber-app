@@ -1,17 +1,12 @@
 # What is missing or untested on macOS
 
-macOS is not supported yet, because there is no reliable way to test on it.
-This is the to-do list for when there is. It holds what a change left out on
-macOS, or shipped without trying it there, so nothing is forgotten.
+This list is closed to new lines. A new gap is a file of its own in
+[docs/macos-gaps/](macos-gaps/README.md), one per issue. Lines of pull
+requests that were already open when that folder came may still merge here.
 
-- **Add a line** in the same pull request as the change that skips macOS: what
-  does not work or was not tried, and where in the code or docs to start.
-- **Remove a line** in the pull request that builds it and tests it on a real
-  Mac, or, for something only untested, once the test passed and is recorded in
-  [docs/verification](verification/README.md).
-- No GitHub issue is needed for a line here. On Windows, something missing or
-  broken does get one, and something only untried goes in
-  [the Windows list](windows-gaps.md); see [AGENTS.md](../AGENTS.md).
+Clear a line as [the folder's rules](macos-gaps/README.md) say: remove it once
+it is built or tried on a real Mac, or has its own issue. When only part of it
+is cleared, leave the rest. Delete this list once it is empty.
 
 The first lines were collected from the code and docs on 2026-12-29, not on a
 Mac, and there may be more.

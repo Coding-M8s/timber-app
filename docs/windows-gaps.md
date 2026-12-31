@@ -1,23 +1,13 @@
 # What has not been tried on Windows
 
+This list is closed to new lines. A new gap is a file of its own in
+[docs/windows-gaps/](windows-gaps/README.md), one per issue. Lines of pull
+requests that were already open when that folder came may still merge here.
+
 These parts of the app should work on Windows, but nobody has tried them
-there. Work through them when you have a Windows machine at hand.
-
-What is known to be missing or broken is not here. It has an issue with the
-[`windows` label](https://github.com/Coding-M8s/timber-app/issues?q=is%3Aissue+is%3Aopen+label%3Awindows).
-
-- **Add a line** in the same pull request as the change that was not tried on
-  Windows: what to try, and where in the code or docs to start. Name the tests
-  that skip Windows too.
-- **Read the list when you work on a `windows` issue.** Try the lines near your
-  change while you are on Windows, and update the list in the same pull
-  request.
-- **It works:** record the result in [docs/verification](verification/README.md)
-  and remove the line. When only part of it was tried, leave the rest.
-- **It fails:** open an issue with the `windows` label that says what you saw,
-  and remove the line.
-- Docs, tests, CI, and developer scripts do not belong here. See
-  [AGENTS.md](../AGENTS.md) for the whole rule.
+there. Clear a line as [the folder's rules](windows-gaps/README.md) say:
+remove it once it works, or has a `windows` issue. When only part of it was
+tried, leave the rest. Delete this list once it is empty.
 
 ## To try
 
