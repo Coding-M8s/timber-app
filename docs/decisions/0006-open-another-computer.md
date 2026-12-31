@@ -89,8 +89,8 @@ The same on Linux and Windows, unless it says otherwise.
 
 With a mouse:
 
-- A click in the terminal does not give it the keyboard. Only the "Show
-  keyboard" button does.
+- What is typed after a click in the terminal does not arrive. Only the "Show
+  keyboard" button gives it the keyboard.
 - Dragging selects text, but no Copy button shows. Only the web view's own
   right-click menu copies.
 - The wheel scrolls a shell's history, but does nothing over a full-screen
@@ -100,7 +100,7 @@ With a mouse:
 With a keyboard:
 
 - On Linux, Shift+Tab moves the focus out of the terminal, so it never reaches
-  an agent. On Windows it arrives.
+  an agent. On Windows it reached a program in the shell.
 - Alt with a letter, Ctrl+Left, and Ctrl+Right send nothing. Nor does F5 on
   Linux; on Windows it was not looked at on its own.
   Ctrl+Backspace is sent as a plain Backspace.

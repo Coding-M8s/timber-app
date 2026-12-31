@@ -94,9 +94,16 @@ build on one machine. Each had its own `APP_IDENTIFIER` (changed for the build
 only) and `APPDATA`, so the installed Timber was not touched. The other computer
 listened over plain `http` on this machine's Wi-Fi address. Keys, mouse, and
 wheel were real Windows input (`SendInput`), sent only while a test window was in
-front. A small program in the other Timber's PowerShell session wrote down every
+front. Text was sent as Unicode input and key combinations as key presses. A
+small program in the other Timber's PowerShell session wrote down every
 byte that reached it. Pages were read through WebView2's debugging port, and
-pictures taken of the window as Windows draws it.
+pictures taken of the window as Windows draws it (`PrintWindow` for the row that
+hides the view, the screen for the others).
+
+`TIMBER_APP_TEST_CONTROL` was set, which keeps the test copies out of the
+person's keyring. The control itself refused to start on Windows. `USERPROFILE`
+and `LOCALAPPDATA` were the person's own: with `USERPROFILE` moved, WebView2 did
+not open its debugging port.
 
 | Check | Web view inside | Second window |
 | --- | --- | --- |
@@ -120,6 +127,9 @@ pictures taken of the window as Windows draws it.
 
 More:
 
+- After a click in the terminal the focus was on the page's body inside, and on
+  the terminal's own `Terminal input` in the second window. Typed text arrived
+  in neither.
 - Keys that arrived inside: Up, Home, End, PgUp, Delete, Tab, Escape, Ctrl+A,
   Ctrl+C, Ctrl+L. Ctrl+Backspace arrived as a plain Backspace. Ctrl+Left,
   Ctrl+Right, and Alt+B did not arrive.
@@ -132,6 +142,17 @@ More:
   open. The page went on working, and its last checks were read from the byte
   log, the clipboard, and pictures instead.
 
+Commands, with the throwaway script and `APP_IDENTIFIER` changed in each copy:
+
+- `bun scripts/fetch-timber.ts`, `bunx --no-install electrobun prepare`,
+  `bunx --no-install vite build`, `bun run build:phone`, `bun run build:host`,
+  then `bunx --no-install electrobun build --env=dev` for each copy.
+- `build/dev-win-x64/Timber-dev/bin/launcher.exe`, with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=0`. The other
+  computer: `TIMBER_PHONE_HOST=<its address> TIMBER_SPIKE_OFFER=1`. The viewer:
+  `TIMBER_SPIKE_OPEN=<link> TIMBER_SPIKE_WAY=inside|window`, and
+  `TIMBER_SPIKE_HIDE=1` for the row that hides the view.
+
 Commands, with the throwaway script removed and the branch rebased on main:
 
 - `bun run test tests/phone-bridge.test.ts -t https`: 5 pass, 0 fail.
@@ -139,6 +160,6 @@ Commands, with the throwaway script removed and the branch rebased on main:
   `bunx --no-install fallow audit --base origin/main`: exit 0.
 
 Not tried on Windows: a real second computer or a slow network, `https` and two
-addresses, the iframe, `addMaskSelector`, F5 on its own, an agent in the
+addresses, the iframe, `addMaskSelector`, F5 on its own, letter keys as real key presses, an agent in the
 terminal, files dropped on the page, several screens or a display scale other
 than 100%, and how typing and scrolling feel to a person.
