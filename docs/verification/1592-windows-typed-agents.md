@@ -88,3 +88,12 @@ the app does), types into it, and reads with this change's code.
   and a 32-bit agent.
 - Linux and macOS: their code is unchanged, and the new tests that need
   Windows skip there.
+
+## After rebasing onto main at 9f2e42e9
+
+- `bun run test tests/windows-processes.test.ts tests/windows-foreground.test.ts tests/foreground.test.ts tests/typed-watch.test.ts tests/typed-agent.test.ts tests/session-layout.test.ts tests/agent-conversations.test.ts tests/engine-drift.test.ts`:
+  297 pass, 112 skip, 0 fail, twice in a row. A run before them had 1 fail,
+  the same time limit of `tests/agent-conversations.test.ts` as above.
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: no introduced issues in 15 changed files.
