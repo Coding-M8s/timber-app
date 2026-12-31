@@ -5626,7 +5626,7 @@ approval. How it works is in
   setup", "once setup succeeds, as wait_for_setup asks", or, before the
   settings are read, both ways (issue 527). An agent that was not found is marked "(not
   found)", or "(cannot start)" for a relative path or a batch file on
-  Windows, and can still be picked; the hint then says it will not start.
+  Windows that is not npm's launcher, and can still be picked; the hint then says it will not start.
   One that was found but says it is signed out is marked "(signed out)", and
   the hint of a picked one says "Codex says it is signed out."; it is
   picked and started as before. When its login is known, a quiet Sign in…

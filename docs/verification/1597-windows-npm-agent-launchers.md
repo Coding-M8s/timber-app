@@ -21,7 +21,7 @@ files byte for byte: equal.
 ## Tests
 
 - `bun run test tests/windows-launcher.test.ts tests/session-launch.test.ts tests/agent-lookup.test.ts tests/terminals-windows.test.ts tests/editor-launch.test.ts tests/mock-terminals.test.ts tests/editor.test.ts`
-  on Windows: 134 pass, 36 skip, 0 fail. The skips are the POSIX tests of
+  on Windows, after the rebase onto `origin/main` and the last changes: 136 pass, 36 skip, 0 fail. The skips are the POSIX tests of
   `tests/editor-launch.test.ts`, `tests/agent-lookup.test.ts`, and the
   others. The new Windows-only tests of `tests/terminals-windows.test.ts`
   ran on a real ConPTY: npm's executable launcher started the copy of
@@ -29,8 +29,12 @@ files byte for byte: equal.
   launcher ran its script with the `node.exe` beside it (Bun, linked there),
   and the arguments `a&b`, `%PATH%`, and `x^y` reached the script as they are;
   a launcher with one line npm never writes was refused with the new message
-  and its mark file was never written.
-- `bun run test:change --quick`: 12176 pass, 925 skip, 2 fail, in 874 files
+  and its mark file was never written. `tests/session-launch.test.ts` also
+  checks that a row naming `claude.cmd` itself, by name or full path, is
+  Claude, with `--session-id` added after `claude.exe`, and that an agent
+  whose command is VS Code's `code.cmd` is refused while a terminal editor
+  of the same command runs `Code.exe`.
+- `bun run test:change --quick`, before the rebase: 12176 pass, 925 skip, 2 fail, in 874 files
   (373 left out). The two failures are not of this change: a case of
   `tests/replay-landing-cases.test.ts` makes a symbolic link, which this
   account may not (`EPERM`), and fails the same when run alone; a case of
@@ -38,7 +42,7 @@ files byte for byte: equal.
   and passed when run alone (`bun run test tests/dispatch-queue.test.ts`).
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
-- `bunx --no-install fallow audit --base origin/main`: no introduced issues in 15 changed files.
+- `bunx --no-install fallow audit --base origin/main`: no introduced issues in 22 changed files.
 
 ## By hand, against the real installs
 

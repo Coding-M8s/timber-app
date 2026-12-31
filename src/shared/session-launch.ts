@@ -22,7 +22,7 @@ import type { SessionStartPlan, TimberRun } from "./session-start-rules";
 import { NEW_CONVERSATION_ID, type StartPreview } from "./sleeping-sessions";
 import { type OpenTerminalRequest, type OpenTerminalResult, type SessionNaming, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, cleanSessionName, sessionNameBase, shellArguments } from "./terminal";
 import { typedRowOf } from "./typed-agent";
-import { type BehindLauncher, programBehindLauncher } from "./windows-launcher";
+import { type BehindLauncher, type LauncherLayout, programBehindLauncher } from "./windows-launcher";
 
 type Environment = Record<string, string | undefined>;
 
@@ -165,13 +165,13 @@ export function batchRefusal(path: string, argv: string[], name: string, section
 }
 
 /**
- * The program behind a Windows launcher of a known layout, such as npm's,
+ * The program behind a Windows launcher of one of `layouts`, such as npm's,
  * which runs in its place (./windows-launcher.ts), or null for a file
  * that is no launcher it knows.
  */
-export function launcherBehind(computer: LaunchComputer, path: string): BehindLauncher | null {
+function launcherBehind(computer: LaunchComputer, path: string, layouts: readonly LauncherLayout[]): BehindLauncher | null {
 	if (computer.files === undefined) return null;
-	return programBehindLauncher(path, { ...computer.files, which: name => computer.which(name, searchPathOf(computer)) });
+	return programBehindLauncher(path, { ...computer.files, which: name => computer.which(name, searchPathOf(computer)) }, layouts);
 }
 
 /**
@@ -228,8 +228,10 @@ interface Found {
 }
 
 function plainWords(computer: LaunchComputer, launch: AgentLaunch, found: Found): AgentWords {
+	// A launcher set by its own name, such as `claude.cmd`, names the agent without `.cmd`.
+	const executable = found.head[0] === found.path ? launch.executable : launch.executable.replace(/\.(cmd|bat)$/i, "");
 	// The file the agent leads to is the program behind a launcher, the last of its words, so a name other programs install too is still told by it.
-	return { executable: launch.executable, arguments: launch.arguments, real: computer.realPath(found.head.at(-1)!), head: found.head, shell: found.path, variables: {} };
+	return { executable, arguments: launch.arguments, real: computer.realPath(found.head.at(-1)!), head: found.head, shell: found.path, variables: {} };
 }
 
 /** A command read through `env`, with its program looked up as `env` would, on the PATH it sets or the app's; null when it does not start with `env`. */
@@ -365,7 +367,8 @@ function launchStartOf(computer: LaunchComputer, launch: AgentLaunch, resume: st
  */
 function foundOf(computer: LaunchComputer, path: string, launch: AgentLaunch): ({ ok: true; unset: readonly string[] } & Found) | { ok: false; result: OpenTerminalResult } {
 	if (!computer.windows || !isWindowsBatch(path)) return { ok: true, path, head: [path], unset: [] };
-	const behind = launcherBehind(computer, path);
+	// Only an editor opening a worktree runs the editor behind its launcher: anything else its launcher runs is a script the editor alone does not.
+	const behind = launcherBehind(computer, path, launch.kind === "editor" ? ["editor", "npm"] : ["npm"]);
 	const argv = [path, ...launch.arguments];
 	if (behind === null) return { ok: false, result: batchRefusal(path, argv, launch.name, launch.section) };
 	if (!behind.ok) return { ok: false, result: { outcome: "failed", command: describeCommandLine(argv), message: `${behind.message} Nothing was started.` } };

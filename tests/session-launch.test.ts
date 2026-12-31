@@ -92,6 +92,21 @@ describe("on Windows, the program behind an npm launcher starts in its place (is
 		expect(start.command).toBe(describeCommandLine([claudeExe, "--session-id", fresh]));
 	});
 
+	test("a row that names the launcher itself, by name or full path, is still the agent", () => {
+		for (const command of ["claude.cmd", `"${npm}\\claude.cmd"`]) {
+			const at = computer({ windows: true, files, which: name => name === "claude.cmd" || name === `${npm}\\claude.cmd` ? `${npm}\\claude.cmd` : null });
+			expect(launched(plan({ agent: { name: "Claude", command } }), place(), at).start).toMatchObject({ argv: [claudeExe, "--session-id", fresh], program: "claude", crewAt: 1 });
+		}
+	});
+
+	test("an agent whose command is VS Code's launcher is refused: only Open in editor runs the editor behind it", () => {
+		const vscode = "C:\\Programs\\Microsoft VS Code";
+		const at = computer({ windows: true, files: { isFile: path => path === `${vscode}\\Code.exe`, readText: () => null } }, { code: `${vscode}\\bin\\code.cmd` });
+		expect(messageOfStart(plan({ agent: { name: "Code", command: "code tunnel" } }), place(), at)).toContain("this is none of them");
+		expect(launched(plan(), place({ editor: launchOfEditor("code", []) }), at).start.argv).toEqual([`${vscode}\\Code.exe`]);
+		expect(launched(plan(), place({ editor: launchOfEditor("code", []) }), at).start.unset).toEqual(["ELECTRON_RUN_AS_NODE", "VSCODE_DEV"]);
+	});
+
 	test("Gemini CLI's launcher runs its script with node, and the app's words go after the script", () => {
 		const gemini: AgentSetting = { name: "Gemini", command: "gemini --yolo" };
 		const { start } = launched(plan({ agent: gemini }), place(), windows);

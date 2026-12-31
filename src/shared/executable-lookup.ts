@@ -95,7 +95,7 @@ export function locateAgentOn(which: Which, windows: boolean, agent: AgentSettin
 			: { state: "not-found" };
 	}
 	if (windows && isWindowsBatch(lookup.path)) {
-		const behind = files === undefined ? null : programBehindLauncher(lookup.path, { ...files, which: name => which(name, searchPath) });
+		const behind = files === undefined ? null : programBehindLauncher(lookup.path, { ...files, which: name => which(name, searchPath) }, ["npm"]);
 		if (behind === null) return { state: "unusable", message: `Found ${lookup.path}, a batch file of no layout the app knows, which it does not start. Use ${agent.name}'s own .exe, as a full path if needed.` };
 		if (!behind.ok) return { state: "unusable", message: behind.message };
 	}
