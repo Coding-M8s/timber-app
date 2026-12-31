@@ -7003,7 +7003,16 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   finger is down a `line` fill behind it, over the header's `bgApp`, with
   the icon in `text`. A group's header starts with the same chevron in a 44px
   button of its own, then its name (issue 913); folded it sums up its agents, and
-  says "check" in `behind` when a repository inside needs a look. Then a row per worktree as the desktop draws it
+  says "check" in `behind` when a repository inside needs a look. Every header
+  and row has a ⋯ button (issue 1496): three dots in `text2`, 44px each way,
+  transparent, with a `line` fill and the dots in `text` while the finger is
+  down. It is the last thing in a header and the top right of a row, in a column
+  that both of the row's lines and the Push box keep clear of. It opens the sheet
+  that a press and hold opens (below), so no action needs a hold. A repository
+  header's buttons stand with no gap between them, so that its name keeps room at
+  320px; below 441px a folded header's summary goes under the name, the header
+  still 44px; and below 390px "fetching" is read out and not drawn, the arrow's
+  color saying it. Then a row per worktree as the desktop draws it
   (`describeWorktreeRow`): a 3px stripe in its tag's color and, in Full color
   (issue 912, the default), the row tinted in it as on the desktop (the tag's
   name and the branch line are gone from the row, and the tag's name is read
@@ -7032,7 +7041,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   sides (beyond the notch sideways), off with its reason as its title
   (`aria-disabled`, at 40% opacity) while the phone is not connected, which
   opens the Add repository screen. The last row of a repository's sheet (the
-  one a press and hold opens, below) is "Remove repository", in the `error`
+  one its ⋯ or a press and hold opens, below) is "Remove repository", in the `error`
   color (a 56px row, as Move up and Move down). While the phone is not connected
   or the desktop does not allow it, the row is off and says why under its name.
   Above it is "Clean up merged" (issue 1263), a row of the same height, off
@@ -7094,7 +7103,8 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   and 180px high and take touch) and the notes on how it shows in the themes.
   A choice saves at once and closes the sheet; a refusal or a failure stays in
   the sheet in the desktop's words. A press and hold on a button in a row opens the
-  sheet and the release does not press the button. Not connected, the choices
+  sheet and the release does not press the button. The ⋯ of a row or header
+  opens the same sheet with a tap (issue 1496). Not connected, the choices
   are off and the sheet says so. Which repositories are folded, and this
   choice of colors, are kept on the phone only (never on the
   desktop), and Disconnect forgets the folds; the choice of colors stays, as
@@ -7177,9 +7187,9 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   here.
   Then "Worktree colors" (issue 912): the title in 14px `text`, a two option
   switch (the New worktree screen's, options of 44px: "Full color", the
-  default, and "Left edge only"), and under it in 12px `text2` "Press and hold
-  a worktree or a header in the list to pick its tag or color. This choice
-  stays on this phone." It changes the list at once and nothing on the
+  default, and "Left edge only"), and under it in 12px `text2` "Tap More (⋯) on
+  a worktree or a header in the list to pick its tag or color, or press and hold
+  it. This choice stays on this phone." It changes the list at once and nothing on the
   desktop or on another phone, and is shown in the demo too.
   Then "Rearrange the key row" (issue 1158): a switch right of the title, on at first,
   with "Hold a key under the terminal to move, remove, and add keys, or change them
@@ -7261,11 +7271,11 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   shown, since none runs. A failure shows in `error` in the sheet, which
   stays. A tap on the backdrop cancels unless it is running. On an ended session
   the x closes it with no question; a failure shows above the list in `error`.
-- **Branch** (issue 807): a 36px square button with a 1px `line` border on
-  `bgRaised`, the branch icon (18px, stroke in `text`) inside, in the Worktree
+- **Branch** (issue 807): a 44px square button with a 1px `line` border on
+  `bgRaised`, the branch icon (18px, stroke in `text`) with the word "Branch" in
+  11px `text` under it (issue 1496), in the Worktree
   header before the connection status and in the Terminal header after Stop;
-  while pressed it is filled with `line`. Sideways it is 44px square, like
-  Stop. It opens a bottom sheet like the other sheets, titled "Branch", with
+  while pressed it is filled with `line`. It opens a bottom sheet like the other sheets, titled "Branch", with
   the rows "Rebase…", "New branch from this one…" (issue 820), and "Open pull
   request…" running to the sheet's edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
   closes this sheet; choosing a row replaces it with that action's sheet. The

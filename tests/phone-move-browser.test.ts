@@ -15,7 +15,7 @@ import { EMPTY, onScreen, pairWith, phone, setUpPhonePage, startBridge } from ".
  * lifts, and a drag drops a worktree, a repository, or a group, with the exact call; let go without moving it opens
  * the thing's sheet (its tags and colors are tested in ./phone-color-sheet-browser.test.ts); an edge scrolls; the desktop
  * changing the list during a drag ends it; offline nothing moves and the sheet says why; the sheet moves step by step
- * and gives the focus back; a folded group stays folded; More shows only with the focus on it; the new targets are 44px,
+ * and gives the focus back; a folded group stays folded; every More shows, and a tap on one opens its sheet; the new targets are 44px,
  * upright and sideways. The rules of the hold are tested without a page in ./phone-move-drag.test.ts. Nothing here waits for time: it waits for
  * what the page shows.
  */
@@ -352,23 +352,48 @@ describe.skipIf(browserPath === null)("moving in the phone's list", () => {
 		await phone!.until(`document.activeElement === document.querySelector("[data-move='group:t']")`, "the focus went to the group's More");
 	});
 
-	test("More shows only with the focus on it, 44 by 44, and changes no size and takes no tap while it does not", async () => {
+	test("every header and row shows its More, 44 by 44 and inside the screen, and a tap on it opens its sheet", async () => {
+		const { calls } = await openList();
+		/** Each More's size, whether it is on the screen, and whether what is drawn at its middle and corners is itself. */
+		const mores = () => phone!.evaluate<{ width: number; height: number; inside: boolean; onTop: boolean }[]>(`[...document.querySelectorAll("[data-move]")].map(button => {
+			button.scrollIntoView({ block: "center" });
+			const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
+			const points = [[left + width / 2, top + height / 2], [left + 6, top + 6], [right - 6, bottom - 6]];
+			return { width, height, inside: left >= 0 && right <= innerWidth, onTop: points.every(([x, y]) => button.contains(document.elementFromPoint(x, y))) };
+		})`);
+		for (const width of [320, 390]) {
+			await phone!.resize(width);
+			await phone!.until(`window.innerWidth === ${width}`, `the page was ${width}px wide`);
+			const each = await mores();
+			// Two groups, four repositories, and fourteen worktrees.
+			expect(each).toHaveLength(20);
+			expect(each.filter(more => more.width < 44 || more.height < 44 || !more.inside || !more.onTop)).toEqual([]);
+			expect(await phone!.evaluate<number>(`document.documentElement.scrollWidth - innerWidth`)).toBeLessThanOrEqual(0);
+		}
+		const sheets = [
+			{ more: `[data-move="worktree:/r/api/wip"]`, title: "Tag of wip", rows: ["Move up", "Move down"] },
+			{ more: `[data-move="repository:/r/web"]`, title: "Color of web", rows: ["Move up", "Move down", "Clean up merged", "Remove repository"] },
+			{ more: `[data-move="group:w"]`, title: "Color of Work", rows: ["Move up", "Move down"] },
+		];
+		for (const { more, title, rows } of sheets) {
+			await phone!.evaluate(`document.querySelector(${quote(more)}).scrollIntoView({ block: "center" })`);
+			await phone!.tap(more);
+			await phone!.until(sheetShown, "the tap opened the sheet");
+			expect(await phone!.evaluate(`document.querySelector("[data-sheet=color] .sheet-title").textContent`)).toBe(title);
+			expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=color] .action-row .row-name")].map(each => each.textContent)`)).toEqual(rows);
+			await phone!.tap(`[data-sheet=color] [data-action=cancel]`);
+			await phone!.until(sheetGone, "the sheet closed");
+		}
+		expect(calls).toEqual([]);
+	});
+
+	test("a press and hold on More opens the sheet with the finger down, and its release does not open it again", async () => {
 		await openList();
-		const sizes = () => phone!.evaluate<number[][]>(`[...document.querySelectorAll(".repository-head, .repository-group-header, .worktree-item, .repository-name, .repository-group-name, .row-name")].map(each => { const box = each.getBoundingClientRect(); return [box.width, box.height]; })`);
-		const selector = `[data-move="repository:/r/api"]`;
-		const box = () => phone!.evaluate<{ width: number; height: number; right: number; events: string }>(`(() => { const button = document.querySelector(${quote(selector)}); const { width, height, right } = button.getBoundingClientRect(); return { width, height, right, events: getComputedStyle(button).pointerEvents }; })()`);
-		// Out of sight, no point of the page is on one.
-		expect(await phone!.evaluate(`[...document.querySelectorAll("[data-move]")].every(button => getComputedStyle(button).pointerEvents === "none" && button.getBoundingClientRect().width === 1)`)).toBe(true);
-		const before = await sizes();
-		// The focus of a keyboard: a key was the last thing pressed.
-		await phone!.evaluate(`document.querySelector(${quote(selector)}).focus({ focusVisible: true })`);
-		await phone!.until(`document.querySelector(${quote(selector)}).matches(":focus-visible")`, "More had the keyboard's focus");
-		expect(await box()).toMatchObject({ width: 44, height: 44, events: "auto" });
-		expect(await sizes()).toEqual(before);
-		// With every More taken out of the page, the list is as it was.
-		await phone!.evaluate(`document.activeElement.blur()`);
-		await phone!.evaluate(`for (const button of document.querySelectorAll("[data-move]")) button.remove()`);
-		expect(await sizes()).toEqual(before);
+		await phone!.finger.down(await at(`[data-move="worktree:/r/api/wip"]`));
+		await phone!.until(sheetShown, "the hold opened the sheet");
+		await phone!.evaluate(`void (window.timberSheet = document.querySelector("[data-sheet=color]"))`);
+		await phone!.finger.up();
+		expect(await phone!.evaluate(`window.timberSheet === document.querySelector("[data-sheet=color]") && document.querySelector("[data-lifted]") === null`)).toBe(true);
 	});
 
 	test("the arrow and the name of a group are 44px, upright and sideways, and the page stays the window's height", async () => {

@@ -1415,10 +1415,20 @@ button.status {
 	color: var(--text);
 }
 
-/* The Branch button of the Worktree and Terminal headers (issue 807): a 36px square with a line, between the title and what follows. */
+/*
+ * The Branch button of the Worktree and Terminal headers (issue 807), with a line, between the title and what follows:
+ * the icon with its word under it (issue 1496), 44 by 44, as the two side by side would leave a narrow header no title.
+ */
 .icon-button.branch-button {
+	flex-direction: column;
+	gap: 1px;
+	width: 44px;
+	height: 44px;
+	padding: 0;
 	border: 1px solid var(--line);
 	background: var(--bg-raised);
+	font-size: 11px;
+	line-height: 13px;
 	color: var(--text);
 }
 
@@ -4227,7 +4237,12 @@ select.field-input {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 4px 12px 0 0;
+	padding: 4px 4px 0 0;
+}
+
+/* The buttons at the end stand together: their icons are small enough to have air between them. */
+.repository-head > button:not(.repository-fold) + button {
+	margin-left: -8px;
 }
 
 /*
@@ -4302,6 +4317,22 @@ select.field-input {
 	.repository-head.summarized .pulls-failed {
 		display: none;
 	}
+
+	/* The summary goes under the name, which then has the whole width beside the buttons (issue 1496). The header stays 44px. */
+	.repository-head.summarized .repository-fold {
+		display: grid;
+		grid-template-columns: 10px minmax(0, 1fr);
+		align-content: end;
+		column-gap: 7px;
+		padding-top: 4px;
+		padding-bottom: 2px;
+	}
+
+	.repository-head.summarized .repository-fold .group-status {
+		grid-column: 2;
+		min-width: 0;
+		line-height: 14px;
+	}
 }
 
 /* Narrower still, a header with no summary has no room for both words beside the name either. */
@@ -4309,6 +4340,15 @@ select.field-input {
 	.repository-head .fetch-failed,
 	.repository-head .pulls-failed {
 		display: none;
+	}
+
+	/* "fetching" is still read out, and the Fetch button's color says it: the word's room is the name's (issue 1496). */
+	.repository-head .fetching-word {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
 	}
 }
 
@@ -4404,7 +4444,7 @@ select.field-input {
 	align-items: center;
 	gap: 8px;
 	min-height: 44px;
-	padding: 4px 20px 0;
+	padding: 4px 4px 0 20px;
 	font-size: 13px;
 	font-weight: 600;
 	color: var(--text);
@@ -4539,21 +4579,16 @@ select.field-input {
 	background: linear-gradient(var(--row-tint), var(--row-tint)), var(--surface);
 }
 
-/*
- * A thing's More button (issue 913), for a screen reader and a keyboard: out of sight, taking no room and no tap,
- * until the focus shows on it. Then it lies over the end of its header or row, 44 by 44.
- */
+/* What a drag's line or frame is placed against (issue 913). */
 section[data-repository],
 .repository-group {
 	position: relative;
 }
 
+/* A thing's ⋯ button (issues 913 and 1496), 44 by 44: the end of its header, or the top right of its row. */
 .more-button {
-	position: absolute;
-	top: 0;
-	right: calc(var(--safe-right) + 4px);
-	z-index: 1;
-	display: flex;
+	flex: none;
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	width: 44px;
@@ -4561,16 +4596,27 @@ section[data-repository],
 	padding: 0;
 	border: none;
 	border-radius: 8px;
-	background: var(--bg-raised);
+	background: transparent;
+	color: var(--text-2);
+}
+
+.more-button:active {
+	background: var(--line);
 	color: var(--text);
 }
 
-.more-button:not(:focus-visible) {
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	pointer-events: none;
+/* Up into the header's own 4px, so the header stays 44px high, with the dots in line with what is beside them. */
+.repository-head .more-button,
+.repository-group-header .more-button {
+	margin-top: -4px;
+	padding-top: 4px;
+}
+
+/* On a row it has a column of its own, which both lines and the Push box keep clear of. */
+.worktree-item .more-button {
+	position: absolute;
+	top: 0;
+	right: calc(var(--safe-right) + 4px);
 }
 
 /*
@@ -4627,7 +4673,12 @@ section[data-repository],
 
 .worktree-item .row {
 	min-height: 36px;
+	padding-right: calc(var(--safe-right) + 48px);
 	border-bottom: none;
+}
+
+.worktree-item .row-meta {
+	padding-right: calc(var(--safe-right) + 52px);
 }
 
 .worktree-item .row .row-text {
@@ -4833,7 +4884,7 @@ section[data-repository],
 .row-sync {
 	position: absolute;
 	top: 2px;
-	right: 12px;
+	right: calc(var(--safe-right) + 48px);
 }
 
 /* No lower than the name's line, so the second line under it is not covered. */
@@ -4974,7 +5025,7 @@ section[data-repository],
 }
 
 .worktree-item.has-push .row {
-	padding-right: 72px;
+	padding-right: calc(var(--safe-right) + 108px);
 }
 
 /* A fetch that runs: its arrow takes the working color and the word says so. Nothing turns, so there is no motion to hold still. */
@@ -5766,13 +5817,8 @@ select.sheet-input {
 		margin-bottom: 0;
 	}
 
-	.stop,
-	.icon-button.branch-button {
+	.stop {
 		height: 44px;
-	}
-
-	.icon-button.branch-button {
-		width: 44px;
 	}
 
 	.tabs {
@@ -5836,7 +5882,11 @@ select.sheet-input {
 	}
 
 	.repository-head {
-		padding-right: calc(var(--safe-right) + 12px);
+		padding-right: calc(var(--safe-right) + 4px);
+	}
+
+	.repository-group-header {
+		padding-right: calc(var(--safe-right) + 4px);
 	}
 
 	.pull-block,
@@ -5865,14 +5915,6 @@ select.sheet-input {
 	.repository-head.colored::before,
 	.repository-group-header.colored::before {
 		left: var(--safe-left);
-	}
-
-	.worktree-item.has-push .row {
-		padding-right: calc(var(--safe-right) + 72px);
-	}
-
-	.row-sync {
-		right: calc(var(--safe-right) + 12px);
 	}
 
 	.needs-you {
