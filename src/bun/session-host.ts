@@ -3,34 +3,49 @@
  * one, which the app starts detached; `--stop-all` stops every kept session
  * of the person's hosts, with no app (see docs/decision-kept-sessions.md).
  * Nothing here loads Electrobun, so the installed app's own Bun runs it.
+ * On Windows (issue 1589) the socket is a named pipe, so `--folder <path>`
+ * names the host's folder; the host makes the pipe private as it listens,
+ * ends whole process trees, shows toasts, and removes copies of older builds
+ * it no longer runs from (./windows-host.ts).
  */
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { messageOf } from "../shared/error-message";
 import type { HostLaunch } from "../shared/host-protocol";
 import { createDesktopNotices } from "./desktop-notices";
 import { connectNotificationServer } from "./notification-server";
 import { sessionBusAddress } from "./dbus";
-import { ensureHostFolder, hostParentFolders, hostSocketsIn, loadToken, readToken, socketPathProblem } from "./host-paths";
+import { APP_IDENTIFIER, APP_NAME } from "../shared/app-info";
+import { PROBE_ANSWER } from "../shared/program-status";
+import { asWin32KeyEvents } from "../shared/win32-input";
+import { type HostPaths, ensureHostFolder, hostParentFolders, hostsIn, isPipePath, loadToken, readToken, socketPathProblem } from "./host-paths";
+import { windowsSessionProcesses } from "./process-tree";
+import { connectToastHost } from "./windows-toasts";
+import { windowIconFile } from "./window-icon";
+import { copyOf, hostCopiesFolder, removeOldHostCopies } from "./windows-host";
 import { stopHostAt } from "./kept-sessions";
 import { settingsFilePath } from "./settings";
 import { startPseudoTerminal } from "./pseudo-terminal";
 import { createAwayAlerts } from "./session-host-alerts";
-import { type SessionHost, createSessionHost } from "./session-host-core";
+import { type SessionHost, type SessionHostDependencies, createSessionHost } from "./session-host-core";
 import { bundledSoundsFolder, createSoundPlayer } from "./sounds";
 
 export interface HostArguments {
 	socket: string | null;
+	/** The host's folder, where the socket is a pipe and has none. */
+	folder: string | null;
 	stopAll: boolean;
 }
 
-/** Read `--socket <path>` and `--stop-all`. Null when anything else is given. */
+/** Read `--socket <path>`, `--folder <path>`, and `--stop-all`. Null when anything else is given. */
 export function parseHostArguments(argv: readonly string[]): HostArguments | null {
-	const read: HostArguments = { socket: null, stopAll: false };
+	const read: HostArguments = { socket: null, folder: null, stopAll: false };
 	for (let at = 0; at < argv.length; at += 1) {
 		const word = argv[at]!;
+		const next = argv[at + 1];
 		if (word === "--stop-all") read.stopAll = true;
-		else if (word === "--socket" && argv[at + 1] !== undefined) {
-			read.socket = argv[at + 1]!;
+		else if ((word === "--socket" || word === "--folder") && next !== undefined) {
+			read[word === "--socket" ? "socket" : "folder"] = next;
 			at += 1;
 		} else return null;
 	}
@@ -39,16 +54,28 @@ export function parseHostArguments(argv: readonly string[]): HostArguments | nul
 
 /** Every socket of the person's hosts, whatever the channel, under `$XDG_RUNTIME_DIR` and under the settings folder the app falls back to. */
 export function socketsToStop(environment: Record<string, string | undefined>): string[] {
-	return hostSocketsIn(hostParentFolders(environment, dirname(settingsFilePath(environment))));
+	return hostsToStop(environment).map(host => host.socket);
+}
+
+/** Every host of the person, whatever the channel: on Windows each folder's pipe, named for the person. */
+export function hostsToStop(environment: Record<string, string | undefined>, platform: string = process.platform, user: () => string = windowsUser): HostPaths[] {
+	const folders = hostParentFolders(environment, dirname(settingsFilePath(environment, platform)), platform);
+	return hostsIn(folders, platform === "win32" ? { platform, user: user() } : { platform });
+}
+
+/** The person's SID, which names their hosts' pipes. */
+function windowsUser(): string {
+	const { windowsSecurity } = require("./windows-security") as typeof import("./windows-security");
+	return windowsSecurity().user;
 }
 
 /** `--stop-all`: stop every session of the hosts found, or of the one `--socket` names. Answers the exit code. */
-async function stopAll(socket: string | null): Promise<number> {
-	const sockets = socket === null ? socketsToStop(process.env) : [socket];
+async function stopAll(socket: string | null, folder: string | null): Promise<number> {
+	const hosts = socket === null ? hostsToStop(process.env) : [{ socket, token: join(folder ?? dirname(socket), "token") }];
 	let stopped = 0;
 	let failed = false;
-	for (const path of sockets) {
-		const token = readToken(join(dirname(path), "token"));
+	for (const { socket: path, token: tokenFile } of hosts) {
+		const token = readToken(tokenFile);
 		if (token === null) continue;
 		const result = await stopHostAt(path, token);
 		if (result.outcome === "stopped") stopped += result.count;
@@ -71,8 +98,23 @@ function launchApp(launch: HostLaunch): void {
 	}
 }
 
-async function runHost(socket: string): Promise<number> {
-	const problem = socketPathProblem(socket);
+/** Windows: the app's toasts, from a Windows PowerShell the host keeps, as the app shows them while it runs. */
+async function connectHostToasts(searchPath: string) {
+	const powershell = Bun.which("powershell.exe", { PATH: searchPath });
+	if (powershell === null) throw new Error("Windows PowerShell was not found");
+	const icon = windowIconFile(process.execPath);
+	return connectToastHost({ powershell, aumid: APP_IDENTIFIER, displayName: APP_NAME, iconFile: existsSync(icon) ? icon : null, onProblem: () => {} });
+}
+
+/** What differs for a host on a Windows pipe: its processes, its probe answer, and making the pipe private. */
+function windowsParts(socket: string): Pick<SessionHostDependencies, "processes" | "probeAnswer" | "secure"> {
+	const { windowsSecurity } = require("./windows-security") as typeof import("./windows-security");
+	return { processes: windowsSessionProcesses(), probeAnswer: asWin32KeyEvents(PROBE_ANSWER), secure: () => windowsSecurity().protectPipe(socket) };
+}
+
+async function runHost(socket: string, folder: string): Promise<number> {
+	const pipe = isPipePath(socket);
+	const problem = pipe ? null : socketPathProblem(socket);
 	if (problem !== null) {
 		console.error(problem);
 		return 1;
@@ -82,7 +124,6 @@ async function runHost(socket: string): Promise<number> {
 		console.error("This system has no pseudo terminal to keep sessions in.");
 		return 1;
 	}
-	const folder = dirname(socket);
 	ensureHostFolder(folder);
 	const token = loadToken(join(folder, "token"));
 	let host: SessionHost | null = null;
@@ -90,19 +131,24 @@ async function runHost(socket: string): Promise<number> {
 		createOutputs: ({ searchPath, cacheFolder }) => ({
 			notices: createDesktopNotices({
 				path: searchPath,
-				connect: () => connectNotificationServer(sessionBusAddress(process.env)),
+				connect: () => (pipe ? connectHostToasts(searchPath) : connectNotificationServer(sessionBusAddress(process.env))),
 				fallback: () => {},
 				onClick: id => host?.clicked(id),
 			}),
 			sounds: createSoundPlayer({ path: searchPath, cacheFolder, soundsFolder: bundledSoundsFolder() }),
 		}),
 	});
-	host = createSessionHost({ socketPath: socket, token, folder, startTerminal, away, launchApp });
+	host = createSessionHost({ socketPath: socket, token, folder, startTerminal, away, launchApp, ...(pipe ? windowsParts(socket) : {}) });
 	try {
 		await host.listen();
 	} catch (error) {
 		console.error(messageOf(error));
 		return 1;
+	}
+	if (pipe) {
+		// Copies of older builds that no host runs from any more go (./windows-host.ts).
+		const copies = hostCopiesFolder(folder);
+		removeOldHostCopies(copies, copyOf(process.execPath, copies));
 	}
 	// The system asks the host to end, as when the person logs out: the sessions are ended as the app ends them.
 	process.on("SIGTERM", () => void host?.stopAll());
@@ -115,10 +161,10 @@ async function runHost(socket: string): Promise<number> {
 export async function main(argv: readonly string[]): Promise<number> {
 	const read = parseHostArguments(argv);
 	if (read === null || (!read.stopAll && read.socket === null)) {
-		console.error("Usage: session-host --socket <path> | session-host --stop-all [--socket <path>]");
+		console.error("Usage: session-host --socket <path> [--folder <path>] | session-host --stop-all [--socket <path> [--folder <path>]]");
 		return 2;
 	}
-	return read.stopAll ? stopAll(read.socket) : runHost(read.socket!);
+	return read.stopAll ? stopAll(read.socket, read.folder) : runHost(read.socket!, read.folder ?? dirname(read.socket!));
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

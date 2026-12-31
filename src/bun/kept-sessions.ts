@@ -16,7 +16,9 @@ import { type StatusFileLine, parseTaskLine } from "../shared/task-lines";
 import type { AlertSettings } from "../shared/status-notices";
 import type { TerminalSession } from "../shared/terminal";
 import { messageOf } from "../shared/error-message";
-import { ensureHostFolder, loadToken, readToken } from "./host-paths";
+import { ensureHostFolder, isPipePath, loadToken, readToken } from "./host-paths";
+import { newNonce, provesToken } from "./host-proof";
+import { hostCopiesFolder, prepareHostCopy } from "./windows-host";
 import type { PseudoTerminal } from "./pseudo-terminal";
 
 /** How long an attach to a host that is there waits for its hello and its replays. */
@@ -27,6 +29,8 @@ export const LATE_MILLISECONDS = 5000;
 export const STARTUP_MILLISECONDS = 5000;
 /** How long stopping every session may take: each gets two seconds to end, all at once. */
 export const STOP_MILLISECONDS = 10_000;
+/** How long a host on a Windows pipe gets to answer `prove`. A host answers at once; what does not is not Timber's. */
+export const PROOF_MILLISECONDS = 2000;
 
 /** What the host holds, as the hello and the replays gave it. */
 export interface KeptSession extends HostSession {
@@ -101,6 +105,9 @@ export interface HostPort {
  */
 export class HostCannotStart extends Error {}
 
+/** What answered at the host's pipe did not prove it holds the token: another program took the name (issue 1589). */
+export class HostRefused extends Error {}
+
 export type LostReason = "taken" | "died";
 
 export interface HostClient extends HostPort {
@@ -112,10 +119,12 @@ export interface HostClient extends HostPort {
 
 export interface HostClientDependencies {
 	socketPath: string;
+	/** The host's folder. The socket's own folder by default; on Windows, where the socket is a pipe, it is given. */
+	folder?: string;
 	/** The file the token is in: made when the first host starts. */
 	tokenFile: string;
 	/** Start a host, detached, listening at the socket. The app's environment goes in as the host's own, never in its arguments. */
-	spawnHost?: (socketPath: string) => void;
+	spawnHost?: (socketPath: string, folder: string) => void;
 	attachMilliseconds?: number;
 	startupMilliseconds?: number;
 	stopMilliseconds?: number;
@@ -129,21 +138,40 @@ export function hostScriptPath(folder: string = import.meta.dir): string {
 	return existsSync(built) ? built : join(folder, "session-host.ts");
 }
 
+/** How `spawnHostProcess` starts a program. */
+export type HostSpawn = (argv: string[], options: { env: Record<string, string | undefined>; cwd: string; detached: true; stdio: ["ignore", "ignore", "ignore"]; windowsHide?: true }) => { unref(): void };
+
 /**
  * Start the host from this process's own Bun, detached, so it outlives the app.
  * It runs in the home folder: the app's own folder is deleted by a reinstall,
  * and a process left in a deleted folder cannot start what needs its cwd.
  * On Linux it runs in a systemd scope of its own when it can (`hostScope`).
+ * On Windows (issue 1589) it opens no console window, and runs from a copy
+ * outside the install (./windows-host.ts), whose open files would stop an
+ * update; it is told its folder, as its socket is a pipe.
  */
 export function spawnHostProcess(
 	socketPath: string,
 	environment: Record<string, string | undefined> = process.env,
 	cwd: string = homedir(),
-	spawn: (argv: string[], options: { env: Record<string, string | undefined>; cwd: string; detached: true; stdio: ["ignore", "ignore", "ignore"] }) => { unref(): void } = (argv, options) => Bun.spawn(argv, options),
+	spawn: HostSpawn = (argv, options) => Bun.spawn(argv, options),
 	scope: (environment: Record<string, string | undefined>) => readonly string[] = hostScope,
+	windows: { folder: string; copies: string } | null = null,
 ): void {
+	if (windows !== null) {
+		const copy = prepareHostCopy({ execPath: process.execPath, script: hostScriptPath(), root: windows.copies });
+		const child = spawn([copy.execPath, copy.script, "--socket", socketPath, "--folder", windows.folder], { env: environment, cwd, detached: true, stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
+		child.unref();
+		return;
+	}
 	const child = spawn([...scope(environment), process.execPath, hostScriptPath(), "--socket", socketPath], { env: environment, cwd, detached: true, stdio: ["ignore", "ignore", "ignore"] });
 	child.unref();
+}
+
+/** Start the host as the app does: on Windows, where its socket is a pipe, from a copy beside its folder (./windows-host.ts). */
+function startHostProcess(socketPath: string, folder: string): void {
+	const windows = isPipePath(socketPath) ? { folder, copies: hostCopiesFolder(folder) } : null;
+	spawnHostProcess(socketPath, process.env, homedir(), undefined, undefined, windows);
 }
 
 /** The `systemd-run` words that run a program in a user scope of its own, before its command (issue 953). */
@@ -212,6 +240,12 @@ interface Link {
  */
 async function connectHost(socketPath: string, token: string, onMessage: (message: HostMessage) => void, onClose: () => void, speaks: number = PROTOCOL_VERSION): Promise<Link> {
 	const reader = createFrameReader();
+	// On a Windows pipe the host proves it holds the token before the token is sent (issue 1589).
+	const nonce = isPipePath(socketPath) ? newNonce() : null;
+	let proved: ((answer: boolean) => void) | null = null;
+	const proof = new Promise<boolean>(resolve => {
+		proved = resolve;
+	});
 	let hostVersion: number | null = null;
 	let queue: Uint8Array[] = [];
 	let open = true;
@@ -219,6 +253,15 @@ async function connectHost(socketPath: string, token: string, onMessage: (messag
 	const closed = new Promise<void>(resolve => {
 		resolveClosed = resolve;
 	});
+	/** Before the host proved itself, nothing else it says is read, and anything but the proof is a refusal. Whether the message was taken so. */
+	function takeProof(message: HostMessage | null): boolean {
+		if (nonce === null || proved === null) return false;
+		const answer = message?.type === "proof" && provesToken(token, nonce, message.proof);
+		proved(answer);
+		proved = null;
+		if (!answer) socket.end();
+		return true;
+	}
 	const socket = await Bun.connect({
 		unix: socketPath,
 		socket: {
@@ -226,6 +269,7 @@ async function connectHost(socketPath: string, token: string, onMessage: (messag
 				try {
 					for (const frame of reader.push(bytes)) {
 						const message = parseHostMessage(frame, speaks);
+						if (takeProof(message)) continue;
 						if (message?.type === "hello" || message?.type === "foreign") hostVersion = message.version;
 						if (message !== null) onMessage(message);
 					}
@@ -238,6 +282,7 @@ async function connectHost(socketPath: string, token: string, onMessage: (messag
 			},
 			close() {
 				open = false;
+				proved?.(false);
 				resolveClosed();
 				onClose();
 			},
@@ -271,6 +316,15 @@ async function connectHost(socketPath: string, token: string, onMessage: (messag
 		},
 		closed,
 	};
+	if (nonce !== null) {
+		socket.write(encodeProtocolMessage({ type: "prove", nonce }));
+		const answer = await Promise.race([proof, wait(PROOF_MILLISECONDS).then(() => false)]);
+		if (!answer) {
+			proved = null;
+			link.end();
+			throw new HostRefused("What answers at the session host's pipe could not prove it is Timber's session host.");
+		}
+	}
 	link.send({ type: "hello", version: speaks, token });
 	return link;
 }
@@ -295,7 +349,8 @@ export async function stopHostAt(socketPath: string, token: string, milliseconds
 			else return;
 			said();
 		}, () => said());
-	} catch {
+	} catch (error) {
+		if (error instanceof HostRefused) return { outcome: "failed", message: error.message };
 		// A socket nobody listens at: a host that crashed, or never was.
 		return { outcome: "stopped", count: 0 };
 	}
@@ -321,7 +376,8 @@ interface Held {
 
 export function createHostClient(dependencies: HostClientDependencies): HostClient {
 	const { socketPath, tokenFile } = dependencies;
-	const spawnHost = dependencies.spawnHost ?? spawnHostProcess;
+	const folder = dependencies.folder ?? dirname(socketPath);
+	const spawnHost = dependencies.spawnHost ?? startHostProcess;
 	const attachMilliseconds = dependencies.attachMilliseconds ?? ATTACH_MILLISECONDS;
 	const startupMilliseconds = dependencies.startupMilliseconds ?? STARTUP_MILLISECONDS;
 	const stopMilliseconds = dependencies.stopMilliseconds ?? STOP_MILLISECONDS;
@@ -331,6 +387,8 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 	/** The version of the host this app does not speak to, as its hello named it. */
 	let foreignVersion = 0;
 	let otherVersionSeen = false;
+	/** Whether the last connect found another program at the host's pipe, which could not prove it is the host. */
+	let refused = false;
 	let hostFolders: { handoff: string | null; status: string | null } = { handoff: null, status: null };
 	let lastSettings: Parameters<HostPort["settings"]>[0] | null = null;
 	const held = new Map<string, Held>();
@@ -455,6 +513,8 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 		lost: () => {},
 		hello: () => {},
 		foreign: () => {},
+		// Read before hello only, in `connectHost`.
+		proof: () => {},
 	};
 
 	/** A message of a connection that is the app's link, or whose greeting is being read. `lost` counts only on the link: another app took the sessions from this one. */
@@ -528,6 +588,7 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 	async function connect(milliseconds: number): Promise<Attached | null> {
 		foreignCount = 0;
 		otherVersionSeen = false;
+		refused = false;
 		const token = readToken(tokenFile);
 		if (token === null || !existsSync(socketPath)) return null;
 		const greeting: Greeting = { asked: false, hello: null, replays: new Map(), over: false };
@@ -544,7 +605,8 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 				settle(null);
 				if (link === connected) lose("died");
 			}, speaks);
-		} catch {
+		} catch (error) {
+			refused = error instanceof HostRefused;
 			return null;
 		}
 		let timedOut = false;
@@ -644,14 +706,15 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 	async function reach(): Promise<void> {
 		if (await connectForUse()) return;
 		if (otherVersionSeen) throw new Error(otherVersionMessage(foreignCount, foreignVersion, speaks));
+		if (refused) throw new HostCannotStart("Another program answers at the session host's pipe, and it could not prove it is Timber's, so nothing was sent to it.");
 		try {
-			ensureHostFolder(dirname(socketPath));
+			ensureHostFolder(folder);
 			loadToken(tokenFile);
 		} catch (error) {
 			throw new HostCannotStart(`The session host's folder cannot be used: ${messageOf(error)}`);
 		}
 		try {
-			spawnHost(socketPath);
+			spawnHost(socketPath, folder);
 		} catch (error) {
 			throw new HostCannotStart(`The session host could not start: ${messageOf(error)}`);
 		}

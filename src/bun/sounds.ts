@@ -161,6 +161,8 @@ function spawnSound(argv: string[], environment?: Record<string, string>): Sound
 		stdin: "ignore",
 		stdout: "ignore",
 		stderr: "ignore",
+		// The session host has no console, so a player started from it would open a window.
+		windowsHide: true,
 		...(environment === undefined ? {} : { env: { ...process.env, ...environment } }),
 	});
 	return { exited: child.exited.then(() => child.exitCode), kill: () => child.kill() };

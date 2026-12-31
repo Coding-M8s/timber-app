@@ -115,11 +115,13 @@ describe.skipIf(!linux)("where --stop-all looks", () => {
 });
 
 describe("reading the host's arguments", () => {
-	test("takes --socket with its path and --stop-all, and nothing else", () => {
-		expect(parseHostArguments(["--socket", "/run/x.sock"])).toEqual({ socket: "/run/x.sock", stopAll: false });
-		expect(parseHostArguments(["--stop-all"])).toEqual({ socket: null, stopAll: true });
-		expect(parseHostArguments(["--stop-all", "--socket", "/a"])).toEqual({ socket: "/a", stopAll: true });
+	test("takes --socket and --folder with their paths and --stop-all, and nothing else", () => {
+		expect(parseHostArguments(["--socket", "/run/x.sock"])).toEqual({ socket: "/run/x.sock", folder: null, stopAll: false });
+		expect(parseHostArguments(["--stop-all"])).toEqual({ socket: null, folder: null, stopAll: true });
+		expect(parseHostArguments(["--stop-all", "--socket", "/a"])).toEqual({ socket: "/a", folder: null, stopAll: true });
+		expect(parseHostArguments(["--socket", "\\\\.\\pipe\\h", "--folder", "C:\\h"])).toEqual({ socket: "\\\\.\\pipe\\h", folder: "C:\\h", stopAll: false });
 		expect(parseHostArguments(["--socket"])).toBeNull();
+		expect(parseHostArguments(["--folder"])).toBeNull();
 		expect(parseHostArguments(["--other"])).toBeNull();
 	});
 });

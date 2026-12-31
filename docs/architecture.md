@@ -13151,7 +13151,7 @@ sessions module.
 ### Kept sessions (issue 171)
 
 Settings, Terminal, "Keep sessions running when Timber quits" (`keepSessions`,
-on by default, Linux x64 only so far) keeps sessions started afterwards
+on by default, Linux x64 and Windows x64 only so far) keeps sessions started afterwards
 running when the app quits. The reasons and the options not chosen are in
 [the decision record](decision-kept-sessions.md); this is what is built.
 
@@ -13171,7 +13171,7 @@ running when the app quits. The reasons and the options not chosen are in
   settings folder), `timber-app-host-<channel>`, and for a copy run from
   source `timber-app-host-dev-<hash of the checkout>`
   (`src/bun/host-paths.ts`). The path must fit 107 bytes, else Settings says
-  why sessions cannot be kept.
+  why sessions cannot be kept. On Windows, see *On Windows* below.
 - **The protocol.** `src/shared/host-protocol.ts`: length-prefixed frames, a
   JSON header and the output as the body, a version in the first frame
   (`PROTOCOL_VERSION`). Client and host builds need not match: the host
@@ -13259,6 +13259,31 @@ running when the app quits. The reasons and the options not chosen are in
   included, keep running; and the app it starts stays in the caller's process
   session, so a launcher run from a kept shell needs `setsid`. Both copies of the
   app then run at once; see *One copy owns it* under "After a restart".
+- **On Windows** (issue 1589). The same host, protocol, setting, and quit
+  table; only these differ. It listens on a named pipe,
+  `\\.\pipe\timber-app-host-<channel>[-<checkout hash>]-<hash of the
+  person's SID>` (pipe names are shared by every user of the machine), and
+  its folder is `%LOCALAPPDATA%\timber-app\timber-app-host-<channel>`; the
+  host gets it as `--folder`. Right after it listens, the host sets the pipe's
+  access list to the system and the person alone through `bun:ffi`
+  (`src/bun/windows-security.ts`), and does not run when it cannot; the
+  folder and the token file get the same list, and are checked by their
+  access lists, not mode bits (`src/bun/sddl.ts`). Before `hello` the app
+  sends `prove` with a nonce and sends the token only after the host's
+  `proof` (an HMAC of the nonce under the token, `src/bun/host-proof.ts`)
+  matched: anything else at the pipe is refused, and new sessions run in the
+  app. A session's processes are its shell's process tree, from a snapshot of
+  every process (`src/bun/process-tree.ts`): closing the pseudo console is
+  the hang-up, and after the wait the tree as it was at the close is ended.
+  The host answers probes as win32-input-mode keys. It starts detached with
+  no console window, from a copy of the install's `bun.exe`, its script,
+  node-pty, the sounds, and the icon in
+  `%LOCALAPPDATA%\timber-app\host-copies\<hash>` (`src/bun/windows-host.ts`),
+  so its open files never stop an update; a host that starts removes every
+  copy no program runs from. Notices while the app is closed are the app's
+  own toasts (`src/bun/windows-toasts.ts`), and a click runs the install's
+  `launcher.exe`. An uninstall from the app removes the host's folder and
+  its copies after the kept sessions ended.
 - **When the host dies** (issue 953). A host killed with its sessions, as
   systemd did when one agent's browser ran out of memory, no longer loses
   its agents. Each held-back save while the app runs (`textNow` in

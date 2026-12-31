@@ -5,7 +5,10 @@
  * A frame is two 4-byte big-endian lengths, the header's and the body's, then
  * the header, a JSON object with a `type`, then the body, raw bytes. Output
  * and typed text are the body, so they need no escaping. One app is the host's
- * client at a time. The app speaks first with `hello`.
+ * client at a time. The app speaks first with `hello`. On Windows it first
+ * asks the host to `prove` that it holds the token, and says `hello` only
+ * once the host's `proof` matched (issue 1589): a pipe's name is anyone's who
+ * takes it first, and the token must never reach whoever did.
  *
  * Client and host builds need not match. Every app with the token gets a
  * hello that takes nothing: the sessions counted, no replay, no queued
@@ -45,7 +48,7 @@ import type { AgentId } from "./agent-registry";
 import { type ShownStatusKind, canBeSeen } from "./session-status";
 
 /** The version this build speaks. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 /** The oldest host this build attaches to. It rises only on purpose: an old host lives on until it holds no session. */
 export const MIN_HOST_VERSION = 2;
 
@@ -143,6 +146,8 @@ export interface StartRequest {
 
 export type ClientMessage =
 	| { type: "hello"; version: number; token: string }
+	/** Before hello, on Windows: the host answers `proof` of this nonce, so the app knows the host holds the token before it sends it. Since version 7. */
+	| { type: "prove"; nonce: string }
 	/** Sent once the host's hello named a version the app uses: the host makes the app its client only now. */
 	| { type: "attach" }
 	| { type: "settings"; alerts: AlertSettings; searchPath: string; cacheFolder: string; launch: HostLaunch | null }
@@ -170,6 +175,7 @@ const CLIENT_MESSAGE_SINCE: Record<ClientMessage["type"], number> = {
 	resize: 2,
 	close: 2,
 	dismiss: 2,
+	prove: 7,
 };
 
 /**
@@ -200,7 +206,9 @@ export type HostMessage =
 	/** A task line, as written (../shared/task-lines.ts). Since version 3. */
 	| { type: "task"; id: string; line: string }
 	| { type: "handoff"; handoff: WorktreeHandoff }
-	| { type: "lost" };
+	| { type: "lost" }
+	/** The answer to `prove`: an HMAC of its nonce under the token (../bun/host-proof.ts). Since version 7. */
+	| { type: "proof"; proof: string };
 
 export interface Frame {
 	header: Record<string, unknown>;
@@ -302,6 +310,8 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 const isObject = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
 const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
 const isTextRecord = (value: unknown): value is Record<string, string> => isObject(value) && Object.values(value).every(isText);
+/** A `prove` nonce or a `proof`: 32 bytes as lowercase hex. */
+const isProofText = (value: unknown): value is string => isText(value) && /^[0-9a-f]{64}$/.test(value);
 /** A session id is the app's UUID, or any name made of letters, digits, and `-`, as a status file's name must be. */
 export const isSessionId = (value: unknown): value is string => isText(value) && /^[A-Za-z0-9-]{1,64}$/.test(value);
 
@@ -441,6 +451,7 @@ const clientReaders: Record<ClientMessage["type"], Reader<ClientMessage>> = {
 	close: idOnly("close"),
 	dismiss: idOnly("dismiss"),
 	"stop-all": () => ({ type: "stop-all" }),
+	prove: ({ header: h }) => isProofText(h.nonce) ? { type: "prove", nonce: h.nonce } : null,
 };
 
 /** The reader for a frame's type, which must be one of the table's own. */
@@ -493,6 +504,7 @@ const hostReaders: Record<string, Reader<HostMessage>> = {
 	task: ({ header: h }) => isSessionId(h.id) && isText(h.line) && parseTaskLine(h.line) !== null ? { type: "task", id: h.id, line: h.line } : null,
 	handoff: ({ header: h }) => isHandoff(h.handoff) ? { type: "handoff", handoff: readHandoff(h.handoff) } : null,
 	lost: () => ({ type: "lost" }),
+	proof: ({ header: h }) => isProofText(h.proof) ? { type: "proof", proof: h.proof } : null,
 };
 
 /**

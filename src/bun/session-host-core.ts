@@ -4,7 +4,10 @@
  * docs/decision-kept-sessions.md). It passes output on unchanged, keeps the
  * last `SCROLLBACK_LIMIT` of it per session, reads status out of it
  * (../shared/status-tracker.ts), and speaks to one app at a time over a
- * private Unix socket, with the frames of ../shared/host-protocol.ts.
+ * private Unix socket, with the frames of ../shared/host-protocol.ts. On
+ * Windows the socket is a named pipe made private right after it listens
+ * (`secure`), the host answers `prove` before hello, and a session's
+ * processes are its shell's process tree (`processes`, issue 1589).
  *
  * This module is importable, so a test runs it in process; the entry that
  * runs it as a program is ./session-host.ts. It loads no Electrobun.
@@ -23,7 +26,9 @@ import { messageOf } from "../shared/error-message";
 import { isTaskLine } from "../shared/task-lines";
 import { recordsForWindow, withoutStaleSeen } from "../shared/session-status";
 import { type HandoffFolder, openHandoffFolder } from "./handoffs";
-import { membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
+import { type SessionProcesses, linuxSessionProcesses } from "./process-session";
+import { isPipePath } from "./host-paths";
+import { proofOf } from "./host-proof";
 import type { PseudoTerminal, StartPseudoTerminal } from "./pseudo-terminal";
 import type { AwayAlerts } from "./session-host-alerts";
 import { type StatusFolder, openStatusFolder } from "./status-files";
@@ -61,6 +66,12 @@ export interface SessionHostDependencies {
 	helloMilliseconds?: number;
 	sendLimit?: number;
 	now?: () => number;
+	/** What a session's processes are, and how they end. Linux's by default. */
+	processes?: SessionProcesses;
+	/** What answers a status probe: on Windows as typed keys, since ConPTY drops an OSC written as it is. */
+	probeAnswer?: string;
+	/** Make the socket private, right after it listens: on Windows the pipe's access list. Throws when it cannot, and the host then does not run. */
+	secure?: () => void;
 }
 
 export interface SessionHost {
@@ -153,6 +164,10 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 	const idleMilliseconds = dependencies.idleMilliseconds ?? IDLE_MILLISECONDS;
 	const helloMilliseconds = dependencies.helloMilliseconds ?? HELLO_MILLISECONDS;
 	const sendLimit = dependencies.sendLimit ?? SEND_LIMIT;
+	const processes = dependencies.processes ?? linuxSessionProcesses;
+	const probeAnswer = dependencies.probeAnswer ?? PROBE_ANSWER;
+	/** A Windows named pipe: there is no socket file to check, move, or remove. */
+	const pipe = isPipePath(socketPath);
 	const entries = new Map<string, Entry>();
 	let client: Connection | null = null;
 	const connections = new Set<Connection>();
@@ -259,15 +274,16 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 	}
 
 	/** Signal everything in a session: the members of the shell's, and what an ended agent left. */
-	function signalSession(entry: Entry, signal: NodeJS.Signals): void {
-		if (entry.former !== null) signalEach(membersOf(entry.former) ?? [], signal);
-		const now = membersOf({ pid: entry.process.pid, leftovers: entry.leftovers });
-		if (now !== null) signalEach(now, signal);
-		else if (entry.process.ended() === null) signalGroup(entry.process.pid, signal);
+	function signalSession(entry: Entry, signal: "SIGHUP" | "SIGKILL"): void {
+		const act = signal === "SIGHUP" ? processes.hangUp : processes.kill;
+		if (entry.former !== null) act(processes.members(entry.former) ?? []);
+		const now = processes.members({ pid: entry.process.pid, leftovers: entry.leftovers });
+		if (now !== null) act(now);
+		else if (entry.process.ended() === null) processes.signalGroup(entry.process.pid, signal);
 	}
 
-	const settled = (entry: Entry) => entry.process.ended() !== null && (membersOf({ pid: entry.process.pid, leftovers: entry.leftovers })?.length ?? 0) === 0
-		&& (entry.former === null || (membersOf(entry.former)?.length ?? 0) === 0);
+	const settled = (entry: Entry) => entry.process.ended() !== null && (processes.members({ pid: entry.process.pid, leftovers: entry.leftovers })?.length ?? 0) === 0
+		&& (entry.former === null || (processes.members(entry.former)?.length ?? 0) === 0);
 
 	function output(entry: Entry, child: PseudoTerminal, text: string): void {
 		if (entries.get(entry.id) !== entry || entry.process !== child) return;
@@ -295,7 +311,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 			if (!current || current.process !== child || current.closing) return;
 			// What the shell left running is hung up on, as when a terminal closes. A program started with nohup goes on.
 			signalSession(current, "SIGHUP");
-			current.leftovers = sessionMembers(child.pid) ?? [];
+			current.leftovers = processes.leftAt(child.pid);
 			current.exit = child.ended() ?? { exitCode: null, signal: null };
 			current.tracker.exited();
 			current.paste.reset();
@@ -348,7 +364,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 			paste: createPasteModeScanner(),
 			tracker: createStatusTracker({
 				// The program the session runs now: a shell takes over from an agent that ended.
-				answer: () => created.process.write(PROBE_ANSWER), answers: () => created.exit === null && created.process.ended() === null, changed: () => forgetStaleSeen(created),
+				answer: () => created.process.write(probeAnswer), answers: () => created.exit === null && created.process.ended() === null, changed: () => forgetStaleSeen(created),
 				...(dependencies.now ? { now: dependencies.now } : {}),
 			}),
 		};
@@ -388,12 +404,15 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		entry.closing = true;
 		entries.delete(entry.id);
 		statusFolder?.remove(entry.id);
+		// On Windows the tree is taken while every process in it still runs: one whose parent ended leaves it.
+		const before = [entry.former, { pid: entry.process.pid, leftovers: entry.leftovers }].flatMap(leader => leader === null || processes.watchEnd === undefined ? [] : [processes.watchEnd(leader)]);
 		entry.process.close();
 		signalSession(entry, "SIGHUP");
 		// Everything gets the same time to clean up, not only the shell.
 		const deadline = Date.now() + closeMilliseconds;
 		while (!settled(entry) && Date.now() < deadline) await wait(Math.min(50, closeMilliseconds));
 		signalSession(entry, "SIGKILL");
+		for (const left of before) processes.kill(left());
 		if (entry.process.ended() === null) entry.process.kill();
 		await entry.process.exited;
 		await entry.ended;
@@ -507,7 +526,7 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		}
 	}
 
-	function onMessage(connection: Connection, message: ClientMessage): void {
+	function onMessage(connection: Connection, message: Exclude<ClientMessage, { type: "prove" }>): void {
 		if (connection.state === "visitor") {
 			if (message.type === "stop-all") void stopAll();
 			else if (message.type === "attach") onAttach(connection);
@@ -538,12 +557,16 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 			drop(connection);
 			return;
 		}
-		if (connection.state === "new") {
-			if (message.type === "hello") onHello(connection, message);
-			else drop(connection);
-			return;
-		}
-		onMessage(connection, message);
+		if (connection.state === "new") onFirst(connection, message);
+		// Only a connection that has not said hello is answered a proof.
+		else if (message.type !== "prove") onMessage(connection, message);
+	}
+
+	/** What a connection may say before hello: hello, or on Windows `prove` first, whose answer shows this host holds the token and gives it away to nobody. */
+	function onFirst(connection: Connection, message: ClientMessage): void {
+		if (message.type === "hello") onHello(connection, message);
+		else if (message.type === "prove") send(connection, { type: "proof", proof: proofOf(token, message.nonce) });
+		else drop(connection);
 	}
 
 	/** What a connection that is let go of gets to empty its queue, so `lost` reaches an app that was behind. */
@@ -615,6 +638,12 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 	 * socket there is moved aside meanwhile and put back.
 	 */
 	function stopListening(): void {
+		if (pipe) {
+			// A pipe goes when its listener stops, and no other host can hold its name meanwhile.
+			listener?.stop(true);
+			listener = null;
+			return;
+		}
 		const foreign = existsSync(socketPath) && fileKey(socketPath) !== boundSocket;
 		const aside = `${socketPath}.other`;
 		try {
@@ -649,7 +678,8 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 		async listen() {
 			if (existsSync(socketPath)) {
 				if (await listening(socketPath)) throw new Error("A session host already listens there.");
-				unlinkSync(socketPath);
+				// A pipe that is there but answers nothing is another program's: listening fails below.
+				if (!pipe) unlinkSync(socketPath);
 			}
 			statusFolder = await openStatusFolder({
 				parent: dependencies.folder,
@@ -714,11 +744,21 @@ export function createSessionHost(dependencies: SessionHostDependencies): Sessio
 					},
 				},
 			});
-			boundSocket = fileKey(socketPath);
 			try {
-				chmodSync(socketPath, 0o600);
-			} catch {
-				// The folder is the person's alone already.
+				dependencies.secure?.();
+			} catch (error) {
+				stopListening();
+				statusFolder?.close();
+				handoffFolder?.close();
+				throw error;
+			}
+			if (!pipe) {
+				boundSocket = fileKey(socketPath);
+				try {
+					chmodSync(socketPath, 0o600);
+				} catch {
+					// The folder is the person's alone already.
+				}
 			}
 			// A host no app ever connects to does not wait for one without end.
 			idleTimer = setTimeout(maybeEnd, idleMilliseconds);

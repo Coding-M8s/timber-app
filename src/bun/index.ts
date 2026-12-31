@@ -99,6 +99,8 @@ import { createRepositoryUpkeep } from "./repository-upkeep";
 import { createShownListings } from "./shown-listings";
 import { createHostClient } from "./kept-sessions";
 import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
+import { hostCopiesFolder, removeHostFiles, windowsLaunch } from "./windows-host";
+import { windowsSecurity } from "./windows-security";
 import type { HostLaunch } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
 import { claudeConfigFolder, conversationExists, conversationFinders, conversationLists, conversationOfProcess, typedConversationFinders } from "./agent-conversations";
@@ -879,15 +881,27 @@ Utils.onNotificationClick(click => {
 // cache folder the first time they play; the recorded ones play from the app's own sounds folder.
 const sounds = createSoundPlayer({ path: searchPath, cacheFolder: join(Utils.paths.userCache, "sounds"), soundsFolder: bundledSoundsFolder() });
 
+/** On Windows, the person's SID, which names the host's pipe; or why it cannot be read, and sessions are not kept. */
+function windowsHostUser(): { user: string | null; problem: string | null } {
+	if (process.platform !== "win32") return { user: null, problem: null };
+	try {
+		return { user: windowsSecurity().user, problem: null };
+	} catch (error) {
+		return { user: null, problem: `Keeping sessions running needs to know who you are on Windows, and ${messageOf(error)}` };
+	}
+}
+
 /*
  * Sessions kept running when the app quits (issue 171, docs/decision-kept-sessions.md): a small session host of the app's
- * own owns their pseudo terminals, and the app reattaches to it as it starts (see ./kept-sessions.ts). Linux x64 only so
- * far. With the setting off nothing here ever talks to the host.
+ * own owns their pseudo terminals, and the app reattaches to it as it starts (see ./kept-sessions.ts). Linux and Windows
+ * on x64 only so far (Windows: issue 1589, where its pipe is named for the person's SID). With the setting off nothing here
+ * ever talks to the host.
  */
 const hostChannel = await Updater.localInfo.channel().catch(() => "dev");
-const hostFolderPaths = findHostPaths({ environment: process.env, channel: hostChannel, checkout: process.cwd(), settingsFolder: dirname(settingsFile) });
-const keptUnavailable = keptSessionsUnavailable({ platform: process.platform, arch: process.arch, socket: hostFolderPaths.socket });
-const hostClient = keptUnavailable === null ? createHostClient({ socketPath: hostFolderPaths.socket, tokenFile: hostFolderPaths.token }) : null;
+const hostUser = windowsHostUser();
+const hostFolderPaths = findHostPaths({ environment: process.env, channel: hostChannel, checkout: process.cwd(), settingsFolder: dirname(settingsFile), platform: process.platform, ...(hostUser.user === null ? {} : { user: hostUser.user }) });
+const keptUnavailable = hostUser.problem ?? keptSessionsUnavailable({ platform: process.platform, arch: process.arch, socket: hostFolderPaths.socket });
+const hostClient = keptUnavailable === null ? createHostClient({ socketPath: hostFolderPaths.socket, tokenFile: hostFolderPaths.token, folder: hostFolderPaths.folder }) : null;
 /** How the installed app starts, for a click on a notice while it is closed. Null for a copy run from source: a click then does nothing. */
 let hostLaunch: HostLaunch | null = null;
 /** Tell the host what its alerts need while the app is away: the saved settings, where programs are, and how to start the app. */
@@ -1682,6 +1696,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				// Kept sessions end first, awaited: their host and its folders are the app's, and go with it.
 				const stopped = await terminals.stopKept();
 				if (stopped.outcome === "failed") return { outcome: "failed", message: `The sessions kept running in the background did not end, so nothing was removed: ${stopped.message}` };
+				// On Windows the host's folder and its copies are outside the install, and outside what the uninstaller removes.
+				if (process.platform === "win32") await removeHostFiles([hostFolderPaths.folder, hostCopiesFolder(hostFolderPaths.folder)]);
 				return uninstaller.uninstall(request);
 			},
 			restartPlan: () => restarter.plan(),
@@ -1954,7 +1970,8 @@ if (hostClient !== null) {
 		orchestration.launched();
 	});
 	pushHostSettings();
-	void restarter.launch().then(launch => {
+	// Windows has no restarter yet: a click while the app is closed runs the install's launcher.
+	void (process.platform === "win32" ? Promise.resolve(windowsLaunch(process.execPath, process.env)) : restarter.launch()).then(launch => {
 		hostLaunch = launch;
 		pushHostSettings();
 	});
