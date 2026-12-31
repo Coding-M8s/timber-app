@@ -276,6 +276,9 @@ describe("the store starts, plans, and wakes it", () => {
 		};
 
 		const first = await started();
+		// Its starting prompt stays unsent until this app quits: else its Enter, 100 ms of real time later,
+		// can come first on a busy machine, and it was briefed after all (issue 1685).
+		first.engine.holdNewAgents(true);
 		await first.store.runOrchestrator(TIMBER, first.tile().target!, null);
 		await first.store.openTerminal({ repository: TIMBER, worktree: TIMBER, cols: 80, rows: 24, agent: "Claude Code", name: "two" });
 		await settle();
