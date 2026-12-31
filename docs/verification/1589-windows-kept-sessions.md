@@ -406,3 +406,18 @@ Not tried yet: the installed app's window (quit and relaunch, a kill, the
 quit table, an update, an uninstall), a toast and its click seen on the
 screen, and a connection from a second Windows account. The Linux suites
 were not run on this machine.
+
+## The CI complexity fix
+
+CI's `fallow` job found five functions over the limits, scored as untested
+since their tests run on Windows only: `prepareHostCopy`,
+`removeOldHostCopies`, `runHost`, `processSnapshot`, and
+`ensureWindowsFolder`. They were split into smaller functions, and the copies
+and the Windows folder check got tests in `tests/windows-host-parts.test.ts`
+that need no Windows (a stand-in bundle and a stand-in access list).
+
+- `bun test tests/session-host-windows.test.ts tests/session-host.test.ts tests/windows-host-parts.test.ts tests/host-paths.test.ts tests/kept-sessions.test.ts tests/terminals-kept.test.ts`:
+  35 pass, 0 fail (the Linux cases skip here).
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: 13 inherited findings
+  excluded, none new.

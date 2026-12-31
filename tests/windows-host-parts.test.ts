@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseClientMessage, parseHostMessage } from "../src/shared/host-protocol";
-import { findHostPaths, hostPaths, hostParentFolders, hostsIn, isPipePath, pipePath } from "../src/bun/host-paths";
+import { ensureWindowsFolder, findHostPaths, hostPaths, hostParentFolders, hostsIn, isPipePath, pipePath } from "../src/bun/host-paths";
 import { newNonce, proofOf, provesToken } from "../src/bun/host-proof";
 import { treeOf, windowsSessionProcesses } from "../src/bun/process-tree";
 import { privateAccessList, privateTo } from "../src/bun/sddl";
-import { copyOf, windowsLaunch } from "../src/bun/windows-host";
+import { copyOf, hostCopiesFolder, prepareHostCopy, removeHostFiles, removeOldHostCopies, windowsLaunch } from "../src/bun/windows-host";
 
 /* The parts of the Windows session host that need no Windows (issue 1589). tests/session-host-windows.test.ts runs it for real. */
 
@@ -152,5 +152,96 @@ describe("how a click starts the installed app on Windows", () => {
 		const root = join("C:", "x", "host-copies");
 		expect(copyOf(join(root, "abc", "bin", "bun.exe"), root)).toBe("abc");
 		expect(copyOf(join("C:", "y", "bin", "bun.exe"), root)).toBeNull();
+	});
+});
+
+describe("the host's copies, by their files alone", () => {
+	/** A folder laid out as an install's bundle, with a stand-in Bun. */
+	function bundle(root: string): { execPath: string; script: string } {
+		const scripts = join(root, "install", "Resources", "app", "bun");
+		mkdirSync(join(root, "install", "bin"), { recursive: true });
+		mkdirSync(join(scripts, "node_modules", "node-pty"), { recursive: true });
+		mkdirSync(join(root, "install", "Resources", "app", "sounds"), { recursive: true });
+		writeFileSync(join(root, "install", "bin", "bun.exe"), "bun");
+		writeFileSync(join(scripts, "session-host.js"), "host one");
+		writeFileSync(join(scripts, "node_modules", "node-pty", "package.json"), "{}");
+		writeFileSync(join(root, "install", "Resources", "app", "sounds", "chime.wav"), "chime");
+		writeFileSync(join(root, "install", "Resources", "app.ico"), "icon");
+		return { execPath: join(root, "install", "bin", "bun.exe"), script: join(scripts, "session-host.js") };
+	}
+
+	test("a copy is laid out as the install, made once, made again when it lost a file, and a newer build's replaces it", () => {
+		const root = mkdtempSync(join(tmpdir(), "hc-"));
+		try {
+			const program = bundle(root);
+			const copies = hostCopiesFolder(join(root, "host"));
+			const made = prepareHostCopy({ ...program, root: copies });
+			expect(made.execPath.startsWith(copies)).toBe(true);
+			expect(readFileSync(made.script, "utf8")).toBe("host one");
+			const copy = join(made.execPath, "..", "..");
+			for (const part of ["Resources/app/bun/node_modules/node-pty/package.json", "Resources/app/sounds/chime.wav", "Resources/app.ico"]) expect(existsSync(join(copy, part))).toBe(true);
+			expect(prepareHostCopy({ ...program, root: copies })).toEqual(made);
+			expect(copyOf(made.execPath, copies)).toBe(readdirSync(copies)[0]!);
+			rmSync(made.execPath);
+			expect(prepareHostCopy({ ...program, root: copies })).toEqual(made);
+			expect(existsSync(made.execPath)).toBe(true);
+			writeFileSync(program.script, "host two");
+			const newer = prepareHostCopy({ ...program, root: copies });
+			expect(newer.execPath).not.toBe(made.execPath);
+			expect(removeOldHostCopies(copies, copyOf(newer.execPath, copies))).toBe(1);
+			expect(readdirSync(copies)).toEqual([copyOf(newer.execPath, copies)!]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test("a host run from source runs in place, and a copy being made is left to the start making it", () => {
+		const root = mkdtempSync(join(tmpdir(), "hc-"));
+		try {
+			const program = { execPath: process.execPath, script: join(root, "session-host.ts") };
+			expect(prepareHostCopy({ ...program, root: join(root, "copies") })).toEqual(program);
+			const copies = join(root, "copies");
+			mkdirSync(join(copies, "abc.partial-7"), { recursive: true });
+			mkdirSync(join(copies, "old.partial-8"), { recursive: true });
+			const hourAgo = new Date(Date.now() - 3_600_000);
+			utimesSync(join(copies, "old.partial-8"), hourAgo, hourAgo);
+			expect(removeOldHostCopies(copies, null)).toBe(1);
+			expect(readdirSync(copies)).toEqual(["abc.partial-7"]);
+			expect(removeOldHostCopies(join(root, "none"), null)).toBe(0);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test("an uninstall removes the host's folder and says what it could not", async () => {
+		const root = mkdtempSync(join(tmpdir(), "hc-"));
+		try {
+			mkdirSync(join(root, "host", "copies"), { recursive: true });
+			expect(await removeHostFiles([join(root, "host")], 0)).toEqual([]);
+			expect(existsSync(join(root, "host"))).toBe(false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("the host's folder on Windows, by its access list", () => {
+	test("is made private as it is made, and one others can open, or a file, is refused", () => {
+		const root = mkdtempSync(join(tmpdir(), "hf-"));
+		try {
+			const protectedOnes: string[] = [];
+			let open = false;
+			const security = { protect: (path: string) => void protectedOnes.push(path), isPrivate: () => !open };
+			ensureWindowsFolder(join(root, "host"), security);
+			expect(protectedOnes).toEqual([join(root, "host")]);
+			ensureWindowsFolder(join(root, "host"), security);
+			expect(protectedOnes.length).toBe(1);
+			open = true;
+			expect(() => ensureWindowsFolder(join(root, "host"), security)).toThrow("can be opened by others");
+			writeFileSync(join(root, "file"), "");
+			expect(() => ensureWindowsFolder(join(root, "file"), security)).toThrow("is not a folder");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
