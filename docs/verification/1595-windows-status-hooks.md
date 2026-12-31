@@ -78,6 +78,17 @@ logged in, not on PATH, so run by its full path), and OpenCode 1.19.6
 - `bun run check:fallow:quick`: no issues.
 - `bunx --no-install fallow audit --base origin/main`: no introduced issues in 12 changed files.
 
+After the change that drops `MSYSTEM` and adds the Cursor CLI caveat, rebased
+on origin/main at 0ce55db1:
+
+- `bun run test tests/status-hook-files-windows.test.ts tests/status-hooks.test.ts tests/status-hook-files.test.ts tests/opencode-status-hook.test.ts tests/uninstall.test.ts tests/status-hook-files-split.test.ts tests/mock-status-hooks.test.ts tests/status-hook-format.test.ts tests/status-hooks-ui.test.tsx tests/status-hook-dialog-browser.test.ts tests/handoffs.test.ts tests/agents.test.tsx tests/crew.test.ts tests/terminals-windows.test.ts`:
+  183 pass, 136 skip, 0 fail. `tests/status-hook-files-windows.test.ts`
+  feeds the script its input as Cursor CLI's `windows_temp_file` transport
+  does (`Get-Content -LiteralPath ... -Raw | & { $input | & '<script>' ... }`).
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: no introduced issues in 18 changed files.
+
 ## Not tried
 
 - Turn on and Remove clicked in Settings, Agents of the built app, and a live
