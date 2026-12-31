@@ -23,6 +23,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { sameCustomThemes } from "../shared/custom-themes";
 import { sameThemeChoice } from "../shared/theme";
 import { TitleBar } from "./components/TitleBar";
+import { ComputerScreen } from "./components/ComputerScreen";
+import { keptWhileAway } from "./away-keys";
+import { dialogOpen } from "./dialog-open";
 import { TerminalPathDrops, TerminalViewKeeper } from "./components/TerminalPanel";
 import { ChopsKeeper } from "./components/settings/ChopsSection";
 import { BotsPanel } from "./components/BotsPanel";
@@ -192,10 +195,8 @@ function shownFileOnScreen(state: AppState) {
 function FocusReturn() {
 	const store = useStore();
 	useEffect(() => followFocusReturn({
-		dialogOpen: () => {
-			const state = store.getState();
-			return state.dialog !== null || state.quitRequest !== null || document.querySelector("dialog[open]") !== null;
-		},
+		// Over another computer's page the window has no terminal to give the keyboard to.
+		dialogOpen: () => store.getState().computer !== null || dialogOpen(store.getState()),
 		shownEditor: () => {
 			const shown = shownFileOnScreen(store.getState());
 			if (shown === null) return null;
@@ -266,6 +267,20 @@ function WheelRouting() {
 	return null;
 }
 
+/** While the window shows another computer (issue 1649), keeps keys from this computer's shortcuts (./away-keys.ts). Draws nothing. */
+function AwayKeys() {
+	const store = useStore();
+	useEffect(() => {
+		const mac = isMac();
+		const onKey = (event: KeyboardEvent) => {
+			if (keptWhileAway(event, store.getState(), mac)) event.stopImmediatePropagation();
+		};
+		window.addEventListener("keydown", onKey, { capture: true });
+		return () => window.removeEventListener("keydown", onKey, { capture: true });
+	}, [store]);
+	return null;
+}
+
 /**
  * Every part below reads the one store it is given. See docs/architecture.md.
  * `children` sit over the window, inside the store: the browser build uses
@@ -275,8 +290,10 @@ export function App({ store, children }: { store: AppStore; children?: ReactNode
 	return (
 		<StoreProvider store={store}>
 			<div className="app">
+				{/* First, so it hears a key before any shortcut does. */}
+				<AwayKeys />
 				<TitleBar />
-				<Body />
+				<ComputerScreen><Body /></ComputerScreen>
 				<Toasts />
 				<Dialogs />
 				<PaletteShortcut />

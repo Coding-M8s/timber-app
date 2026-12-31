@@ -41,6 +41,7 @@ import type { RestartPlan, RestartResult } from "../../shared/restart";
 import type { AppUpdateInstallRequest, AppUpdateInstallResult, AppUpdateState } from "../../shared/app-update";
 import { readableEditorSetting } from "../../shared/editor";
 import type { Engine } from "../../shared/engine";
+import type { ComputerList } from "../../shared/computers";
 import type { BotList, BotNewResult, BotSettingResult, ListedBot } from "../../shared/bots";
 import type { SpeechStatus } from "../../shared/speech";
 import { type ShownStatusKind, agentTurnEnded } from "../../shared/session-status";
@@ -204,7 +205,7 @@ import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
 import type { DispatchFailure, DispatchRequest } from "../../shared/dispatch";
 import type { DispatchQueueChange } from "../../shared/dispatch-queue";
-import { boardShown, coverOf, landingShown, onScreen, orchestrationShown, reviewShown, sessionShown, wayBack, workspaceShown } from "../on-screen";
+import { boardShown, coverOf, landingShown, onScreen, orchestrationShown, reviewShown, sessionShown, wayBack, workspaceShown, type OnScreen } from "../on-screen";
 
 /** How `AppStore.runChop` runs a chop, beyond which one and where. */
 export interface RunChopOptions {
@@ -1393,6 +1394,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	openDialog(request: DialogRequest): void;
 	closeDialog(): void;
+	/** Show this one of my computers in the window, or with null this one again (issue 1649). One not listed does nothing. */
+	showComputer(id: string | null): void;
 	/**
 	 * Open the command palette. It never takes the place of another dialog,
 	 * and it is not offered until Timber is ready, as no dialog is.
@@ -2037,6 +2040,12 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void landing.read(repository);
 	}
 
+	/** Whether this computer's work is what the person looks at: the window has the focus, and shows no other computer. */
+	const lookedAt = () => windowState.focused && state.computer === null;
+
+	/** The session the person sees: the one on screen, while this computer is the one shown. */
+	const sessionSeen = (on: OnScreen) => state.computer === null ? sessionShown(on)?.id ?? null : null;
+
 	function attend(): void {
 		if (!attending) return;
 		const found = selectedWorktree(state);
@@ -2044,6 +2053,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const shown = selected ? { repository: selected.repository.path, worktree: selected.worktree.path, id: selected.worktree.id } : null;
 		const next: Attention = {
 			...windowState,
+			// While another computer shows, nothing here is looked at, so a desktop notification is wanted.
+			focused: lookedAt(),
 			selected: shown,
 			// The main process keeps the shown chip of each worktree from these, for the save at quit. Only once a chip was
 			// chosen there: until then the first one shows by default, and the saved choice still opening must not lose to it.
@@ -2078,7 +2089,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		if (leftForcePush) forcePushSeen.update(leftForcePush);
 		const sync = selected?.worktree.sync;
 		const branch = selected?.worktree.branch;
-		if (!selected || !branch || sync?.kind !== "tracking" || !sync.forcePushed || !windowState.visible || !windowState.focused) return;
+		if (!selected || !branch || sync?.kind !== "tracking" || !sync.forcePushed || !windowState.visible || !lookedAt()) return;
 		if (shownForcePush?.worktree === selected.worktree.id && shownForcePush.at === sync.forcePushed.at) return;
 		shownForcePush = { repository: selected.repository.path, worktree: selected.worktree.id, branch, at: sync.forcePushed.at };
 		// A mark that shows again, at the same `at`, is told again when it is left.
@@ -2132,7 +2143,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	function noteReviewSeen(): void {
-		if (!attending || !windowState.visible || !windowState.focused) return;
+		if (!attending || !windowState.visible || !lookedAt()) return;
 		const seen = reviewShownNow();
 		// Nothing marked to see: a round marked again later, as after a review deleted and published again, is told again.
 		if (seen === null) {
@@ -2355,7 +2366,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	/** Mark what the session on screen has been seen to do, given the sessions and the one on screen before the change. */
 	function markSeen(terminalsBefore: AppState["terminals"], shownBefore: string | null): void {
 		// A finished session joins the end of its order, and leaves once it was seen: on screen, then not.
-		const shownNow = sessionShown(onScreen(state))?.id ?? null;
+		const shownNow = sessionSeen(onScreen(state));
 		const finishedOrder = withFinishedOrder(state.finishedOrder, {
 			before: terminalsBefore, now: state.terminals, shownBefore, shownNow,
 		});
@@ -2415,7 +2426,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 
 	function update(change: Partial<AppState>): void {
 		const onScreenBefore = onScreen(state);
-		const shownBefore = sessionShown(onScreenBefore)?.id ?? null;
+		const shownBefore = sessionSeen(onScreenBefore);
 		const reviewBefore = reviewShown(state);
 		const terminalsBefore = state.terminals;
 		state = { ...state, ...change, ...wayBack(onScreenBefore, state, change) };
@@ -5685,6 +5696,29 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ dialog: request });
 	}
 
+	/** Keep my computers as the engine listed them. A list it cannot read says nothing about them. */
+	function keepComputers(list: ComputerList): ComputerList {
+		if (list.problem === null) {
+			const shown = list.computers.some(computer => computer.id === state.computer) ? state.computer : null;
+			update({ computers: list.computers, computer: shown });
+		}
+		return list;
+	}
+
+	async function listComputers(): Promise<ComputerList> {
+		try {
+			return keepComputers(await engine.listComputers());
+		} catch (error) {
+			return { computers: [], problem: messageOf(error) };
+		}
+	}
+
+	/** Something asked to be seen here: this computer again, before it shows. */
+	const here = <T>(show: (value: T) => void) => (value: T) => {
+		api.showComputer(null);
+		show(value);
+	};
+
 	// Named for the steps a question about unsaved edits held back (see ./open-documents.ts).
 	const api: AppStore = {
 		showTab,
@@ -5733,9 +5767,11 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 				engine.onPickAsked(request => arenaSessions.pickAsked(request)),
 				engine.onSessionsSlept(sessionsSlept),
 				engine.onSavedSessionsHandedOver(savedSessionsHandedOver),
-				engine.onShowSession(id => revealSession(id)),
-				engine.onShowOrchestration(repository => openOrchestration(repository)),
-				engine.onReviewLinkArrived(() => void reviewLinks.arrived()),
+				engine.onShowSession(here(id => revealSession(id))),
+				engine.onShowOrchestration(here(repository => openOrchestration(repository))),
+				engine.onReviewLinkArrived(here(() => void reviewLinks.arrived())),
+				// The keyring answered late, or was unlocked: my computers can be read now.
+				engine.onPhoneStatusChanged(() => void listComputers()),
 				// What a Slack bot did goes in its log: who called it or was refused, and its replies. Never a message's text.
 				engine.onSlackActivity(activity => botWork.note(activity.repository, activity.bot, describeSlackActivity(activity))),
 				// A Slack bot lost or found Slack: read the states again (issue 921).
@@ -5778,6 +5814,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			readFetchStatuses(heardFetches);
 			void loadLayout();
 			void loadPreferences();
+			void listComputers();
 			void locateAgents();
 			void loadAgentUsage();
 			void findTimber(() => engine.timberStatus());
@@ -6322,6 +6359,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			return result;
 		},
 		checkTimberConnection: request => engine.checkTimberConnection(request),
+		showComputer(id) {
+			if (id === state.computer || (id !== null && !state.computers.some(computer => computer.id === id))) return;
+			update({ computer: id });
+		},
 		closeDialog() {
 			// Send to agent and the Settings its link opened give the paused Rebase dialog back (issue 779).
 			if (state.dialog) update({ dialog: dialogBack(state.dialog) });
@@ -6500,6 +6541,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		async unlockKeys() {
 			try {
 				const places = await engine.unlockKeys();
+				void listComputers();
 				await loadAgentUsageKeys();
 				void loadAgentUsage();
 				return places;
@@ -6538,16 +6580,10 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		revokePhone: request => engine.revokePhone(request),
-		async listComputers() {
-			try {
-				return await engine.listComputers();
-			} catch (error) {
-				return { computers: [], problem: messageOf(error) };
-			}
-		},
-		addComputer: request => engine.addComputer(request),
-		renameComputer: request => engine.renameComputer(request),
-		removeComputer: request => engine.removeComputer(request),
+		listComputers,
+		addComputer: async request => keepComputers(await engine.addComputer(request)),
+		renameComputer: async request => keepComputers(await engine.renameComputer(request)),
+		removeComputer: async request => keepComputers(await engine.removeComputer(request)),
 		checkComputer: request => engine.checkComputer(request),
 		async listPhoneReports() {
 			try {

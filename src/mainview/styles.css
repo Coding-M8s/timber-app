@@ -15,6 +15,7 @@
 @import "./focus.css" layer(components);
 @import "./App.css" layer(components);
 @import "./components/TitleBar.css" layer(components);
+@import "./components/Computers.css" layer(components);
 @import "./components/WorkingAgents.css" layer(components);
 @import "./components/PlanLimits.css" layer(components);
 @import "./review-chip.css" layer(components);

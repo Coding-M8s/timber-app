@@ -39,7 +39,10 @@ export function computersSuite(name: string, factory: EngineFactory): void {
 		});
 
 		test("says which can be reached: one that is on, one that is off, and one that revoked this computer", async () => {
-			expect(await check("Old laptop")).toEqual({ state: "reachable", address: (await named("Old laptop")).addresses[0]! });
+			const laptop = await named("Old laptop");
+			const reached = { state: "reachable", address: laptop.addresses[0]! } as const;
+			expect(await check("Old laptop")).toEqual(reached);
+			expect(await engine().checkComputer({ id: laptop.id, at: laptop.addresses[0]! })).toEqual(reached);
 			computer("tower").turnOff();
 			expect(await check("Work tower")).toEqual({ state: "unreachable" });
 			computer("laptop").revoke();

@@ -17,6 +17,8 @@ import {
 	selectArguments,
 	swallowsLift,
 	ordered,
+	type HeldClick,
+	actOnClick,
 } from "./terminal-select";
 
 /**
@@ -27,6 +29,9 @@ import {
  * own. Nothing is typed: a recognized press swallows its touchend, so the
  * mouse events Chrome makes of a lift never reach xterm, which would clear
  * the selection and focus its text field.
+ *
+ * A mouse click does what a tap does (issue 1649), for the page shown in
+ * another computer's window. A mouse drag stays xterm's own selection.
  */
 
 /** What a screen does with a selection. */
@@ -335,7 +340,21 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 	const observer = new ResizeObserver(refresh);
 	observer.observe(pane);
 	observer.observe(host);
+	/** Where the left button of a mouse went down, and what was under it then. */
+	let clicked: HeldClick | null = null;
+	const mouseDown = (event: PointerEvent) => {
+		const start = { x: event.clientX, y: event.clientY };
+		clicked = event.pointerType === "mouse" && event.button === 0 && handles.at(start) === null ? { start, ...aimedAt(start) } : null;
+	};
+	// The click, not the pointerup, comes after xterm's own mouse events, which move the focus to xterm's textarea.
+	const mouseClick = (event: MouseEvent) => {
+		actOnClick(clicked, { x: event.clientX, y: event.clientY }, link => options.openLink(link));
+		clicked = null;
+	};
+
 	pane.addEventListener("touchstart", pressed, { passive: true });
+	pane.addEventListener("pointerdown", mouseDown);
+	pane.addEventListener("click", mouseClick);
 	pane.addEventListener("contextmenu", menu, true);
 
 	return {
@@ -347,6 +366,8 @@ export function watchSelecting(options: SelectingOptions): Selecting {
 			edge.stop();
 			for (const stop of [...listeners]) stop();
 			pane.removeEventListener("touchstart", pressed);
+			pane.removeEventListener("pointerdown", mouseDown);
+			pane.removeEventListener("click", mouseClick);
 			pane.removeEventListener("contextmenu", menu, true);
 			scrolled.dispose();
 			resized.dispose();

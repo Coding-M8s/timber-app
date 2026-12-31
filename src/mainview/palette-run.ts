@@ -17,11 +17,23 @@ export type SessionSize = () => { cols: number; rows: number };
 export function runPaletteEntry(store: AppStore, entry: PaletteEntry, size: SessionSize): void {
 	if (entry.disabledReason !== null) return;
 	const { action } = entry;
+	if (action.kind === "computer") {
+		store.closeDialog();
+		store.showComputer(action.computer);
+		return;
+	}
+	// Everything else the palette does is done on this computer, so it shows again first.
+	store.showComputer(null);
 	if (action.kind === "dialog") {
 		store.openDialog(action.request);
 		return;
 	}
 	store.closeDialog();
+	runInWorkspace(store, action, size);
+}
+
+/** An entry that works in the workspace, once the palette is closed. */
+function runInWorkspace(store: AppStore, action: Exclude<PaletteEntry["action"], { kind: "computer" | "dialog" }>, size: SessionSize): void {
 	switch (action.kind) {
 		case "select":
 			store.select(action.worktree);

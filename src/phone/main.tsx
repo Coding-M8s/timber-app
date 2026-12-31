@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { App, showAppearance } from "./App";
 import { readAppearance } from "./appearance";
 import { browserPlatform } from "./platform";
+import { takeHosted } from "./hosted";
 import { type ReportRecorder, browserReportPage, createReportRecorder } from "./report-watch";
 import { parseSavedDesktop } from "../shared/phone/saved-desktop";
 import { watchFingers } from "./fingers";
@@ -41,7 +42,11 @@ if (tag !== null && platform.homeScreen.ownApp()) {
 	});
 }
 
-createRoot(document.getElementById("root")!).render(<App platform={platform} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} {...(recorder === undefined ? {} : { recorder })} />);
+const root = createRoot(document.getElementById("root")!);
+// The key draws the page anew when another computer's app hands over its pairing (issue 1649), so nothing of Welcome stays.
+const show = (shown: typeof platform, key: string) => root.render(<App key={key} platform={shown} build={__PHONE_BUILD__} startInDemo={__PHONE_DEMO__} {...(recorder === undefined ? {} : { recorder })} />);
+show(platform, "own");
+takeHosted(window, platform, hosted => show(hosted, "hosted"));
 
 function startRecorder(): ReportRecorder | undefined {
 	try {

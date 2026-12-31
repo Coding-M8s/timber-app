@@ -34,3 +34,21 @@ export function describeReach(reach: ReachShown): string {
 }
 
 export const describeAddresses = ({ addresses }: SavedComputer): string => addresses.join(" · ");
+
+/* Switching the window to one of them (issue 1649): the title bar, the palette, and the screen over the workspace. */
+export const THIS_COMPUTER = "This computer";
+export const SWITCH_GROUP_LABEL = "Computer shown";
+export const PALETTE_COMPUTERS_HEADING = "Computers";
+export const SWITCH_BACK_LABEL = `Switch to ${THIS_COMPUTER.toLowerCase()}`;
+export const switchToLabel = (name: string): string => `Switch to ${name}`;
+export const switchToHint = (name: string): string => `Shows ${name} in this window. Sessions on both computers keep running.`;
+export const SWITCH_BACK_HINT = "Shows this computer's own work again. Sessions on both computers keep running.";
+export const youAreOn = (name: string): string => `You are on ${name}`;
+export const connectingTo = (name: string): string => `Connecting to ${name}`;
+export const lostConnection = (name: string): string => `Lost the connection to ${name}. Its sessions keep running there. Trying again.`;
+export const cannotReach = (name: string): string => `${name} cannot be reached`;
+export const CANNOT_REACH_TEXT = "Check that Timber runs there with Let phones connect on, and that both are on the same network.";
+export const TRYING_AGAIN = "Trying again.";
+export const noLongerTakes = (name: string): string => `${name} no longer takes this computer`;
+export const ADD_AGAIN_TEXT = "Add it again with a new link from its Connect a computer.";
+export const COMPUTERS_SETTINGS_LABEL = "Computers settings";

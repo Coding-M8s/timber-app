@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { PLAN_TEXT } from "../src/mainview/crew-plan-format";
-import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+import { pressSettled } from "./support/card-press";
 
 /*
  * The review loop on a worker's card of the Orchestration board (issue 1245),
@@ -16,8 +16,6 @@ const ENGINE = "window.timberTestEngine";
 const REPOSITORY = "/work/timber";
 const PLAN = ".crew-plan";
 const CARD = `document.querySelector('.orchestration-board [aria-label="Review loop"]')`;
-/** Longer than a new or moved card takes no press. */
-const SETTLE = ANSWER_NEW_MILLISECONDS + 200;
 const report = (state: string) => `\x1b]7501;state=${state}\x1b\\`;
 const button = (scope: string, words: string) => `[...${scope}.querySelectorAll("button")].find(one => one.textContent === ${JSON.stringify(words)})`;
 
@@ -79,10 +77,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the revie
 		await page.until(`${CARD}?.textContent.includes("the reviewer waits for you.")`, "the waiting reviewer");
 		const takeOver = button(CARD, "Take over");
 		await page.evaluate(`${takeOver}.setAttribute("data-under-test", "")`);
-		await page.middle("[data-under-test]");
-		await Bun.sleep(SETTLE);
-		await page.clickAt(await page.middle("[data-under-test]"));
-		await page.until(`${CARD}?.textContent.includes("You took this worker over.")`, "taken over");
+		await pressSettled(page, "[data-under-test]", `${CARD}?.textContent.includes("You took this worker over.")`, "taken over");
 		expect((await running(path)).filter(session => session.reviewer)).toEqual([]);
 	});
 });

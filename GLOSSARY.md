@@ -526,6 +526,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   other direction from a paired computer, which reaches this one. Each keeps
   its addresses and the pairing with it. `createComputers` in
   src/shared/computers.ts.
+- **Computer shown.** The computer whose Timber the window shows: this one, or
+  one of my computers after switching to it (issue 1649), whose phone page lies
+  where the workspace was. "Away" in the code is showing another.
+  `AppState.computer`.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
   editing files (`edit`, issue 823), adding and removing repositories

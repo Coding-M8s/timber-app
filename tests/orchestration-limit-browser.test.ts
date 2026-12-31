@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { ANSWER_NEW_MILLISECONDS } from "../src/shared/answer-question";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
+import { pressSettled } from "./support/card-press";
 
 /*
  * A worker stopped at its plan limit on its card of the Orchestration board
@@ -17,8 +17,6 @@ const REPOSITORY = "/work/timber";
 const PATH = "/work/timber-worktrees/limited";
 const CARD = `document.querySelector(".orchestration-board .worker-limit")`;
 const LEAD = `document.querySelector('.orchestration-board [aria-label="Switch orchestrator"]')`;
-/** Longer than a new or moved card takes no press. */
-const SETTLE = ANSWER_NEW_MILLISECONDS + 200;
 const report = (state: string) => `\x1b]7501;state=${state}\x1b\\`;
 
 describe.skipIf(browserPath === null || process.platform === "win32")("a worker at its plan limit", () => {
@@ -59,10 +57,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a worker 
 	test("one press hands the worktree to the other agent, and the card says who worked on it", async () => {
 		const button = `[...${CARD}.querySelectorAll("button")].find(button => button.textContent === "Continue with Claude Code")`;
 		await page.evaluate(`${button}.setAttribute("data-under-test", "")`);
-		await page.middle("[data-under-test]");
-		await Bun.sleep(SETTLE);
-		await page.clickAt(await page.middle("[data-under-test]"));
-		await page.until(`${CARD}?.textContent.includes("Worked on by Codex, then Claude Code.")`, "who worked on it");
+		await pressSettled(page, "[data-under-test]", `${CARD}?.textContent.includes("Worked on by Codex, then Claude Code.")`, "who worked on it");
 		expect(await page.evaluate<string[]>(`${STORE}.getState().terminals.filter(session => session.path === ${JSON.stringify(PATH)} && session.state.kind === "running").map(session => session.name)`)).toEqual(["Claude Code"]);
 	});
 
@@ -82,9 +77,6 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a worker 
 		await page.until(`${LEAD}?.textContent.includes("is used up")`, "the limit under the tile");
 		expect(await page.evaluate<boolean>("document.scrollingElement.scrollHeight <= window.innerHeight")).toBe(true);
 		await page.evaluate(`[...${LEAD}.querySelectorAll("button")].find(button => button.textContent === "Continue with Claude Code").setAttribute("data-switch", "")`);
-		await page.middle("[data-switch]");
-		await Bun.sleep(SETTLE);
-		await page.clickAt(await page.middle("[data-switch]"));
-		await page.until(`${running}.length === 1 && ${running}[0].program === "claude"`, "the new orchestrator");
+		await pressSettled(page, "[data-switch]", `${running}.length === 1 && ${running}[0].program === "claude"`, "the new orchestrator");
 	});
 });

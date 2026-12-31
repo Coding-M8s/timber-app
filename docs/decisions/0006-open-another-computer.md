@@ -1,7 +1,8 @@
 # 0006: How does the window open another computer's Timber?
 
-Status: accepted, from a spike on Linux and Windows (issue 1646). Nothing of it
-is built yet. What was run is in
+Status: accepted, from a spike on Linux and Windows (issue 1646), and built by
+issue 1649 (see [switching to a computer](../architecture.md#switching-to-a-computer)).
+What was run is in
 [the verification record](../verification/1646-open-another-computer.md).
 
 ## The question
@@ -60,6 +61,11 @@ and gives it to the page when it opens. `PhonePlatform.secret` in
 `src/phone/platform.ts` is the place in the page where that fits. How to hand
 it over is not tried: a sandboxed view has no calls to the main process, so a
 preload script is the first thing to try.
+
+As built, no preload script is used: its text would sit in the window's page,
+which would then hold the keys. The main process sees each view it did not
+make (`BrowserView`'s `created` event) and, on each `dom-ready`, runs the
+handover in the page after the computer proved its key.
 
 ## One computer, two addresses (issue 1650)
 

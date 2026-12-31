@@ -4,7 +4,7 @@ import { existsSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
+import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Screen, Session, Updater, Utils } from "electrobun/main";
 import type { AgentSetting } from "../shared/agent";
 import { APP_IDENTIFIER, APP_NAME, APP_VERSION } from "../shared/app-info";
 import { type RepositoryFetch, fetchEnded } from "../shared/git-fetch";
@@ -47,7 +47,8 @@ import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
 import { shakeHands } from "./computer-link";
 import { computersFilePath, createComputerStore } from "./computers";
-import { COMPUTER_NAME_LENGTH, createComputers } from "../shared/computers";
+import { COMPUTER_NAME_LENGTH, computerPartition, createComputers } from "../shared/computers";
+import { type ComputerWebview, createComputerViews, removeStorageFolders, storageBases } from "./computer-views";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper, forgetSecretFiles, systemKeyring } from "./secret-store";
 import { createUsageReader } from "./agent-usage";
 import { createShownLimits, readAnew } from "./shown-limits";
@@ -283,7 +284,18 @@ const computers = createComputers({
 	},
 	ownName: hostname().slice(0, COMPUTER_NAME_LENGTH),
 	newId: () => randomUUID(),
+	// Its web view's storage holds the page's drafts and place, never a key.
+	forget: id => {
+		try {
+			Session.fromPartition(computerPartition(id)).clearStorageData("all");
+		} finally {
+			removeStorageFolders(storageBases(Utils.paths), id);
+		}
+	},
 });
+// The web views of my computers (issue 1649, see ./computer-views.ts): each page gets its pairing from here, never through the window.
+const computerViews = createComputerViews({ read: computerStore.read, handshake: shakeHands, zoom: () => pageZoom });
+BrowserView.on("created", view => computerViews.created(view as unknown as ComputerWebview));
 const keyFiles = { phone: phonePairing.secrets, agents: agentKeys.secrets, slack: slackTokens.secrets, computers: computerStore.secrets };
 // Fetched while the rest is set up. The phone bridge starts once they are here; the window does not wait.
 const keysLoaded = Promise.all(Object.values(keyFiles).map(file => file.load()));
@@ -2075,6 +2087,7 @@ mainWindow.on("move", () => windowMemory.changed());
 function applyZoom(zoom: number): void {
 	try {
 		mainWindow.setPageZoom(zoom);
+		computerViews.zoomed(zoom);
 	} catch (error) {
 		console.warn(`Could not set the zoom: ${messageOf(error)}`);
 	}

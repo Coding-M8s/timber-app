@@ -949,6 +949,8 @@ export interface PhonePage {
 	pullDown(selector: string, distance: number): Promise<void>;
 	/** One finger, left where each call puts it, so a test can hold it still: down on a point of the page, moved to another, and lifted. */
 	finger: { down(at: { x: number; y: number }): Promise<void>; move(to: { x: number; y: number }): Promise<void>; up(): Promise<void> };
+	/** A press of a mouse's left button at `at`, drawn to `to` when given, and let go. */
+	mouse(at: { x: number; y: number }, to?: { x: number; y: number }): Promise<void>;
 	/** Two fingers side by side around `at`, put down one after the other, drawn from `from` to `to` pixels apart in steps, and held there: a pinch, as the browser itself hears it. `finger.up` lifts them. */
 	pinch(at: { x: number; y: number }, from: number, to: number): Promise<void>;
 	/** Come back to the page from a tab it opened, which Chrome shows instead: a page behind another draws nothing and takes no touch. */
@@ -1195,6 +1197,12 @@ export async function openPhonePage(url: string, options: PhoneOptions = {}): Pr
 			await touch("touchStart", [from]);
 			for (let step = 1; step <= 8; step += 1) await touch("touchMove", [{ x: from.x, y: from.y + distance * step / 8 }]);
 			await touch("touchEnd", []);
+		},
+		async mouse(at, to = at) {
+			const mouse = (type: string, point: { x: number; y: number }) => send("Input.dispatchMouseEvent", { type, x: point.x, y: point.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+			await mouse("mousePressed", at);
+			if (to !== at) await mouse("mouseMoved", to);
+			await mouse("mouseReleased", to);
 		},
 		finger: {
 			async down(at) {

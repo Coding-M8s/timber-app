@@ -207,6 +207,11 @@ that name.
   Computers, and then lists this one among
   [my computers](architecture.md#my-computers) (issue 1648). It is listed here
   as any paired computer, under its host name.
+- That Timber can also show this page in its own window (issue 1649, see
+  [switching to a computer](architecture.md#switching-to-a-computer)). The app
+  then hands the page its pairing as it loads, the page stores nothing of it,
+  Settings has no Disconnect, and a mouse click in the terminal does what a tap
+  does.
 
 ## The keys
 

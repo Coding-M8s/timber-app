@@ -1037,6 +1037,16 @@ change them here first when they change.
     reachable, or no longer takes this computer. They are asked each time the
     section comes into view. "No computers added yet." with none.
   - While the keys are locked, the reason and "Unlock keys" show above.
+- With a computer listed, the title bar has a switcher after the logo, drawn as
+  the sidebar's Worktrees and Agents switch: "This computer", then each by name
+  (issue 1649). Long names are cut short, and many scroll sideways. While
+  another shows, the title bar is tinted blue (the "ahead" color) with a line under
+  it, says "You are on <name>", and keeps only the palette button beside the
+  switcher. In the workspace's place is its page, or a notice with "Switch to
+  this computer": "Connecting to <name>", "<name> cannot be reached" with
+  "Trying again.", or "<name> no longer takes this computer", the last two with
+  "Computers settings". A lost connection is a strip in the "behind" color
+  above the page. With no computer listed, nothing changes.
 - Settings, Speech, after Computers, turns speech to text on (issue 922). It is
   off at first and changes nothing else on screen. Its group "Speech to text"
   has one switch, "Turn speech into text", saved at once, and says that the

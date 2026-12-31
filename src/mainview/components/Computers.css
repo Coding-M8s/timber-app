@@ -1,0 +1,123 @@
+/* Switching to another computer (issue 1649): the title bar's switcher, and the screen over the workspace. */
+.computer-switch {
+	/* Many or long names scroll sideways, and the title bar keeps its height. */
+	flex: 0 1 auto;
+	min-width: 0;
+	display: flex;
+	overflow-x: auto;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--fill-field);
+}
+
+.computer-switch button {
+	flex: none;
+	max-width: 180px;
+	height: 24px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-weight: 500;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.computer-switch button:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.computer-switch button[aria-pressed="true"] {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* While another computer shows, the whole title bar is marked, and the words name it: color is not alone. */
+.titlebar.titlebar-away {
+	background: color-mix(in srgb, var(--ahead) 16%, var(--bg-app));
+	border-bottom: 2px solid var(--ahead);
+}
+
+.titlebar-away .computer-switch button[aria-pressed="true"] {
+	background: var(--ahead);
+	color: var(--bg-app);
+}
+
+.titlebar-you {
+	min-width: 0;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The workspace's place. It holds the workspace as the window's frame does, and the other computer over it. */
+.computer-stage {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	position: relative;
+}
+
+.computer-own,
+.computer-area {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.computer-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-main);
+}
+
+.computer-layer[hidden] {
+	display: none;
+}
+
+.computer-lost {
+	flex: none;
+	margin: 0;
+	padding: 8px 14px;
+	border-bottom: 1px solid var(--line);
+	background: color-mix(in srgb, var(--behind) 10%, transparent);
+	color: var(--behind);
+	font-weight: 500;
+}
+
+.computer-area {
+	position: relative;
+}
+
+.computer-views {
+	position: absolute;
+	inset: 0;
+}
+
+.computer-panel {
+	position: relative;
+	overflow: auto;
+}
+
+/* Over another computer's page nothing of this window can lie, as that page is a layer of its own: a note takes a row above it. */
+.app:has(.titlebar-away) > .titlebar {
+	order: -2;
+}
+
+.app:has(.titlebar-away) > .toasts:not(:empty) {
+	order: -1;
+	position: static;
+	align-self: flex-end;
+	padding: 6px 10px;
+}

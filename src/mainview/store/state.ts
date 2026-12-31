@@ -1,3 +1,4 @@
+import type { SavedComputer } from "../../shared/computers";
 import type { Stash } from "../../shared/repository-facts";
 import type { StashAction } from "../../shared/stash-actions";
 import type { SearchFilesAnswer } from "../search-files-format";
@@ -906,6 +907,13 @@ export interface AppState {
 	 * the person can act on it, and a toast can at most point there.
 	 */
 	toasts: readonly Toast[];
+	/** My computers (issue 1648), as the engine last listed them: the title bar switches among them. */
+	computers: readonly SavedComputer[];
+	/**
+	 * The one of them the window shows in place of this computer's work (issue 1649), by id, or null for this
+	 * computer. Not kept: the app always starts on this one.
+	 */
+	computer: string | null;
 	/**
 	 * Removals that run, and removals that failed and are not dismissed yet,
 	 * at most one per worktree. Kept in the window only: reloading it forgets
@@ -1412,6 +1420,8 @@ export const initialState: AppState = {
 	portAddresses: {},
 	sidebarTags: emptySidebarTags(),
 	toasts: [],
+	computers: [],
+	computer: null,
 	removals: [],
 	phoneRemovals: [],
 	reviewRuns: {},

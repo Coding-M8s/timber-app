@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
 	type Cell,
 	type Geometry,
+	type TappedLink,
 	type WordRow,
 	before,
 	cellAt,
+	actOnClick,
 	cellCentre,
 	edgeDirection,
 	extendWord,
@@ -287,5 +289,28 @@ describe("tapping a link (issue 812)", () => {
 		const asked: number[] = [];
 		linkNear({ x: 3, y: 3 }, screen, at => (asked.push(at.x, at.y), null));
 		expect(Math.min(...asked)).toBeGreaterThanOrEqual(0);
+	});
+});
+
+describe("a mouse click on the terminal", () => {
+	const link = { kind: "url", url: "https://example.com/" } as unknown as TappedLink;
+
+	/** What a click that went down at 10, 10 did. */
+	function clicked(at: { x: number; y: number }, on: { link?: typeof link; tap?: boolean; held?: boolean } = {}) {
+		const did: unknown[] = [];
+		const held = on.held === false ? null : { start: { x: 10, y: 10 }, link: on.link ?? null, tap: on.tap === false ? null : () => void did.push("tap") };
+		actOnClick(held, at, opened => void did.push(opened));
+		return did;
+	}
+
+	test("opens the link it went down on, and otherwise does what a tap does", () => {
+		expect(clicked({ x: 12, y: 12 }, { link })).toEqual([link]);
+		expect(clicked({ x: 10, y: 10 })).toEqual(["tap"]);
+		expect(clicked({ x: 10, y: 10 }, { tap: false })).toEqual([]);
+	});
+
+	test("does nothing after a drag, or with no press of the left button", () => {
+		expect(clicked({ x: 40, y: 10 }, { link })).toEqual([]);
+		expect(clicked({ x: 10, y: 10 }, { held: false })).toEqual([]);
 	});
 });

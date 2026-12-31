@@ -120,6 +120,20 @@ export interface PressFacts {
 /** Whether a lift ends a tap on the pane while text is selected: quick, still, one finger, and not a long press. */
 export const isTap = (press: PressFacts, now: number, selecting: boolean): boolean => !press.dead && !press.recognized && selecting && now - press.at < LONG_PRESS_MS;
 
+/** What a mouse's left button went down on: where, the link there, and what a click does without one. */
+export interface HeldClick {
+	start: Point;
+	link: TappedLink | null;
+	tap: (() => void) | null;
+}
+
+/** A mouse click on the terminal (issue 1649): nothing when the pointer moved off, as a drag that selects does. */
+export function actOnClick(held: HeldClick | null, at: Point, openLink: (link: TappedLink) => void): void {
+	if (held === null || Math.hypot(at.x - held.start.x, at.y - held.start.y) > PRESS_SLOP) return;
+	if (held.link !== null) openLink(held.link);
+	else held.tap?.();
+}
+
 /**
  * Whether a lift is a tap that opens the link the finger went down on (issue 812) or, elsewhere, the keyboard (issue 949): quick, still, one finger, and nothing selected. A
  * lift the browser will not let the page stop is the end of a scroll.
