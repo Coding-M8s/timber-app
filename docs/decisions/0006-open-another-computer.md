@@ -1,8 +1,7 @@
 # 0006: How does the window open another computer's Timber?
 
-Status: proposed, from the Linux half of the spike (issue 1646). The Windows
-half is not done, so nothing here is decided yet. "What would change this"
-says which Windows results would. What was run is in
+Status: accepted, from a spike on Linux and Windows (issue 1646). Nothing of it
+is built yet. What was run is in
 [the verification record](../verification/1646-open-another-computer.md).
 
 ## The question
@@ -13,6 +12,9 @@ keys of that pairing kept?
 
 ## The ways tried
 
+Linux and Windows gave the same answers here. Two were read on Linux only: the
+iframe, and the native bridge in a second window.
+
 | | A web view inside the window | A second window | An iframe |
 | --- | --- | --- | --- |
 | Made with | `<electrobun-webview sandbox partition>` | `new BrowserWindow({ sandbox: true })` | `<iframe>` in Timber's page |
@@ -22,7 +24,7 @@ keys of that pairing kept?
 | Timber's dialogs | **drawn behind it**, unless the view is hidden | not affected | drawn over it |
 | This computer's native bridge | not there | not there | its handlers can be seen from the framed page |
 
-## Proposed decision
+## Decision
 
 **A sandboxed web view inside the window, with a partition for each saved
 computer.** One window stays the place to work, as #1649's switcher needs,
@@ -31,9 +33,11 @@ and each computer's storage can be deleted by itself. It must always have
 
 It has one cost. The web view is a native layer over the page, so the command
 palette opened behind it, unseen, and still took what was typed. Electrobun's
-masks did not cut it out on Linux. `toggleHidden(true)` while a dialog is open
-did work, so the window must hide the view for every dialog, menu, and notice
-that reaches over it.
+masks did not cut it out on Linux, and were not tried on Windows.
+`toggleHidden(true)` while a dialog is open did work on both, so the window must
+hide the view for every dialog, menu, and notice that reaches over it. The view
+leaves an empty area while it is hidden, light gray on Windows, which the window
+should paint in its own color.
 
 The second window is the fallback. Everything in it worked the same, with no
 layering to handle, but switching computers is then switching windows.
@@ -45,11 +49,12 @@ view with Timber's own page.
 
 Today the page keeps them itself, in localStorage (`timber-phone-desktop`:
 the page's secret key, its token, and the other computer's public key). In the
-window that is a plain SQLite file in the web view's folder, which was readable
-by other users of the machine (mode 0644) as far as its folders allow. Timber's
-own keys are in the system keyring instead.
+window that is a file in the web view's folder. On Linux it is plain SQLite,
+readable by other users of the machine (mode 0644) as far as its folders allow.
+On Windows it is a LevelDB folder with the permissions of the person's profile.
+Timber's own keys are in the system keyring instead.
 
-**Proposed: the main process holds one record for each saved computer**, by the
+**The main process holds one record for each saved computer**, by the
 rules in [the keys the app keeps](../architecture.md#the-keys-the-app-keeps),
 and gives it to the page when it opens. `PhonePlatform.secret` in
 `src/phone/platform.ts` is the place in the page where that fits. How to hand
@@ -80,6 +85,8 @@ protect a page swapped on plain `http` after the check (see
 
 ## What is awkward
 
+The same on Linux and Windows, unless it says otherwise.
+
 With a mouse:
 
 - A click in the terminal does not give it the keyboard. Only the "Show
@@ -92,8 +99,10 @@ With a mouse:
 
 With a keyboard:
 
-- Shift+Tab moves the focus out of the terminal, so it never reaches an agent.
-- Alt with a letter, F5, Ctrl+Left, and Ctrl+Right send nothing.
+- On Linux, Shift+Tab moves the focus out of the terminal, so it never reaches
+  an agent. On Windows it arrives.
+- Alt with a letter, Ctrl+Left, and Ctrl+Right send nothing. Nor does F5 on
+  Linux; on Windows it was not looked at on its own.
   Ctrl+Backspace is sent as a plain Backspace.
 - Ctrl+Shift+C and Ctrl+C do not copy a selection. Ctrl+V, Ctrl+Shift+V, and
   Shift+Insert all paste.
@@ -114,7 +123,7 @@ works with only those.
 
 ## What would change this
 
-- On Windows, the web view inside cannot be hidden for a dialog, does not take
-  the keyboard, or forgets its pairing: use the second window.
-- On Windows, neither way stays paired: the app must hold the keys before
-  anything else is built.
+- Hiding the view for a dialog turns out to flicker, or to lose the page, in
+  real use: use the second window.
+- A preload script cannot hand the page its keys: the page keeps them itself, in
+  its partition, and #1650 needs another way to share them.
