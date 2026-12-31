@@ -36,7 +36,7 @@ describe("the Slack tokens file", () => {
 		expect(again.workspace(workspace.team)).toEqual(workspace);
 		expect(again.latestWorkspace()).toEqual(workspace);
 		expect(again.bot("/work/app", "security-bot")).toEqual(bot);
-		expect(again.held("/work/app", "security-bot")).toEqual({ app: bot.app, owner: bot.owner, connected: true });
+		expect(again.held("/work/app", "security-bot")).toEqual({ app: bot.app, owner: bot.owner, connected: true, posts: true });
 		expect(again.isMe("U0123ABCDE")).toBe(true);
 		expect(again.isMe("U9999ABCDE")).toBe(false);
 	});
@@ -54,7 +54,7 @@ describe("the Slack tokens file", () => {
 	test("a bot without its tokens is held but not connected", () => {
 		const tokens = createSlackTokens(file);
 		tokens.setBot("/work/app", "security-bot", { ...bot, botToken: null, appToken: null });
-		expect(tokens.held("/work/app", "security-bot")).toEqual({ app: bot.app, owner: bot.owner, connected: false });
+		expect(tokens.held("/work/app", "security-bot")).toEqual({ app: bot.app, owner: bot.owner, connected: false, posts: false });
 		expect(readFileSync(file, "utf8")).not.toContain("bot-token-1");
 	});
 

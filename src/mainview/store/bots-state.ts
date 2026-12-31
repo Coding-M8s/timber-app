@@ -1,6 +1,7 @@
 import type { BotItem, BotList, BotRecords, BotWorktree, ListedBot } from "../../shared/bots";
 import type { SlackState } from "../../shared/slack";
 import type { SlackItemStep } from "../../shared/slack-items";
+import type { WatchJobs } from "../../shared/watch";
 
 /**
  * What the window keeps about the bots of one repository: the list as last
@@ -46,12 +47,14 @@ export interface BotsView {
 	needsYou: readonly BotItem[];
 	/** Each Slack bot's state on this machine by its name, as last read (issue 672). */
 	slack: Readonly<Record<string, SlackState>>;
+	/** How each watch bot's jobs stand, by bot and job, as last read (issue 1553). */
+	jobs: WatchJobs;
 }
 
 /** A bot's log keeps its latest 50 entries. */
 export const BOT_LOG_LIMIT = 50;
 
-export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, worktrees: [], needsYou: [], slack: {} });
+export const emptyBotsView = (): BotsView => ({ list: null, log: {}, skip: {}, worktrees: [], needsYou: [], slack: {}, jobs: {} });
 
 /** A bot of a list by its name, or null. */
 export const listedBot = (list: BotList | null | undefined, name: string): ListedBot | null => list?.state === "listed" ? list.bots.find(bot => bot.name === name) ?? null : null;

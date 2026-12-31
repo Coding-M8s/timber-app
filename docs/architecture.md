@@ -7964,9 +7964,10 @@ checks the merge, and marks the issue done (#376).
   things the app relies on: `everyMs` and `cap` must be whole numbers above
   zero, since they will drive a timer and count slots, a trigger has a label
   or a status, and a valid entry's settings carry its own name. An answer
-  bot (`slack.mode` `answer`, see "Slack" below) has `level` and `trigger`
-  null, and only an answer bot may: a bot whose level, trigger, and mode
-  disagree is unreadable, so a misread bot is never checked. A `slack`
+  bot (`slack.mode` `answer`, see "Slack" below) and a watch bot (see "Watch
+  bots") have `level` and `trigger` null, and only they may: a bot whose
+  level, trigger, and mode disagree is unreadable, so a misread bot is never
+  checked. A `slack`
   block is read for its shape only (the ID shapes and the number of callers
   are Timber's), and is null when the file has none or Timber is older than
   it.
@@ -7984,12 +7985,13 @@ checks the merge, and marks the issue done (#376).
   Timber exited with 1, printed nothing, and its standard error says
   Commander's `unknown command` or `unknown option` for one of them, or
   Timber's `Unknown __app-bot action` (builds between had fewer actions).
-- **Answer bots and `slack` blocks** (issue 670). `listBots` runs
-  `__app-bot list --with-answer-bots`, so answer bots are listed too. A
-  Timber older than the flag (and `slack` blocks), such as 0.4.0, refuses it
-  with Commander's `unknown option` and nothing on standard output, and the
-  list runs again without it: one run with a Timber that has it, two
-  otherwise. The list's `slack` says whether the record's `features` name
+- **Answer bots, watch bots, and `slack` blocks** (issues 670 and 1553).
+  `listBots` runs `__app-bot list --with-answer-bots --with-watch-bots`, so
+  both are listed too. A Timber older than a flag refuses it with
+  Commander's `unknown option` and nothing on standard output, and the list
+  runs again without it: without `--with-watch-bots` first, as for 0.5.10,
+  and without both for one older than `slack` blocks, such as 0.4.0. So one,
+  two, or three runs. The list's `slack` says whether the record's `features` name
   `slack`. The runner never checks an answer bot: it watches no tracker,
   and Timber refuses `check` and `take` for it. Its row says "Answers in
   Slack" in place of the level, trigger, cap, and interval.
@@ -8311,6 +8313,101 @@ checks the merge, and marks the issue done (#376).
     one the person opens is adopted, and its merge is then checked. A
     worktree removed before its merge was seen is never marked done.
 
+### Watch bots
+
+A watch bot (issue 1553) runs commands on a schedule and posts what they find
+to Slack. It watches no tracker and nobody calls it. Its file has
+`slack.mode: watch` and a `watch` block with a time zone, the files its
+approval covers, and jobs, each with a cron, a `run` argument list, `agent`,
+and `post` (`channel`, `owner`, or both). Timber reads and checks the file
+("Watch bots" in Timber's `docs/bots.md`, Coding-M8s/timber#372) and runs
+nothing from it. It needs a Timber newer than 0.5.10: `listBots` runs
+`__app-bot list --with-answer-bots --with-watch-bots`, and a Timber that
+refuses the second flag is asked again without it, so its other bots list as
+before. `src/shared/watch-schedule.ts` and `src/shared/watch.ts` hold the
+rules, pure; `src/bun/watch-runner.ts` runs the jobs, and
+`src/bun/watch-records.ts` keeps what it remembers in the settings file.
+
+- **Which bots run.** Those Timber lists on, approved as they are now, and
+  whose Slack app's bot token this machine holds, so a teammate without it
+  runs nothing. Each list of a repository's bots tells the runner. Right
+  before each run the list is read again, so a file or a file in
+  `watch.files` that changed since it was approved runs nothing, and its row
+  is read again. A bot that is unlisted, changed, or not connected keeps its
+  schedule and is tried at its next time. One that already is so when the app
+  starts, as on a branch without its file, has its repository listed again
+  after 5 minutes, then less often, up to hourly, until it can be followed. Turning it off, Disconnect Slack,
+  removing the repository, and quitting stop a command or agent that runs,
+  and that run posts nothing. Two checkouts whose bots share one Slack app
+  post from one only: the one that ran for it before while its bot may still
+  run, else the first by path. Turn the bot off there to post from another. A
+  bot renamed, deleted, or changed there gives the app up, and the other
+  checkout, which has its own records, may post its findings once more. A second machine the owner connected posts too: the
+  app has no way to know of it.
+- **The schedule.** Times are those of the bot's time zone, matched as Timber
+  gives them: a time the clock skips as it goes forward does not run that
+  day, and a time it repeats as it goes back runs twice. A job matched
+  several times while the app was closed, asleep, or busy runs once. A bot
+  seen for the first time, or turned on again, catches up nothing. One job
+  of a bot runs at a time; others wait, and a job already waiting is not
+  queued twice. A list that fails is tried again after a minute.
+- **A run.** The command runs in the repository's primary checkout, as an
+  executable and arguments, with no Slack variable or token in its
+  environment, and is stopped after 5 minutes. It reads one line of JSON on
+  standard input:
+
+  ```json
+  {"schemaVersion":1,"lastSuccessAt":"2026-01-02T03:04:05.000Z","reported":[{"id":"CVE-2026-12345","revision":"high:fixed"}]}
+  ```
+
+  `lastSuccessAt` is when the job's last run that worked started, or null.
+  `reported` holds each finding whose revision every destination of the job
+  was sent. It prints one JSON object, and nothing else, on standard output:
+
+  ```json
+  {"schemaVersion":1,"findings":[{"id":"CVE-2026-12345","revision":"high:fixed","text":"...","to":["owner"]}],"summary":null,"failedSources":["NVD"]}
+  ```
+
+  `id` and `revision` are 200 characters at most, and there are 500 findings
+  at most in 1 MiB. `to` (`channel`, `owner`) narrows the job's `post` and
+  never adds to it. `summary` is posted when no finding is new.
+  `failedSources` shows in the bot's row. A command that exits with another
+  code than 0, is stopped, or prints something else posts nothing, and its
+  job shows the failure in the app's own words, never the command's.
+  A command should print every finding that holds now, reported or not: the
+  app decides what is new, and a finding a destination still lacks, after a
+  post that failed, is sent only when it is printed again.
+- **Report once.** The app remembers, per bot, the revision of each finding
+  that each destination was sent, only after Slack accepted the post, so a
+  post that failed is tried again by the next run, across restarts too. A
+  new revision is posted again. At most 1,000 findings are remembered per
+  bot, the longest unseen forgotten first. A settings file that cannot be
+  saved posts nothing twice while the app runs.
+- **Agent jobs.** With `agent: true`, the new findings go to the bot's agent
+  (or the default agent) in its read-only answer mode, after the same
+  provider rules check as a bot's own start. An agent with no such mode makes
+  the bot invalid (`withAnswerModes`). It gets the bot's instructions and
+  each finding's ID and text, and answers with a JSON list of the IDs to
+  post. Only those IDs are used, so it cannot write a message. Any other
+  answer posts nothing and fails the run. A revision it left out is not
+  asked about again for that job, until the file or its watched files change.
+  With nothing new, no agent runs.
+- **Messages.** The findings for one destination are one message, split only
+  between findings at 3,900 characters. Mentions become plain words. A text
+  that looks like it holds a Slack token is not posted, and the run fails.
+  Findings, messages, and what a command or agent printed are never logged
+  or saved.
+- **In the window.** `readWatchJobs` and `runWatchJob` are the window's
+  alone; `watchJobsChanged` says to read again. The row lists each job with
+  its next and last run and what went wrong, and Run now shows the command
+  in a dialog before it runs. The approval dialog shows the bot file, each
+  job's command, and each file in `watch.files`, and a file it cannot show
+  blocks the approval. A phone sees the bot and its switch.
+- **The mock engine.** `src/mainview/engine/mock-watch.ts` answers as the
+  runner does, running nothing; `setWatchJob` sets how a job stands and
+  `watchRuns` lists what was asked to run. The sample's
+  `vulnerability-watch` has its Slack app held here.
+
 ### Slack
 
 A bot can be called from Slack (issues 669 to 674). Each such bot gets its
@@ -8376,6 +8473,13 @@ controls; issue 673 issue mode; issue 674 answer mode.
     made from the manifest, kept with no tokens (`connecting`), and its
     settings page is returned, where the person installs it and makes its
     tokens.
+  - A watch bot's app only posts, so its manifest has the scopes
+    `chat:write` and `users:read` alone, no events, and no Socket Mode, and
+    finish takes the bot token alone. Which manifest and which tokens follow
+    the mode Timber lists for the file. An app made before is used again, so
+    after changing a bot's `slack.mode`, Disconnect Slack twice (the second
+    forgets the app), take `app` and `owner` out of the file's `slack` block,
+    and Connect Slack, which makes an app for the new mode.
   - Finish: the bot token must start `xoxb-` and the app-level token `xapp-`;
     a wrong one fails naming the field by Slack's label, never by its
     prefix. The app-level token must name the app, the bot token's
@@ -8571,7 +8675,8 @@ controls; issue 673 issue mode; issue 674 answer mode.
     and Connect Slack and the Callers picker refuse it ("<bot> cannot be
     used: ..."). Its approval and switch are kept, so it runs again once
     its agent changes. The mark follows this machine's saved agents, not
-    the file. A list without a valid answer bot reads no agents.
+    the file. A watch bot with an agent job is marked the same way. A list
+    with neither reads no agents.
   - The run: in the primary checkout, without a pane (`runOnce`, as
     generating text runs an agent), the prompt on its standard input: the
     bot's body exactly as Timber gave it, then the thread oldest first, one

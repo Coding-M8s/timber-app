@@ -299,6 +299,9 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		onPullRequestsChanged: () => () => {},
 		shareBotOverview: async () => {},
 		readBotOverview: async () => ({ state: "failed", message: "Not acted out here." }),
+		// No watch bot. Its own tests are in watch-runner.test.ts.
+		readWatchJobs: async () => ({}),
+		runWatchJob: async () => ({ ok: false, message: "Not acted out here." }),
 		onBotsChanged: () => () => {},
 		forcePushSeen: () => {},
 		statusSeen: () => {},

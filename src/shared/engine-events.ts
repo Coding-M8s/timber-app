@@ -81,6 +81,8 @@ export const ENGINE_EVENTS = {
 	 * Bots view; on a phone, what the window shows changed.
 	 */
 	botsChanged: { audience: "both", open: ({ repository }: { repository: string }) => repository },
+	/** A watch bot's job ran, started, or was queued (issue 1553): read `readWatchJobs` again. The listener gets the primary checkout. */
+	watchJobsChanged: { audience: "window", open: ({ repository }: { repository: string }) => repository },
 	/**
 	 * Where Dispatch stands in a repository changed (issue 1091): an issue's
 	 * worktree was made or failed, its agent did not start, or the queue, the

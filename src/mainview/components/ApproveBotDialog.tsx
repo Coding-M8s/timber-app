@@ -1,4 +1,5 @@
 import type { ListedBot } from "../../shared/bots";
+import { describePlainCommand } from "../../shared/command-line";
 import { describeBotApproval, describeBotChangedWhileApproving } from "../bots-format";
 import { useStore, useSubmission } from "../store/react";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
@@ -10,9 +11,33 @@ export interface ApproveBotViewProps {
 	text: string | null;
 	/** Why the file could not be read; then it cannot be approved. */
 	problem: string | null;
+	/** A watch bot's other files its approval covers, as read with its own. */
+	watchFiles: readonly { path: string; text: string }[];
 	submission: SubmissionState;
 	onApprove: () => void;
 	onClose: () => void;
+}
+
+/** What a watch bot's approval shows besides its file: each job's command, and each file the commands may run. */
+function WatchApproval({ bot, files }: { bot: ListedBot; files: ApproveBotViewProps["watchFiles"] }) {
+	const watch = bot.settings?.watch;
+	if (watch === undefined) return null;
+	return (
+		<>
+			{Object.entries(watch.jobs).map(([name, job]) => (
+				<div key={name} className="approve-bot-part" data-approve-job={name}>
+					<p className="dialog-command-label">{`Job ${name}: ${job.cron}, ${watch.timezone}`}</p>
+					<pre className="dialog-command">{describePlainCommand(job.run)}</pre>
+				</div>
+			))}
+			{files.map(file => (
+				<div key={file.path} className="approve-bot-part" data-approve-file={file.path}>
+					<p className="dialog-command-label">{file.path}</p>
+					<pre className="dialog-command approve-bot-file" tabIndex={0} aria-label={file.path}>{file.text}</pre>
+				</div>
+			))}
+		</>
+	);
 }
 
 /**
@@ -21,7 +46,7 @@ export interface ApproveBotViewProps {
  * approval covers. Approve is never the default: focus starts on Cancel, and
  * Enter does not approve. A file that could not be read cannot be approved.
  */
-export function ApproveBotView({ bot, text, problem, submission, onApprove, onClose }: ApproveBotViewProps) {
+export function ApproveBotView({ bot, text, problem, watchFiles, submission, onApprove, onClose }: ApproveBotViewProps) {
 	const words = describeBotApproval(bot);
 	return (
 		<OperationDialog
@@ -41,12 +66,13 @@ export function ApproveBotView({ bot, text, problem, submission, onApprove, onCl
 			<p className="dialog-note">{words.text}</p>
 			<p className="field-hint">{words.covers}</p>
 			{problem !== null && <p className="dialog-note" role="alert">{problem}</p>}
+			<WatchApproval bot={bot} files={text === null ? [] : watchFiles} />
 		</OperationDialog>
 	);
 }
 
 /** The approval of one bot, with the pair of digests its file was read under. */
-export function ApproveBotDialog({ request }: { request: { repository: string; bot: ListedBot; text: string | null; problem: string | null } }) {
+export function ApproveBotDialog({ request }: { request: { repository: string; bot: ListedBot; text: string | null; problem: string | null; watchFiles: ApproveBotViewProps["watchFiles"] } }) {
 	const store = useStore();
 	// The store closes the dialog once the approval is saved.
 	const { submission, state } = useSubmission(() => {});
@@ -55,6 +81,7 @@ export function ApproveBotDialog({ request }: { request: { repository: string; b
 			bot={request.bot}
 			text={request.text}
 			problem={request.problem}
+			watchFiles={request.watchFiles}
 			submission={state}
 			onApprove={() => {
 				if (request.text === null) return;

@@ -13,7 +13,7 @@ export function approvalRefusal(bot: ListedBot | null, name: string): string | n
 /** The text a read of a bot's file at `relative` shows in the approval dialog, or why it shows none. */
 export function botFileText(relative: string, read: WorktreeFileResult): { text: string | null; problem: string | null } {
 	if (read.outcome !== "read") return { text: null, problem: describeBotFileUnread(relative, read.message) };
-	if (read.content.kind !== "text") return { text: null, problem: describeBotFileUnread(relative, read.content.kind === "binary" ? "it is not text." : "it is too large to show.") };
+	if (read.content.kind !== "text") return { text: null, problem: describeBotFileUnread(relative, read.content.kind === "too-large" ? "it is too large to show." : "it is not text.") };
 	return { text: read.content.text, problem: null };
 }
 

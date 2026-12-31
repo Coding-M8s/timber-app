@@ -6,7 +6,7 @@ import { createSlackAnswers, withAnswerModes } from "../src/bun/slack-answer";
 import type { AgentSetting } from "../src/shared/agent";
 import { agentById } from "../src/shared/agent-registry";
 import {
-	SLACK_ANSWER_CUT, SLACK_ANSWER_FAILED, SLACK_ANSWER_LATE, SLACK_ANSWER_LIMIT, type ThreadLine, answerEnvironment, answerPrompt, cutAnswer, holdsSlackToken, noAnswerMode,
+	SLACK_ANSWER_CUT, SLACK_ANSWER_FAILED, SLACK_ANSWER_LATE, SLACK_ANSWER_LIMIT, type ThreadLine, answerEnvironment, answerPrompt, cutAnswer, holdsSlackToken, noAnswerMode, noWatchAgentMode,
 } from "../src/shared/slack-answer";
 import type { BotList, BotSettings, ListedBot } from "../src/shared/bots";
 import type { SlackCall } from "../src/shared/slack-events";
@@ -263,6 +263,21 @@ describe.skipIf(windows)("answering a call", () => {
 		]);
 		// A list without an answer bot reads no agents.
 		const plain: BotList = { state: "listed", slack: true, bots: [bot("maker", "Cursor CLI", "issue")] };
+		expect(await withAnswerModes(repository, plain, { ...agents, agents: async () => { throw new Error("read"); } })).toBe(plain);
+	});
+
+	test("a watch bot with an agent job needs a read-only mode too, and one without such a job reads no agents", async () => {
+		const watcher = (name: string, agent: boolean): ListedBot => ({
+			name, path: `/bots/${name}.md`, digest: "d", workflowDigest: "w", error: null, on: true, approval: "approved",
+			settings: { agent: "Cursor CLI", slack: { mode: "watch" }, watch: { timezone: "UTC", files: [], jobs: { daily: { agent } } } } as unknown as BotSettings,
+		});
+		const agents = { agents: async () => [CLAUDE, CURSOR], locate: (agent: AgentSetting) => ({ state: "found" as const, path: join(bin, agent.command.split(" ")[0]!) }), repositoryAgent: async () => null };
+		const marked = await withAnswerModes(repository, { state: "listed", slack: true, bots: [watcher("judged", true), watcher("plain", false)] }, agents);
+		expect(marked.state === "listed" && marked.bots.map(each => [each.name, each.settings === null ? each.error : "valid"])).toEqual([
+			["judged", noWatchAgentMode("Cursor CLI")],
+			["plain", "valid"],
+		]);
+		const plain: BotList = { state: "listed", slack: true, bots: [watcher("plain", false)] };
 		expect(await withAnswerModes(repository, plain, { ...agents, agents: async () => { throw new Error("read"); } })).toBe(plain);
 	});
 

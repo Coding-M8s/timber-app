@@ -160,7 +160,8 @@ export function createSlackBots(options: SlackBotsOptions): SlackBots {
 	function slackToHear(bot: ListedBot): BotSlack | null {
 		if (bot.settings === null || !bot.on || bot.approval !== "approved") return null;
 		const slack = slackOf(bot);
-		if (slack === null || slack.app === null) return null;
+		// A watch bot only posts (./watch-runner.ts): it has no socket.
+		if (slack === null || slack.app === null || slack.mode === "watch") return null;
 		return slack.mode === "answer" && onAnswerCall === undefined ? null : slack;
 	}
 

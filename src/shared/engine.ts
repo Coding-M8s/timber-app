@@ -25,6 +25,7 @@ import type { BotCheck, BotFinishResult, BotList, BotNewResult, BotPullRequestRe
 import type { IssueCreateRequest, IssueCreateResult } from "./issue-create";
 import type { BotNotice } from "./status-notices";
 import type { BotOverview } from "./bot-overview";
+import type { WatchJobs } from "./watch";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopOptions, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
@@ -1383,9 +1384,9 @@ export interface Engine extends EngineEventSubscriptions {
 	 * with Timber's error, and for each whether it is turned on here and
 	 * whether its pair of digests (`digest` and `workflowDigest`) is the one
 	 * approved here. `unsupported` when the Timber found has no bots for apps.
-	 * Answer bots (no level or trigger) and each bot's `slack` block are
-	 * listed by a Timber that reads them (`--with-answer-bots`), and `slack`
-	 * says whether it does; one older, such as 0.4.0, knows no `slack` key and
+	 * Answer bots and watch bots (no level or trigger) and each bot's `slack`
+	 * block are listed by a Timber that reads them (`--with-answer-bots`,
+	 * `--with-watch-bots`), and `slack` says whether it reads `slack` blocks; one older, such as 0.4.0, knows no `slack` key and
 	 * lists each file with one as invalid, with its error (issue 670). Read-only.
 	 */
 	listBots(repository: string): Promise<BotList>;
@@ -1464,6 +1465,19 @@ export interface Engine extends EngineEventSubscriptions {
 	 * them, keeping whether it is on. Kept in the settings file.
 	 */
 	approveBot(repository: string, name: string, digest: string, workflowDigest: string): Promise<BotSettingResult>;
+	/**
+	 * How the jobs of a repository's watch bots stand on this machine (issue
+	 * 1553): each one's last and next run, what went wrong last, and whether
+	 * it runs now. By bot and job name. `onWatchJobsChanged` says to read
+	 * again.
+	 */
+	readWatchJobs(repository: string): Promise<WatchJobs>;
+	/**
+	 * Run one job of a watch bot now, or after the bot's job that runs. The
+	 * bot must be on, approved as it is now, and connected to Slack here.
+	 * Answers once the job is queued, not once it ran.
+	 */
+	runWatchJob(repository: string, bot: string, job: string): Promise<BotSettingResult>;
 	/** Turn a bot on or off on this machine, keeping its approval. Kept in the settings file. */
 	setBotEnabled(repository: string, name: string, on: boolean): Promise<BotSettingResult>;
 	/**
@@ -1555,7 +1569,7 @@ export interface Engine extends EngineEventSubscriptions {
 	 * owner's display name only for a bot connected here: a teammate's
 	 * machine has no token to read it with.
 	 */
-	slackState(repository: string, bot: string, app: string | null, owner: string | null): Promise<SlackState>;
+	slackState(repository: string, bot: string, app: string | null, owner: string | null, watch?: boolean): Promise<SlackState>;
 	/**
 	 * The people of a bot's Slack workspace, for the Callers picker (issue
 	 * 672): read with the bot's own token, so only for a bot connected on this

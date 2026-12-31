@@ -1,5 +1,6 @@
 import { BOT_TEMPLATES, type BotList, type BotSettings, type BotTemplate, type ListedBot, UNSUPPORTED_BOTS_MESSAGE, botCommand, botNewArguments } from "../shared/bots";
 import { BOTS_NOT_READ, type BotRowState } from "../shared/bot-overview";
+import { type BotWatch, type WatchJobState, named } from "../shared/watch";
 import { type SlackLine, slackLine } from "./slack-format";
 import type { BotItem, BotItemKind, BotLogEntry, BotsView } from "./store/bots-state";
 
@@ -39,10 +40,10 @@ export function botRowState(bot: ListedBot): BotRowState {
 	return bot.approval === "approved" ? "on" : "needs-approval";
 }
 
-/** The level as the row says it. An answer bot has none: it answers in Slack. */
-export function describeBotLevel(settings: Pick<BotSettings, "level" | "draft">): string {
+/** The level as the row says it. A bot that has none answers in Slack, or runs a watch bot's jobs. */
+export function describeBotLevel(settings: Pick<BotSettings, "level" | "draft" | "watch">): string {
 	switch (settings.level) {
-		case null: return "Answers in Slack";
+		case null: return settings.watch === undefined ? "Answers in Slack" : "Runs on a schedule";
 		case "notify": return "Notify";
 		case "stage": return "Stage";
 		case "start": return "Start";
@@ -57,8 +58,12 @@ export function describeBotTrigger(trigger: NonNullable<BotSettings["trigger"]>)
 	return `${parts.join(" and ")}${field}`;
 }
 
-/** What a valid bot's row says it does. An answer bot watches no tracker, so it has no trigger, cap, or interval. */
+/** What a valid bot's row says it does. An answer or watch bot watches no tracker, so it has no trigger, cap, or interval. */
 function describeBotSummary(settings: BotSettings): string {
+	if (settings.watch !== undefined) {
+		const jobs = Object.keys(settings.watch.jobs).length;
+		return `${describeBotLevel(settings)} · ${jobs === 1 ? "1 job" : `${jobs} jobs`}`;
+	}
 	if (settings.trigger === null) return describeBotLevel(settings);
 	return `${describeBotLevel(settings)} · ${describeBotTrigger(settings.trigger)} · cap ${settings.cap} · ${describeBotInterval(settings.everyMs)}`;
 }
@@ -76,10 +81,58 @@ export function describeIssueKey(key: string): string {
 }
 
 /** Why a valid bot cannot run: Timber gave it no workflow digest, for a workflow `.timber.toml` does not define. */
-export function describeCannotApprove(settings: Pick<BotSettings, "workflow">): string {
+export function describeCannotApprove(settings: Pick<BotSettings, "workflow" | "watch">): string {
+	if (settings.watch !== undefined) return "Timber gave nothing to approve for this bot. Check that each file in watch.files is in this checkout, is no link, and is at most 1 MiB.";
 	return settings.workflow === null
 		? "Timber gave nothing to approve for this bot. Check its file and .timber.toml."
 		: `Its workflow ${settings.workflow} is not in .timber.toml, so there is nothing to approve. Add the workflow or change the bot.`;
+}
+
+/** A time a job ran or runs, with its day, since a schedule may be days away. */
+export function describeWatchTime(at: number): string {
+	return new Date(at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** One job of a watch bot, as its row lists it. */
+export interface WatchJobRow {
+	name: string;
+	/** The schedule as the file writes it, and its time zone. */
+	schedule: string;
+	run: readonly string[];
+	/** "Running now", "Next run …", or that it is not scheduled. */
+	next: string;
+	last: string;
+	/** Why the last run failed, or null. */
+	failure: string | null;
+	/** The sources the last run could not read, or null. */
+	sources: string | null;
+	running: boolean;
+}
+
+export function watchJobRows(watch: BotWatch, states: Readonly<Record<string, WatchJobState>>): WatchJobRow[] {
+	return Object.entries(watch.jobs).map(([name, job]) => {
+		const state = named(states, name);
+		const next = state?.running ? "Running now" : state?.nextRunAt == null ? "Not scheduled" : `Next run ${describeWatchTime(state.nextRunAt)}`;
+		return {
+			name, schedule: `${job.cron}, ${watch.timezone}`, run: job.run, next,
+			last: state?.lastRunAt == null ? "Not run yet" : `Last run ${describeWatchTime(state.lastRunAt)}`,
+			failure: state?.failure == null ? null : `Last run failed. ${state.failure}`,
+			sources: state === undefined || state.failedSources.length === 0 ? null : `Could not read: ${state.failedSources.join(", ")}`,
+			running: state?.running === true,
+		};
+	});
+}
+
+export const WATCH_RUN_NOW_LABEL = "Run now";
+
+/** The question before one job runs at once: its command is shown with it. */
+export function describeWatchRun(bot: string, job: string): { title: string; text: string; submit: string; done: string } {
+	return {
+		title: `Run ${job} now?`,
+		text: `Runs this command of ${bot} in the repository's primary checkout, as its schedule would, and posts what is new to Slack.`,
+		submit: WATCH_RUN_NOW_LABEL,
+		done: `${job} of ${bot} was started.`,
+	};
 }
 
 /** One row of the Bots view. */
@@ -101,9 +154,11 @@ export interface BotRow {
 	skip: readonly string[];
 	/** The bot's Slack line (issue 672), or null for a bot without a `slack` block. */
 	slack: SlackLine | null;
+	/** A watch bot's jobs; empty for any other bot. */
+	jobs: readonly WatchJobRow[];
 }
 
-export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: readonly string[] = [], slack: SlackLine | null = null): BotRow {
+export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: readonly string[] = [], slack: SlackLine | null = null, jobs: Readonly<Record<string, WatchJobState>> = {}): BotRow {
 	const state = botRowState(bot);
 	const settings = bot.settings;
 	return {
@@ -119,6 +174,7 @@ export function botRow(bot: ListedBot, log: readonly BotLogEntry[] = [], skip: r
 		log,
 		skip,
 		slack,
+		jobs: settings?.watch === undefined ? [] : watchJobRows(settings.watch, jobs),
 	};
 }
 
@@ -132,7 +188,7 @@ export function botsPanelModel(list: BotList | null, view: BotsView | undefined)
 	if (list.state === "unsupported") return { kind: "message", text: UNSUPPORTED_BOTS_MESSAGE, state: "unsupported" };
 	if (list.state === "failed") return { kind: "message", text: list.message, state: "failed" };
 	if (list.bots.length === 0) return { kind: "message", text: BOTS_EMPTY, state: "empty" };
-	return { kind: "listed", rows: list.bots.map(bot => botRow(bot, view?.log[bot.name] ?? [], view?.skip[bot.name] ?? [], slackLine(bot, list.slack, view?.slack[bot.name] ?? null))) };
+	return { kind: "listed", rows: list.bots.map(bot => botRow(bot, view?.log[bot.name] ?? [], view?.skip[bot.name] ?? [], slackLine(bot, list.slack, view?.slack[bot.name] ?? null), named(view?.jobs, bot.name))) };
 }
 
 /** Whether New bot can write a file now, or why not: Timber has no bots for apps, or the list could not be read. */
@@ -230,6 +286,14 @@ export interface BotApprovalWords {
 
 export function describeBotApproval(bot: ListedBot): BotApprovalWords {
 	const settings = bot.settings;
+	if (settings?.watch !== undefined) {
+		return {
+			title: `Approve ${bot.name}?`,
+			text: `${bot.name} comes from the repository. Once approved and on, it runs the commands below on this machine by itself, on their schedules, while the app is open, and posts what they find to Slack. Read its file and every file it runs before you approve it.`,
+			covers: "Approving covers this file, the files shown below, and what .timber.toml adds. A change to any of them asks again.",
+			submit: "Approve and turn on",
+		};
+	}
 	const every = settings === null ? "" : ` ${describeBotInterval(settings.everyMs)}`;
 	const workflow = settings?.workflow ?? null;
 	return {

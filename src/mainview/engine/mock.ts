@@ -111,8 +111,9 @@ import { type PullRequestCommentControls, createMockPullRequestComments } from "
 import { type BackupControls, createMockBackups } from "./mock-backups";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
 import { type BotOverview, UNREAD_BOTS, botsNotListed, readBotOverview } from "../../shared/bot-overview";
-import { type BotControls, SAMPLE_SLACK_APP, createMockBots } from "./mock-bots";
+import { type BotControls, SAMPLE_SLACK_APP, SAMPLE_WATCH_APP, createMockBots } from "./mock-bots";
 import { type SlackControls, createMockSlack } from "./mock-slack";
+import { type WatchControls, createMockWatch } from "./mock-watch";
 import { type ThemeFileControls, createMockThemeFiles } from "./mock-theme-files";
 import { type SidebarIconControls, createMockSidebarIcons } from "./mock-sidebar-icons";
 import { type RemoteControls, createMockRemotes } from "./mock-remotes";
@@ -569,7 +570,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
+export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, WatchControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
@@ -2006,9 +2007,20 @@ export function createMockEngine(
 	// The sample's slack-fixer is held here, connected; Connect Slack writes its app and owner into the bot's file, as the main process does.
 	const slack = createMockSlack({
 		emit,
-		held: [{ repository: "/work/timber", bot: SAMPLE_SLACK_APP.bot, app: SAMPLE_SLACK_APP.app, owner: SAMPLE_SLACK_APP.owner }],
+		held: [
+			{ repository: "/work/timber", bot: SAMPLE_SLACK_APP.bot, app: SAMPLE_SLACK_APP.app, owner: SAMPLE_SLACK_APP.owner },
+			{ repository: "/work/timber", bot: SAMPLE_WATCH_APP.bot, app: SAMPLE_WATCH_APP.app, owner: SAMPLE_WATCH_APP.owner, watch: true },
+		],
+		isWatch: (repository, bot) => bots.isWatch(repository, bot),
 		writeIds: (repository, bot, app, owner) => bots.writeSlack(repository, bot, () => ({ app, owner })),
 		writeCallers: (repository, bot, members) => bots.writeSlack(repository, bot, slack => ({ callers: [...new Set([...slack.callers, ...members])] })),
+	});
+	const watch = createMockWatch({
+		listed: path => current.some(repository => repository.path === path && repository.available),
+		listBots: repository => bots.listBots(repository),
+		connected: (repository, bot) => bot.settings?.slack?.app != null && slack.slackHoldsBotToken(repository, bot.name, bot.settings.slack.app),
+		delay: () => options.commandMilliseconds ?? 0,
+		emit,
 	});
 	const statusHooks = createMockStatusHooks(() => preferences.agents);
 	const signIns = createMockSignIns(() => preferences.agents, () => terminals.locateAgents());
@@ -2215,6 +2227,7 @@ export function createMockEngine(
 		},
 		...bots,
 		...slack,
+		...watch,
 		// As the tracker would: an issue New issue made is listed by the next read of its tracker's lists.
 		async createIssue(repository, request) {
 			const made = await bots.createIssue(repository, request);

@@ -19,6 +19,7 @@ import { repositorySuite } from "./suites/repositories";
 import { searchSuite } from "./suites/search";
 import { terminalSuite } from "./suites/terminals";
 import { upkeepSuite } from "./suites/upkeep";
+import { watchSuite } from "./suites/watch";
 
 setDefaultTimeout(REAL_TIMBER_TIMEOUT_MS);
 
@@ -39,6 +40,7 @@ if (realTimber !== null) {
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
 	containersSuite("main process's engine", bunEngine);
+	watchSuite("main process's engine", bunEngine);
 	// No session gets a crew folder on Windows (`add` in src/bun/crew.ts), so none can ask there.
 	crewSuite("main process's engine", bunEngine, { noCrewFolders: windows });
 	conflictsSuite("main process's engine", bunEngine);

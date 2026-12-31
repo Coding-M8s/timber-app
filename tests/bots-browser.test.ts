@@ -139,6 +139,29 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Bots 
 		expect(await page.evaluate<number>(`window.timberTestEngine.botApprovals()[${JSON.stringify(TIMBER)}].length`)).toBe(1);
 	}, 30_000);
 
+	test("a watch bot's row lists its jobs; its approval fits the window with each command and file, and Run now shows the command", async () => {
+		const ROW = `document.querySelector('[data-bot="vulnerability-watch"]')`;
+		const PAGE_FITS = `document.scrollingElement.scrollHeight <= window.innerHeight`;
+		const engine = "window.timberTestEngine";
+		await page.resize(1300, 500);
+		expect(await page.evaluate<string[]>(`[...${ROW}.querySelectorAll("[data-bot-job]")].map(job => job.dataset.botJob)`)).toEqual(["daily", "urgent"]);
+		expect(await page.evaluate<boolean>(PAGE_FITS)).toBe(true);
+		await page.evaluate(`${ROW}.querySelector('[role="switch"]').click()`);
+		await page.until(`document.querySelector('[data-approve-file="scripts/vulnerabilities.ts"]') !== null`, "the approval showed the file it covers");
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-approve-job] pre")].map(command => command.textContent)`)).toEqual(["bun scripts/vulnerabilities.ts", "bun scripts/vulnerabilities.ts --urgent"]);
+		expect(await page.evaluate<boolean>(PAGE_FITS)).toBe(true);
+		// Approve stays in view, under the fields that scroll.
+		expect(await page.evaluate<boolean>(`(() => { const box = [...document.querySelectorAll("dialog button")].find(button => button.textContent === "Approve and turn on").getBoundingClientRect(); return box.bottom <= window.innerHeight; })()`)).toBe(true);
+		await page.evaluate(CLICK_TEXT("Approve and turn on"));
+		await page.until(`document.querySelector('[aria-label="Run now: daily of vulnerability-watch"]') !== null`, "Run now showed");
+		await page.evaluate(`document.querySelector('[aria-label="Run now: daily of vulnerability-watch"]').click()`);
+		await page.until(`document.querySelector('[aria-label="Command that will run"]')?.textContent === "bun scripts/vulnerabilities.ts"`, "the command showed before it ran");
+		expect(await page.evaluate<number>(`${engine}.watchRuns().length`)).toBe(0);
+		await page.evaluate(`[...document.querySelectorAll("dialog button")].find(button => button.textContent === "Run now").click()`);
+		await page.until(`document.querySelector("dialog") === null && ${ROW}.querySelector('[data-bot-job="daily"]').textContent.includes("Last run ")`, "the job ran");
+		expect(await page.evaluate<boolean>(PAGE_FITS)).toBe(true);
+	}, 30_000);
+
 	test("New bot writes the file from a template and opens it in the primary checkout's File tab", async () => {
 		await page.click('[aria-label="New bot"]');
 		await page.until(`document.querySelectorAll('input[name="bot-template"]').length === 7`, "the seven templates showed");

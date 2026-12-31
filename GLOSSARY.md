@@ -25,9 +25,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   backup`), which snapshots a worktree. `backupBranchName` in
   src/shared/backup-branch.ts.
 - **Bot.** A file in a repository's `.timber/bots/` that watches its tracker
-  and takes issues with a label or in a status. A bot needs approval and has
-  an on and off switch, which a phone can press too. src/shared/bots.ts,
-  src/bun/bots.ts, the Bots view.
+  and takes issues with a label or in a status, or answers in Slack, or runs
+  jobs on a schedule (a watch bot). A bot needs approval and has an on and off
+  switch, which a phone can press too. src/shared/bots.ts, src/bun/bots.ts,
+  the Bots view.
 - **Bot overview.** The rows of the Bots view in their finished words, as a
   phone is shown them: no file, instruction, or token of a bot.
   src/shared/bot-overview.ts, src/bun/bot-overviews.ts.
@@ -759,6 +760,12 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   with waits of 4 seconds and 30 seconds. While `worktree-edits.ts` watches
   a worktree, `refresh-policy.ts` skips its fallback poll for it
   (`watched`).
+- **Watch bot.** A bot that runs commands on a schedule and posts what they
+  find to Slack (`slack.mode: watch`): it watches no tracker and nobody calls
+  it. Each of its jobs has a schedule, a command, and where it posts; a
+  **finding** is one thing a job's command reports, with an ID and a revision,
+  posted once per destination until the revision changes. Not a watched
+  worktree. src/shared/watch.ts, src/bun/watch-runner.ts.
 - **Workflow.** A named workflow Timber offers for a repository: a name, a
   description, and an agent command, from the machine's defaults and the
   repository's `.timber.toml`. src/shared/workflows.ts, src/bun/workflows.ts.

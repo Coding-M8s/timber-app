@@ -10,7 +10,7 @@ import { type SlackTokens, createSlackTokens } from "../src/bun/slack-tokens";
 import { fakeKeyring } from "./support/keyring";
 import { createRepositoryTurns } from "../src/bun/repository-turns";
 import { type BotApprovals, type BotList, type BotSettings, botApproval, withBotApproval } from "../src/shared/bots";
-import { SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_REFUSED } from "../src/shared/slack";
+import { SLACK_APP_TOKEN_WRONG, SLACK_BOT_TOKEN_WRONG, SLACK_CONFIG_REFUSED, type SlackMode } from "../src/shared/slack";
 
 const BOT = "security-bot";
 const TEAM = "T0123ABCDE";
@@ -47,6 +47,9 @@ let tokens: SlackTokens;
 let approvals: BotApprovals;
 let now: number;
 let asked: string[];
+let sent: string[];
+/** The bot's `slack.mode` as Timber lists it. */
+let mode: SlackMode;
 let answers: Record<string, unknown>;
 let timberReads: (text: string) => boolean;
 let logged: string[];
@@ -61,7 +64,7 @@ async function listBots(): Promise<BotList> {
 	const digest = createHash("sha256").update(bytes).digest("hex");
 	const base = { name: BOT, path: botFile, digest, workflowDigest: WORKFLOW, on: true, approval: botApproval(approvals, repository, BOT, digest, WORKFLOW) };
 	return timberReads(text)
-		? { state: "listed", slack: true, bots: [{ ...base, settings: { name: BOT } as BotSettings, error: null }] }
+		? { state: "listed", slack: true, bots: [{ ...base, settings: { name: BOT, slack: { mode } } as BotSettings, error: null }] }
 		: { state: "listed", slack: true, bots: [{ ...base, settings: null, error: "slack.app is not an app ID." }] };
 }
 
@@ -71,9 +74,10 @@ function setup() {
 		approvals: async () => approvals,
 		approve: async (path, bot, digests) => { approvals = withBotApproval(approvals, path, bot, digests); },
 		api: createSlackApi({
-			fetch: async url => {
+			fetch: async (url, init) => {
 				const method = new URL(url).pathname.replace("/api/", "");
 				asked.push(method);
+				sent.push(String(init?.body ?? ""));
 				return new Response(JSON.stringify(answers[method] ?? { ok: false, error: "unknown_method" }));
 			},
 		}),
@@ -95,6 +99,8 @@ beforeEach(() => {
 	approvals = {};
 	now = 1_000_000_000;
 	asked = [];
+	sent = [];
+	mode = "issue";
 	timberReads = () => true;
 	answers = {
 		"tooling.tokens.rotate": { ok: true, token: RENEWED, refresh_token: token("xoxe", "1-secretrenewedrefresh"), team_id: TEAM, user_id: ME, iat: 1, exp: (now + 12 * 3_600_000) / 1000 },
@@ -127,7 +133,7 @@ describe("Connect Slack, start", () => {
 		expect(await setup().start(repository, BOT, CONFIG)).toEqual({ outcome: "created", app: APP, settingsUrl: `https://api.slack.com/apps/${APP}` });
 		expect(asked).toEqual(["tooling.tokens.rotate", "apps.manifest.create"]);
 		expect(tokens.workspace(TEAM)?.configToken).toBe(RENEWED);
-		expect(tokens.held(repository, BOT)).toEqual({ app: APP, owner: null, connected: false });
+		expect(tokens.held(repository, BOT)).toEqual({ app: APP, owner: null, connected: false, posts: false });
 		expect((await setup().state(repository, BOT, null, null)).state).toBe("connecting");
 	});
 
@@ -238,6 +244,33 @@ describe("Connect Slack, finish", () => {
 		const result = await setup().finish(repository, BOT, BOT_TOKEN, APP_TOKEN);
 		expect(result).toEqual({ outcome: "failed", message: "Slack refused apps.connections.open: invalid_auth." });
 		expectNoToken(JSON.stringify(result));
+	});
+});
+
+describe("Connect Slack for a watch bot (issue 1553)", () => {
+	const manifestSent = () => decodeURIComponent(sent[asked.indexOf("apps.manifest.create")]!.replaceAll("+", " "));
+	const connected = async (watch: boolean) => (await setup().state(repository, BOT, APP, ME, watch)).state;
+
+	test("makes an app that only posts, and connects with the bot token alone", async () => {
+		mode = "watch";
+		await setup().start(repository, BOT, CONFIG);
+		expect(manifestSent()).toContain("\"socket_mode_enabled\":false");
+		expect(manifestSent()).not.toContain("connections:write");
+		expect(manifestSent()).not.toContain("app_mention");
+		asked = [];
+		expect(await setup().finish(repository, BOT, BOT_TOKEN, "")).toMatchObject({ outcome: "connected", state: { state: "connected" } });
+		expect(asked).not.toContain("apps.connections.open");
+		expect(tokens.bot(repository, BOT)).toMatchObject({ botToken: BOT_TOKEN, appToken: null });
+		expect(await connected(true)).toBe("connected");
+		// Changed to an issue bot, it lacks the token that hears Slack.
+		expect(await connected(false)).toBe("not-connected");
+	});
+
+	test("an issue bot still needs its app-level token, however empty the field", async () => {
+		await setup().start(repository, BOT, CONFIG);
+		expect(manifestSent()).toContain("\"socket_mode_enabled\":true");
+		expect(await setup().finish(repository, BOT, BOT_TOKEN, "")).toEqual({ outcome: "failed", message: SLACK_APP_TOKEN_WRONG });
+		expect(tokens.bot(repository, BOT)?.botToken).toBeNull();
 	});
 });
 

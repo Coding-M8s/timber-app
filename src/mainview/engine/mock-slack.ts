@@ -37,6 +37,8 @@ export interface SlackControls {
 	failSlackReplies(message: string | null): void;
 	/** Decide the people of the pretend workspace, or a failure with Slack's reason. */
 	setSlackMembers(result: SlackMembersResult): void;
+	/** Whether the bot token of the bot's app is held, which is what a watch bot needs. */
+	slackHoldsBotToken(repository: string, bot: string, app: string): boolean;
 	/** Act out what a Slack bot did: every `onSlackActivity` listener hears it. */
 	emitSlackActivity(activity: SlackActivity): void;
 }
@@ -56,10 +58,12 @@ const OWNER_NAME = "Sam Example";
 export interface MockSlackOptions {
 	/** Tells the engine's Slack events (calls, activity, and a bot's state). Told to nobody when left out. */
 	emit?: EmitEngineEvent;
-	/** Apps this machine holds at the start, connected, by repository and bot, as the sample's are. */
-	held?: readonly { repository: string; bot: string; app: string; owner: string }[];
+	/** Apps this machine holds at the start, connected, by repository and bot, as the sample's are. A watch bot's holds no app-level token. */
+	held?: readonly { repository: string; bot: string; app: string; owner: string; watch?: boolean }[];
 	/** Write the app and owner into the bot's `slack` block once connected, as the main process's finish does. */
 	writeIds?: (repository: string, bot: string, app: string, owner: string) => void;
+	/** Whether the bot's file, as listed now, is a watch bot, which needs no app-level token. */
+	isWatch?: (repository: string, bot: string) => boolean;
 	/** Add member IDs to the callers of the bot's `slack` block, as the main process does. */
 	writeCallers?: (repository: string, bot: string, members: readonly string[]) => void;
 }
@@ -84,7 +88,7 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 	const knows = (repository: string, bot: string, channel: string, threadTs: string) => relayed.has(threadKey(repository, bot, channel, threadTs))
 		|| (items[repository] ?? []).some(item => item.bot === bot && item.channel === channel && item.threadTs === threadTs);
 	const keyOf = (repository: string, bot: string) => `${repository}\0${bot}`;
-	for (const { repository, bot, app, owner } of options.held ?? []) held.set(keyOf(repository, bot), { app, owner, connected: true });
+	for (const { repository, bot, app, owner, watch } of options.held ?? []) held.set(keyOf(repository, bot), { app, owner, connected: watch !== true, posts: true });
 	const note = (method: SlackAsked["method"], repository: string, bot: string) => calls.push({ method, repository, bot });
 
 	return {
@@ -99,7 +103,7 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			const entry = held.get(keyOf(repository, bot));
 			if (entry === undefined && !configSaved) return { outcome: "needs-config" };
 			const app = entry?.app ?? `A0MOCK${String(++made).padStart(4, "0")}`;
-			if (entry === undefined) held.set(keyOf(repository, bot), { app, owner: null, connected: false });
+			if (entry === undefined) held.set(keyOf(repository, bot), { app, owner: null, connected: false, posts: false });
 			return { outcome: "created", app, settingsUrl: slackAppSettingsUrl(app) };
 		},
 		async slackConnectFinish(repository, bot, botToken, appToken) {
@@ -107,25 +111,26 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			const cleanBot = cleanSlackToken(botToken);
 			const cleanApp = cleanSlackToken(appToken);
 			if (cleanBot === null || !isSlackBotToken(cleanBot)) return { outcome: "failed", message: SLACK_BOT_TOKEN_WRONG };
-			if (cleanApp === null || !isSlackAppToken(cleanApp)) return { outcome: "failed", message: SLACK_APP_TOKEN_WRONG };
+			const watch = options.isWatch?.(repository, bot) === true;
+			if (!watch && (cleanApp === null || !isSlackAppToken(cleanApp))) return { outcome: "failed", message: SLACK_APP_TOKEN_WRONG };
 			const entry = held.get(keyOf(repository, bot));
 			if (entry === undefined) return { outcome: "failed", message: `No Slack app was made for ${bot} on this machine. Connect Slack first.` };
 			const failure = failures.get("finish");
 			if (failure !== undefined) return { outcome: "failed", message: failure };
-			const connected = { ...entry, owner: "U0MOCK0001", connected: true };
+			const connected = { ...entry, owner: "U0MOCK0001", connected: !watch, posts: true };
 			held.set(keyOf(repository, bot), connected);
 			options.writeIds?.(repository, bot, connected.app, connected.owner);
-			return { outcome: "connected", state: slackStateOf(connected, connected.app, { ownerName: OWNER_NAME }) };
+			return { outcome: "connected", state: slackStateOf(connected, connected.app, { ownerName: OWNER_NAME, watch }) };
 		},
 		async slackDisconnect(repository, bot) {
 			note("slackDisconnect", repository, bot);
 			const entry = held.get(keyOf(repository, bot));
-			if (entry !== undefined) held.set(keyOf(repository, bot), { ...entry, connected: false });
+			if (entry !== undefined) held.set(keyOf(repository, bot), { ...entry, connected: false, posts: false });
 			return { outcome: "disconnected" };
 		},
-		async slackState(repository, bot, app) {
+		async slackState(repository, bot, app, _owner, watch) {
 			note("slackState", repository, bot);
-			return slackStateOf(held.get(keyOf(repository, bot)) ?? null, app, { ownerName: OWNER_NAME, lost: lost.get(keyOf(repository, bot)) ?? null });
+			return slackStateOf(held.get(keyOf(repository, bot)) ?? null, app, { ownerName: OWNER_NAME, lost: lost.get(keyOf(repository, bot)) ?? null, watch: watch === true });
 		},
 		async slackReply(repository, bot, thread, text) {
 			if (text.trim() === "" || !knows(repository, bot, thread.channel, thread.threadTs)) return { outcome: "failed", message: `${bot} was not called in that Slack thread, so nothing was posted.` };
@@ -160,6 +165,10 @@ export function createMockSlack(options: MockSlackOptions = {}): SlackCapabiliti
 			if (ids.length === 0 || !ids.every(isSlackMemberId)) return { outcome: "failed", message: "Choose people from the workspace to add." };
 			options.writeCallers?.(repository, bot, ids);
 			return { outcome: "added" };
+		},
+		slackHoldsBotToken: (repository, bot, app) => {
+			const entry = held.get(keyOf(repository, bot));
+			return entry?.posts === true && entry.app === app;
 		},
 		setSlackConfigSaved: saved => {
 			configSaved = saved;

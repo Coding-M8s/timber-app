@@ -19,6 +19,7 @@ export function quietUpkeep(given: Partial<RepositoryUpkeepOptions> & Pick<Repos
 		reviewsSeen: { mark: repository => repository, remove: () => {} },
 		workers: { mark: () => 0, forgetRemoved: async () => [] },
 		slackBots: { forget: () => {} },
+		watchRunner: { forget: () => {} },
 		botOverviews: { forget: () => {} },
 		orchestration: () => ({ listed: () => {}, repositoryRemoved: () => {} }),
 		announce: () => {},

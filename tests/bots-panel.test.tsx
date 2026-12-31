@@ -178,11 +178,11 @@ describe("the Bots view as drawn", () => {
 	test("draws one row per bot: invalid with Timber's error, and off", async () => {
 		const { store } = await botsShown();
 		const markup = render(store);
-		expect(rowStates(markup)).toEqual(["broken:invalid", "bug-fixer:off", "review-watcher:off", "slack-fixer:off", "slack-helper:off", "slack-teammate:off", "slack-triage:off"]);
+		expect(rowStates(markup)).toEqual(["broken:invalid", "bug-fixer:off", "review-watcher:off", "slack-fixer:off", "slack-helper:off", "slack-teammate:off", "slack-triage:off", "vulnerability-watch:off"]);
 		expect(markup).toContain("Unknown key &quot;colum&quot; in the settings.");
 		expect(markup).toContain("Start · label bot:bug · cap 2 · every 5m");
 		// An invalid bot has no switch; the others do, off.
-		expect([...markup.matchAll(/role="switch" class="bots-switch" aria-checked="(true|false)"/g)].map(match => match[1])).toEqual(Array(6).fill("false"));
+		expect([...markup.matchAll(/role="switch" class="bots-switch" aria-checked="(true|false)"/g)].map(match => match[1])).toEqual(Array(7).fill("false"));
 		// An answer bot watches no tracker: its row says only that it answers in Slack.
 		expect(markup).toContain(">Answers in Slack<");
 	});
@@ -206,6 +206,50 @@ describe("the Bots view as drawn", () => {
 		expect(store.getState().dialog).toBeNull();
 		expect(engine.botApprovals()[TIMBER]).toEqual([{ bot: "bug-fixer", on: true, approved: { digest: dialog.bot.digest, workflowDigest: dialog.bot.workflowDigest } }]);
 		expect(rowStates(render(store))).toContain("bug-fixer:on");
+	});
+
+	test("a watch bot's row lists its jobs, and its approval shows each command and each file it covers", async () => {
+		const { engine, store } = await botsShown();
+		const row = () => /data-bot="vulnerability-watch"[\s\S]*?<\/div><\/li>/.exec(render(store))?.[0] ?? render(store).slice(render(store).indexOf('data-bot="vulnerability-watch"'));
+		expect(row()).toContain("Runs on a schedule · 2 jobs");
+		expect(row()).toContain('data-bot-job="daily"');
+		expect(row()).toContain("Not scheduled");
+		expect(row()).toContain("Not run yet");
+		// Run now is offered only once the bot is on.
+		expect(row()).not.toContain("Run now");
+
+		await store.turnBotOn(TIMBER, "vulnerability-watch");
+		const dialog = store.getState().dialog;
+		if (dialog?.kind !== "approve-bot") throw new Error("no approval");
+		expect(dialog.watchFiles.map(file => file.path)).toEqual(["scripts/vulnerabilities.ts"]);
+		const asked = render(store);
+		expect(asked).toContain("posts what they find to Slack");
+		expect(asked).toContain("bun scripts/vulnerabilities.ts --urgent");
+		expect(asked).toContain('data-approve-file="scripts/vulnerabilities.ts"');
+		await store.approveAndTurnOnBot(TIMBER, dialog.bot);
+		expect(row()).toContain('aria-label="Run now: daily of vulnerability-watch"');
+		expect(row()).toContain("Next run ");
+
+		store.openDialog({ kind: "run-watch-job", repository: TIMBER, bot: "vulnerability-watch", job: "daily", run: ["bun", "scripts/vulnerabilities.ts"] });
+		expect(render(store)).toContain("Run daily now?");
+		expect(await store.runWatchJob(TIMBER, "vulnerability-watch", "daily")).toEqual({ ok: true });
+		expect(store.getState().dialog).toBeNull();
+		expect(engine.watchRuns()).toEqual([{ repository: TIMBER, bot: "vulnerability-watch", job: "daily" }]);
+
+		engine.setWatchJob(TIMBER, "vulnerability-watch", "daily", { running: false, failure: "The command exited with code 1.", failedSources: ["NVD"] });
+		await store.readBots(TIMBER);
+		expect(row()).toContain("Last run failed. The command exited with code 1.");
+		expect(row()).toContain("Could not read: NVD");
+	});
+
+	test("a watch bot with a file that cannot be read cannot be approved", async () => {
+		const { engine, store } = await botsShown();
+		await engine.writeWorktreeFile({ repository: TIMBER, worktree: TIMBER, path: "scripts/vulnerabilities.ts", text: "a\u0000b", expected: null });
+		await store.turnBotOn(TIMBER, "vulnerability-watch");
+		const dialog = store.getState().dialog;
+		if (dialog?.kind !== "approve-bot") throw new Error("no approval");
+		expect(dialog.text).toBeNull();
+		expect(dialog.problem).toContain("scripts/vulnerabilities.ts could not be shown, so it cannot be approved");
 	});
 
 	test("an approved bot that is off turns on and off without asking again", async () => {
@@ -381,7 +425,7 @@ describe("Slack in the Bots view (issue 672)", () => {
 	};
 	const rowOf = (markup: string, bot: string) => new RegExp(`data-bot="${bot}"[\\s\\S]*?</li>`).exec(markup)?.[0] ?? "";
 	const view = (props: Partial<SlackConnectViewProps>) => renderToStaticMarkup(
-		<SlackConnectView bot="slack-triage" step={{ step: "starting" }} config={{ first: "", second: "" }} tokens={{ first: "", second: "" }} running={false} failure={null}
+		<SlackConnectView bot="slack-triage" watch={false} step={{ step: "starting" }} config={{ first: "", second: "" }} tokens={{ first: "", second: "" }} running={false} failure={null}
 			onConfig={() => {}} onTokens={() => {}} onSubmit={() => {}} onOpen={() => {}} onClose={() => {}} {...props} />,
 	);
 	/** The Bots view's list of rows, without the rest of the window. */

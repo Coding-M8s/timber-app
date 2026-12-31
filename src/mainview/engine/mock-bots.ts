@@ -16,6 +16,7 @@ import type { ListedIn } from "../../shared/listed-worktree";
 import type { Repository, TimberStatus } from "../../shared/model";
 import { type BotNotice, isBotNotice } from "../../shared/status-notices";
 import { type OpenTerminalRequest, type OpenTerminalResult, pasteProblem } from "../../shared/terminal";
+import type { BotWatch } from "../../shared/watch";
 
 /** The part of the engine about bots. */
 export type BotCapabilities = Pick<Engine, "listBots" | "checkBot" | "takeBot" | "createIssue" | "verifyBot" | "updateIssue" | "newBot" | "approveBot" | "setBotEnabled" | "botRecords" | "retryBotKey" | "startBotAgent" | "notifyBot" | "openBotPullRequest" | "finishBot">;
@@ -107,6 +108,35 @@ function answerSettingsOf(name: string, slack: Omit<BotSlack, "mode">, instructi
 	return { ...settingsOf(name, "start", {}, instructions), level: null, trigger: null, claim: { kind: "none" }, slack: { mode: "answer", ...slack } };
 }
 
+/** A watch bot's settings as Timber lists one: no level or trigger, a `slack` block of mode watch, and its `watch` block. */
+function watchSettingsOf(name: string, slack: Omit<BotSlack, "mode">, watch: BotWatch, instructions: string): BotSettings {
+	return { ...settingsOf(name, "start", {}, instructions), level: null, trigger: null, claim: { kind: "none" }, slack: { mode: "watch", ...slack }, watch };
+}
+
+/** A `watch` block as a file writes it. */
+function watchFileLines({ timezone, files, jobs }: BotWatch): string[] {
+	const lines = ["watch:", `  timezone: ${timezone}`, "  files:", ...files.map(file => `    - ${file}`), "  jobs:"];
+	for (const [name, job] of Object.entries(jobs)) {
+		lines.push(`    ${name}:`, `      cron: "${job.cron}"`, `      run: [${job.run.join(", ")}]`, ...(job.agent ? ["      agent: true"] : []), `      post: [${job.post.join(", ")}]`);
+	}
+	return lines;
+}
+
+const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+const everyDay = { days: numbers(1, 31), months: numbers(1, 12) };
+
+/** The sample's watch bot, its Slack app held on this machine (see ./mock-slack.ts), so only approving and turning it on is left. */
+export const SAMPLE_WATCH_APP = { bot: "vulnerability-watch", app: "A0MOCKWATCH", owner: "U0MOCK0001" } as const;
+const SAMPLE_WATCH_SCRIPT = "scripts/vulnerabilities.ts";
+const SAMPLE_WATCH: BotWatch = {
+	timezone: "America/Chicago",
+	files: [SAMPLE_WATCH_SCRIPT],
+	jobs: {
+		daily: { cron: "0 9 * * 1-5", minutes: [0], hours: [9], ...everyDay, weekdays: numbers(1, 5), run: ["bun", SAMPLE_WATCH_SCRIPT], agent: false, post: ["channel"] },
+		urgent: { cron: "0 * * * *", minutes: [0], hours: numbers(0, 23), ...everyDay, weekdays: numbers(0, 6), run: ["bun", SAMPLE_WATCH_SCRIPT, "--urgent"], agent: true, post: ["owner"] },
+	},
+};
+
 /** A `slack` block written one key per line, as Connect Slack needs it. */
 function slackLines(slack: BotSlack): string[] {
 	const lines = ["slack:", `  mode: ${slack.mode}`];
@@ -133,8 +163,9 @@ const WORKFLOW_DIGEST = digestOf("workflow");
 
 /** A bot's file as Timber's templates write one: settings in front matter, then the instructions. */
 export function botFileText(settings: BotSettings): string {
-	// An answer bot has no level or trigger: only its agent, its slack block, and its instructions come from the file.
+	// An answer or watch bot has no level or trigger: only its agent, its blocks, and its instructions come from the file.
 	const lines = settings.level === null || settings.trigger === null ? optionalLines(settings, "agent") : watchingLines({ ...settings, level: settings.level, trigger: settings.trigger });
+	if (settings.watch !== undefined) lines.push(...watchFileLines(settings.watch));
 	if (settings.slack !== null) lines.push(...slackLines(settings.slack));
 	return ["---", ...lines, "---", settings.instructions, ""].join("\n");
 }
@@ -184,7 +215,8 @@ export const SAMPLE_BITBUCKET_BOT = "invoice-fixer";
  * Timber refuses, and a bot in each Slack state the file decides:
  * `slack-triage` (issue mode, no app yet: not connected), `slack-fixer`
  * (issue mode, its app held here: connected), `slack-teammate` (issue mode,
- * a teammate's app: owned elsewhere), and `slack-helper` (answer mode).
+ * a teammate's app: owned elsewhere), and `slack-helper` (answer mode),
+ * and a watch bot, `vulnerability-watch`, whose app is held here.
  * Billing, on Bitbucket, has one `pr` bot. The others have none.
  */
 export function sampleBots(repository: string): BotRecordList {
@@ -213,6 +245,8 @@ export function sampleBots(repository: string): BotRecordList {
 		answerSettingsOf("slack-helper", { app: null, owner: null, channels: ["C0MOCKHELP"], direct: true, callers }, "Answer questions about this repository. Change nothing."),
 		issueBot("slack-teammate", "bot:slack-team", "A0MOCKTEAM", "U0MOCK0009"),
 		issueBot("slack-triage", "bot:slack", null, null),
+		watchSettingsOf(SAMPLE_WATCH_APP.bot, { app: SAMPLE_WATCH_APP.app, owner: SAMPLE_WATCH_APP.owner, channels: ["C0MOCKSEC0"], direct: false, callers: [] }, SAMPLE_WATCH,
+			"Keep the findings that reach code this repository runs. Answer with their IDs."),
 	];
 	return { state: "listed", bots: [broken, entryOf(repository, bugFixer), entryOf(repository, watcher), ...slackBots.map(settings => entryOf(repository, settings))], slack: true };
 }
@@ -240,7 +274,7 @@ function madeIssue(tracker: BotTracker, number: number): { key: string; url: str
  * a take runs only for a bot that is on and approved here, and nothing is
  * written to a tracker.
  */
-export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls & { writeSlack(repository: string, bot: string, change: (slack: BotSlack) => Partial<Pick<BotSlack, "app" | "owner" | "callers">>): void } {
+export function createMockBots(options: MockBotOptions): BotCapabilities & BotControls & { writeSlack(repository: string, bot: string, change: (slack: BotSlack) => Partial<Pick<BotSlack, "app" | "owner" | "callers">>): void; isWatch(repository: string, bot: string): boolean } {
 	const { listed, listedWorktree, timber, addWorktree, delay } = options;
 	const lists = new Map<string, BotRecordList>();
 	const issues = new Map<string, BotIssue[] | Extract<BotCheck, { outcome: "failed" }>>();
@@ -269,6 +303,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		for (const bot of list.bots) {
 			if (!bot.path.startsWith(`${repository}/`)) continue;
 			options.putFile(repository, bot.path.slice(repository.length + 1), bot.settings === null ? (bot.name === "broken" ? BROKEN_TEXT : "---\nlevel: start\n---\n") : botFileText(bot.settings));
+			for (const file of bot.settings?.watch?.files ?? []) options.putFile(repository, file, "// Prints what it found as JSON.\n");
 		}
 	};
 	const listOf = (repository: string): BotRecordList => {
@@ -310,7 +345,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		if (entry?.settings == null) return { ok: false, message: `${link.bot} is not a valid bot listed for this repository now. ${consequence}` };
 		if (botApproval(approvals, repository, link.bot, entry.digest, entry.workflowDigest) !== "approved") return { ok: false, message: `${link.bot} changed since it was approved. Approve it again in the Bots view, then turn it on again. ${consequence}` };
 		if (!(savedBot(approvals, repository, link.bot)?.on ?? false)) return { ok: false, message: `${link.bot} is off on this machine. ${consequence}` };
-		if (entry.settings.level !== "pr") return { ok: false, message: `${link.bot} is ${entry.settings.level === null ? "an answer" : `a ${entry.settings.level}`} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}` };
+		if (entry.settings.level !== "pr") return { ok: false, message: `${link.bot} is ${entry.settings.level === null ? entry.settings.watch === undefined ? "an answer" : "a watch" : `a ${entry.settings.level}`} bot, and only a pr bot opens pull requests and marks its issue done. ${consequence}` };
 		return { ok: true, link, settings: entry.settings };
 	}
 
@@ -564,6 +599,7 @@ export function createMockBots(options: MockBotOptions): BotCapabilities & BotCo
 		 * its digest does, and a bot whose old pair was approved is approved
 		 * with the new one. A bot with no `slack` block is left as it is.
 		 */
+		isWatch: (repository, bot) => entryNamed(repository, bot)?.settings?.watch !== undefined,
 		writeSlack(repository, bot, change) {
 			const list = listOf(repository);
 			const entry = entryNamed(repository, bot);

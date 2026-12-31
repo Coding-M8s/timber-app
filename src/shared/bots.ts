@@ -4,7 +4,8 @@ import { describeFailedRun, displayText, readEnvelope } from "./timber-record";
 import { type AgentSetting, findAgent } from "./agent";
 import type { CreatePullRequestRequest } from "./timber-pr";
 import { type AgentLocation, type NoDefaultAgent, type RepositoryPick, defaultAgent, describeMissingPick, whyNoDefaultAgent } from "./agent-lookup";
-import type { BotSlack } from "./slack";
+import { type BotSlack, SLACK_MODES } from "./slack";
+import { type BotWatch, readWatch } from "./watch";
 
 /**
  * Bots: files in `.timber/bots/` of a repository that watch its tracker and
@@ -31,6 +32,10 @@ export const BOT_LIST_COMMAND = `timber ${BOT_LIST_ARGUMENTS.join(" ")}`;
 /** The list with answer bots too, for a Timber that reads `slack` blocks (Coding-M8s/timber#282). */
 export const BOT_LIST_ANSWER_ARGUMENTS = [...BOT_LIST_ARGUMENTS, "--with-answer-bots"] as const;
 export const BOT_LIST_ANSWER_COMMAND = `timber ${BOT_LIST_ANSWER_ARGUMENTS.join(" ")}`;
+
+/** And with watch bots, for a Timber that reads `watch` blocks (Coding-M8s/timber#372). */
+export const BOT_LIST_WATCH_ARGUMENTS = [...BOT_LIST_ANSWER_ARGUMENTS, "--with-watch-bots"] as const;
+export const BOT_LIST_WATCH_COMMAND = `timber ${BOT_LIST_WATCH_ARGUMENTS.join(" ")}`;
 
 export const BOT_LEVELS = ["notify", "stage", "start", "pr"] as const;
 export type BotLevel = typeof BOT_LEVELS[number];
@@ -63,6 +68,7 @@ export type BotClaim =
  * (`slack.mode` `answer`) answers in a Slack thread: no issue, no worktree.
  * Its `level` and `trigger` are null and its other settings are Timber's
  * defaults; only `agent`, `slack`, and `instructions` come from its file.
+ * A watch bot (`slack.mode` `watch`) is the same, with `watch` too.
  * Every other bot has both.
  */
 export interface BotSettings {
@@ -83,6 +89,8 @@ export interface BotSettings {
 	events: Record<BotEventName, BotEvent>;
 	/** The file's `slack` block, or null with none, and always null from a Timber older than it. */
 	slack: BotSlack | null;
+	/** A watch bot's time zone, files, and jobs (issue 1553); absent on every other bot. */
+	watch?: BotWatch;
 	/** The standing instructions sent to the bot's agent, exactly as Timber gave them. */
 	instructions: string;
 }
@@ -886,6 +894,9 @@ const isOptionUnknown = (option: string, stdout: string, stderr: string, exitCod
 /** Whether this Timber lists no answer bots, being older than `slack` blocks, such as 0.4.0. Its plain list is read instead. */
 export const isAnswerBotsUnknown = (stdout: string, stderr: string, exitCode: number | null) => isOptionUnknown("--with-answer-bots", stdout, stderr, exitCode);
 
+/** Whether this Timber lists no watch bots, being older than `watch` blocks, such as 0.5.10. The list without them is read instead. */
+export const isWatchBotsUnknown = (stdout: string, stderr: string, exitCode: number | null) => isOptionUnknown("--with-watch-bots", stdout, stderr, exitCode);
+
 /** Whether this Timber cannot take a Slack-made issue, being older than `take --slack`, such as 0.4.0. */
 export const isTakeSlackUnknown = (stdout: string, stderr: string, exitCode: number | null) => isOptionUnknown("--slack", stdout, stderr, exitCode);
 
@@ -953,7 +964,7 @@ function readClaim(value: unknown): BotClaim | null {
  */
 function readSlack(value: unknown): BotSlack | null | undefined {
 	if (value === undefined || value === null) return null;
-	if (!isFields(value) || !isOneOf(["issue", "answer"] as const, value.mode)) return undefined;
+	if (!isFields(value) || !isOneOf(SLACK_MODES, value.mode)) return undefined;
 	const { mode, app, owner, channels, direct, callers } = value;
 	if (!isTextOrNull(app) || !isTextOrNull(owner) || typeof direct !== "boolean" || !isTextList(callers)) return undefined;
 	if (!(channels === null || isTextList(channels))) return undefined;
@@ -961,12 +972,12 @@ function readSlack(value: unknown): BotSlack | null | undefined {
 }
 
 /**
- * The level and trigger of a bot: both null for an answer bot and only for
- * one, so a bot the app misread is never checked or taken. Undefined when
+ * The level and trigger of a bot: both null for an answer or watch bot and
+ * only for one, so a bot the app misread is never checked or taken. Undefined when
  * they cannot be read.
  */
 function readLevelAndTrigger(value: Fields, slack: BotSlack | null): Pick<BotSettings, "level" | "trigger"> | undefined {
-	if (slack?.mode === "answer") return value.level === null && value.trigger === null ? { level: null, trigger: null } : undefined;
+	if (slack !== null && slack.mode !== "issue") return value.level === null && value.trigger === null ? { level: null, trigger: null } : undefined;
 	if (!isOneOf(BOT_LEVELS, value.level)) return undefined;
 	const trigger = readTrigger(value.trigger);
 	return trigger === null ? undefined : { level: value.level, trigger };
@@ -986,7 +997,15 @@ function readSettings(value: unknown): BotSettings | null {
 	if (!(tracker === null || isOneOf(BOT_TRACKERS, tracker)) || typeof instructions !== "string") return null;
 	const events = readEvents(value.events);
 	if (events === null) return null;
-	return { name, ...levelAndTrigger, claim, agent, workflow, cap, everyMs, draft, tracker, events, slack, instructions };
+	const watch = readWatchOf(value.watch, slack);
+	if (watch === undefined) return null;
+	return { name, ...levelAndTrigger, claim, agent, workflow, cap, everyMs, draft, tracker, events, slack, ...(watch === null ? {} : { watch }), instructions };
+}
+
+/** The `watch` record a watch bot has and no other bot does, null without one, undefined when the two disagree or it cannot be read. */
+function readWatchOf(value: unknown, slack: BotSlack | null): BotWatch | null | undefined {
+	if (slack?.mode !== "watch") return value === undefined ? null : undefined;
+	return readWatch(value) ?? undefined;
 }
 
 /** A bot's trigger: a label or a status, or both, and maybe a person field. Null when it cannot be read. */

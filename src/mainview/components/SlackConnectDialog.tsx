@@ -37,6 +37,8 @@ function TokenField({ label, hint, value, onChange }: { label: string; hint?: st
 
 export interface SlackConnectViewProps {
 	bot: string;
+	/** A watch bot only posts: its app has a bot token and no app-level token. */
+	watch: boolean;
 	step: SlackConnectShown;
 	config: Pair;
 	tokens: Pair;
@@ -55,7 +57,7 @@ export interface SlackConnectViewProps {
 
 /** What Connect Slack shows for a given state. It holds no state of its own (see `SlackConnectDialog` below). */
 /** The fields of the step shown, each with a button that opens the Slack page its tokens come from. */
-function StepFields({ step, config, tokens, onConfig, onTokens, onOpen }: Pick<SlackConnectViewProps, "step" | "config" | "tokens" | "onConfig" | "onTokens" | "onOpen">) {
+function StepFields({ step, watch, config, tokens, onConfig, onTokens, onOpen }: Pick<SlackConnectViewProps, "step" | "watch" | "config" | "tokens" | "onConfig" | "onTokens" | "onOpen">) {
 	const link = (label: string, url: string) => (
 		<button type="button" className="button quiet slack-connect-link" onClick={() => onOpen(url)}>{label}</button>
 	);
@@ -74,15 +76,25 @@ function StepFields({ step, config, tokens, onConfig, onTokens, onOpen }: Pick<S
 		case "created":
 			return (
 				<section className="slack-connect-step" aria-label="Steps 2 and 3 of 3: install the app and paste its tokens">
-					<p className="dialog-note">{step.opened ? WORDS.createdIntro(step.app) : WORDS.resumeIntro(step.app)}</p>
+					<p className="dialog-note">{createdIntro(step, watch)}</p>
 					{link(WORDS.openSettings, step.settingsUrl)}
 					<TokenField label={WORDS.botToken} hint={WORDS.botTokenWhere} value={tokens.first} onChange={first => onTokens({ ...tokens, first })} />
 					{link(WORDS.openInstall, slackInstallUrl(step.settingsUrl))}
-					<TokenField label={WORDS.appToken} hint={WORDS.appTokenWhere} value={tokens.second} onChange={second => onTokens({ ...tokens, second })} />
-					{link(WORDS.openBasicInfo, slackBasicInfoUrl(step.settingsUrl))}
+					{watch ? <p className="dialog-note">{WORDS.invite}</p> : (
+						<>
+							<TokenField label={WORDS.appToken} hint={WORDS.appTokenWhere} value={tokens.second} onChange={second => onTokens({ ...tokens, second })} />
+							{link(WORDS.openBasicInfo, slackBasicInfoUrl(step.settingsUrl))}
+						</>
+					)}
 				</section>
 			);
 	}
+}
+
+/** What the last step says: whether the page opened now, and how many tokens it asks for. */
+function createdIntro(step: Extract<SlackConnectShown, { step: "created" }>, watch: boolean): string {
+	if (watch) return (step.opened ? WORDS.createdWatchIntro : WORDS.resumeWatchIntro)(step.app);
+	return (step.opened ? WORDS.createdIntro : WORDS.resumeIntro)(step.app);
 }
 
 /** The submit button's words for a step, or null for a step with nothing to send. */
@@ -98,13 +110,13 @@ function useStepFocus(fields: RefObject<HTMLFieldSetElement | null>, step: strin
 }
 
 /** Cancel, and the step's submit button: dimmed, with why, until both tokens are pasted. */
-function ConnectButtons({ label, ready, running, onClose }: { label: string | null; ready: boolean; running: boolean; onClose: () => void }) {
+function ConnectButtons({ label, missing, running, onClose }: { label: string | null; /** Why the step cannot be sent yet, or null. */ missing: string | null; running: boolean; onClose: () => void }) {
 	return (
 		<footer className="dialog-foot">
 			<div className="dialog-buttons">
 				<button type="button" className="button quiet" disabled={running} onClick={onClose}>Cancel</button>
 				{label !== null && (
-					<button type="submit" className="button primary" aria-disabled={!ready || running} title={ready ? undefined : "Paste both tokens."}>
+					<button type="submit" className="button primary" aria-disabled={missing !== null || running} title={missing ?? undefined}>
 						{running ? "Asking Slack" : label}
 					</button>
 				)}
@@ -114,7 +126,7 @@ function ConnectButtons({ label, ready, running, onClose }: { label: string | nu
 }
 
 export function SlackConnectView(props: SlackConnectViewProps) {
-	const { bot, step, config, tokens, running, failure, unlock, onSubmit, onClose } = props;
+	const { bot, watch, step, config, tokens, running, failure, unlock, onSubmit, onClose } = props;
 	const dialog = useRef<HTMLDialogElement>(null);
 	const fields = useRef<HTMLFieldSetElement>(null);
 	const titleId = useId();
@@ -125,7 +137,9 @@ export function SlackConnectView(props: SlackConnectViewProps) {
 	useStepFocus(fields, step.step, running);
 	const pair = step.step === "needs-config" ? config : tokens;
 	const label = SUBMIT_LABELS[step.step];
-	const ready = label !== null && slackTokensProblem(pair.first, pair.second) === null;
+	// The configuration tokens are two for every bot.
+	const missing = slackTokensProblem(pair.first, pair.second, watch && step.step === "created");
+	const ready = label !== null && missing === null;
 	const submit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (ready && !running) onSubmit();
@@ -140,7 +154,7 @@ export function SlackConnectView(props: SlackConnectViewProps) {
 				<fieldset ref={fields} className="dialog-fields" disabled={running}><StepFields {...props} /></fieldset>
 				{failure !== null && <p className="dialog-note slack-connect-failure" role="alert">{failure}</p>}
 				{unlock}
-				<ConnectButtons label={label} ready={ready} running={running} onClose={onClose} />
+				<ConnectButtons label={label} missing={missing} running={running} onClose={onClose} />
 			</form>
 		</dialog>
 	);
@@ -164,6 +178,10 @@ export function SlackConnectDialog({ repository, bot }: { repository: string; bo
 	const state = useAppState();
 	// A bot whose app waits for its tokens goes on from them, without opening its page again; any other start makes or reuses the app now and opens it.
 	const [resume] = useState(() => state.bots[repository]?.slack[bot]?.state === "connecting");
+	const [watch] = useState(() => {
+		const list = state.bots[repository]?.list;
+		return list?.state === "listed" && list.bots.some(each => each.name === bot && each.settings?.slack?.mode === "watch");
+	});
 	const [step, setStep] = useState<SlackConnectShown>({ step: "starting" });
 	const [config, setConfig] = useState<Pair>(EMPTY);
 	const [tokens, setTokens] = useState<Pair>(EMPTY);
@@ -233,6 +251,7 @@ export function SlackConnectDialog({ repository, bot }: { repository: string; bo
 	return (
 		<SlackConnectView
 			bot={bot}
+			watch={watch}
 			step={step}
 			config={config}
 			tokens={tokens}
