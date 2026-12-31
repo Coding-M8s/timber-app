@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { FileChangeTarget } from "../../../src/shared/file-changes";
 import { indexCommand } from "../../../src/shared/index-writes";
+import { type StashAction, type StashRef, shownStashCommands } from "../../../src/shared/stash-actions";
 import { LAST_COMMIT, planStash, stashLine } from "../../../src/shared/stash-files";
 import { type EngineFactory, onScene } from "../engines";
 import { fileChangesPart } from "../projections";
@@ -80,7 +81,7 @@ export function changesSuite(engineName: string, factory: EngineFactory): void {
 			expect(await read(scene().linked)).toEqual(readAnswer(["unstaged modified tracked.txt", "untracked untracked new.txt"]));
 		});
 
-		// Last: it takes the scene's two changes away.
+		// Near the end: these take the scene's two changes away and put them back.
 		test("stashFiles refuses other commands than the ones shown, then stashes a modified and a new file, which leave the list", async () => {
 			const { primary, linked } = scene();
 			const before = await readOnly(() => engine().readFileChanges({ repository: primary, worktree: linked, compare: "uncommitted" }));
@@ -93,6 +94,36 @@ export function changesSuite(engineName: string, factory: EngineFactory): void {
 			expect(await read(linked)).toEqual(readAnswer([]));
 			const stashes = await engine().readStashes({ repository: primary, worktree: linked });
 			expect(stashes.outcome === "read" && stashes.stashes[0]?.message).toBe("On feat/x: contract");
+		});
+
+		test("stashAction refuses a stash that is not where it was, applies, pops, and drops", async () => {
+			const { primary, linked } = scene();
+			const list = async () => {
+				const read = await engine().readStashes({ repository: primary, worktree: linked });
+				if (read.outcome !== "read") throw new Error(read.message);
+				return read.stashes;
+			};
+			const act = (action: StashAction, stash: StashRef, shown = shownStashCommands(action, stash)) =>
+				engine().stashAction({ repository: primary, worktree: linked, action, stash: { index: stash.index, hash: stash.hash }, shown });
+			const changed = ["unstaged modified tracked.txt", "untracked untracked new.txt"];
+			const first = (await list())[0]!;
+
+			expect((await act("pop", { index: 0, hash: "f".repeat(40) })).outcome).toBe("refused");
+			expect((await act("pop", first, [["stash", "pop"]])).outcome).toBe("refused");
+			expect(await act("apply", first)).toMatchObject({ outcome: "done", note: null });
+			expect(await read(linked)).toEqual(readAnswer(changed));
+			expect((await act("apply", first)).outcome).toBe("refused");
+			expect((await act("drop", first)).outcome).toBe("done");
+			expect(await list()).toEqual([]);
+
+			const before = await engine().readFileChanges({ repository: primary, worktree: linked, compare: "uncommitted" });
+			if (before.outcome !== "read") throw new Error(before.message);
+			const decided = planStash(before.files, stashLine("again", "feat/x", LAST_COMMIT));
+			if (!decided.ok) throw new Error(decided.message);
+			await engine().stashFiles({ repository: primary, worktree: linked, files: before.files.map(({ area, path, previousPath }) => ({ area, path, previousPath })), message: "again", shown: decided.plan.commands.map(command => command.args) });
+			expect(await act("pop", (await list())[0]!)).toMatchObject({ outcome: "done", note: null });
+			expect(await read(linked)).toEqual(readAnswer(changed));
+			expect(await list()).toEqual([]);
 		});
 	});
 }

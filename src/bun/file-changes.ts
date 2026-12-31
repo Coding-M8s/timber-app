@@ -16,6 +16,8 @@ import { type DiscardRequest, type DiscardResult, discardPaths, filesPutBack } f
 import type { GitWritePlan, GitWriteRan, GitWrites } from "./git-writes";
 import { putBackProblem } from "./put-back";
 import { buildStash } from "./stash-files";
+import { runStashAction } from "./stash-actions";
+import { NOTHING_CHANGED, type StashActionRequest, type StashActionResult } from "../shared/stash-actions";
 import { NOT_STASHED, type StashRequest, type StashResult, decideStash, stashBranch, stashRequestReadable, typedStashMessage } from "../shared/stash-files";
 import type { WhyNot } from "./repository-list";
 import type { ArenaBase } from "../shared/arenas";
@@ -82,6 +84,8 @@ export interface FileChanges {
 	discard(request: DiscardRequest, whyNot?: WhyNot): Promise<DiscardResult>;
 	/** Stash some files of the Uncommitted list, staged, unstaged, and untracked (issue 1607). */
 	stash(request: StashRequest): Promise<StashResult>;
+	/** Pop, Apply, or Drop one stash of the list (issue 1608, ./stash-actions.ts). */
+	stashAction(request: StashActionRequest): Promise<StashActionResult>;
 	commit(request: CommitRequest): Promise<CommitResult>;
 	resolveConflict(request: ResolveConflictRequest): Promise<ResolveConflictResult>;
 	finishOperation(request: FinishOperationRequest): Promise<FinishOperationResult>;
@@ -733,6 +737,7 @@ export function createFileChanges(dependencies: FileChangesDependencies): FileCh
 		unstage: request => writeIndex("unstage", request),
 		discard,
 		stash,
+		stashAction: async request => writes ? runStashAction({ writes, git }, request) : { outcome: "refused", message: `This app cannot act on a stash. ${NOTHING_CHANGED}` },
 		commit,
 		resolveConflict,
 		finishOperation,

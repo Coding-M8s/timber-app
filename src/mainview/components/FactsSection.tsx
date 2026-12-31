@@ -3,17 +3,20 @@ import type { ChangesSection } from "../../shared/changes-sections";
 import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
 import type { LocalBranch, RepositoryCounts, Stash } from "../../shared/repository-facts";
+import { type StashAction, stashName, stashParts } from "../../shared/stash-actions";
 import { BRANCH_MENU_ENTRIES, type BranchMenuId, chooseFromBranchMenu, describeBranchMenu } from "../branch-menu-format";
 import { CHANGES_SECTIONS } from "../changes-sections-format";
 import { commitDate, describeSize, graphReadKey, shortAgo, shortSync } from "../commit-graph-format";
 import { describeSync } from "../format";
 import { useAppState, useStore } from "../store/react";
+import { writesWait } from "../store/state";
 import type { AppStore } from "../store/store";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
 import { FoldIcon } from "./FoldIcon";
 import { RemotesBody } from "./RemotesSection";
 import { useRowMenu } from "./row-menu";
+import { STASH_WAITS, stashMenuEntries } from "./stash-action-dialog-parts";
 
 /** The sections about the repository, between Graph and Review. */
 export type FactsSectionId = Exclude<ChangesSection, "graph" | "review">;
@@ -55,19 +58,51 @@ function BranchesBody({ branches: every, repository, worktree }: { branches: rea
 	);
 }
 
-function StashesBody({ stashes }: { stashes: readonly Stash[] }) {
+/** A stash's place and commit, which name its row: a menu never moves to another stash. */
+const stashKey = (stash: Stash) => `${stash.index} ${stash.hash}`;
+
+/** Each stash has Pop, and Apply and Drop in its menu (issue 1608). Every one asks first, in a dialog with its commands. */
+function StashesBody({ stashes, repository, worktree }: { stashes: readonly Stash[] } & FactsPlace) {
+	const store = useStore();
+	const state = useAppState();
+	const view = state.changes;
+	/** Why nothing can be asked now, or null. */
+	const waiting = view === null || view.worktree !== worktree.id || writesWait(state, view) ? STASH_WAITS : null;
+	const ask = (action: StashAction, stash: Stash) => {
+		if (waiting === null) store.openDialog({ kind: "stash-action", repository: repository.path, worktree: worktree.id, action, stash });
+	};
+	const { row, menu } = useRowMenu(key => {
+		const stash = stashes.find(listed => stashKey(listed) === key);
+		return stash === undefined ? null : {
+			label: `Actions for ${stashName(stash.index)}`,
+			items: stashMenuEntries(waiting),
+			onChoose: id => ask(id as StashAction, stash),
+		};
+	});
 	const now = Date.now();
 	if (stashes.length === 0) return <p className="facts-note">No stashes.</p>;
 	return (
-		<ul className="facts-rows" aria-label="Stashes">
-			{stashes.map(stash => (
-				<li key={stash.index} className="facts-row" title={`stash@{${stash.index}}, ${commitDate(stash.at)}`}>
-					<span className="facts-name">{stash.message}</span>
-					<span className="facts-meta" aria-hidden="true">{shortAgo(stash.at, now)}</span>
-					<span className="visually-hidden">{`, stash@{${stash.index}}, ${commitDate(stash.at)}`}</span>
-				</li>
-			))}
-		</ul>
+		<>
+			<ul className="facts-rows" aria-label="Stashes">
+				{stashes.map(stash => {
+					const { branch, message } = stashParts(stash.message);
+					const where = `${stashName(stash.index)}, ${commitDate(stash.at)}`;
+					return (
+						<li key={stashKey(stash)} className="stash-row">
+							<button type="button" className="facts-row" title={`${stash.message}\n${where}`} {...row(stashKey(stash))}>
+								<span className="facts-name">{message}</span>
+								{branch !== null && <span className="facts-meta stash-branch"><span className="visually-hidden">, on </span>{branch}</span>}
+								<span className="facts-meta" aria-hidden="true">{shortAgo(stash.at, now)}</span>
+								<span className="visually-hidden">{`, ${where}`}</span>
+							</button>
+							<button type="button" className="text-button" aria-label={`Pop ${stashName(stash.index)}`} aria-disabled={waiting !== null} title={waiting ?? undefined} onClick={() => ask("pop", stash)}>Pop</button>
+						</li>
+					);
+				})}
+			</ul>
+			<p className="facts-note">All worktrees of this repository share these stashes.</p>
+			{menu}
+		</>
 	);
 }
 
@@ -102,7 +137,7 @@ const SECTION_READS: Record<FactsSectionId, (store: AppStore, worktree: string) 
 	},
 	stashes: async (store, worktree) => {
 		const read = await store.readStashes(worktree);
-		return read.outcome === "read" ? { rows: () => <StashesBody stashes={read.stashes} /> } : { problem: read.message };
+		return read.outcome === "read" ? { rows: place => <StashesBody stashes={read.stashes} {...place} /> } : { problem: read.message };
 	},
 	remotes: async (store, worktree) => {
 		const read = await store.readRemoteBranches(worktree);

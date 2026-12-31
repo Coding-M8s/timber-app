@@ -4483,7 +4483,8 @@ approval. How it works is in
   in graph shows that branch in the graph, named beside the switch with an
   × to go back to This branch. The arrows move, Enter chooses, and Escape
   closes it and gives the row the keyboard. Scrolling puts it away.
-  Stashes lists each stash's line and age. Remotes lists
+  Stashes lists each stash's message, branch, and age, with Pop (below).
+  Remotes lists
   each remote and its address, without any credentials (below). Repository counts
   local branches, remote branches, and tags, the size on disk, and the
   last fetch.
@@ -4627,6 +4628,16 @@ approval. How it works is in
     for each group, and every command, one a line, in the order they run: Unstaged, Untracked, Staged.
     When one fails the later ones do not run; the dialog says what was and
     was not discarded, and then asks about the rest.
+- **Pop, Apply, and Drop (issue 1608):** each row of Stashes has Pop, and a
+  menu with "Apply…" and "Drop…" (a click, a right-click, Shift+F10, or the
+  menu key). Under the rows: "All worktrees of this repository share these
+  stashes." Each asks first in a dialog that names the worktree it runs in,
+  shows the stash's message, branch, and time, and shows the commands. Drop's
+  starts on Cancel. The stash is checked by its commit hash just before, and
+  nothing runs when the list has moved. When Pop conflicts, when not all
+  staged changes come back staged, or when local changes block it, the dialog
+  stays open and says so, with Git's message where Git refused, and the stash
+  is still in the list. Staged changes come back staged where Git can.
 - **Stash (issue 1607):** the files' menu also has "Stash…", or "Stash 3
   files…", before Discard, with no button anywhere yet. During a conflict or
   before the first commit it is off, with the reason under it. Its dialog is

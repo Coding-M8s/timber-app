@@ -6,6 +6,7 @@ import { baseName } from "../../shared/base-name";
 import { COMMIT_ARGUMENTS, COMMIT_COMMAND_LINE, type CommitRequest, type CommitResult, type GitOperation, NOT_COMMITTED, commitBlocker } from "../../shared/commit-staged";
 import type { DiscardRequest, DiscardResult } from "../../shared/discard-files";
 import { type StashRequest, type StashResult, decideStash, stashLine } from "../../shared/stash-files";
+import { NOTHING_CHANGED, type StashActionRequest, type StashActionResult, describeStashCommands, planStashAction, stashActionProblem } from "../../shared/stash-actions";
 import { type IndexAction, type IndexWriteRequest, type IndexWriteResult, describeGitCommand, sameArguments, shownChangedMessage } from "../../shared/index-writes";
 import { type ChangeListing, NOT_DISCARDED, NOT_WRITTEN, planDiscard, planIndexWrite, diffTargetProblem } from "../../shared/change-writes";
 import { type FinishOperationRequest, type FinishOperationResult, type ResolveConflictRequest, type ResolveConflictResult, finishArguments, planFinish, planResolve } from "../../shared/conflicts";
@@ -536,15 +537,38 @@ export function answerMockDiscard(all: readonly MockFileChange[], request: Disca
  * (`decideStash`): every entry that goes leaves the list. Gives the files
  * after it and the stash's line, or null for both when nothing changed.
  */
-export function answerMockStash(all: readonly MockFileChange[], request: StashRequest, branch: string, hasCommit = true): { result: StashResult; files: MockFileChange[] | null; line: string | null } {
+export function answerMockStash(all: readonly MockFileChange[], request: StashRequest, branch: string, hasCommit = true): { result: StashResult; files: MockFileChange[] | null; stashed: MockFileChange[]; line: string | null } {
 	const { listed, listing } = mockListing(all, hasCommit);
 	const decided = decideStash(request, listing, branch);
-	if (!decided.ok) return { result: { outcome: "refused", message: decided.message }, files: null, line: null };
+	if (!decided.ok) return { result: { outcome: "refused", message: decided.message }, files: null, stashed: [], line: null };
 	const line = stashLine(request.message, branch, "1111111 A commit");
 	const gone = plannedFiles(listed, decided.plan.files);
 	const [store, ...then] = decided.plan.commands;
 	const command = [{ args: [...store!.args.slice(0, 3), line, "2222222"], input: null }, ...then].map(describeGitCommand).join("\n");
-	return { result: { outcome: "written", command }, files: all.filter(file => !gone.some(target => sameFileChange(target.change, file.change))), line };
+	const goes = (file: MockFileChange) => gone.some(target => sameFileChange(target.change, file.change));
+	return { result: { outcome: "written", command }, files: all.filter(file => !goes(file)), stashed: all.filter(goes), line };
+}
+
+/**
+ * Answer a Pop, Apply, or Drop from the pretend files, refused as the main
+ * process would refuse it (`stashActionProblem`). `held` is what the stash
+ * holds. Gives the files after it, or null when they did not change, and
+ * whether the stash is dropped.
+ */
+export function answerMockStashAction(all: readonly MockFileChange[], request: StashActionRequest, hashes: readonly string[], held: readonly MockFileChange[]): { result: StashActionResult; files: MockFileChange[] | null; drop: boolean } {
+	const nothing = (result: StashActionResult) => ({ result, files: null, drop: false });
+	const problem = stashActionProblem(request, { hashes, conflicted: all.some(file => file.change.area === "conflicted") });
+	if (problem !== null) return nothing({ outcome: "refused", message: problem });
+	const { action, stash } = request;
+	const command = describeStashCommands(planStashAction(action, stash).commands);
+	const done = { outcome: "done" as const, command, note: null };
+	if (action === "drop") return { result: done, files: null, drop: true };
+	const listed = new Set(all.map(file => file.change.path));
+	const standing = held.find(file => file.change.area === "untracked" && listed.has(file.change.path))?.change.path;
+	if (standing !== undefined) return nothing({ outcome: "refused", message: `Git would not restore ${standing}: ${standing} already exists. ${NOTHING_CHANGED}` });
+	const blocked = held.find(file => listed.has(file.change.path))?.change.path;
+	if (blocked !== undefined) return nothing({ outcome: "failed", command, message: `error: Your local changes to the following files would be overwritten by merge:\n\t${blocked}\n${NOTHING_CHANGED}` });
+	return { result: done, files: [...all, ...held], drop: action === "pop" };
 }
 
 /**

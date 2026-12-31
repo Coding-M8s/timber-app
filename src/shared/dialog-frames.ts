@@ -37,6 +37,7 @@ export const DIALOG_KINDS = [
 	"delete-backup",
 	"discard-files",
 	"stash-files",
+	"stash-action",
 	"replace-all",
 	"dispatch-issues",
 	"done-worktree",

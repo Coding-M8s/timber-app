@@ -6,7 +6,7 @@ import { diffImageSides } from "../../shared/diff-images";
 import type { Engine, RepositoryRemote } from "../../shared/engine";
 import { isCommitHash, readDiffOutput } from "../../shared/file-changes";
 import type { BranchSuggestion, Repository, Worktree } from "../../shared/model";
-import type { MockImages } from "./mock-file-changes";
+import type { MockFileChange, MockImages } from "./mock-file-changes";
 import { mockImage } from "./mock-images";
 import { parseRemoteBranches } from "../../shared/remote-branches";
 import type { LocalBranch, RepositoryFactsRequest, Stash } from "../../shared/repository-facts";
@@ -51,8 +51,11 @@ export interface MockHistoryControls {
 	historyRequests(): CommitHistoryRequest[];
 	/** The reads of Branches, Stashes, Remotes, and Repository so far, oldest first. */
 	factsRequests(): FactsRequest[];
-	/** A new stash, at the top of the repository's list. */
-	addStash(repository: string, message: string): void;
+	/** A new stash, at the top of the repository's list, holding `files`. */
+	addStash(repository: string, message: string, files?: readonly MockFileChange[]): void;
+	/** The repository's stashes now, and what the one with this hash holds. */
+	stashesOf(repository: string): { hashes: string[]; files(hash: string): MockFileChange[] };
+	dropStash(repository: string, index: number): void;
 }
 
 type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches";
@@ -144,8 +147,8 @@ export function sampleHistory(repository: Repository, spare: readonly BranchSugg
 	return {
 		commits,
 		stashes: [
-			{ index: 0, message: `On ${main}: try the lanes as a canvas`, at: at(4) },
-			{ index: 1, message: `WIP on ${main}: ${line[2]!.slice(0, 7)} ${SUBJECTS[2]}`, at: at(50) },
+			{ index: 0, hash: mockHash(`${repository.path} stash 0`), message: `On ${main}: try the lanes as a canvas`, at: at(4) },
+			{ index: 1, hash: mockHash(`${repository.path} stash 1`), message: `WIP on ${main}: ${line[2]!.slice(0, 7)} ${SUBJECTS[2]}`, at: at(50) },
 		],
 	};
 }
@@ -217,6 +220,9 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 	const histories = new Map<string, MockHistory>();
 	const asked: CommitHistoryRequest[] = [];
 	const factsAsked: FactsRequest[] = [];
+	/** What each stash made here holds, by its hash. The sample's hold nothing. */
+	const stashed = new Map<string, MockFileChange[]>();
+	let stashesMade = 0;
 
 	const historyOf = (path: string): MockHistory => {
 		const known = histories.get(path);
@@ -255,9 +261,20 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 		},
 		historyRequests: () => structuredClone(asked),
 		factsRequests: () => [...factsAsked],
-		addStash(path, message) {
+		addStash(path, message, files = []) {
 			const history = historyOf(path);
-			const stashes = [{ index: 0, message, at: now() }, ...(history.stashes ?? [])].map((stash, index) => ({ ...stash, index }));
+			const hash = mockHash(`${path} made ${stashesMade++}`);
+			stashed.set(hash, structuredClone([...files]));
+			const stashes = [{ index: 0, hash, message, at: now() }, ...(history.stashes ?? [])].map((stash, index) => ({ ...stash, index }));
+			histories.set(path, { ...history, stashes });
+		},
+		stashesOf: path => ({
+			hashes: (historyOf(path).stashes ?? []).map(stash => stash.hash),
+			files: hash => structuredClone(stashed.get(hash) ?? []),
+		}),
+		dropStash(path, at) {
+			const history = historyOf(path);
+			const stashes = (history.stashes ?? []).filter(stash => stash.index !== at).map((stash, index) => ({ ...stash, index }));
 			histories.set(path, { ...history, stashes });
 		},
 		async readCommitHistory(request) {

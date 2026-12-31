@@ -13,6 +13,8 @@
  * Fetching is not run here: it needs its own process handling (see ./fetch-git.ts).
  */
 
+import { messageOf } from "../shared/error-message";
+
 export interface ReadGitOptions {
 	/** The Git executable. Tests may pass another. */
 	git?: string;
@@ -193,4 +195,28 @@ export async function readGit(args: readonly string[], options: ReadGitOptions =
 export async function rebasePausedIn(worktree: string): Promise<boolean> {
 	const run = await readGit(["rev-parse", "--quiet", "--verify", "REBASE_HEAD"], { cwd: worktree, timeoutMs: 10_000, limitBytes: 4096 });
 	return run.started && !run.timedOut && run.exitCode === 0;
+}
+
+/** What `gitRunner` runs Git with: each run's time, and the most standard output it takes. */
+export interface GitRunnerOptions {
+	git: string;
+	cwd: string;
+	timeoutMs: number;
+	limitBytes: number;
+}
+
+/**
+ * Git with paths taken literally, answering what it printed and its exit
+ * code, and throwing its own message when it fails or prints more than can
+ * be read whole.
+ */
+export function gitRunner({ git, cwd, timeoutMs, limitBytes }: GitRunnerOptions) {
+	return async (args: readonly string[], { input, environment, okExits = [0] }: { input?: string; environment?: Record<string, string>; okExits?: readonly number[] } = {}): Promise<{ text: string; exit: number }> => {
+		const answer = await readGit(args, { git, cwd, timeoutMs, limitBytes, stderrBytes: 4096, environment: { ...environment, GIT_LITERAL_PATHSPECS: "1" }, ...(input === undefined ? {} : { input }) });
+		if (!answer.started) throw new Error(`Could not start Git: ${messageOf(answer.error)}`);
+		if (answer.timedOut) throw new Error(`Git took too long to run git ${args.join(" ")}`);
+		if (answer.truncated) throw new Error("Git printed more than can be read whole");
+		if (!okExits.includes(answer.exitCode ?? -1)) throw new Error(answer.stderr.trim() || `Git ended with exit code ${answer.exitCode}`);
+		return { text: answer.stdout, exit: answer.exitCode! };
+	};
 }

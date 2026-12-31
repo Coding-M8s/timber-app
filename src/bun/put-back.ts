@@ -25,7 +25,7 @@ async function standing(path: string): Promise<Standing> {
 }
 
 /** The first thing on the way to `path` that is no folder, or what is at `path`: from the worktree down, so nothing is looked at through a link. */
-async function firstOnTheWay(worktree: string, path: string): Promise<{ at: string; what: Standing }> {
+export async function firstOnTheWay(worktree: string, path: string): Promise<{ at: string; what: Standing }> {
 	const parts = path.split("/");
 	for (let depth = 1; depth < parts.length; depth += 1) {
 		const at = parts.slice(0, depth).join("/");

@@ -46,6 +46,9 @@ shared:
   the one shown (`shownChangedMessage` in `src/shared/index-writes.ts`).
 - Stashing files: `decideStash` in `src/shared/stash-files.ts` (see
   [stashing](#stashing)).
+- Pop, Apply, and Drop of a stash: `stashActionProblem` and
+  `planStashAction` in `src/shared/stash-actions.ts` (see
+  [acting on a stash](#acting-on-a-stash)).
 - Opening a terminal session, in `src/shared/session-start-rules.ts`: which
   requests are refused before anything is looked up, which one thing to look
   up (`readSessionStart`), and what may start from what was found, with the
@@ -9368,6 +9371,9 @@ time. Base is review only and offers neither.
   repository again. One run means a failure, such as `index.lock` held by an
   agent's Git, changes nothing. A stage or unstage runs as `runAs: "index"`,
   the default.
+  Its `inTurn` gives the same turn and listed worktree to a caller that
+  decides each command from how the one before ended, as a stash action does.
+  It does not compare them with what was shown: the caller does.
 - **In the window.** `writeIndex` in the Changes view module (see
   [the module](#the-changes-view-module)) builds the command from the list
   on screen, runs it, keeps a refusal or Git's failure in
@@ -9534,6 +9540,44 @@ message, the files, and the commands.
   stashes. A file open with unsaved edits is named first: those edits are not
   on disk, so they are not stashed, and the tab keeps them. Afterwards the
   list is read again, and Stashes too.
+
+### Acting on a stash
+
+Each row of Stashes has Pop, and Apply and Drop in its menu (issue 1608).
+Every one opens a dialog with the worktree, the stash, and the commands.
+
+- **The capability.** `stashAction({ repository, worktree, action, stash,
+  shown })` on the `Engine` contract, `stash` being its place and commit hash,
+  answering `done` (with a note when not all went as asked), `conflicts`,
+  `refused`, or `failed` (with `unsure` when all or part of it may have
+  happened, which turns the dialog's button off). A phone may not ask it.
+- **Refused**, with nothing run, when `stash@{n}` is no longer that hash, when
+  the commands are not the ones shown, when a file is in conflict (Apply and
+  Pop), when an untracked file of the stash, or something on the way to it,
+  exists already (Git would apply the tracked files and then fail), or has a
+  name that is not UTF-8.
+- **Commands.** Apply is `git stash apply --index <hash>`, by hash, so it
+  cannot apply another stash. Drop is `git stash drop stash@{n}`. Pop is both,
+  not `git stash pop`, so the stash is dropped only once everything came back.
+- **Without `--index`.** `git stash apply <hash>` runs instead when the stash
+  has staged changes and something is staged already, since `--index` resets
+  the index before a merge that may then be refused, and when Git answers
+  `--index` with "conflicts in index". When not every staged change then comes
+  back staged, the app says so and Pop keeps the stash.
+- **Blocked.** A merge refused over local changes still puts the stash's
+  untracked files back. `src/bun/stash-actions.ts` removes those again: only
+  files that were not there before and hold exactly what the kept stash holds,
+  and only folders that were not there, when empty. Nothing is removed when a
+  tracked file changed, as when rerere resolved a conflict.
+- **Conflicts.** The stash is kept, and the files show under Merge conflicts.
+- **The list moving.** Pop reads the list again before the drop and drops
+  nothing when it moved. When a stash is pushed between that and the drop, Git
+  drops another one: its hash, which Git prints, is stored again under its
+  commit's subject.
+- **The window.** `StashActionDialog`, with its words in
+  `stash-action-dialog-parts.ts`. Drop is destructive, so the keyboard starts
+  on Cancel. Afterwards the list, Stashes, the repository, and the worktree's
+  open files are read again. An open file keeps its unsaved edits.
 
 ### Committing
 

@@ -1,3 +1,5 @@
+import type { Stash } from "../../shared/repository-facts";
+import type { StashAction } from "../../shared/stash-actions";
 import type { SearchFilesAnswer } from "../search-files-format";
 import type { DeviceKind } from "../../shared/phone/settings";
 import type { ListedFrom } from "../file-order";
@@ -654,6 +656,8 @@ export type DialogRequest =
 	| { kind: "discard-files"; repository: string; worktree: string; files: readonly FileChangeTarget[] }
 	/** Stash files of a worktree's Uncommitted list, as the list showed them when Stash was chosen. `worktree` is `Worktree.id`. */
 	| { kind: "stash-files"; repository: string; worktree: string; files: readonly FileChangeTarget[] }
+	/** Ask before a Pop, Apply, or Drop of a stash, run in a worktree. `worktree` is `Worktree.id`; `stash` as the list showed it. */
+	| { kind: "stash-action"; repository: string; worktree: string; action: StashAction; stash: Stash }
 	/** Preview a worktree's review notes as one message, and paste it into one of its agents or copy it. `worktree` is `Worktree.id`. */
 	| { kind: "send-review"; worktree: string }
 	/** Preview the findings the person decided to fix on a branch's review (issue 662) as one message, and paste it into one of the worktree's agents or copy it. `worktree` is `Worktree.id`. */

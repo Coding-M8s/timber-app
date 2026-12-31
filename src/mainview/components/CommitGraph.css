@@ -303,6 +303,26 @@
 	white-space: nowrap;
 }
 
+/* A stash's row has its menu's button and Pop beside it. */
+.stash-row {
+	display: flex;
+	align-items: center;
+	padding-right: 6px;
+}
+
+.stash-row > .facts-row {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.stash-branch {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 14ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 button.facts-row:hover,
 button.facts-row[aria-expanded="true"] {
 	background: var(--fill-hover);

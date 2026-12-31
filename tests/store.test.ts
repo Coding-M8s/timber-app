@@ -330,6 +330,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		unstageFiles: async () => ({ outcome: "refused", message: "Nothing was unstaged." }),
 		discardFiles: async () => ({ outcome: "refused", message: "Nothing was discarded." }),
 		stashFiles: async () => ({ outcome: "refused", message: "Nothing was stashed." }),
+		stashAction: async () => ({ outcome: "refused", message: "Nothing was changed." }),
 		resolveConflict: async () => ({ outcome: "refused", message: "Nothing was resolved." }),
 		finishOperation: async () => ({ outcome: "refused", message: "Nothing was continued." }),
 		setPhonePermission: async () => { throw new Error("not used"); },
