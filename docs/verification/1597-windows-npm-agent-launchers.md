@@ -61,4 +61,4 @@ Settings: `claude --version`, `codex --version`, and `gemini --version`.
 
 Not tried: the built app's window (Settings, Agents and a session started
 from it), and a session going back to its conversation after a restart. See
-docs/windows-gaps.md.
+docs/windows-gaps/1597-npm-agent-launchers.md.
