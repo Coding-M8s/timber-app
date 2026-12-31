@@ -1,0 +1,46 @@
+/* What the window and a phone draw alike of the containers list (./ContainersList.tsx). Each adds its own sizes. */
+.containers-group ul,
+.containers-group h3,
+.containers-group h4 {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.containers-heading svg {
+	flex: none;
+	width: 12px;
+	height: 12px;
+	color: var(--text-3);
+}
+
+.containers-heading[aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+.containers-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.containers-note,
+.containers-reason {
+	color: var(--text-3);
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.containers-note {
+	flex: none;
+}
+
+.containers-dot.running {
+	border-color: var(--untracked);
+	background: var(--untracked);
+}
+
+.containers-dot.trouble {
+	border-color: var(--behind);
+}

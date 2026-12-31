@@ -4,7 +4,7 @@ import { onMenuKey } from "./menu-keys";
 import { MenuCheck, MenuCountMark, fixedOrigin } from "./WorktreeMenu";
 import { type PanelMenuPlace, panelMenuPlace } from "../side-panel-format";
 import type { SidePanelView } from "../../shared/layout";
-import { RAIL_ICONS } from "./SidePanelRail";
+import { RAIL_ICONS } from "./rail-icons";
 
 /*
  * What every view of the side panel shows in its body when it has no rows

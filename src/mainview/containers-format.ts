@@ -10,8 +10,8 @@ import { describeBinding } from "./ports-format";
 /**
  * What the Containers view shows (issue 1619): the words of a container's
  * state, how long it has been so, the groups, and the menus. What is done to
- * containers, in words, is in ./container-action-format.ts. Pure, so the view and, later,
- * the phone draw the same.
+ * containers, in words, is in ./container-action-format.ts. Pure, so the window and the
+ * phone (issue 1621) draw the same.
  */
 
 export const CONTAINERS_CLOSE_LABEL = "Hide containers";
@@ -55,16 +55,12 @@ function describeUptime(startedAt: number, now: number): string {
 	return ago === "just now" ? "up less than a minute" : `up ${ago.replace(/ ago$/, "")}`;
 }
 
-/** How many of the containers in no worktree run without being marked Expected. */
-export function unexpectedCount(containers: readonly Pick<ListedContainer, "name" | "state">[], expected: readonly string[]): number {
-	return containers.filter(container => container.state === "running" && !expected.includes(container.name)).length;
-}
-
 /** A host port a running container publishes. */
 export interface ContainerPort {
 	key: string;
 	hostPort: number;
-	/** Where it opens. Null for UDP, which no browser opens. */
+	udp: boolean;
+	/** Where it opens. Null for UDP, which no browser opens, and on a phone (`ModelParts.opens`). */
 	address: string | null;
 }
 
@@ -127,16 +123,17 @@ export type ContainersPanelModel =
 		problem: string | null;
 	};
 
-function containerPorts({ state, ports }: ListedContainer, template: string | null): ContainerPort[] {
+function containerPorts({ state, ports }: ListedContainer, template: string | null, opens: boolean): ContainerPort[] {
 	if (state !== "running") return [];
 	return ports.map(port => ({
 		key: `${port.hostPort}/${port.protocol}/${port.containerPort}`,
 		hostPort: port.hostPort,
-		address: port.protocol === "tcp" ? portAddress(port.hostPort, template) : null,
+		udp: port.protocol === "udp",
+		address: opens && port.protocol === "tcp" ? portAddress(port.hostPort, template) : null,
 	}));
 }
 
-function containerRow(container: ListedContainer, title: string, template: string | null, { now, acting }: Pick<ModelParts, "now" | "acting">): ContainerRow {
+function containerRow(container: ListedContainer, title: string, template: string | null, { now, acting, opens = true }: RowParts): ContainerRow {
 	const doing = acting[container.id];
 	const state = describeState(container.state);
 	const since = describeSince(container, now);
@@ -149,7 +146,7 @@ function containerRow(container: ListedContainer, title: string, template: strin
 		actions: doing === undefined ? containerActionsFor(container.state) : [],
 		note: doing !== undefined ? actingWord(doing) : container.state === "running" || container.state === "exited" ? null : state.word,
 		tooltip: [container.name, container.image, since === null ? state.word : `${state.word}, ${since}`, ...container.ports.map(describeBinding)].join("\n"),
-		ports: containerPorts(container, template),
+		ports: containerPorts(container, template, opens),
 	};
 }
 
@@ -160,7 +157,7 @@ export function describeUnlinked({ folder, state }: Pick<StrayContainer, "folder
 	return folder.exists ? `Started from ${lastSegment(folder.path)}${stopped}` : `Its worktree was deleted${stopped}`;
 }
 
-function unlinkedRow(stray: StrayContainer, parts: Pick<ModelParts, "now" | "acting">): UnlinkedRow {
+function unlinkedRow(stray: StrayContainer, parts: RowParts): UnlinkedRow {
 	// At the default address: it is of no repository, so no repository's own address is its.
 	const row = containerRow(stray, stray.name, DEFAULT_PORT_ADDRESS, parts);
 	return { ...row, reason: describeUnlinked(stray), tooltip: stray.folder === null ? row.tooltip : `${row.tooltip}\n${stray.folder.path}` };
@@ -188,6 +185,8 @@ export interface ContainerMenuSubject {
 	name: string;
 	/** Said in the menu's name, after "Actions for". */
 	label: string;
+	/** What a container's line shows while the pointer rests on it, which a phone's menu says instead. */
+	details?: string;
 	entries: ContainerMenuEntry[];
 }
 
@@ -246,11 +245,15 @@ function describeUnread(unread: readonly string[], unlinked: number): string | n
 	return `The worktrees of ${names} could not be listed, so ${unread.length === 1 ? "its" : "their"} containers may be among these.`;
 }
 
+type RowParts = Pick<ModelParts, "now" | "acting" | "opens">;
+
 export interface ModelParts {
 	/** The repository's worktrees, in the sidebar's order and with its names. */
 	worktrees: readonly NamedWorktree[];
 	/** Where the repository's ports open. */
 	template: string | null;
+	/** Whether a port's address can be opened here. Not on a phone, where the default address is the phone itself. */
+	opens?: boolean;
 	/** The names of the containers marked Expected. */
 	expected: readonly string[];
 	now: number;

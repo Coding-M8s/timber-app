@@ -329,6 +329,7 @@ change them here first when they change.
   others carry on. With the view hidden a toast says how it went. The two
   actions on all containers in no worktree are off, saying why, while a
   repository's worktrees could not be listed, and on Windows (issue 1644).
+  A phone shows the same view (see Containers under Phone).
 - The workspace keeps at least 360 pixels. The panel is 240 to 560 pixels
   wide and never more than a third of the window. When it cannot fit
   beside the workspace, as in a narrow window or at a large zoom, it opens
@@ -1091,10 +1092,12 @@ change them here first when they change.
     trust every paired phone and computer." "Allow making and changing issues from phones and computers" (issue 1166):
     "A paired phone or computer can make an issue, comment on one, and assign one, in the
     repository's tracker and as you. Each shows its command first. Moving an
-    issue needs no permission." "Allow Done and Discard from phones and computers" (issue 458): "A paired
+    issue needs no permission." "Allow Done, Discard, and removing containers
+    from phones and computers" (issues 458 and 1621): "A paired
     phone or computer can remove a worktree with Done, which deletes its folder, its
-    local branch, and its uncommitted changes and ends its sessions, and
-    throw changed files away with Discard. Each shows its command first."
+    local branch, and its uncommitted changes and ends its sessions,
+    throw changed files away with Discard, and remove stopped Docker
+    containers, keeping their volumes. Each shows its command first."
 
   The switches of the last two groups are disabled while Let phones connect
   is off. All are on by default (issue 1223) except "Notify phones when a
@@ -7592,6 +7595,26 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   running agents and "A new <agent>", the chosen one with a 2px `text` border.
   The main button is Run or Send, "Running…" or "Sending…" while it waits. A
   chop that changed meanwhile shows its new text and why nothing started.
+- **Containers** (issue 1621), a view opened with More: the desktop's
+  Containers list, the same groups, words, and dots, under the Worktree
+  screen's tabs. Groups are in the Workspace list's order. A line is at
+  least 56px, and its buttons are always there, 44px each way: Stop or Start,
+  and ⋯. A worktree's heading has ⋯ too, since a phone has no right-click.
+  A tap on a line or ⋯ opens a bottom sheet with the name, what the desktop
+  says on hover (image, state, since when, where each port leads), and a row
+  for each action, off with why. Every action, Stop and Start too, opens a
+  sheet with the containers' names and the exact Docker command under "Runs
+  on the desktop", then the button, such as "Stop 1 container". Remove's
+  button is in `error` and the sheet says volumes are kept. The sheet closes
+  at once, and the lines say "Stopping…" until the containers were read again.
+  What failed shows in red under its group, with Dismiss. A host port is plain
+  text: its default address is the desktop's own, so there is no Open in
+  browser or Copy link. "Expected" marks are made on the desktop only; those
+  marked show under "Expected", and Stop all and Remove stopped leave them
+  out. With "Allow Done, Discard, and removing containers from phones and
+  computers" off, Remove is off and says so. The view reads at once, about
+  every 5 seconds while it shows and the page is in front, and with the
+  desktop's window hidden too.
 - **Pull request** (issue 819), the Worktree screen's fourth tab, read-only,
   on a scrolling panel with 8px plus `--safe-bottom` below it: a block on the
   surface with the title in 18px weight 600, the state (weight 500, `text`),

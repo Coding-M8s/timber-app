@@ -140,6 +140,8 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	listSleepingWorktrees: undefined,
 	wakeSession: { ...place, index: 0, key: "0".repeat(64) },
 	pickArena: { repository: "/work/sample", arena: "demo", winner: "codex-1", takeName: true },
+	readContainers: { repository: "/work/sample" },
+	actOnContainers: { repository: "/work/sample", action: "stop", ids: ["0123456789ab"] },
 	readBotOverview: "/work/sample",
 	setBotEnabled: { repository: "/work/sample", name: "bug-fixer", on: true },
 	readPush: undefined,

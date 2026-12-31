@@ -11,6 +11,9 @@
  * bar and the home indicator through the safe-area insets. Tap targets are
  * at least 44px.
  */
+
+/* What the Containers view shares with the window's (issue 1621). */
+@import "../mainview/components/ContainersList.css";
 @font-face {
 	font-family: "Geist";
 	src: url("../mainview/assets/fonts/Geist-Variable.woff2") format("woff2");
@@ -8017,4 +8020,161 @@ textarea.plan-field {
 	.workspace-search .file-search-clear {
 		right: calc(var(--safe-right) + 16px);
 	}
+}
+
+/*
+ * The Containers view (issue 1621): the window's list
+ * (src/mainview/components/ContainersList.tsx), drawn for a finger. A line's
+ * buttons are always there, 44px each way.
+ */
+.scroller.containers-view {
+	position: relative;
+	padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+.containers-head,
+.containers-row {
+	min-height: 56px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 8px 4px 20px;
+	border-bottom: 1px solid var(--line);
+}
+
+.containers-head h3,
+.containers-row > .containers-title,
+.containers-unlinked {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.containers-heading {
+	width: 100%;
+	min-height: 44px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	font-size: 14px;
+	font-weight: 600;
+	text-align: left;
+}
+
+.containers-strays h3.containers-heading {
+	min-height: 0;
+}
+
+.containers-unlinked .containers-title {
+	display: block;
+}
+
+.containers-group > .containers-reason {
+	margin: 0;
+	padding: 4px 20px 8px;
+}
+
+.containers-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border: 1.5px solid var(--text-3);
+	border-radius: 50%;
+}
+
+.containers-port {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--text-2);
+}
+
+.containers-actions {
+	flex: none;
+	display: flex;
+	align-items: center;
+}
+
+.containers-actions .icon-button {
+	width: 44px;
+	height: 44px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text-2);
+}
+
+/* Held open while nothing can be done in one press, so the ⋯ of every line stands in one column. */
+.containers-actions span.containers-quick {
+	width: 44px;
+}
+
+.containers-strays {
+	border-top: 1px solid var(--line);
+}
+
+.containers-expected h4 {
+	padding: 12px 20px 4px;
+	color: var(--text-3);
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.containers-problem {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 20px;
+	color: var(--error);
+	font-size: 13px;
+}
+
+.containers-problem p {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+.containers-problem .button {
+	flex: none;
+	height: 44px;
+	padding: 0 14px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: transparent;
+	font-size: 13px;
+}
+
+.containers-view .side-panel-empty {
+	padding: 24px 20px;
+	text-align: center;
+	color: var(--text-2);
+	font-size: 13px;
+}
+
+.containers-view .side-panel-empty h3 {
+	margin: 8px 0 4px;
+	font-size: 14px;
+	color: var(--text);
+}
+
+.containers-view .side-panel-empty-icon svg {
+	width: 28px;
+	height: 28px;
+}
+
+.containers-details {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+[data-sheet="containers"] .sheet > * {
+	flex-shrink: 0;
 }

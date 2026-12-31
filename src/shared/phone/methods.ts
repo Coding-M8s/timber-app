@@ -11,6 +11,7 @@ import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, read
 import { readAnswerTerminalParams } from "./answer-params";
 import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
+import { containerActionPermission, readContainerActionParams, readContainersParams } from "./container-params";
 import { readMoveGroupParams, readPlaceRepositoryParams, readRepositoryOrderParams, readWorktreeOrderParams } from "./order-params";
 import { ISSUE_CREATE_WAIT_MS, type PhoneIssueWrites, issueUpdatePermission, readIssueAttemptParams, readIssueCreateParams, readIssuePeopleParams, readIssueUpdateParams } from "./issue-params";
 import type { AppCode } from "./offer";
@@ -41,7 +42,8 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * any, in src/bun/phone-handlers.ts.
  * Writes came with issue 450 (typing) and issue 454 (stage, commit, pull,
  * push); issue 455 adds the Actions: a new worktree and its tag, a shell, an
- * agent or setup in a terminal, a rebase, and a pull request.
+ * agent or setup in a terminal, a rebase, and a pull request; issue 1621
+ * the Containers view's read and its actions.
  *
  * `kind` says who answers: "engine" for a call the main process's own handler
  * answers, as the window's does (the handlers table, see
@@ -590,6 +592,10 @@ export const PHONE_METHODS = {
 	// Issue 917: a repository's bots as the window shows them, and a bot's switch.
 	readBotOverview: { kind: "engine", writes: false, wait: "answer", params: (params: unknown) => checked(readRepositoryParam, params) },
 	setBotEnabled: { kind: "engine", writes: true, wait: "write", args: ["repository", "name", "on"], asksAgain: true, params: (params: unknown) => checked(readBotSwitchParams, params) },
+	// Issue 1621: a repository's containers and the strays, and what is done to them (./container-params.ts). The window's
+	// own read and Docker command. Remove needs `removal`. It waits as long as the window does.
+	readContainers: { kind: "engine", writes: false, wait: "read", waitMs: 30_000, params: (params: unknown) => checked(readContainersParams, params) },
+	actOnContainers: { kind: "engine", writes: true, wait: "write", waitMs: 6 * 60_000, permissionOf: containerActionPermission, params: (params: unknown) => checked(readContainerActionParams, params) },
 	// Issue 460: this phone's web push. The bridge answers both itself, since they are about the phone that asks.
 	readPush: { kind: "socket", writes: false, wait: "answer", params: none },
 	setPush: { kind: "socket", writes: true, wait: "write", params: (params: unknown) => checked(readPushParams, params) },

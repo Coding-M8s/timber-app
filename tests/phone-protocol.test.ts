@@ -29,6 +29,7 @@ describe("the messages between the phone and the desktop", () => {
 describe("the allowlist", () => {
 	test("holds hello, the reads, following and typing in a terminal (issue 450), the writes of issue 454, the new work of issue 455, the issue and branch reads and open of issue 821, the reads and Fetch now of issue 464, the pull request comments of issue 819, the file browser's reads (issue 822), the start sheet's read (issue 950), the folder list, add, and remove of issue 914, the chops of issue 916, where issues can move and moving one (issue 919), the sleeping sessions and waking one (issue 1164), and this phone's push (issue 460), whether a session hides what is typed (issue 1165), saying whether it shows a session (issue 826), seeing a session (issue 827), the files of issue 866, the code for its home-screen app (issue 860), the moves of issue 913, the arenas of issue 920, the bots and their switch (issue 917), dictation through the desktop (issue 829), and Dispatch and its queue (issue 1094), the orchestrator, its plan, and Pause (issue 1243), the waiting messages (issue 1529), and a diff's pictures (issue 1528), and only typing, those writes, a plan and its decisions, a clip's four calls, running a chop, moving an issue, waking a session, Fetch now, seeing a session, a bot's switch, Dispatch, Start now and Remove, setPush, newAppCode, the four upload calls, the moves, and keeping an arena's attempt write, as using a limit reset does (issue 1357)", () => {
 		expect(Object.keys(PHONE_METHODS).sort()).toEqual([
+			"actOnContainers",
 			"addRepositoryFolder",
 			"answerCrewQuestion",
 			"answerShown",
@@ -97,6 +98,7 @@ describe("the allowlist", () => {
 			"readCommitFiles",
 			"readCommitHistory",
 			"readCommitImage",
+			"readContainers",
 			"readCrewPlan",
 			"readCrewQuestions",
 			"readDispatchAgents",
@@ -171,6 +173,7 @@ describe("the allowlist", () => {
 		]);
 		const writes = Object.entries(PHONE_METHODS).filter(([, method]) => method.writes).map(([name]) => name).sort();
 		expect(writes).toEqual([
+			"actOnContainers",
 			"addRepositoryFolder",
 			"answerCrewQuestion",
 			"answerTerminal",

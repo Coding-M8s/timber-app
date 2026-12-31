@@ -182,7 +182,7 @@ import { filterFiles, listedOrder, steppedFile } from "../changes-format";
 import { type CommitResult, commitBlocker } from "../../shared/commit-staged";
 import { commitStateOf } from "../commit-format";
 import type { ContainerAction } from "../../shared/containers";
-import { type ActedContainer, describeActed, namedInWords } from "../container-action-format";
+import { type ActedContainer, describeActed, endContainerWork, namedInWords, startContainerWork } from "../container-action-format";
 import { commitBlockerOf, generatorOf, pullRequestBlockerOf } from "../generate-format";
 import { type GenerateKind, type GenerateTextResult, type GeneratedText, describeGenerateCommand, generateCommand } from "../../shared/generate-text";
 import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
@@ -3626,24 +3626,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 	}
 
 	async function actOnContainers({ repository, action, containers: asked }: Parameters<AppStore["actOnContainers"]>[0]): Promise<void> {
-		const containers = asked.filter(container => state.containerActions[container.id] === undefined);
+		const { containers, work } = startContainerWork(state, action, asked);
 		if (containers.length === 0) return;
-		const groups = new Set(containers.map(container => container.group ?? ""));
-		const without = <Value>(record: Record<string, Value>, keys: Iterable<string>) => {
-			const gone = new Set(keys);
-			return Object.fromEntries(Object.entries(record).filter(([key]) => !gone.has(key)));
-		};
-		update({
-			containerActions: { ...state.containerActions, ...Object.fromEntries(containers.map(container => [container.id, action])) },
-			containerProblems: without(state.containerProblems, groups),
-		});
+		update(work);
 		const problem = await askForAction(repository, action, containers);
 		// Read before the rows stop saying so, so none goes back to how it was for a moment.
 		await Promise.all([readContainers(repository), readSelectedPorts()]);
-		update({
-			containerActions: without(state.containerActions, containers.map(container => container.id)),
-			...(problem === null ? {} : { containerProblems: { ...state.containerProblems, ...Object.fromEntries([...groups].map(group => [group, problem])) } }),
-		});
+		update(endContainerWork(state, containers, problem));
 		if (containersPanelShown(state) && state.selection?.repository === repository) return;
 		showToast(problem ?? describeActed(action, containers.length), problem !== null);
 	}
@@ -6410,7 +6399,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			if (state.terminalProblem) update({ terminalProblem: null });
 		},
 		setContainerExpected(name, expected) {
-			changeLayout(chooseExpectedContainer(state.layout, name, expected));
+			// Saved at once: a phone reads the marks from the saved layout (issue 1621).
+			showLayout(chooseExpectedContainer(state.layout, name, expected));
 		},
 		dismissSetup(repository) {
 			changeLayout(dismissSetup(state.layout, repository));

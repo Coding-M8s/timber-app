@@ -127,6 +127,42 @@ export function describeActionTitle(action: ContainerAction, target: ContainerAc
 /** The dialog's button. */
 export const describeActionSubmit = (action: ContainerAction, count: number) => (count === 0 ? CONTAINER_ACTION_LABELS[action] : `${CONTAINER_ACTION_LABELS[action]} ${counted(count)}`);
 
+/** What is being done to containers, by id, and what went wrong in each group, by its worktree's path or empty for none. */
+export interface ContainerWork {
+	containerActions: Readonly<Record<string, ContainerAction>>;
+	containerProblems: Readonly<Record<string, string>>;
+}
+
+const without = <Value>(record: Readonly<Record<string, Value>>, keys: Iterable<string>): Record<string, Value> => {
+	const gone = new Set(keys);
+	return Object.fromEntries(Object.entries(record).filter(([key]) => !gone.has(key)));
+};
+
+const groupsOf = (containers: readonly ActedContainer[]) => new Set(containers.map(container => container.group ?? ""));
+
+/**
+ * An action starts on the containers no action runs on yet: what to ask for,
+ * and the work with them named and their groups' old problems put away.
+ */
+export function startContainerWork(work: ContainerWork, action: ContainerAction, asked: readonly ActedContainer[]) {
+	const containers = asked.filter(container => work.containerActions[container.id] === undefined);
+	return {
+		containers,
+		work: {
+			containerActions: { ...work.containerActions, ...Object.fromEntries(containers.map(container => [container.id, action])) },
+			containerProblems: without(work.containerProblems, groupsOf(containers)),
+		},
+	};
+}
+
+/** An action ended: its containers are free again, and `problem` shows under each of their groups. */
+export function endContainerWork(work: ContainerWork, containers: readonly ActedContainer[], problem: string | null) {
+	return {
+		containerActions: without(work.containerActions, containers.map(container => container.id)),
+		containerProblems: problem === null ? { ...work.containerProblems } : { ...work.containerProblems, ...Object.fromEntries([...groupsOf(containers)].map(group => [group, problem])) },
+	};
+}
+
 /** Docker's words with each whole id as its container's name, which the person knows it by. */
 export function namedInWords(message: string, containers: readonly Pick<ActedContainer, "id" | "name">[]): string {
 	return containers.reduce((text, { id, name }) => text.replaceAll(id, name), message);

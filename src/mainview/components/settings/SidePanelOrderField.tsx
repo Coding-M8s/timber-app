@@ -5,7 +5,7 @@ import { RESET_SIDE_PANEL_ORDER_LABEL, SIDE_PANEL_ORDER_LABEL, describeRailMove 
 import { SIDE_PANEL_VIEW_LABELS } from "../../side-panel-format";
 import { useAppState, useStore } from "../../store/react";
 import { offeredSidePanelViews, shownSidePanelOrder } from "../../store/state";
-import { RAIL_ICONS } from "../SidePanelRail";
+import { RAIL_ICONS } from "../rail-icons";
 
 /** One view's up or down button. At the end of the list it stays there, held, so the keyboard does not lose it. */
 function StepButton({ views, view, step, onMove }: { views: readonly SidePanelView[]; view: SidePanelView; step: -1 | 1; onMove: (view: SidePanelView, views: SidePanelView[]) => void }) {

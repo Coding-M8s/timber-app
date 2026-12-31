@@ -219,6 +219,13 @@ const PAIRS: readonly Pair[] = [
 	{ what: "the files a removal or a discard loses", color: "text", on: "bgPane", kind: "text" },
 	{ what: "the kind of each of those files", color: "text2", on: "bgPane", kind: "text" },
 	{ what: "Run and Commit labels on their fill", color: "surface", on: "text", kind: "text" },
+	// Containers (issue 1621): names and buttons on bgApp, the quiet words beside them, and the dots.
+	{ what: "a container's name, and its worktree's", color: "text", on: "bgApp", kind: "text" },
+	{ what: "a port, and what a menu says of a container", color: "text2", on: "bgApp", kind: "text" },
+	{ what: "stopped, and why a container is in no worktree", color: "text3", on: "bgApp", kind: "text" },
+	{ what: "what Docker said of one that failed", color: "error", on: "bgApp", kind: "text" },
+	{ what: "the dot of a running container", color: "untracked", on: "bgApp", kind: "meaning" },
+	{ what: "the dot of one that wants a look", color: "behind", on: "bgApp", kind: "meaning" },
 	// Actions and New worktree (issue 455, the actions moved in issue 807): rows on the surface, chips and the sheet's fields on bgRaised, notes on bgApp.
 	{ what: "an action row's label", color: "text", on: "surface", kind: "text" },
 	{ what: "why an action row is off", color: "text2", on: "surface", kind: "text" },

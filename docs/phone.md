@@ -3527,12 +3527,13 @@ When an agent's work is merged or thrown away, the phone can finish the
 worktree or throw its changes away, without the desk. The phone copies no
 safety rule: it shows what the desktop answers, and Timber and Git decide.
 
-- **On by default** (issue 1223). Settings, Phone has "Allow Done and Discard
-  from phones and computers", last, on until turned off, and disabled while Let phones connect
+- **On by default** (issue 1223). Settings, Phone has "Allow Done, Discard, and
+  removing containers from phones and computers", last, on until turned off, and disabled while Let phones connect
   is off. It is the
   phone permission `removal`, kept, changed, and told to the page as the others
   are (issue 817). While it is off, the bridge answers `previewDone`,
-  `applyDone`, and `discardFiles` with "Running Done and Discard from phones and computers is
+  `applyDone`, and `discardFiles` (and, since issue 1621, a removal of
+  containers) with "Running Done and Discard, and removing containers, from phones and computers is
   off. Turn it on in Settings, Phone, on the desktop." and runs no handler, the
   Done row is off with those words, and the Changes tab shows them once in place
   of the Discard buttons. A removed phone is refused as for every call (issue
@@ -3729,7 +3730,7 @@ shows another app, or is disconnected, and while the bridge is stopped.
   of 3 merged worktrees from timber.", with each worktree that was not removed
   and why, and each review that was not deleted as asked (issue 1531). It stays until it is dismissed, and is there when the phone is back,
   also when the run ended meanwhile. Only the phone that asked gets it.
-- **Stopping.** Turning off "Allow Done and Discard from phones and computers" or "Let phones
+- **Stopping.** Turning off "Allow Done, Discard, and removing containers from phones and computers" or "Let phones
   connect", or removing the phone, ends what has not started. A removal that
   Timber already runs finishes. A removed phone's messages are forgotten.
 - **In memory only.** Quitting the desktop app ends the run, and its result is
@@ -4125,11 +4126,11 @@ assert).
 ## Issue 916: chops and the other views
 
 The desktop's side panel opens Files, Changes, Chops, Bots, Workflows, and
-Containers, which the phone does not have yet (issue 1621). On
-the phone one button opens them all: **More**, at the end of the Worktree
+Containers. On the phone one button opens them all: **More**, at the end of the Worktree
 screen's tabs. It opens the Views sheet, with a row for each view the phone has,
 in the order and words of the desktop's side panel. Today these are Files,
-Changes, Chops, [Bots](#issue-917-bots), and [Workflows](#issue-918-workflows). Files and Changes keep their tabs, so they stay one tap
+Changes, Chops, [Bots](#issue-917-bots), [Workflows](#issue-918-workflows), and
+[Containers](#issue-1621-containers). Files and Changes keep their tabs, so they stay one tap
 away. While a view without a tab shows, the button has that view's name and the
 underline of a chosen tab.
 
@@ -6523,3 +6524,35 @@ had taken to the top of the agent's screen before turning the agent's wheel.
 
 Checked in headless Chrome with a stand-in program. Not tried on a real iPhone
 ([record](verification/1491-phone-typing-keeps-place.md)).
+
+## Issue 1621: containers
+
+The Containers view (issues 1619 and 1620) on a phone, to check a worktree's
+stack, stop it, and clear out strays away from the desk. See docs/design.md,
+Phone, for the screen.
+
+- **Calls.** `readContainers` and `actOnContainers`, the window's own, built
+  `by: "phone"`. A request takes only a repository, one of the four actions,
+  and up to 500 whole ids (`src/shared/phone/container-params.ts`), so it can
+  carry no name, option, or volume flag. The main process still takes only ids
+  its last read of that repository listed. `actOnContainers` with `remove`
+  needs the `removal` permission; the other three need none.
+- **A hidden window.** The window reads nothing while it is hidden, but a
+  phone's read is answered: the person is away from the desktop then.
+- **What the desktop adds.** A phone's read has `desktop`: the names marked
+  Expected in the window's saved layout, so "Stop all" and "Remove stopped" on
+  a phone leave them as the desktop does, and whether the desktop runs
+  Windows, where those two are off (issue 1644). A read without it offers
+  neither.
+- **The same list.** The page draws `ContainersList` from the window. It passes
+  no `onExpected` (the marks are saved in the window's layout, which the window
+  owns), `headingMore` (no right-click or menu key), and a model with no port
+  addresses (`localhost` on a phone is the phone). A menu is a sheet, and each
+  action shows its command in a sheet before it runs, as a phone has no
+  tooltip.
+- **A lost connection.** Docker goes on at the desktop. The group says the
+  action may still have run, and the list is read again once connected.
+- **Demo.** The mock engine's sample containers, which the actions change.
+
+Checked in headless Chrome at a phone's size. Not tried on a real iPhone
+([record](verification/1621-phone-containers.md)).

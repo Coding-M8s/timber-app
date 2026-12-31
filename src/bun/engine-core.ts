@@ -66,7 +66,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "previewBranchDelete" | "deleteBranch" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "previewBranchDelete" | "deleteBranch" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -164,9 +164,13 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	/** What the Align dialog shows before it runs (see ./align.ts). The window's alone. */
 	readAlign: Engine["readAlign"];
 	readForcePush: Engine["readForcePush"];
-	/** The containers of a repository's worktrees, and the strays (see ./containers.ts). The window's alone. */
-	readContainers: Engine["readContainers"];
-	/** Start, stop, restart, or remove containers of that read. The window's alone. */
+	/** The containers of a repository's worktrees, and the strays (see ./containers.ts). */
+	readContainers(request: Parameters<Engine["readContainers"]>[0], by: By): ReturnType<Engine["readContainers"]>;
+	/** The names of the containers marked Expected in the window's saved layout, which a phone is told. */
+	expectedContainers(): Promise<readonly string[]>;
+	/** Whether this desktop runs Windows, which a phone cannot tell. */
+	windows: boolean;
+	/** Start, stop, restart, or remove containers of that read. */
 	actOnContainers: Engine["actOnContainers"];
 	files: Pick<WorktreeFiles, "read" | "readImage" | "stamp">;
 	folders: Pick<WorktreeFolders, "list">;
@@ -248,7 +252,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		undoSyncBase: request => parts.baseRefs.undo(request),
 		readAlign: request => parts.readAlign(request),
 		readForcePush: request => parts.readForcePush(request),
-		readContainers: request => parts.readContainers(request),
+		readContainers: request => parts.readContainers(request, "window"),
 		actOnContainers: request => parts.actOnContainers(request),
 		listRepositoryGroups: () => repositories.listGroups(),
 		reorderRepositories: order => repositories.reorder(order),

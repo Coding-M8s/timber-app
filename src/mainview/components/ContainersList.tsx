@@ -9,8 +9,8 @@ import { PanelEmpty } from "./SidePanelStates";
 /*
  * The containers of a repository's worktrees, then those of the machine that
  * are in none (issue 1619), and the menus that act on them (issue 1620). It
- * draws what it is given and knows no store, so the phone can draw it too
- * (issue 1621).
+ * draws what it is given, knows no store, and imports no stylesheet, so the
+ * phone draws it too (issue 1621) and styles it itself.
  */
 
 export interface ContainersListProps {
@@ -23,8 +23,10 @@ export interface ContainersListProps {
 	onRun: (subject: ContainerMenuSubject, label: string) => void;
 	/** The name of the container or group whose menu is open. */
 	menuOf: string | null;
-	/** Mark a container in no worktree as expected, or take the mark back. */
-	onExpected: (name: string, expected: boolean) => void;
+	/** Mark a container in no worktree as expected, or take the mark back. Without it neither is offered, as on a phone: the marks are the window's. */
+	onExpected?: ((name: string, expected: boolean) => void) | undefined;
+	/** Draw ⋯ on a worktree's heading too, as a phone has no right-click or menu key for what its button does not do. */
+	headingMore?: boolean | undefined;
 	/** Put away what went wrong in a group: its worktree's path, or empty for those in no worktree. */
 	onDismiss: (group: string) => void;
 }
@@ -88,8 +90,8 @@ function Quick({ subject, onRun }: Pick<MenuProps, "onRun"> & { subject: Contain
 const Actions = ({ children }: { children: ReactNode }) => <div className="containers-actions">{children}</div>;
 
 function Ports({ row, onOpen }: { row: ContainerRow; onOpen: RowProps["onOpen"] }) {
-	return row.ports.map(({ key, hostPort, address }) => address === null
-		? <span key={key} className="containers-port" title={`${hostPort}, UDP`}>{hostPort}</span>
+	return row.ports.map(({ key, hostPort, udp, address }) => address === null
+		? <span key={key} className="containers-port" title={udp ? `${hostPort}, UDP` : `Port ${hostPort}`}>{hostPort}</span>
 		: <button key={key} type="button" className="containers-port" title={`Open ${address}`} aria-label={`Open ${address}`} onClick={() => onOpen(address)}>{hostPort}</button>);
 }
 
@@ -102,7 +104,7 @@ interface RowParts extends MenuProps {
 
 /** One container on one line: its dot, `children`, and its buttons: Stop or Start for one in a worktree, and ⋯. A click on the line opens the menu too. */
 function Row({ row, group = null, onMenu, onRun, menuOf, children }: RowParts) {
-	const subject: ContainerMenuSubject = { name: row.name, label: row.name, entries: containerMenu(row, group) };
+	const subject: ContainerMenuSubject = { name: row.name, label: row.name, details: row.tooltip, entries: containerMenu(row, group) };
 	return (
 		<li
 			className={menuOf === row.name ? "containers-row menu-open" : "containers-row"}
@@ -149,11 +151,11 @@ function Problem({ group, text, onDismiss }: { group: string; text: string | nul
 	);
 }
 
-function Group({ group, open, onToggle, onOpen, onDismiss, ...menu }: RowProps & Pick<ContainersListProps, "onDismiss"> & { group: WorktreeGroup; open: boolean; onToggle: () => void }) {
+function Group({ group, open, onToggle, onOpen, onDismiss, headingMore, ...menu }: RowProps & Pick<ContainersListProps, "onDismiss" | "headingMore"> & { group: WorktreeGroup; open: boolean; onToggle: () => void }) {
 	const subject: ContainerMenuSubject = { name: group.path, label: group.label, entries: group.menu };
 	return (
 		<section className="containers-group" aria-label={group.label} data-worktree={group.path}>
-			<Heading subject={subject} button={<Quick subject={subject} onRun={menu.onRun} />} {...menu}>
+			<Heading subject={subject} button={<><Quick subject={subject} onRun={menu.onRun} />{headingMore && <More subject={subject} {...menu} />}</>} {...menu}>
 				<h3><button type="button" className="containers-heading" data-menu-of={group.path} aria-expanded={open} title={group.path} onClick={onToggle}>
 					<svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m4.5 2.5 3.5 3.5-3.5 3.5" /></svg>
 					<span className="containers-title">{group.label}</span>
@@ -170,7 +172,7 @@ function Unlinked({ row, onExpected, ...menu }: MenuProps & Pick<ContainersListP
 	return (
 		<Row row={row} {...menu}>
 			<div className="containers-unlinked"><Title row={row} /><div className="containers-reason">{row.reason}</div></div>
-			{row.running && <button type="button" className="button small quiet containers-expect" title={EXPECTED_TOOLTIP} aria-label={`${EXPECTED_LABEL}: ${row.name}`} onClick={() => onExpected(row.name, true)}>{EXPECTED_LABEL}</button>}
+			{row.running && onExpected && <button type="button" className="button small quiet containers-expect" title={EXPECTED_TOOLTIP} aria-label={`${EXPECTED_LABEL}: ${row.name}`} onClick={() => onExpected(row.name, true)}>{EXPECTED_LABEL}</button>}
 		</Row>
 	);
 }
@@ -183,7 +185,7 @@ function Expected({ rows, onExpected, ...menu }: MenuProps & Pick<ContainersList
 				{rows.map(row => (
 					<Row key={row.name} row={row} {...menu}>
 						<Title row={row} />
-						<button type="button" className="button small quiet" title={NOT_EXPECTED_TOOLTIP} aria-label={`${NOT_EXPECTED_LABEL}: ${row.name} is not expected`} onClick={() => onExpected(row.name, false)}>{NOT_EXPECTED_LABEL}</button>
+						{onExpected && <button type="button" className="button small quiet" title={NOT_EXPECTED_TOOLTIP} aria-label={`${NOT_EXPECTED_LABEL}: ${row.name} is not expected`} onClick={() => onExpected(row.name, false)}>{NOT_EXPECTED_LABEL}</button>}
 					</Row>
 				))}
 			</ul>
@@ -191,7 +193,7 @@ function Expected({ rows, onExpected, ...menu }: MenuProps & Pick<ContainersList
 	);
 }
 
-export function ContainersList({ model, onOpen, onExpected, onDismiss, ...menu }: ContainersListProps) {
+export function ContainersList({ model, onOpen, onExpected, onDismiss, headingMore, ...menu }: ContainersListProps) {
 	/** The groups folded or unfolded by hand. The rest are as the model says, so a stack that starts unfolds. */
 	const [chosen, setChosen] = useState<Readonly<Record<string, boolean>>>({});
 	const { groups, unlinked, expected, note } = model;
@@ -201,7 +203,7 @@ export function ContainersList({ model, onOpen, onExpected, onDismiss, ...menu }
 			{groups.length === 0 && <PanelEmpty icon="containers" title={NO_CONTAINERS_TITLE} text={NO_CONTAINERS_TEXT} />}
 			{groups.map(group => {
 				const open = chosen[group.path] ?? !group.folded;
-				return <Group key={group.path} group={group} open={open} onToggle={() => setChosen({ ...chosen, [group.path]: !open })} onOpen={onOpen} onDismiss={onDismiss} {...menu} />;
+				return <Group key={group.path} group={group} open={open} onToggle={() => setChosen({ ...chosen, [group.path]: !open })} onOpen={onOpen} onDismiss={onDismiss} headingMore={headingMore} {...menu} />;
 			})}
 			{unlinked.length + expected.length > 0 && (
 				<section className="containers-group containers-strays" aria-label={UNLINKED_HEADING}>

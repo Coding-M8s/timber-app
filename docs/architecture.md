@@ -11741,8 +11741,9 @@ the machine's stray ones, and starts, stops, restarts, and removes them
   text, which is not enough on Windows (issue 1641).
 - **How often.** The view asks when it shows, when the repository reloads,
   and every `PORTS_GAP_MILLISECONDS` and a little while it is drawn. The main
-  process keeps the same rules as for ports: nothing while the window is
-  hidden, and one repository at most once in 5 seconds.
+  process keeps the same rules as for ports: nothing for the window while it
+  is hidden, and one repository at most once in 5 seconds. A phone's read is
+  answered while the window is hidden.
 - **Acting on them (issue 1620).** `actOnContainers({ repository, action, ids })`
   runs one `docker start`, `stop`, `restart`, or `rm` with whole ids and no
   option, built in one place for the window and the main process
@@ -11770,12 +11771,19 @@ the machine's stray ones, and starts, stops, restarts, and removes them
 - **In the interface.** `containers` in the store holds each repository's
   last answer, and `strayContainers` the latest strays. The interface
   says "Not linked to a worktree", and "stray" only in the palette. `src/mainview/containers-format.ts`
-  makes the words, the groups, the rail's count (`unexpectedCount`), and what
+  makes the words, the groups, and what
   a container's menu offers (`containerMenu`). `ContainersList` takes them and its callbacks as props, so the
-  phone (issue 1621) can use it; `ContainersPanel` reads, passes them, and
-  draws the menu with `WorktreeMenu`. The names marked Expected are
-  `expectedContainers` in the saved layout (`src/shared/layout.ts`), so a
-  phone does not have them. Which groups are folded is not saved.
+  phone draws it too (issue 1621); in the window `ContainersPanel` reads, passes
+  them, and draws the menu with `WorktreeMenu`. The names marked Expected are
+  `expectedContainers` in the saved layout (`src/shared/layout.ts`), saved as
+  each mark is made. Which groups are folded is not saved.
+- **On a phone** (issue 1621). `src/phone/screens/ContainersPanel.tsx` draws
+  `ContainersList` over `src/phone/use-containers.ts` (reads and actions) and
+  `src/phone/containers-plan.ts` (what differs from the window, pure). The
+  phone rule in `src/bun/phone-handlers.ts` adds `desktop` to a read: the
+  Expected names and whether the desktop runs Windows. The window's store and
+  the phone's hook mark rows and group problems with the same
+  `startContainerWork` and `endContainerWork`. See docs/phone.md.
 - **Trying it.** In `bun run dev:web` timber has a running stack, a stopped
   one, a stray of a removed worktree, and one Compose did not start.
   `timberMock.setDocker(...)` changes them as for ports, and
