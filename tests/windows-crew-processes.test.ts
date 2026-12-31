@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWaitingAsks } from "../src/bun/crew-waiting";
-import { type AskProcess, commandLineArguments, windowsAskProcesses } from "../src/bun/windows-crew-processes";
+import { type AskProcess, type MemoryReader, type ProcessCalls, askOf, askProcessesWith, commandLineArguments, parametersWith, windowsAskProcesses } from "../src/bun/windows-crew-processes";
 import { CREW_VARIABLE } from "../src/shared/crew";
 import { until } from "./support/runtime";
 
@@ -14,6 +14,50 @@ describe("a Windows command line's arguments (issue 1591)", () => {
 		expect(commandLineArguments("t a\\\\b \"x\\\"y\" \"two \"\"quoted\"\"\" end\\")).toEqual(["t", "a\\\\b", "x\"y", "two \"quoted\"", "end\\"]);
 		expect(commandLineArguments("t \"c:\\dir\\\\\" next")).toEqual(["t", "c:\\dir\\", "next"]);
 		expect(commandLineArguments("C:\\no\\quotes\\t.exe")).toEqual(["C:\\no\\quotes\\t.exe"]);
+	});
+});
+
+/** A process's memory as a stand-in: its PEB, its process parameters, its folder, and its environment, at made-up addresses. */
+function memoryOf(cwd: string, environment: string): MemoryReader {
+	const peb = 0x1000n;
+	const parameters = new Uint8Array(0x400);
+	const view = new DataView(parameters.buffer);
+	const folder = Buffer.from(cwd, "utf16le");
+	const block = Buffer.from(environment, "utf16le");
+	view.setUint16(0x38, folder.length, true);
+	view.setBigUint64(0x40, 0x3000n, true);
+	view.setBigUint64(0x80, 0x4000n, true);
+	view.setBigUint64(0x3f0, BigInt(block.length), true);
+	const pointer = new Uint8Array(8);
+	new DataView(pointer.buffer).setBigUint64(0, 0x2000n, true);
+	const regions = new Map<bigint, Uint8Array>([[peb + 0x20n, pointer], [0x2000n, parameters], [0x3000n, folder], [0x4000n, block]]);
+	return (address, size) => regions.get(address)?.subarray(0, size) ?? null;
+}
+
+describe("a Windows process read through its calls (issue 1591)", () => {
+	test("its folder and environment come from its process parameters", () => {
+		expect(parametersWith(memoryOf("C:\\work\\", `PATH=x\0${CREW_VARIABLE}=C:\\crew\0\0`), 0x1000n)).toEqual({ cwd: "C:\\work\\", environment: ["PATH=x", `${CREW_VARIABLE}=C:\\crew`] });
+		expect(parametersWith(memoryOf("C:\\", ""), null)).toEqual({ cwd: null, environment: null });
+		expect(parametersWith(() => null, 0x1000n)).toEqual({ cwd: null, environment: null });
+	});
+
+	const calls = (lines: Record<number, string | null>, readable = true): ProcessCalls => ({
+		pids: () => Object.keys(lines).map(Number),
+		commandLine: pid => lines[pid] ?? null,
+		readMemory: (pid, use) => readable ? use(memoryOf("C:\\work\\", `${CREW_VARIABLE}=C:\\crew\0`), 0x1000n, `start-${pid}`) : null,
+	});
+
+	test("only a `crew ask` is read further, and one that cannot be opened for reading has no folder or environment", () => {
+		const system = calls({ 1: "timber.exe crew ask q.md", 2: "timber.exe crew wait", 3: "notepad.exe ask crew", 4: null });
+		expect(askOf(system, 1)).toEqual({ key: "1:start-1", argv: ["timber.exe", "crew", "ask", "q.md"], cwd: "C:\\work\\", environment: [`${CREW_VARIABLE}=C:\\crew`] });
+		for (const pid of [2, 3, 4]) expect(askOf(system, pid)).toBeNull();
+		expect(askOf(calls({ 1: "timber.exe crew ask q.md" }, false), 1)).toEqual({ key: "1:", argv: ["timber.exe", "crew", "ask", "q.md"], cwd: null, environment: null });
+	});
+
+	test("every process is looked at, with turns for the main thread, and a list that cannot be made gives null", async () => {
+		const lines = Object.fromEntries(Array.from({ length: 40 }, (_, at) => [at + 1, at === 30 ? "timber.exe crew ask q.md" : "other.exe"]));
+		expect((await askProcessesWith(calls(lines))())?.map(each => each.key)).toEqual(["31:start-31"]);
+		expect(await askProcessesWith({ ...calls({}), pids: () => null })()).toBeNull();
 	});
 });
 

@@ -165,33 +165,85 @@ function memoryOf(calls: Calls, handle: number, address: bigint, size: number): 
 	return calls.ReadProcessMemory(handle, address, buffer, BigInt(size), null) === 0 ? null : buffer;
 }
 
-/** The working folder and environment entries of an opened 64-bit process, from its process parameters; each null when it cannot be read. */
-function parametersOf(calls: Calls, handle: number): { cwd: string | null; environment: string[] | null } {
-	const none = { cwd: null, environment: null };
+/** Where an opened process's PEB is, or null. */
+function pebOf(calls: Calls, handle: number): bigint | null {
 	const basic = new Uint8Array(48);
-	if (calls.NtQueryInformationProcess(handle, PROCESS_BASIC_INFORMATION, basic, basic.length, null) !== 0) return none;
-	const pointer = memoryOf(calls, handle, new DataView(basic.buffer).getBigUint64(8, true) + PEB_PARAMETERS, 8);
-	const parameters = pointer === null ? null : memoryOf(calls, handle, new DataView(pointer.buffer).getBigUint64(0, true), PARAMETERS_SIZE);
-	if (parameters === null) return none;
-	const view = new DataView(parameters.buffer);
-	const folder = memoryOf(calls, handle, view.getBigUint64(PARAMETERS_FOLDER + 8, true), view.getUint16(PARAMETERS_FOLDER, true));
-	const size = Math.min(Number(view.getBigUint64(PARAMETERS_ENVIRONMENT_SIZE, true)), ENVIRONMENT_LIMIT);
-	const block = memoryOf(calls, handle, view.getBigUint64(PARAMETERS_ENVIRONMENT, true), size);
+	return calls.NtQueryInformationProcess(handle, PROCESS_BASIC_INFORMATION, basic, basic.length, null) === 0 ? new DataView(basic.buffer).getBigUint64(8, true) : null;
+}
+
+/** Reads `size` bytes at `address` of a process, or gives null. */
+export type MemoryReader = (address: bigint, size: number) => Uint8Array | null;
+
+/** What the reader asks of the system: the real calls on Windows, and a stand-in in tests. */
+export interface ProcessCalls {
+	/** The ids of every process now, or null. */
+	pids(): number[] | null;
+	/** A process's command line, or null when it cannot be opened or read. */
+	commandLine(pid: number): string | null;
+	/** Runs `use` while the process is open for reading, with its memory, its PEB's address, and its start; null when it cannot be opened. */
+	readMemory<T>(pid: number, use: (memory: MemoryReader, peb: bigint | null, started: string) => T): T | null;
+}
+
+const NOTHING_READ = { cwd: null, environment: null };
+
+/** A 64-bit address read from memory, or null. */
+function addressAt(memory: MemoryReader, at: bigint): bigint | null {
+	const bytes = memory(at, 8);
+	return bytes === null ? null : new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(0, true);
+}
+
+/** The UNICODE_STRING at `at` of the process parameters, read from memory, or null. */
+function textAt(memory: MemoryReader, view: DataView, at: number, length: number): string | null {
+	const bytes = memory(view.getBigUint64(at, true), length);
+	return bytes === null ? null : wide(bytes);
+}
+
+/** The working folder and environment entries of a 64-bit process whose PEB is at `peb`, from its process parameters; each null when it cannot be read. */
+export function parametersWith(memory: MemoryReader, peb: bigint | null): { cwd: string | null; environment: string[] | null } {
+	const at = peb === null ? null : addressAt(memory, peb + PEB_PARAMETERS);
+	const parameters = at === null ? null : memory(at, PARAMETERS_SIZE);
+	if (parameters === null) return NOTHING_READ;
+	const view = new DataView(parameters.buffer, parameters.byteOffset);
+	const environment = textAt(memory, view, PARAMETERS_ENVIRONMENT, Math.min(Number(view.getBigUint64(PARAMETERS_ENVIRONMENT_SIZE, true)), ENVIRONMENT_LIMIT));
 	return {
-		cwd: folder === null ? null : wide(folder),
-		environment: block === null ? null : wide(block).split("\0").filter(each => each !== ""),
+		cwd: textAt(memory, view, PARAMETERS_FOLDER + 8, view.getUint16(PARAMETERS_FOLDER, true)),
+		environment: environment === null ? null : environment.split("\0").filter(each => each !== ""),
 	};
 }
 
 /** One process, when its command line is a `crew ask`; its folder and environment stay null when it lets this user read no more than that. */
-function askOf(calls: Calls, pid: number): AskProcess | null {
-	const seen = withProcess(calls, pid, PROCESS_QUERY_LIMITED_INFORMATION, handle => {
-		const line = commandLineOf(calls, handle);
-		return line === null || !mayAsk(line) ? null : { argv: commandLineArguments(line), started: startOf(calls, handle) };
-	});
-	if (seen === null || seen === undefined || !asks(seen.argv)) return null;
-	const parameters = withProcess(calls, pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, handle => parametersOf(calls, handle));
-	return { key: `${pid}:${seen.started}`, argv: seen.argv, ...(parameters ?? { cwd: null, environment: null }) };
+export function askOf(calls: ProcessCalls, pid: number): AskProcess | null {
+	const line = calls.commandLine(pid);
+	if (line === null || !mayAsk(line)) return null;
+	const argv = commandLineArguments(line);
+	if (!asks(argv)) return null;
+	const read = calls.readMemory(pid, (memory, peb, started) => ({ key: `${pid}:${started}`, ...parametersWith(memory, peb) }));
+	return { argv, ...(read ?? { key: `${pid}:`, ...NOTHING_READ }) };
+}
+
+/** The running `crew ask` commands, read with `calls`, letting the main thread run between every few processes, as a busy system takes some milliseconds for each. */
+export function askProcessesWith(calls: ProcessCalls): ListAskProcesses {
+	return async () => {
+		const pids = calls.pids();
+		if (pids === null) return null;
+		const found: AskProcess[] = [];
+		for (const [at, pid] of pids.entries()) {
+			if (at % PROCESSES_AT_ONCE === PROCESSES_AT_ONCE - 1) await new Promise(resolve => setImmediate(resolve));
+			const ask = askOf(calls, pid);
+			if (ask !== null) found.push(ask);
+		}
+		return found;
+	};
+}
+
+/** The system's own calls behind `ProcessCalls`. */
+function systemCalls(calls: Calls): ProcessCalls {
+	return {
+		pids: () => pidsWith(calls),
+		commandLine: pid => withProcess(calls, pid, PROCESS_QUERY_LIMITED_INFORMATION, handle => commandLineOf(calls, handle)),
+		readMemory: (pid, use) => withProcess(calls, pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, handle =>
+			use((address, size) => memoryOf(calls, handle, address, size), pebOf(calls, handle), startOf(calls, handle))),
+	};
 }
 
 let calls: Calls | null | undefined;
@@ -205,18 +257,5 @@ export function windowsAskProcesses(): ListAskProcesses | null {
 			calls = null;
 		}
 	}
-	const loaded = calls;
-	if (loaded === null) return null;
-	return async () => {
-		const pids = pidsWith(loaded);
-		if (pids === null) return null;
-		const found: AskProcess[] = [];
-		for (const [at, pid] of pids.entries()) {
-			// Each process is opened while the app's main thread waits: it lets others run between a few.
-			if (at % PROCESSES_AT_ONCE === PROCESSES_AT_ONCE - 1) await new Promise(resolve => setImmediate(resolve));
-			const ask = askOf(loaded, pid);
-			if (ask !== null) found.push(ask);
-		}
-		return found;
-	};
+	return calls === null ? null : askProcessesWith(systemCalls(calls));
 }
