@@ -326,13 +326,14 @@ describe("About", () => {
 	});
 
 	test("shows Saved keys after Updates, with where each key is (issue 1154)", () => {
-		const places = { folder: "/home/sam/.config/timber-app", phone: "keyring", agents: "file", slack: "unreadable" } as const;
+		const places = { folder: "/home/sam/.config/timber-app", phone: "keyring", agents: "file", slack: "unreadable", computers: "none" } as const;
 		const markup = renderToStaticMarkup(<AboutSectionView rows={aboutRows("0.4.0", null)} updates={<p>updates</p>} keys={<KeyPlacesView places={places} />} uninstall={<p>uninstall</p>} />);
 		expect([...markup.matchAll(/class="settings-group-title">([^<]+)</g)].map(match => match[1])).toEqual(["Version", "Updates", "Saved keys", "Licenses", "Uninstall"]);
-		expect([...markup.matchAll(/<dt class="about-label">(Phone|Agent keys|Slack)<\/dt><dd class="about-value">([^<]+)<\/dd>/g)].map(match => [match[1], match[2]])).toEqual([
+		expect([...markup.matchAll(/<dt class="about-label">(Phone|Agent keys|Slack|My computers)<\/dt><dd class="about-value">([^<]+)<\/dd>/g)].map(match => [match[1], match[2]])).toEqual([
 			["Phone", "In the system keyring."],
 			["Agent keys", "In agent-keys.json in /home/sam/.config/timber-app, readable only by you on Linux and macOS. There is no usable system keyring, it is locked, or it did not take every key."],
 			["Slack", "In the system keyring, which did not give them."],
+			["My computers", "None saved."],
 		]);
 		expect(renderToStaticMarkup(<KeyPlacesView places={null} />)).toContain("Reading where the keys are.");
 		expect(renderToStaticMarkup(<KeyPlacesView places={{ ...places, phone: "none" }} />)).toContain("None saved.");

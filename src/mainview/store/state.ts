@@ -768,7 +768,7 @@ export type DialogRequest =
 	| { kind: "container-action"; repository: string; action: ContainerAction; target: ContainerActionTarget };
 
 /** The sections of the Settings dialog, in the order they are listed. */
-export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "speech", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
+export const SETTINGS_SECTIONS = ["layout", "tags", "theme", "terminal", "rendering", "editor", "agents", "orchestration", "multiplexers", "chops", "shortcuts", "phone", "computers", "speech", "notifications", "fetch", "pull", "about", "executable", "machine", "repository"] as const;
 /**
  * Rebase a worktree. `paused` opens it on a rebase already stopped on
  * conflicts, with its files, worktree name, and note, as the Send dialog and

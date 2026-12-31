@@ -8,7 +8,7 @@ import type { PhonePlatform } from "./platform";
 import { reportText } from "./report-format";
 import { MAX_KEPT_CHARS, ONLY_IN_MEMORY, type ReportQueue, type WaitingReport, createReportQueue } from "./report-queue";
 import type { ReportRecorder } from "./report-watch";
-import { parseSavedDesktop } from "./saved-desktop";
+import { parseSavedDesktop } from "../shared/phone/saved-desktop";
 import { writeSwitch } from "./terminal-switches";
 import { useKept } from "./use-kept";
 

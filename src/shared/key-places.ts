@@ -13,7 +13,7 @@
 export type KeyPlace = "keyring" | "file" | "unreadable" | "invalid" | "none";
 
 export interface KeyPlaces {
-	/** The settings folder, which holds the three files. */
+	/** The settings folder, which holds the four files. */
 	folder: string;
 	/** The phone bridge's secret key and the push private key (phone.json). */
 	phone: KeyPlace;
@@ -21,4 +21,6 @@ export interface KeyPlaces {
 	agents: KeyPlace;
 	/** The Slack tokens (slack-tokens.json). */
 	slack: KeyPlace;
+	/** The keys of the pairings with my computers (computers.json). */
+	computers: KeyPlace;
 }

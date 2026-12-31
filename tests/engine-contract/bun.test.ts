@@ -5,6 +5,7 @@ import { bunEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
 import { branchDeleteSuite } from "./suites/branch-delete";
 import { changesSuite } from "./suites/changes";
+import { computersSuite } from "./suites/computers";
 import { overlapsSuite } from "./suites/overlaps";
 import { containersSuite } from "./suites/containers";
 import { crewSuite } from "./suites/crew";
@@ -39,6 +40,7 @@ if (realTimber !== null) {
 	backupsSuite("main process's engine", bunEngine);
 	branchDeleteSuite("main process's engine", bunEngine);
 	reportsSuite("main process's engine", bunEngine);
+	computersSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);
 	containersSuite("main process's engine", bunEngine);

@@ -231,6 +231,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/settings-buttons-light-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/settings-buttons-light-wide-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/settings-chops-browser.test.ts": NOT_STEADY_IN_CI,
+	"tests/settings-computers-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels",
 	"tests/settings-editor-browser.test.ts": "after None was chosen as the editor and another one again, Command never came back; not looked into",
 	"tests/settings-editor-links-browser.test.ts": NOT_STEADY_IN_CI,
 	"tests/settings-executable-browser.test.ts": "a test lays the page out narrower than 447 pixels, which MiniBrowser's window does not go below, here 360 pixels; and with Path added under the choices, the choices were 64 pixels higher than the test expects",

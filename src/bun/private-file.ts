@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 
 /**
  * Files beside the settings file that hold secrets (agent-keys.json,
- * slack-tokens.json; see ./secret-store.ts for what moves to the system
+ * slack-tokens.json, computers.json; see ./secret-store.ts for what moves to the system
  * keyring): made for this user only, and written to a temporary
  * file that is then renamed over the old one, so a crash leaves the old file
  * or the new one, never half of either. A temporary file left by a crash is

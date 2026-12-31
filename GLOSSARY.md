@@ -514,6 +514,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   computer (issue 1647), listed apart from phones. It uses the phone page in a
   browser, and what is said of a paired phone holds for it, phone permissions
   included. `DeviceKind` in src/shared/phone/settings.ts.
+- **My computers.** The other computers this one can reach (issue 1648), added
+  by the link of each one's Connect a computer, under Settings, Computers. The
+  other direction from a paired computer, which reaches this one. Each keeps
+  its addresses and the pairing with it. `createComputers` in
+  src/shared/computers.ts.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
   editing files (`edit`, issue 823), adding and removing repositories

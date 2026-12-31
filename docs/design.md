@@ -1021,7 +1021,23 @@ change them here first when they change.
   terminal (issue 1126). It is the one shortcut that works only in a terminal,
   so it may have the text editor's Ctrl+F. The group's line says that it works
   only while "Find text in a terminal" is on in Settings, Terminal.
-- Settings, Speech, after Phone, turns speech to text on (issue 922). It is
+- Settings, Computers, after Phone, is the computers this one can reach (issue
+  1648). Its intro is "Other computers this one can reach. Each runs its own
+  Timber.", with a "Phone" button, labelled "What connects to this computer", that shows
+  Phone.
+  Each action takes effect at once (`SettingsPage`). Its groups:
+  - "Add a computer" says where the link comes from, then "Link from the other
+    computer" in mono, "Name" (left empty, it takes its own), and Add, off
+    while there is no link. Both fields clear once added, so the link does not
+    stay on screen.
+  - "My computers" says that Remove forgets a computer here only, and that it
+    lists this one until revoked there. A card per computer: its name with
+    "Check again", "Rename" (the name becomes a field with Save and Cancel),
+    and "Remove"; below, its addresses in mono and whether it is reachable, not
+    reachable, or no longer takes this computer. They are asked each time the
+    section comes into view. "No computers added yet." with none.
+  - While the keys are locked, the reason and "Unlock keys" show above.
+- Settings, Speech, after Computers, turns speech to text on (issue 922). It is
   off at first and changes nothing else on screen. Its group "Speech to text"
   has one switch, "Turn speech into text", saved at once, and says that the
   audio stays on this computer. Its group "Speech model" names the model and

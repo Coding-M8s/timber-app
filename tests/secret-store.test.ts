@@ -5,6 +5,7 @@ import { join, resolve, sep } from "node:path";
 import { agentKeysFilePath, createAgentKeys } from "../src/bun/agent-keys";
 import { createPhonePairing, phoneFilePath } from "../src/bun/phone-pairing";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper, forgetSecretFiles, systemKeyring } from "../src/bun/secret-store";
+import { computersFilePath, createComputerStore } from "../src/bun/computers";
 import { type SlackBotTokens, type SlackWorkspace, createSlackTokens, slackTokensFilePath } from "../src/bun/slack-tokens";
 import { type FakeKeyring, fakeKeyring } from "./support/keyring";
 
@@ -30,7 +31,8 @@ function stores(keyring: FakeKeyring | null = ring) {
 	const phone = createPhonePairing({ file: phoneFilePath(settings), desktopName: "desk", keeper });
 	const agents = createAgentKeys(agentKeysFilePath(settings), keeper);
 	const slack = createSlackTokens(slackTokensFilePath(settings), keeper);
-	const files = { phone: phone.secrets, agents: agents.secrets, slack: slack.secrets };
+	const computers = createComputerStore(computersFilePath(settings), keeper);
+	const files = { phone: phone.secrets, agents: agents.secrets, slack: slack.secrets, computers: computers.secrets };
 	const settled = async () => {
 		await phone.secrets.settled();
 	};
@@ -83,7 +85,7 @@ describe("moving the keys into the keyring", () => {
 		expect(written(seeded)).toEqual([]);
 		expect(ring.entries.size).toBe(7);
 		expectAllKeys(first, seeded);
-		expect(await createKeyPlaces(folder, first.files)()).toEqual({ folder, phone: "keyring", agents: "keyring", slack: "keyring" });
+		expect(await createKeyPlaces(folder, first.files)()).toEqual({ folder, phone: "keyring", agents: "keyring", slack: "keyring", computers: "none" });
 		// The entries are named by the files' full paths, so another settings folder has its own.
 		for (const name of ring.entries.keys()) expect(name.startsWith(`${resolve(folder)}${sep}`)).toBe(true);
 
@@ -136,7 +138,7 @@ describe("moving the keys into the keyring", () => {
 		app.phone.setEnabled(false);
 		await app.settled();
 		expect(ring.calls).toHaveLength(1);
-		expect(await createKeyPlaces(folder, app.files)()).toEqual({ folder, phone: "file", agents: "file", slack: "file" });
+		expect(await createKeyPlaces(folder, app.files)()).toEqual({ folder, phone: "file", agents: "file", slack: "file", computers: "none" });
 	});
 
 	test("a locked keyring that never had the keys is written twice, not once for every key", async () => {
@@ -158,7 +160,7 @@ describe("moving the keys into the keyring", () => {
 		await app.load();
 		expect(written(seeded)).toEqual(["key_cursor_secret"]);
 		expect(text("agent-keys.json")).not.toContain("key_opencode_secret");
-		expect(await createKeyPlaces(folder, app.files)()).toEqual({ folder, phone: "keyring", agents: "file", slack: "keyring" });
+		expect(await createKeyPlaces(folder, app.files)()).toEqual({ folder, phone: "keyring", agents: "file", slack: "keyring", computers: "none" });
 		// It is asked for once, not again for each of the others.
 		expect(ring.calls.filter(call => call.startsWith("set ") && call.includes("cursor"))).toHaveLength(1);
 		expectAllKeys(app, seeded);
@@ -236,7 +238,7 @@ describe("keys in a keyring that does not give them", () => {
 		await locked.settled();
 		expect(everyFile()).toEqual(before);
 		expect(ring.entries.size).toBe(7);
-		expect(await createKeyPlaces(folder, locked.files)()).toEqual({ folder, phone: "unreadable", agents: "unreadable", slack: "unreadable" });
+		expect(await createKeyPlaces(folder, locked.files)()).toEqual({ folder, phone: "unreadable", agents: "unreadable", slack: "unreadable", computers: "none" });
 
 		ring.mode = "working";
 		const unlocked = stores();
@@ -274,7 +276,7 @@ describe("unlocking the keys while the app runs", () => {
 	test("gives every store its keys with no restart, and tells once", async () => {
 		const { seeded, app, unlock, told } = await lockedStart();
 		ring.mode = "working";
-		expect(await unlock()).toEqual({ folder, phone: "keyring", agents: "keyring", slack: "keyring" });
+		expect(await unlock()).toEqual({ folder, phone: "keyring", agents: "keyring", slack: "keyring", computers: "none" });
 		expectAllKeys(app, seeded);
 		expect(told()).toBe(1);
 		// Saving works again.
@@ -292,7 +294,7 @@ describe("unlocking the keys while the app runs", () => {
 		const { unlock, told } = await lockedStart();
 		const files = everyFile();
 		const before = ring.calls.length;
-		expect(await unlock()).toEqual({ folder, phone: "unreadable", agents: "unreadable", slack: "unreadable" });
+		expect(await unlock()).toEqual({ folder, phone: "unreadable", agents: "unreadable", slack: "unreadable", computers: "none" });
 		expect(ring.calls).toHaveLength(before + 2);
 		expect(told()).toBe(0);
 		expect(everyFile()).toEqual(files);

@@ -1,9 +1,10 @@
 import nacl from "tweetnacl";
-import { b64, fromB64 } from "../shared/phone/secure-channel";
+import type { OfferData } from "./offer";
+import { b64, fromB64 } from "./secure-channel";
 
 /**
- * The one desktop this phone is paired with, as the page keeps it (see
- * docs/phone.md). The keys are base64. The phone's public key is not kept: it
+ * A desktop paired with, as the phone page keeps the one it has (see
+ * docs/phone.md), and the app each of my computers (issue 1648). The keys are base64. The phone's public key is not kept: it
  * is made again from its secret key.
  */
 export interface SavedDesktop {
@@ -72,3 +73,12 @@ export function newSavedDesktop(origin: string, offer: { publicKey: Uint8Array; 
 
 /** Whether a desktop that just paired takes the place of another one saved before it, whose worktrees are not its own (issue 911). Pairing the same desktop again is not another. */
 export const anotherDesktop = (saved: SavedDesktop | null, paired: SavedDesktop): boolean => saved !== null && saved.desktopKey !== paired.desktopKey;
+
+/**
+ * The desktop an offer pairs, as kept while pairing. Another try of the same offer keeps the keys of the one before,
+ * which the desktop may have taken with the code, and takes the computer's `name` as it is typed now.
+ */
+export function pairingRecord(kept: SavedDesktop | null, { origin, offer }: { origin: string; offer: OfferData }, name?: string): SavedDesktop {
+	const record = kept !== null && kept.deviceId === offer.deviceId && kept.origin === origin ? kept : newSavedDesktop(origin, offer);
+	return name === undefined ? record : { ...record, name };
+}

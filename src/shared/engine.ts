@@ -116,6 +116,7 @@ import type { UninstallPlan, UninstallRequest, UninstallResult } from "./uninsta
 import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "./conflicts";
+import type { ComputerList, ComputerReach } from "./computers";
 import type { SavedPhoneReport } from "./phone/reports";
 import type { DeviceKind, PairedPhone, PhoneAway, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
 import type { AddHostRepositoryResult, HostFoldersResult } from "./host-folders";
@@ -2466,6 +2467,21 @@ export interface Engine extends EngineEventSubscriptions {
 	listPhoneReports(): Promise<SavedPhoneReport[]>;
 	/** Remove a phone or a computer: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
+	/**
+	 * My computers (issue 1648, ./computers.ts): the other computers this one can reach, with their addresses and never a
+	 * key, and why the list cannot be read now. Read-only and safe to call again. The window's alone, as the four below.
+	 */
+	listComputers(): Promise<ComputerList>;
+	/**
+	 * Pair with another computer by the link of its Connect a computer dialog, under `name`, or its own when that is
+	 * empty. A link of a computer already in the list adds its address. Throws, in plain words, when nothing was added.
+	 */
+	addComputer(request: { link: string; name: string }): Promise<ComputerList>;
+	renameComputer(request: { id: string; name: string }): Promise<ComputerList>;
+	/** Forget a computer and its keys, on this computer only: it still lists this one until revoked there. */
+	removeComputer(request: { id: string }): Promise<ComputerList>;
+	/** Whether a computer can be reached now. Changes nothing on either computer. */
+	checkComputer(request: { id: string }): Promise<ComputerReach>;
 	/**
 	 * What landing these local branches of a repository would do (issue 1537,
 	 * ./landing.ts): which of them really conflict, the order with the fewest

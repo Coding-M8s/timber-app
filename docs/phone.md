@@ -203,6 +203,10 @@ that name.
 - A computer paired before this, through Connect a phone, stays listed as a
   phone, since nothing kept says what it was. Revoke it and pair it again with
   Connect a computer.
+- A second computer's Timber can also pair by the link itself, in Settings,
+  Computers, and then lists this one among
+  [my computers](architecture.md#my-computers) (issue 1648). It is listed here
+  as any paired computer, under its host name.
 
 ## The keys
 
@@ -4266,7 +4270,7 @@ only.
   lack one for a moment.
 - **Disconnect and Revoke forget it**, with the saved desktop, and so does
   pairing with another desktop, once it has connected (`anotherDesktop` in
-  `src/phone/saved-desktop.ts`). Pairing again with the same one keeps it, and
+  `src/shared/phone/saved-desktop.ts`). Pairing again with the same one keeps it, and
   a pairing that fails or is cancelled changes nothing (issue 860).
 - **The demo** remembers nothing and writes nothing: each worktree opens on
   Sessions.
