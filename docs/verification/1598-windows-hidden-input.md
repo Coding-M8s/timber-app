@@ -12,8 +12,8 @@ The console input mode of a ConPTY session **can be read** from outside
 without changing anything, but it **does not tell** whether a prompt hides what
 is typed. So the desktop keeps answering no on Windows, and the phone's words
 before the cursor (`asksForSecret`) are all it has. The limit is written in
-`docs/phone.md` (Passwords) and the comment of `src/bun/hidden-input.ts`, and
-trying it on a phone is a line in `docs/windows-gaps.md`.
+`docs/phone.md` (Passwords) and the comment of `src/bun/hidden-input.ts`, and what
+to try on a phone is in `docs/windows-gaps/1598-windows-hidden-input.md`.
 
 How it is read: a separate process calls `FreeConsole`, `AttachConsole(pid)`
 with the session's leading process, opens `CONIN$` with `GENERIC_READ` only,
@@ -195,3 +195,19 @@ window instead of asking in the console, so it is not in the table.
   checks that `asksForSecret` takes the prompts the table shows (Python and
   PowerShell's "Password: ", `runas`, both `ssh-keygen`s, Git's password) and
   not cmd's, PowerShell's, `pause`'s, `choice`'s, or Git's user name prompt.
+- `bun run typecheck`: exit 0.
+- `bun run check:fallow:quick`: no issues, exit 0.
+- `bunx --no-install fallow audit --base origin/main`: no issues in 5 changed
+  files, exit 0.
+- `bun run test:change --quick`: 874 files, 12164 pass, 925 skip, 1 fail, exit 1. The
+  failure is `tests/replay-landing-cases.test.ts`, which this change does not
+  touch: `symlinkSync` gives EPERM on this Windows machine. An earlier run had
+  3 failures it did not name in the kept output, and the rerun had only that
+  one.
+
+## Not tried
+
+- A real phone: nothing was typed on one at these prompts. That is
+  `docs/windows-gaps/1598-windows-hidden-input.md`.
+- PowerShell 7 (`pwsh`), which this machine does not have, and `ssh` asking
+  for a server's password, with no server to ask.
