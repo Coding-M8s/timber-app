@@ -3,11 +3,11 @@ import type { ChangesSection } from "../../shared/changes-sections";
 import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
 import { whyNoBranchDelete } from "../../shared/timber-branch-delete";
-import type { LocalBranch, RepositoryCounts, Stash } from "../../shared/repository-facts";
+import { branchesWithoutWorktree, type LocalBranch, type Stash } from "../../shared/repository-facts";
 import { type StashAction, stashName, stashParts } from "../../shared/stash-actions";
 import { type BranchMenuId, branchMenuEntries, chooseFromBranchMenu, describeBranchMenu } from "../branch-menu-format";
 import { CHANGES_SECTIONS } from "../changes-sections-format";
-import { commitDate, describeSize, graphReadKey, shortAgo, shortSync } from "../commit-graph-format";
+import { commitDate, graphReadKey, type ListCount, listCountText, shortAgo, shortSync } from "../commit-graph-format";
 import { describeSync } from "../format";
 import { afterDelete, focusBranch, neighbourBranch } from "../deleted-branch-focus";
 import { focusLost } from "../sidebar-focus";
@@ -69,8 +69,7 @@ function useBranchMenu(listed: readonly LocalBranch[], { repository, worktree }:
 
 function BranchesBody({ branches: every, repository, worktree }: { branches: readonly LocalBranch[] } & FactsPlace) {
 	// A branch a worktree has checked out is that worktree's; this lists the rest.
-	const checkedOut = new Set(repository.worktrees.flatMap(other => (other.branch === null ? [] : [other.branch])));
-	const branches = every.filter(branch => !checkedOut.has(branch.name));
+	const branches = branchesWithoutWorktree(every, repository.worktrees);
 	const { row, menu } = useBranchMenu(branches, { repository, worktree });
 	useFocusAfterDelete(branches.map(branch => branch.name), { repository, worktree });
 	const now = Date.now();
@@ -171,34 +170,16 @@ function StashesBody({ stashes, repository, worktree }: { stashes: readonly Stas
 	);
 }
 
-function RepositoryBody({ counts }: { counts: RepositoryCounts }) {
-	const rows: [string, string][] = [
-		["Local branches", String(counts.localBranches)],
-		["Remote branches", String(counts.remoteBranches)],
-		["Tags", String(counts.tags)],
-		["Size on disk", counts.sizeKib === null ? "Unknown" : describeSize(counts.sizeKib)],
-		["Last fetch", counts.fetchedAt === null ? "Never" : commitDate(counts.fetchedAt)],
-	];
-	return (
-		<dl className="facts-counts">
-			{rows.map(([label, value]) => (
-				<div key={label} className="facts-count">
-					<dt>{label}</dt>
-					<dd>{value}</dd>
-				</div>
-			))}
-		</dl>
-	);
-}
-
-/** What a section's read came back with: its rows, or why there are none. */
-export type FactsAnswer = { rows: (place: FactsPlace) => ReactNode } | { problem: string };
+/** What a section's read came back with: its rows, and for Branches how many its heading counts, or why there are none. */
+export type FactsAnswer = { rows: (place: FactsPlace) => ReactNode; count?: (repository: Repository) => ListCount } | { problem: string };
 
 /** One section's own read, and only that (issue 1215): opening Remotes asks nothing about the stashes. */
 const SECTION_READS: Record<FactsSectionId, (store: AppStore, worktree: string) => Promise<FactsAnswer>> = {
 	branches: async (store, worktree) => {
 		const read = await store.readLocalBranches(worktree);
-		return read.outcome === "read" ? { rows: place => <BranchesBody branches={read.branches} {...place} /> } : { problem: read.message };
+		return read.outcome === "read"
+			? { rows: place => <BranchesBody branches={read.branches} {...place} />, count: repository => ({ count: branchesWithoutWorktree(read.branches, repository.worktrees).length, more: read.more }) }
+			: { problem: read.message };
 	},
 	stashes: async (store, worktree) => {
 		const read = await store.readStashes(worktree);
@@ -207,10 +188,6 @@ const SECTION_READS: Record<FactsSectionId, (store: AppStore, worktree: string) 
 	remotes: async (store, worktree) => {
 		const read = await store.readRemoteBranches(worktree);
 		return read.outcome === "read" ? { rows: place => <RemotesBody remotes={read.remotes} fetchedAt={read.fetchedAt} {...place} /> } : { problem: read.message };
-	},
-	repository: async (store, worktree) => {
-		const read = await store.readRepositoryCounts(worktree);
-		return read.outcome === "read" ? { rows: () => <RepositoryBody counts={read.counts} /> } : { problem: read.message };
 	},
 };
 
@@ -223,53 +200,71 @@ export function factsBody(answer: FactsAnswer | null, place: FactsPlace): ReactN
 	return answer.rows(place);
 }
 
-/** The body of an open section. It is drawn only while the section is open, so a folded or hidden one reads nothing. */
-function OpenFacts({ section, repository, worktree, refreshed }: { section: FactsSectionId; refreshed: number } & FactsPlace) {
+/**
+ * A section's last read, made only while it is open, so a folded or hidden one
+ * reads nothing. Folded, it is kept for the heading's number (issue 1622), and
+ * dropped once what the list holds may have changed: the branches checked
+ * out, a branch the app wrote, or another read of the view, as by Refresh.
+ */
+function useFacts(section: FactsSectionId, open: boolean, refreshed: number, { repository, worktree }: FactsPlace): FactsAnswer | null {
 	const store = useStore();
 	const state = useAppState();
-	const [answer, setAnswer] = useState<FactsAnswer | null>(null);
-	// The branches, their sync, and the counts change with the same things the graph's first page does.
+	const [last, setLast] = useState<{ repository: string; list: string; answer: FactsAnswer } | null>(null);
+	// The branches and their sync change with the same things the graph's first page does.
 	const read = graphReadKey({ scope: "all", ref: null }, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed);
 	// A stash moves no branch, so only Stashes hears of it.
 	const key = `${read}\n${section === "stashes" ? state.stashWrites : state.branchWrites}`;
+	// Not `key`: a commit in a worktree moves no branch into or out of the list.
+	const list = JSON.stringify([repository.worktrees.map(other => other.branch), state.branchWrites, refreshed]);
 
 	useEffect(() => {
+		if (!open) return;
 		let current = true;
-		void readFacts(store, section, worktree.id).then(read => {
-			if (current) setAnswer(read);
+		void readFacts(store, section, worktree.id).then(answer => {
+			if (current) setLast({ repository: repository.path, list, answer });
 		});
 		return () => {
 			current = false;
 		};
-	}, [store, section, worktree.id, key]);
+	}, [store, section, open, worktree.id, key]);
 
-	return factsBody(answer, { repository, worktree });
+	// Dropped for good, so reopening says "Reading" and never draws the old rows.
+	useEffect(() => {
+		if (!open) setLast(kept => (kept?.list === list ? kept : null));
+	}, [open, list]);
+
+	// Never another repository's rows or number.
+	return last !== null && last.repository === repository.path && (open || last.list === list) ? last.answer : null;
 }
 
 /**
- * Branches (those without a worktree), Stashes, Remotes, or a few counts of
- * the Repository, at the foot of the Changes view (issue 836). Each is a
- * section of its own, as Graph is: its heading folds it, and `head` opens the
- * menu that hides it (issue 1215). It starts folded. Its rows scroll by
- * themselves.
+ * Branches (those without a worktree), Stashes, or Remotes, at the foot of the
+ * Changes view (issue 836). Each is a section of its own, as Graph is: its
+ * heading folds it, and `head` opens the menu that hides it (issue 1215). It
+ * starts folded. Its rows scroll by themselves. The Branches heading says how
+ * many it lists once read (issue 1622).
  */
 export function FactsSection({ section, repository, worktree, refreshed, head }: { section: FactsSectionId; refreshed: number; head: SectionHeadProps } & FactsPlace) {
 	const store = useStore();
 	const open = !sectionFolded(useAppState().layout, section);
 	const { title } = CHANGES_SECTIONS[section];
 	const bodyId = factsBodyId(section, worktree);
+	const answer = useFacts(section, open, refreshed, { repository, worktree });
+	const counted = answer !== null && "rows" in answer ? answer.count?.(repository) : undefined;
+	const count = counted && listCountText(counted);
 	return (
 		<section className="facts-panel" aria-label={title}>
 			<div className="facts-head" {...head}>
 				<h3 className="change-group-title">
-					<button type="button" className="section-fold" aria-expanded={open} aria-controls={bodyId} aria-keyshortcuts={WORKTREE_MENU_SHORTCUTS} onClick={() => store.setSectionFolded(section, open)}>
+					<button type="button" className="section-fold" aria-expanded={open} aria-controls={bodyId} aria-keyshortcuts={WORKTREE_MENU_SHORTCUTS} aria-label={count && `${title}, ${count}`} onClick={() => store.setSectionFolded(section, open)}>
 						<FoldIcon open={open} />
 						{title}
+						{count !== undefined && <span className="change-group-count">{count}</span>}
 					</button>
 				</h3>
 			</div>
 			<div id={bodyId} className="facts-body" hidden={!open}>
-				{open && <OpenFacts section={section} repository={repository} worktree={worktree} refreshed={refreshed} />}
+				{open && factsBody(answer, { repository, worktree })}
 			</div>
 		</section>
 	);

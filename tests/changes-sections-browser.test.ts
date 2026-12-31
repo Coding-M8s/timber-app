@@ -17,11 +17,11 @@ const STILL = `document.scrollingElement.scrollHeight <= window.innerHeight && d
 const shown = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`;
 const focusedEntry = (menu: string, label: string) => `document.activeElement?.closest(${JSON.stringify(menu)}) != null && document.activeElement.querySelector(".session-menu-label")?.textContent === ${JSON.stringify(label)}`;
 
-const LABELS = ["Graph", "Branches", "Stashes", "Remotes", "Repository", "Review"];
-/** The four sections between Graph and Review. */
-const FACTS = ["branches", "stashes", "remotes", "repository"] as const;
+const LABELS = ["Graph", "Branches", "Stashes", "Remotes", "Review"];
+/** The three sections between Graph and Review. */
+const FACTS = ["branches", "stashes", "remotes"] as const;
 const head = (section: string) => `[data-section-head="${section}"]`;
-const HIDE_FACTS = { changesBranches: false, changesStashes: false, changesRemotes: false, changesRepository: false };
+const HIDE_FACTS = { changesBranches: false, changesStashes: false, changesRemotes: false };
 
 type Box = { left: number; top: number; right: number; bottom: number; height: number };
 
@@ -235,6 +235,34 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		expect(await page.evaluate<unknown>(`${ENGINE}.historyRequests()[${asked}]`)).toMatchObject({ scope: "ref", ref: branch });
 	}, 30_000);
 
+	test("the Branches heading counts what it lists, keeps the number while folded without reading, and drops it once the list may differ (issue 1622)", async () => {
+		const facts = () => page.evaluate<number>(`${ENGINE}.factsRequests().length`);
+		const fold = `${head("branches")} .section-fold`;
+		const name = () => page.evaluate<string | null>(`document.querySelector('${fold}').getAttribute("aria-label")`);
+		// Never read, it shows no number.
+		expect(await name()).toBeNull();
+		expect(await page.evaluate<string>(`document.querySelector('${fold}').textContent`)).toBe("Branches");
+		await page.click(fold);
+		await page.until(shown(".facts-row"), "the branches showed");
+		const listed = await page.evaluate<number>(`document.querySelectorAll('[aria-label="Branches without a worktree"] .facts-row').length`);
+		expect(await name()).toBe(`Branches, ${listed}`);
+		expect(await page.accessibleName(fold)).toBe(`Branches, ${listed}`);
+		expect(await page.evaluate<string>(`document.querySelector('${fold} .change-group-count').textContent`)).toBe(String(listed));
+		const read = await facts();
+		await page.click(fold);
+		await page.until(`!${shown(".facts-row")}`, "Branches folded");
+		expect(await name()).toBe(`Branches, ${listed}`);
+		expect(await facts()).toBe(read);
+		// A worktree that goes may change what Branches lists, which only a read can say.
+		await page.evaluate(`(() => {
+			const [repository, ...others] = ${STORE}.getState().repositories;
+			${ENGINE}.setRepositories([{ ...repository, worktrees: repository.worktrees.slice(0, -1) }, ...others]);
+			return ${STORE}.reloadRepository(repository.path);
+		})()`);
+		await page.until(`document.querySelector('${fold}').getAttribute("aria-label") === null`, "the number went");
+		expect(await facts()).toBe(read);
+	}, 30_000);
+
 	/** Give the repository so many stashes that no section could hold them all, and open every section. */
 	async function openAll() {
 		await page.evaluate(`(() => {
@@ -242,10 +270,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 			${ENGINE}.readStashes = async request => ({ ...await read(request), stashes: Array.from({ length: 60 }, (_, index) => ({ index, message: "On main: try " + index, at: Date.now() })) });
 			for (const section of ${JSON.stringify(FACTS)}) ${STORE}.setSectionFolded(section, false);
 		})()`);
-		await page.until(`document.querySelectorAll(".facts-row").length > 60 && ${shown(".facts-counts")} && ${shown(".graph-row")}`, "every section showed its rows");
+		await page.until(`document.querySelectorAll(".facts-row").length > 60 && ${shown(".graph-row")}`, "every section showed its rows");
 	}
 
-	test("with all six open every heading stays in sight, also in a laptop's window; each one's rows scroll by themselves, and the foot does not", async () => {
+	test("with all five open every heading stays in sight, also in a laptop's window; each one's rows scroll by themselves, and the foot does not", async () => {
 		await openAll();
 		for (const height of [768, 700, 900]) {
 			await page.resize(1400, height);
@@ -346,11 +374,11 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await orderIs(["review", "graph", ...FACTS], "Review went to the top");
 		expect(await page.evaluate<boolean>(MARKS)).toBe(false);
 		expect(await folds()).toEqual(before);
-		expect(await page.evaluate<string>(`document.querySelector('.changes-panel > [role="status"]').textContent`)).toBe("Review moved, 1 of 6");
+		expect(await page.evaluate<string>(`document.querySelector('.changes-panel > [role="status"]').textContent`)).toBe("Review moved, 1 of 5");
 		// An open one, below them all.
 		const graph = await grip("graph");
 		await page.dragTo(graph, { x: graph.x, y: 895 });
-		await page.until(shown(`${head("repository")}[data-drop="after"]`), "the line showed under Repository");
+		await page.until(shown(`${head("remotes")}[data-drop="after"]`), "the line showed under Remotes");
 		await page.release();
 		const moved = ["review", ...FACTS, "graph"];
 		await orderIs(moved, "Graph went to the end");
@@ -401,16 +429,16 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		const said = () => page.evaluate<string>(`document.querySelector('.changes-panel > [role="status"]').textContent`);
 		await page.evaluate(`document.querySelector('${head("graph")} button[aria-expanded]').focus()`);
 		await move("graph", "Move down");
-		await orderIs(["branches", "graph", "stashes", "remotes", "repository", "review"], "Graph went down");
+		await orderIs(["branches", "graph", "stashes", "remotes", "review"], "Graph went down");
 		expect(await page.evaluate<boolean>(focusedFold("graph"))).toBe(true);
-		expect(await said()).toBe("Graph moved, 2 of 6");
+		expect(await said()).toBe("Graph moved, 2 of 5");
 		await move("graph", "Move down");
-		await orderIs(["branches", "stashes", "graph", "remotes", "repository", "review"], "Graph went down again");
+		await orderIs(["branches", "stashes", "graph", "remotes", "review"], "Graph went down again");
 		await move("graph", "Move up");
-		const order = ["branches", "graph", "stashes", "remotes", "repository", "review"];
+		const order = ["branches", "graph", "stashes", "remotes", "review"];
 		await orderIs(order, "Graph went up");
 		expect(await page.evaluate<boolean>(focusedFold("graph"))).toBe(true);
-		expect(await said()).toBe("Graph moved, 2 of 6");
+		expect(await said()).toBe("Graph moved, 2 of 5");
 		await page.click(MORE);
 		await page.until(shown(".side-panel-menu"), "⋯ opened its menu");
 		expect((await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role="menuitemcheckbox"] .session-menu-label')].map(entry => entry.textContent.toLowerCase())`))).toEqual(order);
@@ -422,15 +450,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 	}, 30_000);
 
 	test("a hidden section comes back to its place", async () => {
-		await page.evaluate(`${STORE}.arrangeChangesSections(["review", "stashes", "graph", "branches", "remotes", "repository"])`);
+		await page.evaluate(`${STORE}.arrangeChangesSections(["review", "stashes", "graph", "branches", "remotes"])`);
 		await choose("Stashes");
-		await orderIs(["review", "graph", "branches", "remotes", "repository"], "Stashes went");
+		await orderIs(["review", "graph", "branches", "remotes"], "Stashes went");
 		const graph = await grip("graph");
 		await page.dragTo(graph, { x: graph.x, y: (await box(head("review"))).top + 2 });
 		await page.release();
-		await orderIs(["graph", "review", "branches", "remotes", "repository"], "Graph went over Review");
+		await orderIs(["graph", "review", "branches", "remotes"], "Graph went over Review");
 		await choose("Stashes");
-		await orderIs(["graph", "stashes", "review", "branches", "remotes", "repository"], "Stashes came back second");
+		await orderIs(["graph", "stashes", "review", "branches", "remotes"], "Stashes came back second");
 	}, 30_000);
 
 	test("in any order every heading stays in sight, the files keep their room, and in a short window a drag scrolls the foot to the last section", async () => {
@@ -440,7 +468,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 			await page.resize(1400, height);
 			files.set(height, await filesHeight());
 		}
-		for (const order of [["review", ...FACTS, "graph"], ["stashes", "review", "repository", "graph", "remotes", "branches"]]) {
+		for (const order of [["review", ...FACTS, "graph"], ["stashes", "review", "graph", "remotes", "branches"]]) {
 			await page.evaluate(`${STORE}.arrangeChangesSections(${JSON.stringify(order)})`);
 			await orderIs(order, "the order showed");
 			for (const height of [900, 768, 700]) {
@@ -469,7 +497,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		await page.dragTo(stashes, { x: stashes.x, y: Math.round(foot.bottom) - 2 });
 		await page.until(shown(`${head("branches")}[data-drop="after"]`), "the foot scrolled until the line was under the last section");
 		await page.release();
-		await orderIs(["review", "repository", "graph", "remotes", "branches", "stashes"], "Stashes went to the end");
+		await orderIs(["review", "graph", "remotes", "branches", "stashes"], "Stashes went to the end");
 		const landed = await box(head("stashes"));
 		expect(landed.bottom).toBeLessThanOrEqual(foot.bottom + 1);
 	}, 30_000);

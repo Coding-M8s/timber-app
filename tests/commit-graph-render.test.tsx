@@ -133,7 +133,7 @@ describe("the commit graph's note, drawn", () => {
 });
 
 describe("the bodies of the sections under it, drawn", () => {
-	const SECTIONS = ["branches", "stashes", "remotes", "repository"] as const;
+	const SECTIONS = ["branches", "stashes", "remotes"] as const;
 	const draw = (store: Store, answer: FactsAnswer | null) => renderToStaticMarkup(<StoreProvider store={store}>{factsBody(answer, { repository: REPOSITORY, worktree: FEATURE })}</StoreProvider>);
 
 	test("every section draws its rows from the mock repository's answer", async () => {
@@ -142,7 +142,6 @@ describe("the bodies of the sections under it, drawn", () => {
 		expect(drawn[0]).toContain('aria-label="Branches without a worktree"');
 		expect(drawn[1]).toContain('aria-label="Stashes"');
 		expect(drawn[2]).toMatch(/aria-label="Remotes"|No remotes\./);
-		expect(drawn[3]).toContain("<dt>Local branches</dt>");
 	});
 
 	test("while reading a section says so, and after a failure why", async () => {

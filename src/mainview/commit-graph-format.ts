@@ -257,10 +257,11 @@ export function shortSync(sync: SyncState | null): string {
 	return [sync.ahead > 0 ? `↑${sync.ahead}` : "", sync.behind > 0 ? `↓${sync.behind}` : ""].filter(Boolean).join(" ");
 }
 
-/** A size on disk, from kibibytes: "840 KiB", "12.4 MiB", "1.2 GiB". */
-export function describeSize(kib: number): string {
-	if (kib < 1024) return `${kib} KiB`;
-	const mib = kib / 1024;
-	if (mib < 1024) return `${mib.toFixed(1)} MiB`;
-	return `${(mib / 1024).toFixed(1)} GiB`;
+/** How many a list holds, and whether it was cut short (issue 1622). */
+export interface ListCount {
+	count: number;
+	more: boolean;
 }
+
+/** The number a heading or a row shows, such as "12", or "500+" for a list cut short. */
+export const listCountText = ({ count, more }: ListCount): string => `${count}${more ? "+" : ""}`;

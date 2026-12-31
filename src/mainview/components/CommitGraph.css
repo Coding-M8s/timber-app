@@ -1,6 +1,6 @@
 /*
  * The Changes view's commit graph (CommitGraph.tsx, issue 836) and the
- * four sections drawn as it is (FactsSection.tsx), in the footer, and a commit's
+ * three sections drawn as it is (FactsSection.tsx), in the footer, and a commit's
  * diff tab (CommitDiffTab.tsx), drawn as the Changes diffs are (DiffView.css).
  */
 
@@ -279,7 +279,7 @@
 	display: none;
 }
 
-/* In a window too short for the six headings and a row, an open section keeps two rows, and the footer scrolls to the sections that do not fit. */
+/* In a window too short for the five headings and a row, an open section keeps two rows, and the footer scrolls to the sections that do not fit. */
 @media (max-height: 690px) {
 	.side-panel-footer > .graph-panel:has(> .graph-body:not([hidden])),
 	.facts-panel:has(> .facts-body:not([hidden])) {
@@ -352,7 +352,13 @@ button.facts-row:focus-visible {
 	color: var(--text-3);
 }
 
+/* A remote's number sits by its name, and its address at the row's end (issue 1622). */
+.remote-head .facts-name {
+	flex: 0 1 auto;
+}
+
 .facts-url {
+	margin-left: auto;
 	flex: 0 1 auto;
 	max-width: 60%;
 	overflow: hidden;
@@ -386,28 +392,6 @@ button.facts-row:focus-visible {
 .remotes-filter {
 	display: flex;
 	padding: 2px 10px 4px 12px;
-}
-
-.facts-counts {
-	margin: 0;
-	padding: 2px 10px 6px 28px;
-	font-size: 12.5px;
-}
-
-.facts-count {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-	min-height: 22px;
-	align-items: center;
-}
-
-.facts-count dt {
-	color: var(--text-3);
-}
-
-.facts-count dd {
-	margin: 0;
 }
 
 /* A commit's diff tab: the short hash in the title line. */

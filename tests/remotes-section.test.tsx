@@ -82,6 +82,17 @@ describe("what Remotes draws", () => {
 		expect(unfolded(remote("fork", { followed: false }), false)).not.toContain("skips it");
 	});
 
+	test("each remote says how many branches it has, after its name for screen readers too, and 500+ past what it lists (issue 1622)", () => {
+		const branches = (count: number) => Array.from({ length: count }, (_, index) => ({ name: `b${index}`, at: 0, followers: [], local: null, follows: null }));
+		const row = (count: number) => renderToStaticMarkup(
+			<RemoteItem remote={remote("origin", { branches: branches(count) })} shown={[]} matched={0} open={false} filtering={false} fetchable worktrees={[]} menus={{ context: () => ({}) as never, row: () => ({}) as never }} onToggle={() => {}} />,
+		);
+		for (const [count, shown] of [[0, "0"], [12, "12"], [500, "500"], [501, "500+"]] as const) {
+			expect(row(count)).toContain(`aria-label="origin, ${shown}, https://github.com/acme/origin.git"`);
+			expect(row(count)).toContain(`<span class="facts-meta">${shown}</span>`);
+		}
+	});
+
 	test("says when the last fetch was, or that there was none", async () => {
 		const { store } = await started();
 		expect(drawn(store, [remote("origin")])).toContain("Never fetched");

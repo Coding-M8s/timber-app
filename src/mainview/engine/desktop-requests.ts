@@ -185,7 +185,6 @@ export const REQUEST_TIME_LIMITS = {
 	readCommitImage: 60_000,
 	readLocalBranches: 60_000,
 	readStashes: 60_000,
-	readRepositoryCounts: 60_000,
 	readRemoteBranches: 60_000,
 	// The main process waits its turn in the repository, then stops Git after 20 seconds.
 	stageFiles: 120_000,

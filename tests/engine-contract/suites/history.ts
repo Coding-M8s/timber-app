@@ -18,7 +18,7 @@ function diffPart(result: CommitFileDiffResult) {
 	return { outcome: result.outcome, lines: result.diff.kind === "text" ? result.diff.sections.flatMap(section => section.hunks.flatMap(hunk => hunk.lines.map(line => `${line.kind} ${line.text}`))) : result.diff.kind };
 }
 
-/** The Changes view's commit graph and the sections under it (issue 836): `readCommitHistory`, `readCommitFiles`, `readCommitFileDiff`, `readLocalBranches`, `readStashes`, `readRepositoryCounts`, and `readRemoteBranches` (issue 1618). */
+/** The Changes view's commit graph and the sections under it (issue 836): `readCommitHistory`, `readCommitFiles`, `readCommitFileDiff`, `readLocalBranches`, `readStashes`, and `readRemoteBranches` (issue 1618). */
 export function historySuite(engineName: string, factory: EngineFactory): void {
 	describe(`${engineName}: history`, () => {
 		const { scene, engine, readOnly } = onScene(factory);
@@ -57,13 +57,12 @@ export function historySuite(engineName: string, factory: EngineFactory): void {
 			expect((await image("other.txt", "after")).outcome).toBe("failed");
 		});
 
-		test("readLocalBranches lists every branch, readStashes no stash, and readRepositoryCounts the counts", async () => {
+		test("readLocalBranches lists every branch, and readStashes no stash", async () => {
 			const place = { repository: scene().primary, worktree: scene().linked };
 			const branches = await readOnly(() => engine().readLocalBranches(place));
 			expect(branches.outcome === "read" && branches.branches.map(branch => branch.name).sort()).toEqual([...SCENE.branches].sort());
+			expect(branches.outcome === "read" && branches.more).toBe(false);
 			expect(await readOnly(() => engine().readStashes(place))).toEqual({ outcome: "read", stashes: [] });
-			// The size and the last fetch depend on the disk and the clock.
-			expect(await readOnly(() => engine().readRepositoryCounts(place))).toMatchObject({ outcome: "read", counts: { localBranches: 3, remoteBranches: 0, tags: 0 } });
 		});
 	});
 }

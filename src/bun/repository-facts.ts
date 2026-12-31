@@ -5,8 +5,8 @@ import { parseBranchSync } from "../shared/git-parse";
 import { type RemoteBranchesResult, type RemoteWithBranches, parseRemoteBranches, remoteBranchArguments } from "../shared/remote-branches";
 import { parseRemoteList, remoteListArguments } from "../shared/remotes";
 import {
-	type FactsProblem, type LocalBranchesResult, type RepositoryCountsResult, type RepositoryFactsRequest, type StashesResult,
-	branchSyncArguments, localBranches, parseObjectSize, parseRefDates, parseStashes, refDatesArguments, sizeArguments, stashArguments,
+	type FactsProblem, type LocalBranchesResult, type RepositoryFactsRequest, type StashesResult,
+	branchSyncArguments, localBranches, parseRefDates, parseStashes, refDatesArguments, stashArguments,
 } from "../shared/repository-facts";
 import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import { type ReadGitRun, readGit } from "./read-git";
@@ -53,11 +53,10 @@ async function fetchedAt(worktree: string, commonDir: string): Promise<number | 
 	return known.length === 0 ? null : Math.max(...known);
 }
 
-/** The reads of Branches, Stashes, Remotes, and Repository in the main process, each by itself. */
+/** The reads of Branches, Stashes, and Remotes in the main process, each by itself. */
 export interface RepositoryFacts {
 	branches(request: RepositoryFactsRequest): Promise<LocalBranchesResult>;
 	stashes(request: RepositoryFactsRequest): Promise<StashesResult>;
-	counts(request: RepositoryFactsRequest): Promise<RepositoryCountsResult>;
 	remoteBranches(request: RepositoryFactsRequest): Promise<RemoteBranchesResult>;
 }
 
@@ -74,10 +73,9 @@ function inPlatformForm(remotes: RemoteWithBranches[]): RemoteWithBranches[] {
 }
 
 /**
- * Reads what the Changes view's Branches, Stashes, Remotes, and Repository
- * sections show (issues 836, 1215, and 1618): every local branch with its
- * sync and commit time, the stashes, each remote's branches, and the
- * repository's counts. Each read runs only the Git
+ * Reads what the Changes view's Branches, Stashes, and Remotes sections show
+ * (issues 836, 1215, and 1618): every local branch with its sync and commit
+ * time, the stashes, and each remote's branches. Each read runs only the Git
  * its section needs, so a folded or hidden one costs nothing. Only a worktree
  * Timber lists. Read-only: Git runs as an executable with argument arrays,
  * without optional locks, with time and byte limits.
@@ -116,29 +114,13 @@ export function createRepositoryFacts({ findRepository, git = "git" }: Repositor
 			const [syncs, dates] = await Promise.all([run(branchSyncArguments()), run(refDatesArguments())]);
 			const problem = runProblem(syncs) ?? runProblem(dates);
 			if (problem !== null) return { outcome: "failed", message: problem };
-			return { outcome: "read" as const, branches: localBranches(parseRefDates(output(dates)).dates, parseBranchSync(output(syncs))) };
+			return { outcome: "read" as const, ...localBranches(parseRefDates(output(dates)), parseBranchSync(output(syncs))) };
 		}),
 		stashes: reading("The stashes were not read.", async run => {
 			const stashes = await run(stashArguments());
 			const problem = runProblem(stashes);
 			if (problem !== null) return { outcome: "failed", message: problem };
 			return { outcome: "read" as const, stashes: parseStashes(output(stashes)) };
-		}),
-		counts: reading("The repository's counts were not read.", async (run, cwd) => {
-			const [dates, size, common] = await Promise.all([run(refDatesArguments()), run(sizeArguments()), run(["rev-parse", "--git-common-dir"])]);
-			const problem = runProblem(dates);
-			if (problem !== null) return { outcome: "failed", message: problem };
-			const { localBranches: local, remoteBranches, tags } = parseRefDates(output(dates));
-			return {
-				outcome: "read" as const,
-				counts: {
-					localBranches: local,
-					remoteBranches,
-					tags,
-					sizeKib: runProblem(size) === null ? parseObjectSize(output(size)) : null,
-					fetchedAt: await lastFetch(cwd, common),
-				},
-			};
 		}),
 	};
 }

@@ -66,8 +66,8 @@ describe("the commit graph in the store (issue 836)", () => {
 		const again = createAppStore(engine, () => () => {});
 		again.start();
 		await settle();
-		const folded = (["graph", "branches", "stashes", "remotes", "repository"] as const).map(section => sectionFolded(again.getState().layout, section));
-		expect(folded).toEqual([true, false, true, true, true]);
+		const folded = (["graph", "branches", "stashes", "remotes"] as const).map(section => sectionFolded(again.getState().layout, section));
+		expect(folded).toEqual([true, false, true, true]);
 		again.setSectionFolded("graph", false);
 		await settle();
 		expect((await engine.loadLayout()).foldedSections).toEqual({ graph: false, branches: false, remotes: true });
@@ -96,7 +96,7 @@ describe("the commit graph in the store (issue 836)", () => {
 		const asked = engine.historyRequests().length;
 		expect(await store.readHistory("gone", BRANCH_GRAPH, null, 0)).toMatchObject({ outcome: "not-listed" });
 		expect(await store.readCommitFiles("gone", "a".repeat(40))).toMatchObject({ outcome: "not-listed" });
-		for (const read of [store.readLocalBranches("gone"), store.readStashes("gone"), store.readRemoteBranches("gone"), store.readRepositoryCounts("gone")]) expect(await read).toMatchObject({ outcome: "not-listed" });
+		for (const read of [store.readLocalBranches("gone"), store.readStashes("gone"), store.readRemoteBranches("gone")]) expect(await read).toMatchObject({ outcome: "not-listed" });
 		expect(engine.factsRequests()).toEqual([]);
 		expect(engine.historyRequests()).toHaveLength(asked);
 	});
@@ -169,7 +169,7 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(shownDoc(store.getState(), FEATURE.id)).toBeNull();
 	});
 
-	test("Branches, Stashes, Remotes, and Repository are each read by themselves", async () => {
+	test("Branches, Stashes, and Remotes are each read by themselves", async () => {
 		const { engine, store } = await started();
 		const branches = await store.readLocalBranches(FEATURE.id);
 		if (branches.outcome !== "read") throw new Error(branches.message);
@@ -177,9 +177,8 @@ describe("the commit graph in the store (issue 836)", () => {
 		expect(engine.factsRequests()).toEqual(["readLocalBranches"]);
 		const stashes = await store.readStashes(FEATURE.id);
 		expect(stashes.outcome === "read" && stashes.stashes.length).toBeGreaterThan(0);
-		expect(await store.readRepositoryCounts(FEATURE.id)).toMatchObject({ outcome: "read", counts: { localBranches: branches.branches.length } });
 		expect(await store.readRemoteBranches(FEATURE.id)).toMatchObject({ outcome: "read", remotes: [{ name: "origin" }] });
-		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRepositoryCounts", "readRemoteBranches"]);
+		expect(engine.factsRequests()).toEqual(["readLocalBranches", "readStashes", "readRemoteBranches"]);
 	});
 
 	/** A stash of a staged and edited file, another, and two untracked ones, one at a tracked file's path, as after `git rm --cached`. */

@@ -9,7 +9,7 @@ import type { BranchSuggestion, Repository, Worktree } from "../../shared/model"
 import { type MockFileChange, type MockImages, mockLineCounts, modifiedSample, untrackedSample } from "./mock-file-changes";
 import { mockImage } from "./mock-images";
 import { parseRemoteBranches } from "../../shared/remote-branches";
-import type { LocalBranch, RepositoryFactsRequest, Stash } from "../../shared/repository-facts";
+import { localBranches, type RepositoryFactsRequest, type Stash } from "../../shared/repository-facts";
 
 /**
  * The commit graph's history and what Branches, Stashes, Remotes, and
@@ -49,7 +49,7 @@ export interface MockHistoryControls {
 	setHistory(repository: string, history: MockHistory): void;
 	/** The history requests so far, oldest first. */
 	historyRequests(): CommitHistoryRequest[];
-	/** The reads of Branches, Stashes, Remotes, and Repository so far, oldest first. */
+	/** The reads of Branches, Stashes, and Remotes so far, oldest first. */
 	factsRequests(): FactsRequest[];
 	/** A new stash, at the top of the repository's list, holding `files`. */
 	addStash(repository: string, message: string, files?: readonly MockFileChange[]): void;
@@ -62,7 +62,7 @@ export interface MockHistoryControls {
 	forgetBranch(repository: string, branch: string): void;
 }
 
-type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches";
+type FactsRequest = "readLocalBranches" | "readStashes" | "readRemoteBranches";
 
 export type MockHistoryCapabilities = Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readCommitImage" | FactsRequest>;
 
@@ -402,8 +402,12 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 			// One time for the whole read: branches with no commit of their own keep their order, as Git's do.
 			const read = now();
 			const tipAt = (name: string) => history.commits.find(commit => commit.branches?.includes(name))?.at ?? read;
-			const local: LocalBranch[] = known.filter(branch => branch.kind === "local").map(({ selector: name }) => ({ name, sync: syncOf(name), at: tipAt(name) }));
-			return { outcome: "read", branches: local.sort((one, other) => other.at - one.at) };
+			const names = known.filter(branch => branch.kind === "local").map(branch => branch.selector);
+			const syncs = new Map(names.flatMap(name => {
+				const sync = syncOf(name);
+				return sync ? [[name, sync] as const] : [];
+			}));
+			return { outcome: "read", ...localBranches(new Map(names.map(name => [name, tipAt(name)])), syncs) };
 		},
 		async readStashes(request) {
 			const found = facts("readStashes", request, "The stashes were not read.");
@@ -414,13 +418,6 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 			if (!found.ok) return found.refusal;
 			const listedRemotes = await remotes(request.repository);
 			return { outcome: "read", remotes: parseRemoteBranches(refLines(found, now()), listedRemotes), fetchedAt: now() - 6 * 60_000 };
-		},
-		async readRepositoryCounts(request) {
-			const found = facts("readRepositoryCounts", request, "The repository's counts were not read.");
-			if (!found.ok) return found.refusal;
-			const count = (kind: BranchSuggestion["kind"]) => found.known.filter(branch => branch.kind === kind).length;
-			const tags = found.history.commits.reduce((sum, commit) => sum + (commit.tags?.length ?? 0), 0);
-			return { outcome: "read", counts: { localBranches: count("local"), remoteBranches: count("remote"), tags, sizeKib: 18_432, fetchedAt: now() - 6 * 60_000 } };
 		},
 	};
 }
