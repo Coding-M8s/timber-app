@@ -11588,7 +11588,7 @@ same port. It only reads.
 
 - **The capability.** `readPorts({ repository, worktree })` on the `Engine`
   contract. The types and pure parsers are in `src/shared/ports.ts`, the
-  main process side is `src/bun/ports.ts`, and the process table is read
+  main process side is `src/bun/ports.ts`, and the processes are read
   in `src/bun/session-ports.ts`. It acts only on a worktree that `git
   worktree list --porcelain -z` lists for a repository in the app's list,
   whose folder is there (`src/bun/worktree-paths.ts`). Timber is not asked:
@@ -11618,8 +11618,16 @@ same port. It only reads.
 - **Sessions.** On Linux, from `/proc`: the processes whose session id is a
   running session's shell (`TerminalSessions.leaders`), the sockets their
   descriptors name, and which of those listen in `/proc/net/tcp` and
-  `tcp6`. Only TCP listeners count. Elsewhere, or where `/proc` cannot be
-  read, the sessions part is unknown with a quiet reason, never empty.
+  `tcp6`. On Windows (issue 1594), with the system's own calls through
+  `bun:ffi`, never another program: `GetExtendedTcpTable` lists every
+  listening IPv4 and IPv6 socket with the process that holds it
+  (`src/bun/windows-listeners.ts`), and a session's processes are its
+  shell and the shell's process tree from one list of the processes
+  (`processTree` in `src/bun/windows-processes.ts`). A server whose parent
+  ended before it, such as one a script started and left, is in no tree,
+  so it counts for no session there. Nothing is called while no session
+  runs. Only TCP listeners count. Elsewhere, or where they cannot be read,
+  the sessions part is unknown with a quiet reason, never empty.
 - **Clashes.** Every container on the machine claims the host ports
   it publishes and the ones its bindings ask for, running or not, so a
   project that could not start because another holds its port counts. Every

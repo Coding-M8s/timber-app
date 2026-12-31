@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Attention } from "../src/shared/attention";
 import { PORTS_GAP_MILLISECONDS, type PortsResult } from "../src/shared/ports";
-import { createPorts } from "../src/bun/ports";
+import { type PortsDependencies, createPorts } from "../src/bun/ports";
 import { sessionListeningPorts } from "../src/bun/session-ports";
 import { createWorktreePaths, parseWorktreePaths } from "../src/bun/worktree-paths";
 import type { SessionLeader } from "../src/bun/terminals";
@@ -52,7 +52,7 @@ function standInDocker(name: string): { path: string; folder: string; calls: () 
 	return { path, folder, calls };
 }
 
-function reader(options: { docker: string | null; attention?: () => Attention; now?: () => number; leaders?: () => SessionLeader[]; proc?: string; platform?: NodeJS.Platform }) {
+function reader(options: { docker: string | null; attention?: () => Attention; now?: () => number; leaders?: () => SessionLeader[]; proc?: string; windows?: PortsDependencies["windows"]; platform?: NodeJS.Platform }) {
 	return createPorts({
 		listWorktrees: createWorktreePaths({ targets: () => [{ path: primary, commonDir: join(primary, ".git") }] }),
 		leaders: options.leaders ?? (() => []),
@@ -60,6 +60,7 @@ function reader(options: { docker: string | null; attention?: () => Attention; n
 		docker: () => options.docker,
 		...(options.now ? { now: options.now } : {}),
 		...(options.proc ? { proc: options.proc } : {}),
+		...(options.windows ? { windows: options.windows } : {}),
 		...(options.platform ? { platform: options.platform } : {}),
 	});
 }
@@ -125,7 +126,7 @@ describe("reading a worktree's Docker ports", () => {
 	test("no Docker, Docker stopped, and permission denied are each a quiet reason, with sessions still read", async () => {
 		const none = asRead(await reader({ docker: null, platform: "darwin" }).read({ repository: primary, worktree: linked }));
 		expect(none.docker).toMatchObject({ state: "unavailable", problem: "no-docker" });
-		expect(none.sessions).toEqual({ state: "unknown", message: "Ports of sessions are read on Linux only." });
+		expect(none.sessions).toEqual({ state: "unknown", message: "Ports of sessions are read on Linux and Windows only." });
 
 		const missing = asRead(await reader({ docker: join(root, "no-such-docker"), platform: "darwin" }).read({ repository: primary, worktree: linked }));
 		expect(missing.docker).toMatchObject({ state: "unavailable", problem: "no-docker" });
@@ -210,6 +211,35 @@ describe.skipIf(windows)("ports of sessions from the process table", () => {
 			{ session: "s2", name: "Dev server", hostPort: 3000, protocol: "tcp" },
 		] });
 		expect(result.clashes).toEqual([{ hostPort: 3000, protocol: "tcp", folders: [linked, other].sort() }]);
+	});
+});
+
+// Stand-ins for Windows' processes and listening sockets, so this runs everywhere.
+describe("ports of sessions on Windows", () => {
+	const entry = (pid: number, parent: number) => ({ pid, parent, name: "node.exe", started: 10n });
+	const windowsParts = (listeners: { pid: number; port: number }[] | null) => ({
+		processes: { list: () => [entry(100, 1), entry(101, 100), entry(200, 1), entry(201, 200), entry(300, 1), entry(301, 300)], read: () => { throw new Error("Not read"); } },
+		sockets: { listeners: () => listeners },
+	});
+	const leaders = () => [
+		{ id: "s1", name: "Terminal", path: linked, pid: 100 },
+		{ id: "s2", name: "Dev server", path: linked, pid: 200 },
+		{ id: "s3", name: "Terminal", path: other, pid: 300 },
+	];
+
+	test("a session's ports show on its worktree only, and two worktrees on one port are a clash", async () => {
+		const windows = windowsParts([{ pid: 101, port: 5173 }, { pid: 201, port: 3000 }, { pid: 301, port: 3000 }]);
+		const result = asRead(await reader({ docker: null, leaders, windows, platform: "win32" }).read({ repository: primary, worktree: linked }));
+		expect(result.sessions).toEqual({ state: "read", ports: [
+			{ session: "s1", name: "Terminal", hostPort: 5173, protocol: "tcp" },
+			{ session: "s2", name: "Dev server", hostPort: 3000, protocol: "tcp" },
+		] });
+		expect(result.clashes).toEqual([{ hostPort: 3000, protocol: "tcp", folders: [linked, other].sort() }]);
+	});
+
+	test("sockets that cannot be read are a quiet reason", async () => {
+		const result = asRead(await reader({ docker: null, leaders, windows: windowsParts(null), platform: "win32" }).read({ repository: primary, worktree: linked }));
+		expect(result.sessions).toEqual({ state: "unknown", message: "The processes and their ports could not be read." });
 	});
 });
 
