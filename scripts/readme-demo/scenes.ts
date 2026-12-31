@@ -73,7 +73,9 @@ const issues: Scene = {
 	before: darkMode,
 	async act({ hold, press, point }) {
 		await hold(1000);
-		await press(find(".issues-row"), `document.querySelectorAll(".issues-board .issue-row, .issues-board .issue-card").length > 0`, "Issues");
+		await press(find(".global-row:has(.issues-row-icon)"), `document.querySelector(".dashboard-issue") !== null`, "Issues");
+		await hold(1400);
+		await press(find(".repository-card-head"), `document.querySelectorAll(".issues-board .issue-row, .issues-board .issue-card").length > 0`, "Open board");
 		await hold(1400);
 		await point(withText(".issues-board button", "+ Start work") + ` ?? ${withText(".issues-board button", "Start work")}`, "Start work");
 		await hold(1600);
@@ -370,7 +372,7 @@ const orchestration: Scene = {
 		const { page, hold, press, scroll } = recorder;
 		const board = find(".orchestration-groups");
 		await hold(500);
-		await press(find(".global-row"), `${find(".orchestration-board")} !== null`, "Orchestration");
+		await press(find(".global-row:has(.orchestration-row-icon)"), `${find(".orchestration-board")} !== null`, "Orchestration");
 		await press(withText(".global-tab", "acme-shop"), `${find(".orchestration-groups > .group-orchestrator")} !== null`, "The repository's board");
 		await call(page, "fit");
 		await Bun.sleep(300);

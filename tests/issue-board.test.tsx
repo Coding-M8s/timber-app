@@ -347,25 +347,24 @@ describe("blocked issues on the board", () => {
 });
 
 describe("the board in the window", () => {
-	test("an Issues row comes first in each repository, and nothing is read until a board opens", async () => {
+	test("one Issues row serves every repository, and nothing is read until it or a board opens", async () => {
 		const { store, engine } = await startedStore();
 		const markup = render(store);
-		expect(markup.match(/class="row issues-row"/g)?.length).toBeGreaterThanOrEqual(2);
+		expect(markup.match(/<span class="row-name">Issues<\/span>/g)?.length).toBe(1);
 		expect(engine.issueListReads()).toEqual([]);
 	});
 
-	test("opening a board shows its sprint in columns, marks worktrees, and names it in the sidebar", async () => {
+	test("opening a board shows its sprint in columns, marks worktrees, and selects the Issues row", async () => {
 		const { store, engine } = await startedStore();
 		store.openBoard(TIMBER);
 		await settle();
 		expect(engine.issueListReads()).toEqual([{ repository: TIMBER, list: "sprint", tracker: "github" }]);
 		const markup = render(store);
-		expect(markup).toContain('class="row issues-row selected"');
+		expect(markup).toContain('class="row global-row selected"');
 		expect(markup).toContain("v0.3, GitHub milestone, 4 issues");
 		// A card with a worktree offers Open worktree, with the branch in its tooltip.
 		expect(markup).toContain('title="Open the worktree feat/github-issue-lookup"');
 		expect(markup).toContain('<span class="issue-card-label">Open worktree</span>');
-		expect(markup).toContain('<span class="issues-row-sprint" title="v0.3">v0.3</span>');
 		// GitHub and Jira are set up, so the Tracker field shows.
 		expect(markup).toContain('<span>Tracker</span>');
 		// Every card without a worktree has Start work, done ones too, and jo-park's #44 as well (issue 633).
@@ -373,7 +372,7 @@ describe("the board in the window", () => {
 		expect(markup).not.toContain("Unassign it in GitHub");
 		// No worktree row is the shown one, and the title bar names the board.
 		expect(markup).not.toContain('class="row selected"');
-		expect(markup).toContain('<span class="titlebar-branch" title="Issues">Issues</span>');
+		expect(markup).toContain('<span class="titlebar-repo" title="Issues">Issues</span>');
 	});
 
 	test("two toggles replace the three lists, and each single toggle and neither show today's lists", async () => {

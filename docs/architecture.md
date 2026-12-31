@@ -6536,11 +6536,11 @@ Each repository's board lists issues that Timber reads with its own logins.
   the milestone; the words are in `src/mainview/milestone-format.ts`. A
   card and the List's Milestone column draw it with `IssueMilestone`
   (`IssueParts.tsx`).
-- **Showing.** `IssuesBoard` and `IssuesRow` in
-  `src/mainview/components/IssuesBoard.tsx`; `state.main` holds `{ kind:
-  "board", repository }` for the repository whose board replaces the
-  workspace (`onScreen` reads it, `boardShown` from that), and `select` clears it. An arena's
-  dashboard uses the same field (see Arenas).
+- **Showing.** `IssuesBoard` in `src/mainview/components/IssuesBoard.tsx`,
+  under the tabs of `IssuesScreen` (below); `state.main` holds `{ kind:
+  "board", repository }`, a null repository being the dashboard, for what
+  replaces the workspace (`onScreen` reads it, `boardShown` from that), and
+  `select` clears it. An arena's dashboard uses the same field (see Arenas).
   A list not set up (its hint under the toggles, or the board's own line
   when no list is), and a first read that failed because Timber cannot
   find the list's board, project, milestone, or team, or has no usable
@@ -6562,6 +6562,25 @@ Each repository's board lists issues that Timber reads with its own logins.
   which never drops an issue. Cards are keyed by address, since a GitHub
   project can hold issues of several repositories. Cards use
   `content-visibility: auto`, so a long column draws only what is in view.
+- **Every repository** (issue 1655). `IssuesScreen.tsx` has the sidebar's
+  one row (`IssuesRow`) and the screen, built from `GlobalView.tsx` as
+  Orchestration's is. What the row and cards show is derived from
+  `state.issueBoards` by `src/mainview/issues-dashboard.ts` (pure): a card
+  reads the `open` list of the board's tracker with no filters, whatever the
+  board shows, through `boardBodyOf`, so it says what the board would. On
+  GitHub it takes each issue's Project Status from the sprint list, matched by
+  address.
+- **The dashboard's reads.** `readDashboard` on the session queues
+  repositories and reads `DASHBOARD_AT_ONCE` of them at a time, one queue for
+  every opening, Refresh, and settings save: the trackers and the open list,
+  and with a GitHub Project the sprint, whose Project Statuses the open list
+  lacks, and the Project's Status options. A
+  repository queued or read has `DASHBOARD_KEY` in `reading`. A read that is
+  not answered is kept as that list's failure.
+- **An issue from a card.** `openBoardIssue` puts the panel on the board and
+  refreshes it, so the details are read once. The panel takes what it offers
+  from the list shown, or, for an issue that list leaves out, from the open
+  list, which a Refresh, and so every write, then reads again.
 - **Checking out a pull request.** `checkOutChoice` in
   `src/mainview/check-out-format.ts` decides, purely, whether a card offers
   Check out PR: no worktree here, not done, links read and not empty, and a
@@ -6872,8 +6891,9 @@ and Dispatch and the plan an event each.
   before the sessions were taken over says no decision reaches it, so the
   wiring's `launched` has each plan told again.
 - **The way back.** `wayBack` (`on-screen.ts`), which the store's `update`
-  applies to every change, keeps `orchestrationReturn` when `main` goes from
-  Orchestration to null, and drops it when `main` shows something else.
+  applies to every change, keeps `viewReturn` when `main` goes from an
+  Orchestration or Issues screen to null, and drops it when `main` shows
+  something else. `returnToView` goes there.
 - **Workers and groups.** `workersOf` in `src/mainview/orchestration-format.ts`
   (pure) takes a repository's worktrees with `issue.kind === "linked"`, the
   primary checkout too, and Dispatch's quick fixes (see Dispatch), from `groupArenaRows(...).plain`, so an arena's

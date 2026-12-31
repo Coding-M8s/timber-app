@@ -343,8 +343,8 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   worktrees, the files open in them, the tab each worktree shows, and the
   question about unsaved edits with the step it holds back. One module of the
   store owns them (`src/mainview/store/open-documents.ts`).
-- **On screen.** What the main pane shows now: a repository's issues board,
-  its Orchestration board, the Orchestration dashboard, an arena's dashboard, or the selected worktree in its chosen tab, and in
+- **On screen.** What the main pane shows now: the Issues dashboard, a
+  repository's issues board, its Orchestration board, the Orchestration dashboard, an arena's dashboard, or the selected worktree in its chosen tab, and in
   its Workspace tab the shown file tab, diff tab, or chip's session. A board
   or a dashboard covers every tab of the worktree. It is about the main pane
   only: not the side panel, the other panes of the Workspace tab, dialogs,
@@ -368,6 +368,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   sidebar: a card per repository that has agents, its orchestrator first,
   then its workers. Its tabs open each repository's Orchestration board.
   src/mainview/components/OrchestrationScreen.tsx.
+- **Issues dashboard.** Every repository's open issues on one screen
+  (issue 1655), opened from the one Issues row at the top of the sidebar: a
+  card per repository, its issues in progress first. Its tabs open each
+  repository's issues board. src/mainview/components/IssuesScreen.tsx.
 - **Waiting for you.** What Orchestration counts (issue 1654): each worker
   in Needs you, the orchestrator's own question or approval, and each
   decision on its plan. The row, the tabs, the cards, the header, and the

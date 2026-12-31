@@ -4,12 +4,13 @@ import type { SuggestedIssue } from "../../shared/issue-search";
 import type { IssueTracker, Repository } from "../../shared/model";
 import { allRefused, checkOutChoice } from "../check-out-format";
 import { describeAgo } from "../fetch-format";
+import { issueAgentMark } from "../issues-dashboard";
 import { TRACKER_NAMES } from "../issue-format";
 import { NEW_ISSUE_LABEL } from "../new-issue-format";
 import {
-	ISSUES_ROW_LABEL, OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
+	OPEN_TRACKING_SETTINGS, TOGGLE_LABELS,
 	boardTrackerChoices, boardTrackerOption, describeBlockedToggle, describeGoneFilters, describeGoneSavedFilters, describeListCommand, describeSavedFiltersNotRead,
-	describeFiltersNotRead, describePartial, describeTruncated, shownList, sprintLabel,
+	describeFiltersNotRead, describePartial, describeTruncated, shownList,
 } from "../issue-board-format";
 import { VIEW_LABELS, describeSprintProgress, describeStatusesNotRead, projectStatusesFor, shownIssueView, sprintProgress } from "../issue-view-format";
 import { startWorkChoice } from "../start-work-format";
@@ -22,7 +23,6 @@ import { MilestoneSelect } from "./MilestoneSelect";
 import { describeGoneMilestone, describeMilestonesNotRead } from "../milestone-format";
 import { useAppState, useStore } from "../store/react";
 import type { AppState } from "../store/state";
-import { boardShown, onScreen } from "../on-screen";
 import type { AppStore } from "../store/store";
 import { wantTerminalFocus } from "../terminal-focus";
 import { CustomFiltersMenu } from "./CustomFiltersMenu";
@@ -42,37 +42,6 @@ import { boardStatuses, moveInputs, withMovesShown } from "../store/issue-moves"
 function useBoard(repository: string): BoardView {
 	const state = useAppState();
 	return boardView(state.issueBoards[repository] ?? emptyBoard(), state.layout.issueLists[repository], state.layout.issueFilters[repository], state.layout.savedIssueFilters[repository], state.layout.issueMilestones[repository]);
-}
-
-/** What the Issues row says on hover, its sprint after it. */
-const ISSUES_ROW_TITLE = "The repository's issues: its open issues, the current sprint, those assigned to you, or yours in the sprint";
-
-/** The board's row in the sidebar, first in each repository. It shows the sprint's name once a read found one. */
-export function IssuesRow({ repository }: { repository: string }) {
-	const store = useStore();
-	const state = useAppState();
-	const view = useBoard(repository);
-	const selected = boardShown(onScreen(state)) === repository;
-	const found = view.list !== null && isSprintList(view.list) && view.good?.result.outcome === "found" ? view.good.result.sprint : null;
-	const label = sprintLabel(found);
-	return (
-		<button
-			type="button"
-			className={selected ? "row issues-row selected" : "row issues-row"}
-			aria-current={selected}
-			title={label === null ? ISSUES_ROW_TITLE : `${ISSUES_ROW_TITLE}. ${label}`}
-			onClick={() => store.openBoard(repository)}
-		>
-			<span className="row-line">
-				<svg className="issues-row-icon" aria-hidden="true" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
-					<rect x="1.5" y="1.5" width="10" height="10" rx="2" />
-					<path d="M5 1.5v10M8 1.5v6" />
-				</svg>
-				<span className="row-name">{ISSUES_ROW_LABEL}</span>
-				{label !== null && <span className="issues-row-sprint" title={label}>{label}</span>}
-			</span>
-		</button>
-	);
 }
 
 /** A fresh "Read 2 minutes ago" without reading anything again: only the words are drawn again. */
@@ -204,6 +173,7 @@ function issueActions(parts: BoardParts): IssueActions {
 		onDetails: issue => showDetails(parts, { tracker: issue.tracker, key: issue.key, url: issue.url, title: issue.title }),
 		shown: issue => showsListed(board.details, issue),
 		detailsHere: issue => detailsHere(issue.tracker, issue.url, githubRepository),
+		agentMark: issue => issueAgentMark(parts.state, parts.repository, issue),
 		assign: assignActions(parts),
 		fields: fieldActions(parts),
 	};
@@ -332,7 +302,6 @@ function boardTitleLine({ store, repository, view, now }: BoardParts) {
 	const word = boardWord(view);
 	return (
 		<div className="board-title-line">
-			<h1 className="workspace-title">{ISSUES_ROW_LABEL}</h1>
 			{word && <span className="board-word" title={word.title}>{word.text}</span>}
 			<span className="board-read">{reading ? "Reading" : latest !== null ? `Read ${describeAgo(latest.at, now)}` : ""}</span>
 			<button type="button" className="button quiet board-refresh" disabled={reading} title="Read the list again" onClick={() => void store.refreshBoard(repository)}>Refresh</button>
@@ -485,7 +454,7 @@ export function IssuesBoard({ repository }: { repository: string }) {
 	const { body, bodyLinks } = boardBody(parts);
 	const hints = boardHints(view, parts.board);
 	return (
-		<main className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
+		<section className="workspace issues-board" aria-label={`Issues of ${parts.listed?.name ?? repository}`}>
 			<header className="board-header">
 				{boardTitleLine(parts)}
 				{summaryLine(parts)}
@@ -497,7 +466,7 @@ export function IssuesBoard({ repository }: { repository: string }) {
 				<div className="board-body">{body}</div>
 				{parts.board.details !== null && detailsPanel(parts, parts.board.details)}
 			</div>
-		</main>
+		</section>
 	);
 }
 
@@ -509,12 +478,14 @@ export function IssuesBoard({ repository }: { repository: string }) {
 function detailsPanel(parts: BoardParts, panel: DetailsPanel) {
 	const { store, repository, view, now } = parts;
 	const found = view.good?.result.outcome === "found" ? view.good.result : null;
-	const listed = found?.issues.find(issue => showsListed(panel, issue)) ?? null;
+	// An issue the list shown leaves out, as one opened from the dashboard can be, is taken from the open issues.
+	const open = parts.board.good[boardKey(panel.target.tracker, "open")]?.result;
+	const listed = found?.issues.find(issue => showsListed(panel, issue)) ?? (open?.outcome === "found" ? open.issues.find(issue => showsListed(panel, issue)) : undefined) ?? null;
 	const sprint = listed === null ? null : describeSprint(sprintStateOf(parts, listed), listed.tracker);
 	const close = () => {
 		store.closeIssueDetails(repository);
-		// The keyboard goes back to the title that opened it, when it is still on the board.
-		focusIssueTitle(panel.target.url);
+		// The keyboard goes back to the title that opened it, or for an issue the board leaves out, to the board's tab.
+		if (!focusIssueTitle(panel.target.url)) document.querySelector<HTMLElement>('.issues-screen .global-tab[aria-pressed="true"]')?.focus();
 	};
 	return (
 		<IssueDetailsPanel

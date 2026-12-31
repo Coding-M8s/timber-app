@@ -178,6 +178,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an issue'
 			await page.until(`${MANY}.querySelectorAll(".label-chip-name").length === 10`, "the card showed every label");
 			expect(await page.evaluate<[boolean, boolean]>(`[${WINDOW_FITS}, ${panelScrolls(`${MANY}.closest(".board-cards")`)}]`)).toEqual([true, true]);
 			await showView("list");
+			// Under the Issues screen's tabs the List is short here: put the button mid-panel, clear of the scrollbar WebKit draws over its bottom edge.
+			await page.evaluate(`${MANY}.querySelector(".label-chip-more").scrollIntoView({ block: "center", inline: "nearest" })`);
 			await page.click(`[data-test=many] .label-chip-more`);
 			await page.until(`${MANY}.querySelectorAll(".label-chip-name").length === 10`, "the row showed every label");
 			expect(await page.evaluate<[boolean, boolean]>(`[${WINDOW_FITS}, ${panelScrolls(`${BOARD}.querySelector(".issue-table-scroll")`)}]`)).toEqual([true, true]);

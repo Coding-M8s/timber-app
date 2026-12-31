@@ -23,7 +23,6 @@ import { blockOf } from "../../shared/row-blocks";
 import { sidebarRank } from "../sidebar-pins";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
-import { IssuesRow } from "./IssuesBoard";
 import { LandingRow } from "./LandingRow";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
@@ -488,17 +487,7 @@ function agentList(props: ListProps, parent: Worktree, list: AgentListRows | und
 	return <AgentWorktreeList list={list} look={look} onToggle={() => store.toggleAgentList(parent.path)} render={worktree => rowOf(props, worktree)} />;
 }
 
-/** The Issues row, and the Landing row under it while Settings shows it (issue 1538). */
-function boardRows(showLanding: boolean, repository: string) {
-	return (
-		<>
-			<li><IssuesRow repository={repository} /></li>
-			{showLanding && <li><LandingRow repository={repository} /></li>}
-		</>
-	);
-}
-
-/** The worktrees of an open section, the issues board first. */
+/** The worktrees of an open section, the Landing row first while Settings shows it (issue 1538). */
 function worktreeList(props: ListProps, rows: ShownRows) {
 	const { repository, query, filtering } = props;
 	// Rows can be moved among each other unless a filter is on. Attempts of an arena, and agent worktrees, stay where they are.
@@ -515,8 +504,8 @@ function worktreeList(props: ListProps, rows: ShownRows) {
 				worktrees={rows.agents.top}
 				movable={movable}
 				rank={rank}
-				// The board comes first in each repository. While a filter is typed, only worktrees are searched, so they step aside.
-				first={query === "" && boardRows(props.state.preferences.showLanding, repository.path)}
+				// While a filter is typed, only worktrees are searched, so the Landing row steps aside.
+				first={query === "" && props.state.preferences.showLanding && <li><LandingRow repository={repository.path} /></li>}
 				render={worktree => rowOf(props, worktree, undefined, movesInBlock(worktree.path), pins.includes(worktree.path))}
 				after={worktree => agentList(props, worktree, rows.agents.lists.get(worktree.path))}
 			/>

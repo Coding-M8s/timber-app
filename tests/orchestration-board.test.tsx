@@ -472,8 +472,8 @@ describe("showing the Orchestration board", () => {
 	}
 	const sampleWorktree = (branch: string) => (sampleRepositories[0] as Repository).worktrees.find(candidate => candidate.branch === branch)!;
 
-	/** The sidebar's one Orchestration row, or nothing. */
-	const rows = (markup: string) => markup.match(/<button[^>]*class="row global-row[^"]*"[\s\S]*?<\/button>/g) ?? [];
+	/** The sidebar's one Orchestration row, or nothing. The Issues row (issue 1655) is beside it. */
+	const rows = (markup: string) => (markup.match(/<button[^>]*class="row global-row[^"]*"[\s\S]*?<\/button>/g) ?? []).filter(row => row.includes("orchestration-row-icon"));
 
 	test("off at first: no row in the sidebar, and neither a board nor the dashboard opens", async () => {
 		const { store } = await started(false);

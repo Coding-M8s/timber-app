@@ -1,27 +1,65 @@
 /*
- * The issues board (IssuesBoard.tsx): its row in the sidebar, its header,
+ * The issues board (IssuesBoard.tsx): its header,
  * pickers and toggles, its body, and its quiet and loading states.
  * QuickFiltersBar.tsx and CustomFiltersMenu.tsx draw their buttons with
- * .board-toggle. The columns, cards and List are in IssueViews.css.
+ * .board-toggle. The columns, cards and List are in IssueViews.css. Also the
+ * Issues row at the top of the sidebar, the dashboard it opens
+ * (IssuesScreen.tsx), and the board's place under its tabs.
  */
-/* The issues board: a row first in each repository, and the board in place of the workspace. */
 .issues-row-icon {
 	flex: none;
 	color: var(--text-3);
 }
 
-.issues-row .row-line {
-	gap: 8px;
+.global-count {
+	margin-left: auto;
+	color: var(--text-2);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
 }
 
-.issues-row-sprint {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.issues-screen .issues-board {
+	flex: 1 1 0;
+}
+
+.dashboard-issue {
+	min-height: 34px;
+}
+
+.dashboard-issue-key {
+	flex: none;
+	min-width: 58px;
+	color: var(--text-2);
+	font-family: var(--font-mono);
 	font-size: 12px;
-	color: var(--text-3);
+}
+
+.dashboard-issue-status {
+	color: var(--text-2);
+}
+
+.dashboard-issue-status.in-progress {
+	color: var(--ahead);
+}
+
+/* Set apart by its name: trackers count review as in progress. */
+.dashboard-issue-status.review {
+	color: var(--merged);
+}
+
+.dashboard-more {
+	display: block;
+	padding: 0 14px 10px;
+	border: 0;
+	background: transparent;
+	color: var(--ahead);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.issue-agent {
+	display: inline-flex;
+	flex: none;
 }
 
 .issues-board {

@@ -17,7 +17,7 @@ const ENGINE = "window.timberTestEngine";
 const REPOSITORY = "/work/timber";
 const WORKERS = 12;
 const BOARD = ".orchestration-board";
-const ROW = ".sidebar-global .global-row";
+const ROW = ".sidebar-global .global-row:has(.orchestration-row-icon)";
 const tabNamed = (name: string) => `[...document.querySelectorAll(".global-tab")].find(tab => tab.querySelector(".global-tab-name").textContent === ${JSON.stringify(name)})`;
 const FOCUSED_TAB = `(document.activeElement?.querySelector(".global-tab-name")?.textContent ?? "")`;
 const tileOf = (branch: string) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-detail")?.textContent.endsWith(${JSON.stringify(branch)}))`;
@@ -67,7 +67,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 	test("turned on, one row sits above the filter and opens the dashboard, where only the cards scroll (issue 1654)", async () => {
 		await page.evaluate(`${STORE}.savePreferences({ showOrchestration: true })`);
 		await page.until(`document.querySelector(${JSON.stringify(ROW)}) !== null`, "the Orchestration row");
-		expect(await page.evaluate<boolean>(`document.querySelectorAll(".global-row").length === 1 && document.querySelector(".global-row").getBoundingClientRect().bottom <= document.querySelector(".sidebar-tools").getBoundingClientRect().top`)).toBe(true);
+		expect(await page.evaluate<boolean>(`document.querySelectorAll("${ROW}").length === 1 && document.querySelector("${ROW}").getBoundingClientRect().bottom <= document.querySelector(".sidebar-tools").getBoundingClientRect().top`)).toBe(true);
 		await page.click(ROW);
 		await page.until(`document.querySelectorAll(".repository-card .dashboard-row").length >= ${WORKERS}`, "a row for every worker");
 		expect(await page.evaluate<string | null>(`document.querySelector(${JSON.stringify(ROW)}).getAttribute("aria-current")`)).toBe("true");
@@ -97,8 +97,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Orche
 		await page.until(`document.querySelector(".dashboard-row") !== null`, "the cards");
 		await page.evaluate(`[...document.querySelectorAll(".dashboard-row")].find(row => row.textContent.includes("#100")).focus()`);
 		await page.press("Enter");
-		await page.until(`document.querySelector(".orchestration-back") !== null && document.querySelector("${BOARD}") === null`, "the worker's workspace");
-		await page.evaluate(`document.querySelector(".orchestration-back").focus()`);
+		await page.until(`document.querySelector(".view-back") !== null && document.querySelector("${BOARD}") === null`, "the worker's workspace");
+		await page.evaluate(`document.querySelector(".view-back").focus()`);
 		await page.press("Enter");
 		await page.until(`document.querySelector(".repository-card") !== null && ${FOCUSED_TAB} === "Dashboard"`, "the dashboard, with the keyboard on its tab");
 		await openTimber();

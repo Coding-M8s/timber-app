@@ -407,11 +407,16 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	showWorktree(worktreeId: string): void;
 	/**
-	 * Show a repository's issues board in place of the selected worktree, and
-	 * read its trackers and the list it shows. Opening it is the only time it
-	 * reads by itself: there is no timer.
+	 * Show a repository's issues board, or with null the dashboard of every
+	 * repository's issues (issue 1655), in place of the selected worktree, and
+	 * read its trackers and the list it shows, or every repository's open
+	 * issues. Opening it is the only time it reads by itself: there is no timer.
 	 */
-	openBoard(repository: string): void;
+	openBoard(repository: string | null): void;
+	/** Show a repository's issues board with one issue's details open (issue 1655). */
+	openIssue(repository: string, target: DetailsTarget): void;
+	/** Read the dashboard's open issues again, of these repositories or of every one, a few at a time. */
+	readIssues(repositories?: readonly string[]): void;
 	/**
 	 * Show a repository's Orchestration board (issue 1090), or with null the
 	 * dashboard of every repository (issue 1654), in place of the selected
@@ -420,8 +425,8 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * or for a repository not in the list.
 	 */
 	openOrchestration(repository: string | null): void;
-	/** Go back to the dashboard or board the shown worktree was opened from (issue 1654). */
-	returnToOrchestration(): void;
+	/** Go back to the Orchestration or Issues dashboard or board the shown worktree was opened from (issues 1654 and 1655). */
+	returnToView(): void;
 	/**
 	 * Show a repository's Landing screen (issue 1538) in place of the selected
 	 * worktree, and read its landing. Nothing happens while Settings does not
@@ -1957,9 +1962,30 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		void engine.changeDispatchQueue({ repository, change: { kind: "recheck" } }).catch(() => {});
 	}
 
-	function returnToOrchestration(): void {
-		const back = state.orchestrationReturn;
-		if (back !== null) openOrchestration(back.repository !== null && isListed(back.repository) ? back.repository : null);
+	/** Put a repository's issues board, or with null the dashboard, in the main pane. False when there is none to show. */
+	function showBoard(repository: string | null): boolean {
+		if (repository === null ? state.repositories.length === 0 : !isListed(repository)) return false;
+		if (state.main?.kind !== "board" || state.main.repository !== repository) update({ main: { kind: "board", repository } });
+		return true;
+	}
+
+	/** Read the dashboard's open issues: of these repositories, or of every one whose folder is there. */
+	function readIssues(repositories: readonly string[] = state.repositories.filter(one => one.available).map(one => one.path)): void {
+		issueBoard.readDashboard(repositories);
+	}
+
+	function openBoard(repository: string | null): void {
+		if (!showBoard(repository)) return;
+		if (repository === null) readIssues();
+		else void issueBoard.refreshBoard(repository);
+	}
+
+	function returnToView(): void {
+		const back = state.viewReturn;
+		if (back === null) return;
+		const repository = back.repository !== null && isListed(back.repository) ? back.repository : null;
+		if (back.view === "issues") openBoard(repository);
+		else openOrchestration(repository);
 	}
 
 	/** The repository's Landing screen, from its sidebar row. */
@@ -2592,6 +2618,15 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		update({ pullRequests: { ...state.pullRequests, [path]: answer }, ...(changed ? { pullRequestForms: Object.fromEntries(settled) } : {}) });
 	}));
 
+	/** What shows of the issues is read again: the open board, or on the dashboard the repository saved, or every one. */
+	function readIssuesAfterSave({ scope, repository }: TimberSettingsSaveRequest): void {
+		const on = onScreen(state);
+		if (on.kind !== "board") return;
+		const saved = scope === "repository" && repository !== null ? repository : null;
+		if (on.repository === null) readIssues(saved === null ? undefined : [saved]);
+		else if (scope === "machine" || on.repository === repository) void issueBoard.refreshBoard(on.repository);
+	}
+
 	/**
 	 * Nothing watches Timber's files, so read again what a save may have set up: one repository,
 	 * or with machine defaults every one. The setup prompt then goes without waiting for the window's focus.
@@ -2604,8 +2639,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		else await reloadAll("all");
 		// The open Issues board reads its trackers and lists again, so a sprint just set up shows. Another board does so when it opens.
 		// A read already running when the save landed is not repeated: Refresh reads again.
-		const shown = boardShown(onScreen(state));
-		if (shown !== null && (request.scope === "machine" || shown === request.repository)) void issueBoard.refreshBoard(shown);
+		readIssuesAfterSave(request);
 		// A Bitbucket login saved or removed is the one every repository's pull requests are read with (issue 661): read them again.
 		if (credentials.bitbucket !== "unchanged") refreshEveryPullRequestList();
 	}
@@ -5697,13 +5731,13 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		showWorktree: worktreeId => select(worktreeId, "workspace"),
 		showReview,
 		showArena: (repository, arena) => arenaSessions.showArena(repository, arena),
-		openBoard(repository) {
-			if (!state.repositories.some(candidate => candidate.path === repository)) return;
-			if (state.main?.kind !== "board" || state.main.repository !== repository) update({ main: { kind: "board", repository } });
-			void issueBoard.refreshBoard(repository);
+		openBoard,
+		openIssue(repository, target) {
+			if (showBoard(repository)) void issueBoard.openBoardIssue(repository, target);
 		},
+		readIssues,
 		openOrchestration,
-		returnToOrchestration,
+		returnToView,
 		openLanding,
 		...orchestration.actions,
 		...landing.actions,

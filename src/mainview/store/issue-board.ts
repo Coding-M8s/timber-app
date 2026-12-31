@@ -373,8 +373,11 @@ export function shownSavedFilters(board: IssueBoard, tracker: IssueTracker | nul
 	return appliedFilters(board.savedFilters, board.foundSavedFilters, tracker, ticked);
 }
 
+/** The reading key of a repository the dashboard of every repository reads, or has waiting to be read. */
+export const DASHBOARD_KEY = "dashboard";
+
 /** The reading keys that are not of a list. */
-const NOT_LISTS: readonly string[] = [FILTERS_KEY, SAVED_FILTERS_KEY, STATUSES_KEY];
+const NOT_LISTS: readonly string[] = [FILTERS_KEY, SAVED_FILTERS_KEY, STATUSES_KEY, DASHBOARD_KEY];
 
 /** Whether a reading key is of a list: not of filters, statuses, people, or milestones. */
 const isListKey = (key: string) => !NOT_LISTS.includes(key) && !key.startsWith("people:") && !key.startsWith("milestones:");

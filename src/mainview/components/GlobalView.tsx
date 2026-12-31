@@ -4,7 +4,7 @@
  * repository's card on the dashboard. Orchestration is one; they know
  * nothing of it, so another view can use them.
  */
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { headerColor } from "../../shared/worktree-tags";
 import { useAppState } from "../store/react";
 import { useTagStyle } from "../tag-style";
@@ -18,23 +18,35 @@ export interface GlobalRowProps {
 	name: string;
 	icon: ReactNode;
 	title: string;
-	count: number;
-	countLabel: string;
+	/** What the row says at its right. */
+	badge: ReactNode;
 	selected: boolean;
 	onClick: () => void;
 }
 
 /** A sidebar row for every repository, above the filter. */
-export function GlobalRow({ name, icon, title, count, countLabel, selected, onClick }: GlobalRowProps) {
+export function GlobalRow({ name, icon, title, badge, selected, onClick }: GlobalRowProps) {
 	return (
 		<button type="button" className={selected ? "row global-row selected" : "row global-row"} aria-current={selected} title={title} onClick={onClick}>
 			<span className="row-line">
 				{icon}
 				<span className="row-name">{name}</span>
-				<CountBadge count={count} label={countLabel} />
+				{badge}
 			</span>
 		</button>
 	);
+}
+
+/**
+ * The chosen tab's button, which takes the keyboard when `shown` changes and
+ * what was pressed to get there is gone, as a card's Open board is.
+ */
+export function useTabFocus(shown: unknown): Ref<HTMLButtonElement> {
+	const current = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (document.activeElement === document.body) current.current?.focus();
+	}, [shown]);
+	return current;
 }
 
 export interface GlobalTab {

@@ -60,7 +60,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the keybo
 	}, 30_000);
 
 	test("arrows in the sidebar keep the keyboard there", async () => {
-		await page.evaluate(`document.querySelector(".row:not(.issues-row)").focus()`);
+		await page.evaluate(`document.querySelector("[data-worktree-path] .row").focus()`);
 		await page.press("ArrowDown");
 		await Bun.sleep(100);
 		expect(await page.evaluate<boolean>(`document.activeElement?.classList.contains("row") === true`)).toBe(true);
@@ -94,7 +94,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the keybo
 	}, 30_000);
 
 	test("a sidebar row that still shows keeps the keyboard", async () => {
-		await page.evaluate(`document.querySelector(".row:not(.issues-row)").focus()`);
+		await page.evaluate(`document.querySelector("[data-worktree-path] .row").focus()`);
 		await page.evaluate(`${LEAVE}; ${COME_BACK}`);
 		await Bun.sleep(100);
 		expect(await page.evaluate<boolean>(`document.activeElement?.classList.contains("row") === true`)).toBe(true);

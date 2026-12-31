@@ -15,7 +15,8 @@ import { onScreen } from "../on-screen";
 import { ArenaDashboard } from "./ArenaDashboard";
 import type { AppStore } from "../store/store";
 import { IssueHeaderLink, issueOf } from "./IssueSummary";
-import { IssuesBoard } from "./IssuesBoard";
+import { IssuesScreen } from "./IssuesScreen";
+import { ISSUES_DASHBOARD_TEXT } from "../issues-dashboard";
 import { PortsItem } from "./PortsItem";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { ReviewPanel } from "./ReviewPanel";
@@ -70,6 +71,13 @@ function emptyWorkspace(store: AppStore, state: AppState) {
 	);
 }
 
+/** The way back to the Orchestration or Issues screen this worktree was opened from. Orchestration's goes with its screen. */
+function backButton(store: WorkspaceParts["store"], state: WorkspaceParts["state"]) {
+	const back = state.viewReturn;
+	if (back === null || (back.view === "orchestration" && !state.preferences.showOrchestration)) return null;
+	return <button type="button" className="button view-back" onClick={() => store.returnToView()}>{back.view === "orchestration" ? DASHBOARD_TEXT.back : ISSUES_DASHBOARD_TEXT.back}</button>;
+}
+
 function titleLine({ store, state, repository, worktree, removing }: WorkspaceParts) {
 	const label = worktreeLabel(worktree);
 	const kind = workspaceKindLabel(worktree);
@@ -79,7 +87,7 @@ function titleLine({ store, state, repository, worktree, removing }: WorkspacePa
 			{kind !== null && <span className="workspace-kind">{kind}</span>}
 			{removing && <span className="workspace-kind" role="status" title={BEING_REMOVED_REASON}>Removing</span>}
 			<div className="workspace-actions">
-				{state.orchestrationReturn !== null && state.preferences.showOrchestration && <button type="button" className="button orchestration-back" onClick={() => store.returnToOrchestration()}>{DASHBOARD_TEXT.back}</button>}
+				{backButton(store, state)}
 				<OpenInEditorButton repository={repository.path} worktree={worktree} />
 				<WorkspaceMore repository={repository} worktree={worktree} removing={removing} />
 			</div>
@@ -216,7 +224,7 @@ export function Workspace() {
 	const selection = selectedWorktree(state);
 	// A repository's issues board, its Orchestration board, or an arena's dashboard, shows in place of the selected worktree, whose sessions keep running.
 	const main = onScreen(state);
-	if (main.kind === "board") return <IssuesBoard key={main.repository} repository={main.repository} />;
+	if (main.kind === "board") return <IssuesScreen repository={main.repository} />;
 	if (main.kind === "orchestration") return <OrchestrationScreen repository={main.repository} />;
 	if (main.kind === "landing") return <LandingScreen key={main.repository} repository={main.repository} />;
 	if (main.kind === "arena") return <ArenaDashboard key={`${main.repository}\0${main.arena}`} repository={main.repository} arena={main.arena} />;

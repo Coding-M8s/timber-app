@@ -25,13 +25,14 @@ import { isMac } from "../platform";
 export function titleBarNames(state: AppState) {
 	const selection = selectedWorktree(state);
 	const shown = onScreen(state);
-	// Orchestration names itself first, then a board's repository (issue 1654).
-	if (shown.kind === "orchestration") {
-		return { repository: { name: ORCHESTRATION_LABEL }, branch: state.repositories.find(candidate => candidate.path === shown.repository)?.name ?? null };
+	// Orchestration and Issues name themselves first, then a board's repository (issues 1654 and 1655).
+	if (shown.kind === "orchestration" || shown.kind === "board") {
+		const name = shown.kind === "board" ? ISSUES_ROW_LABEL : ORCHESTRATION_LABEL;
+		return { repository: { name }, branch: state.repositories.find(candidate => candidate.path === shown.repository)?.name ?? null };
 	}
-	if (shown.kind === "board" || shown.kind === "arena" || shown.kind === "landing") {
+	if (shown.kind === "arena" || shown.kind === "landing") {
 		const repository = state.repositories.find(candidate => candidate.path === shown.repository) ?? null;
-		return { repository, branch: shown.kind === "board" ? ISSUES_ROW_LABEL : shown.kind === "landing" ? LANDING_LABEL : arenaTitle(shown.arena) };
+		return { repository, branch: shown.kind === "landing" ? LANDING_LABEL : arenaTitle(shown.arena) };
 	}
 	return { repository: selection?.repository ?? null, branch: selection && worktreeLabel(selection.worktree) };
 }

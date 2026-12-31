@@ -164,7 +164,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("choosing 
 	test("arrows in the sidebar keep the keyboard there, and the Pull request tab", async () => {
 		await showPullRequest();
 		const before = await page.evaluate<string>(`${STORE}.getState().selection.worktree`);
-		await page.evaluate(`document.querySelector(".row:not(.issues-row)").focus()`);
+		await page.evaluate(`document.querySelector("[data-worktree-path] .row").focus()`);
 		for (const key of ["ArrowDown", "ArrowUp"] as const) {
 			await page.press(key);
 			await Bun.sleep(100);
