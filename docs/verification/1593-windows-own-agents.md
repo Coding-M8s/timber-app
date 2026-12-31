@@ -95,6 +95,8 @@ a sleeping chip (`savedRequest`). Not run through the window.
   dashboard, and quitting the app.
 - A workflow command that is a program starting the agent as its child.
   Read from code: only the session's own process is read, so such an agent
-  is not found and stays running with the workflow's reason.
+  is not found and stays running with the workflow's reason. On Linux such
+  a wrapper execs the agent in its place, so it is found there. Left for its
+  own issue.
 - The `Bun.Terminal` fallback, other agents of the registry, Windows on Arm.
 - Linux and macOS: no source changed, and the new test skips there.
