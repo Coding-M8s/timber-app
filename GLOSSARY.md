@@ -62,6 +62,13 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Merge by structure.** Merging a file both sides changed by its code's parts
   instead of its lines, or refusing with a reason. `mergeFile` in
   src/shared/structural-merge.ts.
+- **Merge in.** Merge a worktree's base into its branch with `timber merge`,
+  keeping the branch's commit IDs, so a published branch needs a Push and not
+  a Force push. A branch with no commit of its own moves forward to the base.
+  The base does not change, and the branch is never merged into its base. Not
+  Rebase, which rewrites the branch, nor Sync base, which brings a local
+  Start from base up to its own upstream. `mergeInBase` on the `Engine`;
+  src/shared/timber-merge.ts and src/mainview/merge-format.ts.
 - **Picked chop.** While the chops panel is searched, the result Enter runs: the
   first, until Up or Down picks another (issue 1452). The keyboard stays in the
   search box. `picked` in src/mainview/components/ChopsPanel.tsx.

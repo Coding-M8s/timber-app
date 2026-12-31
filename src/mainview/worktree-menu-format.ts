@@ -11,9 +11,10 @@ import { type Tag, type TagColor, tagOf } from "../shared/worktree-tags";
 import type { DialogRequest } from "./store/state";
 import { type SyncActionKind, isSyncActionKind } from "../shared/sync-actions";
 import { type FolderActionId, folderMenuEntries, isFolderActionId } from "./folder-actions-format";
+import type { MergeEntry } from "./merge-format";
 import { windowFileManager } from "./platform";
 import { ASKING_SYNC, type SyncMenuEntry, type SyncOptions, syncMenuEntries } from "./sync-action-format";
-import { REBASE_CONTROL_TITLE } from "./rebase-format";
+import { MERGE_CONTROL_TITLE, REBASE_CONTROL_TITLE } from "./rebase-format";
 import { START_WORKFLOW_LABEL, folderWorkReason, rebaseReason, startWorkflowHint } from "./workspace-actions-format";
 
 /**
@@ -21,7 +22,7 @@ import { START_WORKFLOW_LABEL, folderWorkReason, rebaseReason, startWorkflowHint
  * the keyboard, and for the one a repository's header opens the same way.
  * Pure but for the file manager's name, read from `navigator.platform`, so
  * they can be tested without a window. A row's menu holds Rebase (or Pull
- * in its place, as More has), the sync actions that apply to its branch,
+ * in its place, as More has), Merge in, the sync actions that apply to its branch,
  * such as Pull, the folder's entries, such as Copy path, Run setup, Start
  * workflow, then Done; a
  * header's holds only Clean up merged.
@@ -35,7 +36,7 @@ export const WORKTREE_MENU_SHORTCUTS = "Shift+F10 ContextMenu";
  * merged a repository header's; "insert-chop:" and a chop's name are of a
  * session chip's menu (see ./chop-format.ts).
  */
-export type WorktreeMenuItemId = FolderActionId | "adopt" | "pin" | "unpin" | "rebase" | "done" | "run-setup" | "start-workflow" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
+export type WorktreeMenuItemId = FolderActionId | "adopt" | "pin" | "unpin" | "rebase" | "merge" | "done" | "run-setup" | "start-workflow" | "snooze" | "wake" | "sleep" | `sync:${SyncActionKind}` | "clean-up-merged" | `insert-chop:${string}` | "tag" | `tag:${string}` | `tiling:${string}`; // `tiling:` entries of a tab menu or pane menu
 
 /** One entry of a row's menu. A disabled entry says why in `note`, shown under it, and a Push that runs at once shows its command there. */
 export interface WorktreeMenuItem {
@@ -73,8 +74,10 @@ export interface WorktreeMenuItem {
  * primary checkout, nor while Timber removes the worktree. `pinned` says
  * whether the row is pinned, for Pin or Unpin before Tag (issue 848); left
  * out, as for an arena's attempt or an agent worktree, neither is offered.
+ * `merge` is Merge in's entry (`mergeEntry` in ./merge-format.ts), listed
+ * below Rebase, or below the Pull in its place.
  */
-export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry, pull: SyncMenuEntry | null = null, pinned?: boolean): WorktreeMenuItem[] {
+export function worktreeMenuItems(worktree: Worktree, removing = false, options: SyncOptions = ASKING_SYNC, tags?: { tags: readonly Tag[]; current: string }, snooze?: SnoozeEntry, pull: SyncMenuEntry | null = null, pinned?: boolean, merge?: MergeEntry): WorktreeMenuItem[] {
 	const reason = worktree.primary ? DONE_PRIMARY_NOTE : removing ? BEING_REMOVED_REASON : null;
 	const listed = syncMenuEntries(worktree, options).filter(entry => pull === null || entry.action !== "pull");
 	const sync = listed.map(entry => syncMenuItem(entry, removing));
@@ -90,7 +93,8 @@ export function worktreeMenuItems(worktree: Worktree, removing = false, options:
 	}];
 	const setup = setsUp(worktree) ? [runSetupMenuItem(worktree, removing)] : [];
 	const folder = folderMenuEntries(worktree, removing, windowFileManager());
-	return [...adoptMenuItems(worktree, removing), first, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, startWorkflowMenuItem(worktree, removing), ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
+	const mergeIn = merge === undefined ? [] : [mergeMenuItem(merge)];
+	return [...adoptMenuItems(worktree, removing), first, ...mergeIn, ...sync, ...folder, ...pinMenuItems(worktree, pinned), ...tag, ...setup, startWorkflowMenuItem(worktree, removing), ...snoozeMenuItems(worktree, snooze), { id: "done", label: "Done", disabled: reason !== null, note: reason, description: reason === null ? DONE_CONTROL_TITLE : null }];
 }
 
 /**
@@ -108,6 +112,11 @@ function syncMenuItem(entry: SyncMenuEntry, removing: boolean): WorktreeMenuItem
 function rebaseMenuItem(worktree: Worktree, removing: boolean): WorktreeMenuItem {
 	const off = rebaseReason(worktree, removing);
 	return { id: "rebase", label: "Rebase…", disabled: off !== null, note: off, description: off === null ? REBASE_CONTROL_TITLE : null };
+}
+
+/** Merge in, which opens the dialog that shows the Timber command (issue 1629). */
+function mergeMenuItem({ label, reason }: MergeEntry): WorktreeMenuItem {
+	return { id: "merge", label, disabled: reason !== null, note: reason, description: reason === null ? MERGE_CONTROL_TITLE : null };
 }
 
 /**
@@ -211,8 +220,8 @@ export function describeWorktreeMenu(worktree: Worktree): string {
  * the selected one, with the same `pull` the menu was drawn with. Null for a
  * disabled entry, which does nothing.
  */
-export function worktreeMenuChoice(repository: string, worktree: Worktree, id: WorktreeMenuItemId, removing = false, options: SyncOptions = ASKING_SYNC, pull: SyncMenuEntry | null = null): DialogRequest | null {
-	const item = worktreeMenuItems(worktree, removing, options, undefined, undefined, pull).find(candidate => candidate.id === id);
+export function worktreeMenuChoice(repository: string, worktree: Worktree, id: WorktreeMenuItemId, removing = false, options: SyncOptions = ASKING_SYNC, pull: SyncMenuEntry | null = null, merge?: MergeEntry): DialogRequest | null {
+	const item = worktreeMenuItems(worktree, removing, options, undefined, undefined, pull, undefined, merge).find(candidate => candidate.id === id);
 	// Tag and its entries open no dialog: the row sets the tag itself. Nor do the folder's entries, which act at once.
 	if (!item || item.disabled || item.submenu !== undefined || isFolderActionId(item.id)) return null;
 	if (item.id.startsWith("sync:")) {
@@ -220,6 +229,7 @@ export function worktreeMenuChoice(repository: string, worktree: Worktree, id: W
 		return isSyncActionKind(action) ? { kind: "sync-action", action, repository, worktree: worktree.id } : null;
 	}
 	if (item.id === "rebase") return { kind: "rebase-worktree", repository, worktree: worktree.id };
+	if (item.id === "merge") return { kind: "merge-worktree", repository, worktree: worktree.id };
 	if (item.id === "adopt") return { kind: "adopt-worktree", repository, worktree: worktree.id };
 	if (item.id === "run-setup") return { kind: "run-setup", repository, worktree: worktree.id };
 	if (item.id === "start-workflow") return { kind: "start-workflow", repository, worktree: worktree.id };

@@ -1,7 +1,9 @@
 import type { Worktree } from "../shared/model";
 import { BEING_REMOVED_REASON } from "./done-format";
 import { worktreeLabel } from "./format";
-import { FOLDER_MISSING_FOR_SESSION } from "./palette";
+
+/** Why nothing that starts a session in a worktree is offered. Here, not in ./palette.ts, so that the phone's first load does not reach the palette. */
+export const FOLDER_MISSING_FOR_SESSION = "The worktree's folder is missing, so a terminal cannot start there.";
 
 /**
  * Words and rules for the entries a worktree's folder gives both its menus,

@@ -123,7 +123,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 	const { engine, repository, worktree, list, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWorkflowStarted, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
 	const { place, start } = useStart(props);
 	const { chosen, tab, reviewed, setTab } = useTab(props, start.tab);
-	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
+	const { shownSession, closedNote, open, fresh, started, opened, closeShown, hideShown } = useShownSession(props, start.session, place);
 	const onChanges = tab === "changes";
 	const changes = useChanges(engine, repository, worktree, status, onChanges, reloadTick, place, start.diff);
 	const { commit } = changes;
@@ -157,7 +157,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 					{views.sheet}
 				</main>
 			)}
-			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} removing={removing} pullRequests={pullRequests} onRemoved={onRemoved} />
+			<BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={opened} onNewBranch={() => onNewBranch(shownSession?.id)} onReload={onReload} onChanges={() => { hideShown(); setTab("changes"); }} sessions={sessions} permissions={conflicts.permissions} drafts={drafts} connected={status !== "not-connected"} removing={removing} pullRequests={pullRequests} onRemoved={onRemoved} />
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);
@@ -341,7 +341,8 @@ function useShownSession({ sessions, onSession, onBack, leaveFromSession, openSe
 		setFresh(null);
 		close();
 	};
-	return { shownSession, closedNote, open, fresh, started, opened, closeShown };
+	// `hideShown` takes the terminal away and stays on the worktree, wherever it was opened from.
+	return { shownSession, closedNote, open, fresh, started, opened, closeShown, hideShown: close };
 }
 
 /** What a session just started does: tell the app, open its terminal, and, when `fresh` (the start sheet started it), mark it as the one whose field takes the focus. */

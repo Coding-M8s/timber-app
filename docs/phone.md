@@ -557,6 +557,8 @@ remote-tracking refs; on the page it waits as long as a write does. Issue 867 ad
 Issue 455 adds the reads `listStartableAgents`, `readSetupWait`, and
 `readHeadSubject`, and the writes `newWorktree`, `setWorktreeTag`,
 `openTerminal`, `rebaseWorktree`, and `createPullRequest`.
+Issue 1629 adds the read `timberStatus`, what the desktop knows of its Timber,
+with the path of its executable, and the write `mergeInBase`.
 Issue 813 adds the write `closeTerminal`, which takes only a session's id (see
 "Issue 813" below).
 Issue 950 adds the read `listSessionStarts`, the found agents' names each with
@@ -1305,7 +1307,8 @@ No command text is written in `src/phone/`. The pure plan is
   "Issue 1164"), and so is more than one of `agent`, `multiplexer`,
   `command`, `timberWorktreeSetup`, and `workflowAgent`, and `override` and
   `prompt` in `workflowAgent`. `rebaseWorktree` is onto the base named, or
-  Timber's choice (`onto: null`). `createPullRequest` has no reviewers, a title of at most
+  Timber's choice (`onto: null`). `mergeInBase` (issue 1629) has the same
+  three keys, with what is merged in as `onto`. `createPullRequest` has no reviewers, a title of at most
   1000 characters and a description of at most 16,000.
   `tests/phone-action-params.test.ts` goes through every other key.
 - **What the phone learns.** `listStartableAgents` answers the names of the
@@ -3316,9 +3319,9 @@ it does:
 - **Change the branch is Branch.** The Worktree header, before the connection
   status, and the Terminal header, after Stop, have a Branch button, the branch
   icon with the word "Branch" under it (issue 1496). It opens
-  the Branch sheet, a bottom sheet with "Rebase…", "New branch from this one…"
-  (issue 820, which goes to the New worktree screen), and "Open pull
-  request…". Choosing another row replaces the Branch sheet with that action's own
+  the Branch sheet, a bottom sheet with "Rebase…", "Merge in <base>…" (issue
+  1629), "New branch from this one…" (issue 820, which goes to the New worktree
+  screen), and "Open pull request…". Choosing another row replaces the Branch sheet with that action's own
   sheet; Cancel there closes everything. A tap on the Branch sheet's dimmed
   backdrop closes it; the other sheets do not close that way. The Commit, Diff,
   and File screens have no Branch button. Opening the sheet takes the keyboard
@@ -3331,8 +3334,8 @@ Worktree screen and the Terminal screen alike (`useBranchSheet` and
 `BranchSheet` in `src/phone/screens/BranchSheet.tsx`), never inside a header,
 so it is still there if the session under it is closed. A
 session started from a sheet closes the sheet and opens on the Terminal screen.
-The Rebase conflict's "Open a shell" does too; when no shell opens, the Rebase
-sheet stays with its outcome and says "No shell opened: <message>" in it, and
+The "Open a shell" of a conflict of Rebase or Merge in does too; when no shell
+opens, the sheet stays with its outcome and says "No shell opened: <message>" in it, and
 the button cannot start two shells at once.
 
 The phone's back gesture closes a sheet instead of leaving the page
@@ -3508,6 +3511,13 @@ engines.
   rebase --continue`, or `git rebase --abort` to go back), "Open a shell", and
   Close. Since issue 817 they can also be resolved on the Changes tab, when
   Settings, Phone lets phones resolve merge conflicts.
+- **Merge in** (issue 1629) is a row below Rebase in the Branch sheet, off with
+  the reason when the desktop's Timber has no `timber merge`. The phone asks for
+  Timber's status each time the Branch sheet opens, and says so when it got no
+  answer. Its sheet has the desktop's base field and words. A merge that stops
+  on conflicts offers "Open Changes" beside "Open a shell". While other
+  worktrees are built on the branch, the Rebase sheet hints at Merge in, and the
+  link opens the merge sheet with what Onto holds.
 - **New branch from this one…** in the Branch sheet opens New worktree with
   Start from filled with the worktree's branch (`refs/heads/<branch>`, or its
   commit on a detached HEAD). The desktop makes a branch only with `timber

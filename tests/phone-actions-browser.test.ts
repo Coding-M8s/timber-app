@@ -248,7 +248,7 @@ test.skipIf(browserPath === null)("the Branch button opens the Branch sheet with
 	expect(await text(".sheet-title")).toBe("Branch");
 	expect(await text("[data-action-row=done] .row-detail")).toBe("Remove this worktree through Timber");
 	expect(await phone!.evaluate(`[...document.querySelectorAll("[data-sheet=branch] [data-action-row]")].map(row => [row.dataset.actionRow, row.getBoundingClientRect().height >= 44])`)).toEqual([
-		["rebase", true], ["new-branch", true], ["pull-request", true], ["done", true],
+		["rebase", true], ["merge", true], ["new-branch", true], ["pull-request", true], ["done", true],
 	]);
 	await page.tap("[data-sheet=branch] [data-action=cancel]");
 	await noSheet();

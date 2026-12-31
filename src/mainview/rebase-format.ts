@@ -33,14 +33,15 @@ const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? 
 /**
  * The warning at the top of the dialog when the list knows of files Timber
  * refuses to rebase with, with how many there are, or null when it knows of
- * none. Timber decides; the dialog does not block.
+ * none. Timber decides; the dialog does not block. Merge in says it with its
+ * own verb, since Timber refuses that the same way.
  */
-export function describeDirty(worktree: Worktree): string | null {
+export function describeDirty(worktree: Worktree, verb: "rebase" | "merge" = "rebase"): string | null {
 	const { changes } = worktree;
 	if (changes.kind !== "known" || !hasLocalChanges(worktree)) return null;
 	const { modified, untracked } = changes;
 	const files = [modified.length > 0 ? counted(modified.length, "modified file") : null, untracked.length > 0 ? counted(untracked.length, "untracked file") : null];
-	return `${files.filter(part => part !== null).join(" and ")} here. Timber refuses to rebase until they are committed or moved away.`;
+	return `${files.filter(part => part !== null).join(" and ")} here. Timber refuses to ${verb} until they are committed or moved away.`;
 }
 
 /** The warning when the saved base cannot be used, or null: why, and that Timber decides whether one given here can replace it. */
@@ -68,20 +69,34 @@ function ontoName(entry: BaseEntry, onto: string): string {
 	return isCommitHash(onto) ? shortCommit(onto) : onto;
 }
 
-/**
- * The plan for what is in Onto. The list counts only against the base Timber
- * saved, so any other base, or none, has no counts, and none are guessed. A
- * saved remote branch was counted at the last fetch, and the sentence says so.
- */
-export function rebasePlan(worktree: Pick<Worktree, "base" | "baseCounts">, entry: BaseEntry): RebasePlan {
+/** What the list knows of a base typed or saved: its name as a person says it, and the counts against it. */
+export interface PickedBase {
+	/** The base as a person says it, or null when Timber chooses it. */
+	base: string | null;
+	/** The branch's commits the base does not have, and the base's the branch does not. Null when the list has no count for this base. */
+	counts: { ahead: number; behind: number } | null;
+	/** Said after a count of a saved remote branch, which was made at the last fetch, or empty. */
+	counted: string;
+}
+
+/** The list counts only against the base Timber saved, so any other base, or none, has no counts, and none are guessed. */
+export function pickedBaseCounts(worktree: Pick<Worktree, "base" | "baseCounts">, entry: BaseEntry): PickedBase {
 	const onto = baseArgument(entry);
-	if (onto === null) return { base: null, counts: null, sentence: "Moves this branch's commits on top of the base Timber chooses." };
+	if (onto === null) return { base: null, counts: null, counted: "" };
 	const base = ontoName(entry, onto);
 	const saved = onto === savedBaseArgument(worktree.base);
-	if (!saved || worktree.baseCounts?.kind !== "counted") return { base, counts: null, sentence: `Moves this branch's commits on top of ${base}.` };
+	if (!saved || worktree.baseCounts?.kind !== "counted") return { base, counts: null, counted: "" };
 	const { ahead, behind } = worktree.baseCounts;
 	const fetched = worktree.base?.kind === "assigned" && worktree.base.ref.startsWith("refs/remotes/") ? " This was counted at the last fetch; Timber fetches it again first." : "";
-	return { base, counts: { ahead, behind }, sentence: `${planSentence(base, ahead, behind)}${fetched}` };
+	return { base, counts: { ahead, behind }, counted: fetched };
+}
+
+/** The plan for what is in Onto (`pickedBaseCounts`). */
+export function rebasePlan(worktree: Pick<Worktree, "base" | "baseCounts">, entry: BaseEntry): RebasePlan {
+	const { base, counts, counted: fetched } = pickedBaseCounts(worktree, entry);
+	if (base === null) return { base, counts, sentence: "Moves this branch's commits on top of the base Timber chooses." };
+	if (counts === null) return { base, counts, sentence: `Moves this branch's commits on top of ${base}.` };
+	return { base, counts, sentence: `${planSentence(base, counts.ahead, counts.behind)}${fetched}` };
 }
 
 function planSentence(base: string, ahead: number, behind: number): string {
@@ -106,20 +121,20 @@ export const COMMIT_BASE_STAYS = "A commit base has no upstream to follow: rebas
  * it is empty, that Timber saves it, or that it is the saved base. Null when
  * the list itself names it as the saved base.
  */
-export function describeOnto(base: SavedBase | null, entry: BaseEntry, bases: readonly BaseSuggestion[] | null | undefined, remotes?: readonly string[]): string | null {
+export function describeOnto(base: SavedBase | null, entry: BaseEntry, bases: readonly BaseSuggestion[] | null | undefined, remotes?: readonly string[], commitStays: string = COMMIT_BASE_STAYS): string | null {
 	const onto = baseArgument(entry);
 	const saved = savedBaseArgument(base);
-	if (onto === null) return describeEmptyOnto(base, remotes);
+	if (onto === null) return describeEmptyOnto(base, remotes, commitStays);
 	if (onto === saved && bases?.some(branch => branch.selector === saved)) return null;
-	if (onto === saved) return base?.kind === "commit" ? `Commit ${shortBase(saved)}, the base saved for this worktree, by its full hash. ${COMMIT_BASE_STAYS}` : "The base saved for this worktree.";
+	if (onto === saved) return base?.kind === "commit" ? `Commit ${shortBase(saved)}, the base saved for this worktree, by its full hash. ${commitStays}` : "The base saved for this worktree.";
 	const fetched = bases?.some(branch => branch.kind === "remote" && branch.selector === onto) ? "Timber fetches it first, and saves" : "Timber saves";
 	return `${fetched} it as this worktree's base for next time.`;
 }
 
-function describeEmptyOnto(base: SavedBase | null, remotes: readonly string[] | undefined): string {
+function describeEmptyOnto(base: SavedBase | null, remotes: readonly string[] | undefined, commitStays: string): string {
 	if (base?.kind === "unassigned") return "No saved base. Left empty, Timber picks one from its settings.";
 	if (base?.kind === "assigned") return `Left empty, Timber chooses, starting with the saved base, ${shortBase(base.ref, remotes)}.`;
-	if (base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortCommit(base.commit)}. ${COMMIT_BASE_STAYS}`;
+	if (base?.kind === "commit") return `Left empty, Timber chooses, starting with the saved base, ${shortCommit(base.commit)}. ${commitStays}`;
 	return "Left empty, Timber chooses the base.";
 }
 
@@ -136,6 +151,9 @@ export function describeRewrites(sync: Worktree["sync"], { counts }: Pick<Rebase
 
 /** The Rebase control's tooltip. */
 export const REBASE_CONTROL_TITLE = "Rebase this worktree with Timber";
+
+/** What Merge in does (issue 1629), here beside Rebase's so that the menus take nothing from ./merge-format.ts into the phone's first load. */
+export const MERGE_CONTROL_TITLE = "Merge the base into this branch with Timber. Existing commits are kept.";
 
 /** The Rebase control's tooltip when the worktree's folder is missing. */
 export const REBASE_FOLDER_MISSING = "The worktree's folder is missing, so a rebase cannot start there.";
@@ -486,14 +504,18 @@ export function presentRebase(label: string, result: RebaseResult, remotes?: rea
 			return { outcome: { ok: true, toast: describeRebased(label, result.base, remotes) }, failureKind: null, conflicts: null };
 		case "up-to-date":
 			return { outcome: { ok: true, toast: describeUpToDate(label, result.base, remotes) }, failureKind: null, conflicts: null };
-		case "conflicts":
-			return { outcome: { ok: false, failure: result.failure }, failureKind: null, conflicts: result };
-		case "refused":
-			return { outcome: { ok: false, failure: result.failure }, failureKind: "refused", conflicts: null };
-		case "failed":
-			// A run that never started changed nothing, so the words for a failed rebase do not fit it.
-			return { outcome: { ok: false, failure: result.failure }, failureKind: result.ran ? "failed" : "not-run", conflicts: null };
+		default:
+			return presentUnfinished(result);
 	}
+}
+
+/** The ways a rebase can end that keep its dialog, which a merge ends in too. */
+export function presentUnfinished(result: Exclude<RebaseResult, { outcome: "rebased" | "up-to-date" }>): RebaseShown {
+	const shown = (failureKind: RebaseFailureKind | null, conflicts: RebaseConflicts | null = null): RebaseShown => ({ outcome: { ok: false, failure: result.failure }, failureKind, conflicts });
+	if (result.outcome === "conflicts") return shown(null, result);
+	if (result.outcome === "refused") return shown("refused");
+	// A run that never started changed nothing, so the words for a failed run do not fit it.
+	return shown(result.ran ? "failed" : "not-run");
 }
 
 /**

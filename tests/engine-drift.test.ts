@@ -83,7 +83,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
 	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews", "chops"] as const;
-	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen", "readContainers", "actOnContainers", "expectedContainers"] as const;
+	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen", "timber", "readContainers", "actOnContainers", "expectedContainers"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
 		...Object.fromEntries(calls1.map(name => [name, call(name)])),
@@ -105,7 +105,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	resolveConflict: [request()], finishOperation: [request()], listStartableAgents: [], readDispatchAgents: [], listArenaModels: [request({ tool: "codex" })], listArenaTools: [REPOSITORY], listSessionStarts: [],
 	readSetupWait: [REPOSITORY], readHeadSubject: [request()], newWorktree: [request()], setWorktreeTag: [request({ tag: "work" })],
 	setHeaderColor: [{ kind: "repository", path: REPOSITORY }, 2], openTerminal: [request({ cols: 80, rows: 24 })], closeTerminal: ["s1"], renameTerminal: ["s1", "Name"],
-	rebaseWorktree: [request()], createPullRequest: [request()], previewDone: [request()], applyDone: [request()], discardFiles: [request()],
+	rebaseWorktree: [request()], mergeInBase: [request()], timberStatus: [], createPullRequest: [request()], previewDone: [request()], applyDone: [request()], discardFiles: [request()],
 	readIssueTrackers: [REPOSITORY], listIssues: [request({ tracker: "jira", list: "open" })], searchIssues: [request({ tracker: "jira", text: "x" })],
 	readMoveSupport: [REPOSITORY, "jira"], readIssueStatuses: [request(ISSUE)], updateIssue: [REPOSITORY, ISSUE.key, { tracker: "jira", status: "Done" }],
 	createIssue: [REPOSITORY, { tracker: "jira", title: "A bug", body: "" }], listIssuePeople: [request({ tracker: "jira" })],

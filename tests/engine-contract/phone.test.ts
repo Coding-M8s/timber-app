@@ -7,6 +7,7 @@ import { conflictsSuite } from "./suites/conflicts";
 import { followUpsSuite } from "./suites/crew";
 import { phoneDispatchesSuite } from "./suites/dispatches";
 import { historySuite } from "./suites/history";
+import { mergeSuite } from "./suites/merge";
 import { repositorySuite } from "./suites/repositories";
 import { reviewsSuite } from "./suites/reviews";
 import { terminalSuite } from "./suites/terminals";
@@ -29,6 +30,7 @@ if (realTimber !== null) {
 	upkeepSuite("phone's engine", phoneEngine);
 	changesSuite("phone's engine", phoneEngine);
 	conflictsSuite("phone's engine", phoneEngine);
+	mergeSuite("phone's engine", phoneEngine);
 	historySuite("phone's engine", phoneEngine);
 	reviewsSuite("phone's engine", phoneEngine);
 	searchSuite("phone's engine", phoneEngine);

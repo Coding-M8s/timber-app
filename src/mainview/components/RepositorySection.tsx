@@ -5,7 +5,7 @@ import { REMOVE_REPOSITORY_HINT, TIMBER_LIST_FAILURE_TITLE, worktreeLabel } from
 import { describeRepository } from "../shell";
 import { MOVE_REPOSITORY_HINT, MOVE_REPOSITORY_SHORTCUTS, canMoveWorktrees } from "../repository-drag";
 import { mostUrgent } from "../../shared/session-status";
-import { type AppState, type Removal, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, removalAt, removalStatusOf, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
+import { type AppState, type Removal, botOfWorktree, chipsOf, editedThisTurnOf, isBeingRemoved, isSnoozed, knownTimberStatus, removalAt, removalStatusOf, rowSessionsOf, sessionsOf, syncOptionsOf } from "../store/state";
 import { onScreen } from "../on-screen";
 import { snoozeEntry } from "../sleep-format";
 import type { AppStore } from "../store/store";
@@ -24,6 +24,7 @@ import { sidebarRank } from "../sidebar-pins";
 import { SidebarIconView } from "./SidebarIcon";
 import { repositoryIcon } from "../../shared/sidebar-icons";
 import { LandingRow } from "./LandingRow";
+import { mergeEntry } from "../merge-format";
 import { WORKTREE_MENU_SHORTCUTS, type WorktreeMenuItemId, worktreeMenuChoice } from "../worktree-menu-format";
 import { pullInsteadOfRebase } from "../sync-action-format";
 import { headerColor, tagOf, worktreeTagId } from "../../shared/worktree-tags";
@@ -361,6 +362,8 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 	const syncOptions = syncOptionsOf(state, repository.path, worktree.path);
 	// The Pull that takes Rebase's place in the row's menu, as in More's (issue 758). Drawing and choosing use this one.
 	const pullInstead = pullInsteadOfRebase(repository, worktree, syncOptions);
+	// Merge in, below Rebase or that Pull (issue 1629).
+	const merge = mergeEntry(worktree, repository.remotes, isBeingRemoved(state, repository.path, worktree.path), knownTimberStatus(state));
 	// The Delete key on a row that is not one of several picked: its own Done, as its menu's (issue 849).
 	const done = () => {
 		const request = worktreeMenuChoice(repository.path, worktree, "done", isBeingRemoved(state, repository.path, worktree.path), syncOptions, pullInstead);
@@ -400,12 +403,13 @@ function rowOf(props: ListProps, worktree: Worktree, label?: string, canMove = f
 			onSyncAction={action => store.openDialog({ kind: "sync-action", action, repository: repository.path, worktree: worktree.id })}
 			syncOptions={syncOptions}
 			pullInstead={pullInstead}
+			merge={merge}
 			snooze={snoozeEntry(isSnoozed(state, worktree.id), chipsOf(state, worktree.id).length, sessionsOf(state, worktree.id), state.sleepRefusals)}
 			{...pickParts(props, worktree, done)}
 			onMenuChoice={id => {
 				if (rowChoiceDoneAtOnce(store, repository.path, worktree, id)) return;
 				// For this row's worktree, not the selected one, and without selecting it.
-				const request = worktreeMenuChoice(repository.path, worktree, id, isBeingRemoved(state, repository.path, worktree.path), syncOptions, pullInstead);
+				const request = worktreeMenuChoice(repository.path, worktree, id, isBeingRemoved(state, repository.path, worktree.path), syncOptions, pullInstead, merge);
 				if (request) store.openDialog(request);
 			}}
 		/>

@@ -1,14 +1,11 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import type { PhoneEngine } from "../../shared/phone/methods";
-import { type BaseEntry, initialOnto, savedBaseArgument } from "../../shared/rebase-command";
 import type { TerminalSession } from "../../shared/terminal";
-import { BaseField } from "../../mainview/components/BaseField";
-import { type ActionOutcome, initialTitle, openSetup, pullRequestBase, pullRequestBlocker, pullRequestCommand, pullRequestRequest, rebaseSheet, rebaseTitle, runPullRequest, runRebase, setupSheet, shownRebaseTitle } from "../action-plan";
-import { useReadOnce } from "../use-start-sources";
-import { ActionSheet, type ShellState } from "./ActionSheet";
+import { type ActionOutcome, initialTitle, openSetup, pullRequestBase, pullRequestBlocker, pullRequestCommand, pullRequestRequest, runPullRequest, setupSheet } from "../action-plan";
+import { ActionSheet } from "./ActionSheet";
 
-interface SheetProps {
+export interface SheetProps {
 	engine: PhoneEngine;
 	repository: Repository;
 	worktree: Worktree;
@@ -20,7 +17,7 @@ interface SheetProps {
 }
 
 /** Runs an action, keeping whether it runs and how it ended, and telling the sheet's owner whether it runs. `clear` forgets how it ended, once the fields changed. */
-function useRun(onChanged: () => void, onRunning: ((running: boolean) => void) | undefined) {
+export function useRun(onChanged: () => void, onRunning: ((running: boolean) => void) | undefined) {
 	const [running, setRunning] = useState(false);
 	const report = useRef(onRunning);
 	report.current = onRunning;
@@ -39,42 +36,6 @@ function useRun(onChanged: () => void, onRunning: ((running: boolean) => void) |
 	};
 	const clear = useCallback(() => setOutcome(null), []);
 	return { running, outcome, run, clear };
-}
-
-/** A tap on a listed branch puts the phone's keyboard away: the field keeps it otherwise, over the command and Run. */
-function dropKeyboard(event: MouseEvent): void {
-	if ((event.target as Element).closest("[role=option]") !== null && document.activeElement instanceof HTMLElement) document.activeElement.blur();
-}
-
-/**
- * The Rebase sheet: the desktop's Onto field with the same branches, starting as the saved base, and its notes, then how
- * it ended (issue 820). A conflict says what to do next and offers a shell. The worktree is read again under the open
- * sheet: what Onto holds stays, and the title follows the branch until Run is pressed (see `shownRebaseTitle`).
- */
-export function RebaseSheet({ engine, repository, worktree, onChanged, onCancel, onRunning, onShell, shell }: SheetProps & { onShell: () => void; shell?: ShellState }) {
-	const live = rebaseTitle(worktree);
-	const [atRun, setAtRun] = useState(live);
-	const [onto, setOnto] = useState(() => initialOnto(worktree.base, repository.remotes));
-	const branches = useReadOnce(true, () => engine.listBranches(repository.path), () => null);
-	const sheet = rebaseSheet(repository.path, worktree, onto, branches, repository.remotes);
-	const { running, outcome, run, clear } = useRun(onChanged, onRunning);
-	const entered = (next: BaseEntry) => {
-		setOnto(next);
-		clear();
-	};
-	const start = () => {
-		setAtRun(live);
-		void run(() => runRebase(engine, worktree, sheet.request, repository.remotes));
-	};
-	// Once it worked, the words about what it would do are over.
-	const done = outcome?.tone === "done";
-	const fields = (
-		<fieldset className="sheet-fields" data-field="onto" disabled={running || done} onClick={dropKeyboard}>
-			<BaseField label="Onto" entry={onto} onEntry={entered} bases={sheet.bases} disabled={running || done} autoFocus={false} browse={{ savedBase: savedBaseArgument(worktree.base) }} />
-			{!done && sheet.ontoNotes.map(note => <p key={note} className="sheet-note">{note}</p>)}
-		</fieldset>
-	);
-	return <ActionSheet name="rebase" title={shownRebaseTitle(live, atRun, running, outcome)} notes={done ? [] : sheet.notes} fields={fields} command={sheet.command} blocker={sheet.blocker} outcome={outcome} running={running} onRun={start} onCancel={onCancel} onShell={onShell} shell={shell} />;
 }
 
 /** The Run setup sheet: the setup command, and Run, which starts setup in a terminal and opens it. */

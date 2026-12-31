@@ -18,12 +18,14 @@ import { fetchUnavailable } from "./fetch-format";
 import { COLLAPSE_FOLDERS_LABEL, collapseUnavailable } from "./files-panel-format";
 import { worktreeLabel } from "./format";
 import { tagOf, worktreeTagId } from "../shared/worktree-tags";
+import { FOLDER_MISSING_FOR_SESSION } from "./folder-actions-format";
+import { mergeEntry } from "./merge-format";
 import { REBASE_FOLDER_MISSING } from "./rebase-format";
 import { DEFAULT_SHORTCUTS, type Chord, type ChordKeys, describeChord, isShortcut, matchesChord, shortcutKeys } from "../shared/shortcuts";
 import type { Repository } from "../shared/model";
 import type { TerminalSession } from "../shared/terminal";
 import { defaultAgent } from "../shared/agent-lookup";
-import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, workflowsPanelShown, containersPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions, workingAgents } from "./store/state";
+import { type AppState, type DialogRequest, repositoryPick, botsPanelShown, workflowsPanelShown, containersPanelShown, changesPanelShown, chopsEnabled, chopsPanelShown, filesPanelShown, isBeingRemoved, knownTimberStatus, syncOptionsOf, isRunning, offeredChops, finishedSessions, rowSessionsOf, selectedWorktree, waitingSessions, workingAgents } from "./store/state";
 import { onScreen, sessionShown } from "./on-screen";
 import type { SidePanelView } from "../shared/layout";
 import type { SidePanelSide } from "../shared/preferences";
@@ -126,7 +128,6 @@ export const ADDING_REPOSITORY = "A repository is being added.";
 export const STARTING_SESSION = "A session is already starting in this worktree.";
 export const FETCHING_NOW = "This repository is being fetched.";
 export const OPENING_IN_EDITOR = "The editor is being opened for this worktree.";
-export const FOLDER_MISSING_FOR_SESSION = "The worktree's folder is missing, so a terminal cannot start there.";
 export const REDRAW_TERMINAL_LABEL = "Redraw terminal";
 export const SHOWN_SESSION_ENDED = "The session on screen has ended.";
 export const SAVE_RECORDING_LABEL = "Save terminal recording";
@@ -286,6 +287,7 @@ function idleEntries(state: AppState, mac: boolean): PaletteEntry[] {
 	entries.push(actionEntry(inWorktree("terminal", null), "terminal", "Open terminal", "", none, idle, ["shell", "session"], "", shortcutKeys(state.preferences.shortcuts, "new-terminal", mac)));
 	for (const agent of state.preferences.agents) entries.push(actionEntry(inWorktree("agent", null), `agent:${agent.name}`, `Start ${agent.name}`, "", none, idle, ["agent", "session"]));
 	entries.push(actionEntry(inWorktree("rebase", null), "rebase", "Rebase", "", none, idle));
+	entries.push(actionEntry(inWorktree("branch", null), "merge", "Merge in base", "", none, idle, ["merge"]));
 	entries.push(actionEntry(inWorktree("editor", null), "editor", OPEN_IN_EDITOR, "", none, idle, ["code"]));
 	entries.push(actionEntry(inWorktree("files", null), "quick-open", QUICK_OPEN_PALETTE_LABEL, "", none, idle, QUICK_OPEN_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "quick-open", mac)));
 	entries.push(actionEntry(inWorktree("files", null), "search-files", SEARCH_FILES_LABEL, "", none, idle, SEARCH_FILES_KEYWORDS, "", shortcutKeys(state.preferences.shortcuts, "search-files", mac)));
@@ -411,6 +413,10 @@ function syncEntries(state: AppState, { repository, worktree }: Selection): Pale
 		entries.push(actionEntry(inWorktree("rebase", repository), "rebase", "Rebase", `Opens Rebase for ${name}, which shows the Timber command before it runs.`, worktree.pathExists ? null : REBASE_FOLDER_MISSING,
 			{ kind: "dialog", request: { kind: "rebase-worktree", repository: repository.path, worktree: worktree.id } }));
 	}
+	const merge = mergeEntry(worktree, repository.remotes, isBeingRemoved(state, repository.path, worktree.path), knownTimberStatus(state));
+	// A palette entry has no ellipsis, as Rebase's has none.
+	entries.push(actionEntry(inWorktree("branch", repository), "merge", merge.label.slice(0, -1), `Opens Merge in for ${name}, which shows the Timber command before it runs.`, merge.reason,
+		{ kind: "dialog", request: { kind: "merge-worktree", repository: repository.path, worktree: worktree.id } }, ["merge"]));
 	return entries;
 }
 

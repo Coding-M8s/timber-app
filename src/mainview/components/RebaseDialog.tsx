@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
-import type { Worktree } from "../../shared/model";
+import type { Repository, Worktree } from "../../shared/model";
 import type { TimberSettingsReadResult } from "../../shared/timber-config";
 import { type BaseEntry, type BaseSuggestion, baseArgument, initialOnto, savedBaseArgument } from "../../shared/rebase-command";
+import { whyNoMerge } from "../../shared/timber-merge";
 import { rebaseResultArguments } from "../../shared/timber-rebase";
 import { RESULT_FILE_PLACEHOLDER, describeTimberCommand } from "../../shared/timber-result";
 import { worktreeLabel } from "../format";
+import { BUILT_ON_HINT, builtOnBranch, describeMergeInstead } from "../merge-format";
 import {
-	type RebaseConflicts, type RebaseFailureKind, type RebasePlan, REBASE_MORE, REBASE_MORE_TITLE, type ResolveChoice, type SendReason,
+	type RebaseConflicts, type RebaseFailureKind, REBASE_MORE, REBASE_MORE_TITLE, type ResolveChoice, type SendReason,
 	describeDirty, describeOnto, describeRewrites, describeUnusableBase, ontoBases, presentRebase, rebasePlan, resolveChoice, handoffSettingsRequest, sendSettingsRequest,
 } from "../rebase-format";
 import { useAppState, useStore, useSubmission } from "../store/react";
-import { type DialogRequest, type RebaseWorktreeRequest, timberReady } from "../store/state";
+import { type AppState, type DialogRequest, type RebaseWorktreeRequest, knownTimberStatus, timberReady } from "../store/state";
 import type { AppStore } from "../store/store";
 import type { SubmissionOutcome, SubmissionState } from "../store/submission";
 import { BaseField } from "./BaseField";
+import { BasePlanView } from "./BasePlanView";
 import { OperationDialog } from "./OperationDialog";
 import { NO_RESOLVE, RebaseConflictsView } from "./RebaseConflictsView";
 import { useListedWorktree } from "./listed-worktree";
@@ -56,6 +59,8 @@ export interface RebaseDialogViewProps {
 	onHandoffSettings?: () => void;
 	/** The worktree as the list has it, or null when it left the list. */
 	worktree: Worktree | null;
+	/** Set when other worktrees are built on this branch and a merge can run (issue 1629): the hint's link, and what it does. */
+	mergeHint?: { link: string; onMerge: () => void } | undefined;
 	/** The registered path the dialog was opened for, kept for when the worktree left the list. */
 	path: string;
 	/** The bases to offer. Undefined while they are read, null when they could not be read. */
@@ -75,7 +80,7 @@ export interface RebaseDialogViewProps {
  * anything about how a rebase went.
  */
 export function RebaseDialogView(props: RebaseDialogViewProps) {
-	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, onHandoffSettings, worktree, path, bases, remotes, onto, onOnto, submission, onSubmit, onClose } = props;
+	const { failureKind = null, conflicts = null, conflictsLabel = null, onOpenTerminal, resolve = NO_RESOLVE, note = "", onNote, onResolve, onSend, onSettings, onHandoffSettings, worktree, mergeHint, path, bases, remotes, onto, onOnto, submission, onSubmit, onClose } = props;
 	const label = worktree ? worktreeLabel(worktree) : path;
 	const target = worktree?.path ?? path;
 	if (conflicts) {
@@ -103,7 +108,7 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
 			onSubmit={onSubmit}
 			onClose={onClose}
 		>
-			{worktree ? rebaseFields({ worktree, bases, remotes, onto, onOnto, submission }) : (
+			{worktree ? rebaseFields({ worktree, mergeHint, bases, remotes, onto, onOnto, submission }) : (
 				<p className="dialog-note">This worktree left the list while the dialog was open, so there is nothing to rebase here. Nothing was run.</p>
 			)}
 		</OperationDialog>
@@ -115,7 +120,7 @@ export function RebaseDialogView(props: RebaseDialogViewProps) {
  * the answer first: files Timber refuses to rebase with, what the rebase
  * would do, Onto, and the warning that it rewrites commits.
  */
-function rebaseFields({ worktree, bases, remotes, onto, onOnto, submission }: Pick<RebaseDialogViewProps, "bases" | "remotes" | "onto" | "onOnto" | "submission"> & { worktree: Worktree }) {
+function rebaseFields({ worktree, mergeHint, bases, remotes, onto, onOnto, submission }: Pick<RebaseDialogViewProps, "mergeHint" | "bases" | "remotes" | "onto" | "onOnto" | "submission"> & { worktree: Worktree }) {
 	const dirty = describeDirty(worktree);
 	const { base } = worktree;
 	const unusable = describeUnusableBase(base);
@@ -126,37 +131,20 @@ function rebaseFields({ worktree, bases, remotes, onto, onOnto, submission }: Pi
 		<>
 			{dirty !== null && <p className="dialog-note rebase-warning" role="note">{dirty}</p>}
 			{unusable !== null && <p className="dialog-note saved-base-warning" role="note">{unusable}</p>}
-			<RebasePlanView label={worktreeLabel(worktree)} plan={plan} />
+			<BasePlanView label={worktreeLabel(worktree)} plan={plan} arrow="to-base" />
 			<BaseField label="Onto" entry={onto} onEntry={onOnto} bases={listed} disabled={submission.running} browse={{ savedBase: savedBaseArgument(base) }} />
 			{about !== null && <p className="dialog-note">{about}</p>}
 			<p className="dialog-note">{describeRewrites(worktree.sync, plan)}</p>
+			{mergeHint !== undefined && (
+				<p className="dialog-note" role="note">
+					{BUILT_ON_HINT} <button type="button" className="text-button" disabled={submission.running} onClick={mergeHint.onMerge}>{mergeHint.link}</button>
+				</p>
+			)}
 			<details className="failure-details">
 				<summary>{REBASE_MORE_TITLE}</summary>
 				{REBASE_MORE.map(line => <p key={line} className="dialog-note">{line}</p>)}
 			</details>
 		</>
-	);
-}
-
-/** The branch, an arrow, and the base, with how many commits each has that the other does not, over the same in a sentence. */
-function RebasePlanView({ label, plan }: { label: string; plan: RebasePlan }) {
-	const { base, counts, sentence } = plan;
-	return (
-		<div className="rebase-plan">
-			{/* The sentence says it all, so assistive technology hears only that. */}
-			<div className="rebase-plan-picture" aria-hidden="true">
-				<span className="rebase-plan-end" title={label}>
-					<span className="rebase-plan-name">{label}</span>
-					{counts !== null && counts.ahead > 0 && <span className="rebase-plan-ahead">+{counts.ahead}</span>}
-				</span>
-				<span className="rebase-plan-arrow">{"\u2192"}</span>
-				<span className="rebase-plan-end" title={base ?? undefined}>
-					<span className="rebase-plan-name">{base ?? "Timber's choice"}</span>
-					{counts !== null && counts.behind > 0 && <span className="rebase-plan-behind">+{counts.behind}</span>}
-				</span>
-			</div>
-			<p className="dialog-note">{sentence}</p>
-		</div>
 	);
 }
 
@@ -271,6 +259,7 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 			onResolve={() => afterClose(store, () => void store.resolveRebaseConflicts(request.repository, worktree?.path ?? path, note))}
 			{...sendHandlers(store, request, { worktree, conflicts, label: conflictsLabel, note, settings: timberSettings })}
 			worktree={worktree}
+			mergeHint={mergeHintFor(store, state, request, repository, worktree, onto)}
 			path={path}
 			bases={bases}
 			remotes={repository?.remotes}
@@ -286,8 +275,17 @@ export function RebaseDialog({ request }: { request: Extract<DialogRequest, { ki
 	);
 }
 
+/** The Rebase dialog's hint (issue 1629): only while another worktree is built on the branch and Merge in can run. Its link opens Merge in with what Onto holds. */
+function mergeHintFor(store: AppStore, state: AppState, { repository: path, worktree: id }: RebaseWorktreeRequest, repository: Repository | undefined, worktree: Worktree | null, onto: BaseEntry) {
+	if (!repository || !worktree || whyNoMerge(knownTimberStatus(state)) !== null || !builtOnBranch(repository, worktree)) return undefined;
+	return {
+		link: describeMergeInstead(onto, repository.remotes),
+		onMerge: () => store.openDialog({ kind: "merge-worktree", repository: path, worktree: id, entry: onto }),
+	};
+}
+
 /** Closes the dialog, then starts a session in the worktree: a terminal, or Timber resolving the conflicts with its agent. */
-function afterClose(store: AppStore, start: () => void): void {
+export function afterClose(store: AppStore, start: () => void): void {
 	store.closeDialog();
 	// Closing the dialog hands the focus back to the Rebase control, where a typed space would open it again.
 	// Let it go first, so the new terminal takes the keyboard when it shows, as a session started from "+" does.

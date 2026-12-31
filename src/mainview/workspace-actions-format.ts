@@ -2,25 +2,27 @@ import type { Worktree } from "../shared/model";
 import { BEING_REMOVED_REASON, DONE_CONTROL_TITLE, DONE_PRIMARY_NOTE } from "./done-format";
 import { type FolderActionId, folderMenuEntries, isFolderActionId } from "./folder-actions-format";
 import { worktreeLabel } from "./format";
+import type { MergeEntry } from "./merge-format";
 import { windowFileManager } from "./platform";
-import { REBASE_CONTROL_TITLE, REBASE_FOLDER_MISSING } from "./rebase-format";
+import { MERGE_CONTROL_TITLE, REBASE_CONTROL_TITLE, REBASE_FOLDER_MISSING } from "./rebase-format";
 import { RUN_SETUP_FOLDER_MISSING } from "./setup-format";
 import type { DialogRequest } from "./store/state";
 import type { SyncMenuEntry } from "./sync-action-format";
 
 /**
  * Words and rules for the action bar on the workspace header's title line:
- * Open in editor, then More, whose menu holds Rebase, the folder's entries
+ * Open in editor, then More, whose menu holds Rebase, Merge in, the folder's entries
  * (Copy path, Show in the file manager, Open terminal here, issue 336), Start
  * workflow, and Done. Pure but for the file manager's name, read from `navigator.platform`,
  * so they can be tested without a window. Rebase, Start workflow, and Done open a
  * dialog that shows the command before anything runs, as Pull does unless the
  * Pull setting runs it at once. The folder's entries act at once.
  * A primary checkout whose base is its own upstream has Pull in place of
- * Rebase (`pullInsteadOfRebase` in ./sync-action-format.ts).
+ * Rebase (`pullInsteadOfRebase` in ./sync-action-format.ts). Merge in (issue
+ * 1629) stays below either.
  */
 
-export type WorkspaceMenuItemId = FolderActionId | "rebase" | "pull" | "start-workflow" | "done";
+export type WorkspaceMenuItemId = FolderActionId | "rebase" | "merge" | "pull" | "start-workflow" | "done";
 
 /** One entry of the More menu. A disabled entry says why in `note`, shown under it. */
 export interface WorkspaceMenuItem {
@@ -36,17 +38,19 @@ export interface WorkspaceMenuItem {
  * Rebase, off while the folder is missing or Timber removes the worktree,
  * or `pull` in its place when given: "Pull…" when it asks first, off while
  * Timber removes the worktree or a pull without the dialog runs there. Then
+ * Merge in, when `merge` is given (`mergeEntry` in ./merge-format.ts), then
  * the folder's entries, Start workflow, then Done, last, so Up opens the menu on it. Done is
  * never offered for a primary checkout nor while Timber removes it.
  */
-export function workspaceMenuItems(worktree: Worktree, removing = false, pull: SyncMenuEntry | null = null): WorkspaceMenuItem[] {
+export function workspaceMenuItems(worktree: Worktree, removing = false, pull: SyncMenuEntry | null = null, merge?: MergeEntry): WorkspaceMenuItem[] {
 	const done = menuItem("done", "Done…", doneReason(worktree, removing), DONE_CONTROL_TITLE);
 	const folder = folderMenuEntries(worktree, removing, windowFileManager());
 	const first = pull !== null
 		? menuItem("pull", pull.opensDialog ? `${pull.label}…` : pull.label, pullReason(pull, removing), pull.title)
 		: menuItem("rebase", "Rebase…", rebaseReason(worktree, removing), REBASE_CONTROL_TITLE);
 	const workflow = menuItem("start-workflow", START_WORKFLOW_LABEL, folderWorkReason(worktree, removing), startWorkflowHint(worktreeLabel(worktree)));
-	return [first, ...folder, workflow, done];
+	const mergeIn = merge === undefined ? [] : [menuItem("merge", merge.label, merge.reason, MERGE_CONTROL_TITLE)];
+	return [first, ...mergeIn, ...folder, workflow, done];
 }
 
 /** Start workflow's label, in both of a worktree's menus (issue 1415). */
@@ -88,12 +92,14 @@ export function rebaseReason(worktree: Worktree, removing: boolean): string | nu
  * setting skips the dialog. Null for a disabled entry, which does nothing,
  * and for the folder's entries, which open no dialog.
  */
-export function workspaceMenuChoice(repository: string, worktree: Worktree, id: WorkspaceMenuItemId, removing = false, pull: SyncMenuEntry | null = null): DialogRequest | null {
-	const item = workspaceMenuItems(worktree, removing, pull).find(candidate => candidate.id === id);
+export function workspaceMenuChoice(repository: string, worktree: Worktree, id: WorkspaceMenuItemId, removing = false, pull: SyncMenuEntry | null = null, merge?: MergeEntry): DialogRequest | null {
+	const item = workspaceMenuItems(worktree, removing, pull, merge).find(candidate => candidate.id === id);
 	if (!item || item.disabled || isFolderActionId(item.id)) return null;
 	switch (item.id) {
 		case "rebase":
 			return { kind: "rebase-worktree", repository, worktree: worktree.id };
+		case "merge":
+			return { kind: "merge-worktree", repository, worktree: worktree.id };
 		case "pull":
 			return { kind: "sync-action", action: "pull", repository, worktree: worktree.id };
 		case "start-workflow":

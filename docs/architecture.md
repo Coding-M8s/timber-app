@@ -13766,6 +13766,56 @@ and one diff tab per worktree.
   kept tab by its path or changed file, never a preview tab or unsaved
   edits (see *The pane layout* under the saved sessions).
 
+## Merging the base in
+
+Merge in (issue 1629) runs `timber merge --result-file`, which merges a
+worktree's base into its branch. Timber owns every rule about it; the app
+runs no Git command that changes anything. It is the same pieces as Rebase,
+and what differs is below.
+
+- **Version.** Timber got the command after its release 0.5.10
+  (Coding-M8s/timber#381), so it needs `MERGE_TIMBER_VERSION` in
+  `src/shared/timber-merge.ts`, newer than the app's minimum. `whyNoMerge`
+  (`whyTimberTooOld` in `src/shared/timber-version.ts`, as Delete branch
+  uses) turns the menu entry, the palette entry, and the phone's row off with
+  the version needed, and the main process and the mock refuse the request.
+- **Entry.** `mergeEntry` in `src/mainview/merge-format.ts` words it for the
+  worktree's menu, the header's More menu, and the palette, directly below
+  Rebase: "Merge in <saved base>", or "Merge in base" without one. It is off
+  whenever Rebase is, and it stays where Pull takes Rebase's place. No button
+  is always shown for it.
+- **The dialog.** `src/mainview/components/MergeDialog.tsx`: the base field,
+  the picture and sentence (`mergePlan`, on `BasePlanView` with the arrow
+  from the base to the branch), the warning about files that are not
+  committed, and the command. `mergeResultArguments` words the command and
+  runs it.
+- **The request.** `mergeInBase` on the `Engine`. `WorktreeCommands.merge`
+  makes the same checks as `rebase` (`baseUpdate` in
+  `src/bun/worktree-commands.ts`), in the same per-repository turn.
+- **Reading the record.** `readBaseUpdateResult` in
+  `src/shared/timber-base-update.ts` reads a rebase's record and a merge's.
+  A merge and a move forward are both recorded as `merged`, so
+  `fastForward` is set from the worktree's commit after it ran: it is the
+  base's commit only when the branch moved forward. A commit that cannot be
+  read leaves it false, and the toast says "Merged".
+- **Conflicts and unfinished merges.** The dialog lists the conflicted files
+  (`ConflictsDialog`, shared with Rebase) and leads to the Changes view,
+  which resolves, continues, and aborts a merge (the store's
+  `showUncommittedChanges`); it offers a terminal too. A merge that failed
+  can also be left in progress, as when a hook rejects the merge commit, so a
+  failure says so and offers the Changes view.
+- **The Rebase dialog's hint.** While another worktree's saved base is this
+  branch, or its upstream (`builtOnBranch`), the Rebase dialog and the
+  phone's Rebase sheet say so and link to Merge in with what Onto holds.
+  Rebase stays. With a Timber that cannot merge, there is no hint.
+- **The phone.** The Branch sheet's "Merge in" row and `MergeSheet`, with the
+  desktop's words. The phone asks `timberStatus` each time the Branch sheet
+  opens; until it has answered, and when it did not, the row is off and says
+  which. A conflict offers the Changes tab, which needs the phone's permission
+  to resolve conflicts to finish the merge, and a shell.
+- **The mock.** `timberMock.endMergeResults(ending)` chooses how it ends
+  (`mergeEndings` in `src/mainview/engine/mock-rebase.ts`).
+
 ## Agent sessions
 
 A coding agent, such as Claude Code or Codex, runs in a session of a

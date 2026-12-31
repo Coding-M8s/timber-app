@@ -3808,7 +3808,8 @@ approval. How it works is in
 - The header's first line is the worktree's name, a quiet label after it
   ("Primary checkout" for the primary checkout, "Removing" while Timber
   removes the worktree), and one action bar at its end: "Open in editor",
-  then More (three dots), whose menu holds "Rebase…", the folder's
+  then More (three dots), whose menu holds "Rebase…", "Merge in <base>…"
+  (issue 1629), the folder's
   entries (below), "Start workflow…", and "Done…", last. Rebase, Start
   workflow, and Done open their dialog,
   which shows each command before anything runs. A disabled entry
@@ -3820,6 +3821,12 @@ approval. How it works is in
   worktree without selecting it, and the dialog shows the Timber command
   before it runs. It is off, saying why under it, when More's is: while
   Timber removes the worktree, and while its folder is missing.
+- Directly below "Rebase…" in both menus, "Merge in <base>…" (issue 1629)
+  names the saved base, such as "Merge in origin/main…", and reads "Merge in
+  base…" without one. It is off whenever Rebase is, and, saying that a newer
+  Timber is needed, with a Timber before 0.5.11. Where Pull takes Rebase's
+  place, it stays. The palette lists it after Rebase, without the ellipsis.
+  No button is always shown for it.
 - Both of a worktree's menus have "Start workflow…" (issue 1415), which
   starts a named workflow on a worktree that is already there, the primary
   checkout too. It is off, saying why under it, while Timber removes the
@@ -5865,6 +5872,22 @@ approval. How it works is in
   no repository, the group keeps its heading and says so in its panel. The
   Rebase dialog's link opens Settings at this group, with the focus on the
   scope in effect, also when its read failed.
+- **Merge in** (issue 1629): the dialog is Rebase's, smaller. First the
+  warning about modified or untracked files, then the picture with the arrow
+  from the base to the branch over its sentence, the "Merge in" field, and
+  that it adds a merge commit, that existing commits keep their IDs, and that
+  no force push is needed. A branch with no commit of its own is told it
+  moves forward to the base. A branch that has already diverged from its
+  upstream is not told that it needs no force push. A merge, a move forward,
+  and an up to date branch close it with a toast; a refusal or a failure
+  stays with Timber's reason. A failure says a merge can still be in
+  progress and offers "Open Changes". Conflicts list the files, say to
+  resolve them in Changes and press Continue or Abort there, and offer "Open
+  Changes" and "Open a terminal here".
+- **Rebase's hint** (issue 1629): while another worktree is built on the
+  branch, the Rebase dialog says "Other worktrees are built on this branch."
+  with a link, "Merge in <what Onto holds> instead?", that opens Merge in
+  with it. Rebase stays.
 - **Set base:** a Base field filled with the saved base, with the
   repository's branches as suggestions, and the exact `timber base --set`
   command under it. It says that only Timber's record of the base changes,
@@ -7330,10 +7353,16 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   11px `text` under it (issue 1496), in the Worktree
   header before the connection status and in the Terminal header after Stop;
   while pressed it is filled with `line`. It opens a bottom sheet like the other sheets, titled "Branch", with
-  the rows "Rebase…", "New branch from this one…" (issue 820), and "Open pull
-  request…" running to the sheet's edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
+  the rows "Rebase…", "Merge in <base>…" (issue 1629), "New branch from this
+  one…" (issue 820), and "Open pull request…" running to the sheet's edges between 1px `line` rules, then Cancel. A tap on the dimmed backdrop
   closes this sheet; choosing a row replaces it with that action's sheet. The
   phone's back gesture closes whichever sheet is open.
+- **Merge in** (issue 1629): the sheet is titled "Merge into <name>", with
+  the desktop's notes, its "Merge in" field, the command, and Run, which is
+  off while the desktop's Timber cannot merge. A conflict lists the files and
+  offers "Open Changes" and a shell; a failure that may have left a merge in
+  progress offers "Open Changes". The Rebase sheet shows Rebase's hint, and
+  its link replaces it with this sheet.
 - **Done** (issue 458): the Branch sheet's last row, "Done" in `error` with
   "Remove this worktree through Timber" under it in 13px `text2`; not on the
   primary checkout. While phones may not, it is off and says why in that line.

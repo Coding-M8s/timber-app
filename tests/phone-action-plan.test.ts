@@ -19,7 +19,7 @@ import { RUN_SETUP_FOLDER_MISSING, describeAgentHeldBack } from "../src/mainview
 import { REBASE_FOLDER_MISSING, REBASE_REWRITES, RESOLVE_YOURSELF_STEPS, describeDirty, ontoBases } from "../src/mainview/rebase-format";
 import {
 	PULL_REQUEST_TOO_LARGE, branchSheetRows, hasName, defaultStart, keptStart, initialTitle, newWorktreeCommand, phoneWorktreeRequest, pullRequestBase, pullRequestBlocker, pullRequestCommand,
-	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseSheet, rebaseTitle, shownRebaseTitle, startBaseOf, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, startOfRow, setupRows, commandBlocker, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
+	ALREADY_THERE_NOTE, openBranchCommand, phoneOpenRequest, pullRequestRequest, rebaseSheet, rebaseTitle, shownUpdateTitle, startBaseOf, runNewWorktree, runPullRequest, runRebase, followSetup, setupCommandFor, startRows, startSession, startOfRow, setupRows, commandBlocker, NO_AGENT_FOUND, watchSession, waitDropped, waitingNotice, setupSheet, startChoices, startKey, startLabel, startNote,
 } from "../src/phone/action-plan";
 
 const repository = sampleRepositories[0]!;
@@ -512,7 +512,7 @@ describe("the Rebase sheet", () => {
 
 	test("the title names the branch Run would rebase, and the one that was rebased while it runs and once it is over", () => {
 		const ended = (tone: "done" | "refused" | "failed", shell = false) => ({ tone, title: null, text: "", files: [], link: null, shell });
-		const shown = (running: boolean, outcome: Parameters<typeof shownRebaseTitle>[3]) => shownRebaseTitle("Rebase now", "Rebase at-run", running, outcome);
+		const shown = (running: boolean, outcome: Parameters<typeof shownUpdateTitle>[3]) => shownUpdateTitle("Rebase now", "Rebase at-run", running, outcome);
 		// Another branch can be checked out under the open sheet, before Run and after a run that can be tried again.
 		expect([shown(false, null), shown(false, ended("refused")), shown(false, ended("failed"))]).toEqual(["Rebase now", "Rebase now", "Rebase now"]);
 		// A paused rebase detaches HEAD, so the worktree no longer has the branch's name.

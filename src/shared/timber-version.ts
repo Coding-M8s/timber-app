@@ -1,3 +1,5 @@
+import type { TimberStatus } from "./model";
+
 /** The first Timber release with everything the app builds on: the machine interface, `__app-config`, one-off workflows, `__app-pr` with reviewers, `--no-setup`, Jira and Linear keys in any case, `new --branch` and `--assign` for starting work on an issue, `__app-reviewers` with Bitbucket account IDs for `pr --reviewer`, `done --keep-review`, `review list` and `review delete` (issue 688), and since 0.5.0: `open --base`, `__app-pr comments`, `__app-bot verify` on Bitbucket, the Antigravity CLI arena tool, `backup create --paused-rebase`, `new --base` fetching a remote base, arena attempts keeping their base and issue, `__app-pr`'s `viewerIsAuthor` on Bitbucket and `mergeable`, the workflow named in the app handoff, a review deduction's `finding`, removing an interrupted backup's leftover, and `timber crew` (issue 1023). */
 export const REQUIRED_TIMBER_VERSION = "0.5.7";
 
@@ -50,6 +52,19 @@ export function satisfiesTimberVersion(found: string, required: string = REQUIRE
 	const foundVersion = parseTimberVersion(found);
 	const requiredVersion = parseTimberVersion(required);
 	return foundVersion !== null && requiredVersion !== null && compareTimberVersions(foundVersion, requiredVersion) >= 0;
+}
+
+/**
+ * Why a command that needs Timber `required` or newer cannot run with the
+ * Timber the app found, or null when it can. A status of null is a look that
+ * has not answered yet.
+ */
+export function whyTimberTooOld(status: TimberStatus | null, required: string): string | null {
+	const needs = `Needs Timber ${required} or newer.`;
+	if (status === null) return `${needs} The app is still looking for Timber.`;
+	if (status.state === "not-found") return `${needs} Timber was not found.`;
+	if (status.state === "too-old") return `${needs} This one is ${status.found}.`;
+	return satisfiesTimberVersion(status.version, required) ? null : `${needs} This one is ${status.version}.`;
 }
 
 /**

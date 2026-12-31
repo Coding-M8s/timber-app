@@ -8,6 +8,7 @@ import { type IssueSearchRequest, SEARCH_TEXT_LIMIT } from "../issue-search";
 import { ISSUE_TRACKERS, isIssueLinkSelector } from "../issue-trackers";
 import type { IssueTracker, NewWorktreeRequest, OpenWorktreeRequest } from "../model";
 import { type OpenTerminalRequest, COMMAND_TEXT_LIMIT, cleanSessionName, typedCommandProblem } from "../terminal";
+import type { MergeRequest } from "../timber-merge";
 import type { RebaseRequest } from "../timber-rebase";
 import { type HeaderTarget, type SetWorktreeTagRequest, type TagColor, isTagColor } from "../worktree-tags";
 import { isWorkflowName } from "../workflows";
@@ -288,8 +289,17 @@ function workflowAgentOf(value: unknown): { workflow: string; agent?: string; sh
 
 /** A rebase onto the base named, or onto Timber's choice (null). Throws when it is not exactly that. */
 export function readRebaseParams(params: unknown): RebaseRequest {
-	const record = asRecord(params, "a rebase");
-	only(record, ["repository", "worktree", "onto"], "a rebase");
+	return baseUpdateParams(params, "a rebase");
+}
+
+/** A merge of the base named, or of Timber's choice (null). Throws when it is not exactly that. */
+export function readMergeParams(params: unknown): MergeRequest {
+	return baseUpdateParams(params, "a merge");
+}
+
+function baseUpdateParams(params: unknown, what: "a rebase" | "a merge"): RebaseRequest {
+	const record = asRecord(params, what);
+	only(record, ["repository", "worktree", "onto"], what);
 	return { repository: path(record, "repository"), worktree: path(record, "worktree"), onto: baseOf(record, "onto") };
 }
 

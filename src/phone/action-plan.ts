@@ -10,6 +10,7 @@ import { RESULT_FILE_PLACEHOLDER, WORKTREE_PLACEHOLDER, describeTimberCommand } 
 import { type CreatePullRequestRequest, initialPullRequestBase, prResultArguments } from "../shared/timber-pr";
 import { type BaseEntry, type BaseSuggestion, baseArgument, rebaseBases } from "../shared/rebase-command";
 import { type RebaseRequest, rebaseResultArguments } from "../shared/timber-rebase";
+import type { MergeEntry } from "../mainview/merge-format";
 import { workflowAgentLabel } from "../shared/workflows";
 import { WORK_TAG_ID, describeTagsProblem } from "../shared/worktree-tags";
 import { newWorktreeArguments, openWorktreeArguments, worktreeSetupArguments } from "../shared/worktree-commands";
@@ -441,7 +442,7 @@ export type StartLook = { kind: "shell" } | { kind: "agent"; program: AgentId | 
 
 export type StartRow = ActionRow<"shell" | `agent:${string}` | `multiplexer:${string}`> & { look: StartLook };
 export type SetupRow = ActionRow<"setup">;
-export type BranchRow = ActionRow<"rebase" | "new-branch" | "pull-request" | "done">;
+export type BranchRow = ActionRow<"rebase" | "merge" | "new-branch" | "pull-request" | "done">;
 
 /**
  * Where a new branch made from a worktree starts (issue 820), in the form Timber takes for `--base`: its branch as a
@@ -490,15 +491,17 @@ export const setupRows = (worktree: Worktree): SetupRow[] => setsUp(worktree) ? 
 export const DONE_ROW_DETAIL = "Remove this worktree through Timber";
 
 /**
- * The Branch sheet's rows: rebase the branch, start a new one from it, open its pull request, or, last, Done, which
+ * The Branch sheet's rows: rebase the branch, merge its base in (issue 1629, when `merge` is given, as
+ * `mergeEntry` words it for the desktop's menus), start a new one from it, open its pull request, or, last, Done, which
  * Timber never offers for the primary checkout (issue 458). `doneOff` is why a phone may not run it, or null; a folder
  * that is missing does not turn it off, since Timber removes such a worktree too. Rebase is "Rebase…",
  * as on the desktop, since Onto is chosen in its sheet (issue 820). A new branch gets its own worktree, so it needs
  * nothing of this one's folder.
  */
-export function branchSheetRows(worktree: Worktree, doneOff: string | null = null): BranchRow[] {
+export function branchSheetRows(worktree: Worktree, doneOff: string | null = null, merge?: MergeEntry): BranchRow[] {
 	const rows: BranchRow[] = [
 		{ id: "rebase", label: "Rebase…", blocker: worktree.pathExists ? null : REBASE_FOLDER_MISSING },
+		...(merge === undefined ? [] : [{ id: "merge" as const, label: merge.label, blocker: merge.reason }]),
 		{ id: "new-branch", label: "New branch from this one…", blocker: null },
 		{ id: "pull-request", label: "Open pull request…", blocker: worktree.pathExists ? null : "The worktree's folder is missing." },
 	];
@@ -518,11 +521,13 @@ export interface ActionOutcome {
 	link: { href: string; label: string } | null;
 	/** Offer to open a shell in the worktree to finish what the action left. There is nothing to run again, so the sheet then shows only how it ended. */
 	shell: boolean;
+	/** The words of a button that opens the Changes tab, which continues or aborts a merge left in progress. */
+	changes?: string;
 	/** No answer came, so it may have run: there is no Run to press again. */
 	unsure?: true;
 }
 
-const outcome = (tone: ActionOutcome["tone"], text: string, rest: Partial<ActionOutcome> = {}): ActionOutcome => ({ tone, title: null, text, files: [], link: null, shell: false, ...rest });
+export const outcome = (tone: ActionOutcome["tone"], text: string, rest: Partial<ActionOutcome> = {}): ActionOutcome => ({ tone, title: null, text, files: [], link: null, shell: false, ...rest });
 
 /** Whether an action left something to finish in a shell, such as a rebase stopped on conflicts. Only how it ended shows then. */
 export const leftToShell = (ended: ActionOutcome | null): boolean => ended?.shell === true;
@@ -530,8 +535,8 @@ export const leftToShell = (ended: ActionOutcome | null): boolean => ended?.shel
 /** Whether there is nothing to run again: the action worked, left the rest to a shell, or may have run, so it is not pressed again. */
 export const isOver = (ended: ActionOutcome | null): boolean => leftToShell(ended) || ended?.tone === "done" || ended?.unsure === true;
 
-/** A rebase's sheet for what Onto holds: its words, command, why Run is off, and the request. */
-export interface RebaseSheet {
+/** The Rebase or Merge in sheet for what its base field holds: its words, command, why Run is off, and the request. */
+export interface BaseUpdateSheet {
 	/** Above Onto: what Timber would refuse, a saved base it cannot use, and what the rebase would do. */
 	notes: string[];
 	/** The branches Onto lists. Undefined while they are read, null when they could not be. */
@@ -540,6 +545,7 @@ export interface RebaseSheet {
 	ontoNotes: string[];
 	command: string;
 	blocker: string | null;
+	/** A rebase's request and a merge's are the same. */
 	request: RebaseRequest;
 }
 
@@ -547,17 +553,17 @@ export interface RebaseSheet {
 export const rebaseTitle = (worktree: Worktree): string => `Rebase ${worktreeLabel(worktree)}`;
 
 /**
- * The title the Rebase sheet shows: `live`, the worktree as it is now, so that it names the branch Run would rebase even
- * when another one is checked out under the open sheet. While the rebase runs, and once there is nothing to run again,
- * it is `atRun`, the title when Run was pressed, since a paused rebase detaches HEAD.
+ * The title the Rebase or Merge in sheet shows: `live`, the worktree as it is now, so that it names the branch Run would
+ * change even when another one is checked out under the open sheet. While it runs, and once there is nothing to run
+ * again, it is `atRun`, the title when Run was pressed, since a paused rebase detaches HEAD.
  */
-export const shownRebaseTitle = (live: string, atRun: string, running: boolean, ended: ActionOutcome | null): string => running || isOver(ended) ? atRun : live;
+export const shownUpdateTitle = (live: string, atRun: string, running: boolean, ended: ActionOutcome | null): string => running || isOver(ended) ? atRun : live;
 
 /**
  * The Rebase sheet of a worktree for what Onto holds, with the words and the choices of the desktop's dialog.
  * `branches` is what `listBranches` answered, and `remotes` the repository's remote names, for naming bases.
  */
-export function rebaseSheet(repository: string, worktree: Worktree, onto: BaseEntry, branches: readonly BranchSuggestion[] | null | undefined, remotes?: readonly string[]): RebaseSheet {
+export function rebaseSheet(repository: string, worktree: Worktree, onto: BaseEntry, branches: readonly BranchSuggestion[] | null | undefined, remotes?: readonly string[]): BaseUpdateSheet {
 	const { base } = worktree;
 	const request: RebaseRequest = { repository, worktree: worktree.path, onto: baseArgument(onto) };
 	const bases = ontoBases(worktree, branches && rebaseBases(branches, remotes));

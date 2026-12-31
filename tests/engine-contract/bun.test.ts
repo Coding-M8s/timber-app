@@ -4,6 +4,7 @@ import { REAL_TIMBER_TIMEOUT_MS, realTimber } from "../support/timber";
 import { bunEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
 import { branchDeleteSuite } from "./suites/branch-delete";
+import { mergeSuite } from "./suites/merge";
 import { changesSuite } from "./suites/changes";
 import { overlapsSuite } from "./suites/overlaps";
 import { containersSuite } from "./suites/containers";
@@ -38,6 +39,7 @@ if (realTimber !== null) {
 	upkeepSuite("main process's engine", bunEngine);
 	backupsSuite("main process's engine", bunEngine);
 	branchDeleteSuite("main process's engine", bunEngine);
+	mergeSuite("main process's engine", bunEngine);
 	reportsSuite("main process's engine", bunEngine);
 	changesSuite("main process's engine", bunEngine);
 	overlapsSuite("main process's engine", bunEngine);

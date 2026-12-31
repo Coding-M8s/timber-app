@@ -5,7 +5,7 @@ import { dispatchAgentsOf } from "../shared/dispatch";
 import { chopOptionsOf } from "../shared/chop-options";
 import type { Engine } from "../shared/engine";
 import type { BunHandlers } from "../shared/rpc";
-import type { BranchSuggestion, Repository, SavePreferencesResult } from "../shared/model";
+import type { BranchSuggestion, Repository, SavePreferencesResult, TimberStatus } from "../shared/model";
 import type { PhoneEngineMethod } from "../shared/phone/methods";
 import type { Preferences } from "../shared/preferences";
 import type { SessionWakes } from "../shared/session-wakes";
@@ -135,7 +135,9 @@ export interface EngineCoreParts extends PhoneRuleParts {
 		byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]>;
 	};
 	sidebarTags: Pick<SidebarTagStore, "list" | "setWorktreeTag" | "setHeaderColor">;
-	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "headSubject">;
+	worktrees: Pick<WorktreeCommands, "create" | "open" | "rebase" | "merge" | "headSubject">;
+	/** Where Timber is, as of the last look (see ./timber.ts). A phone asks, to say what needs a newer one. */
+	timber(): Promise<TimberStatus>;
 	/** The runners of Orchestration hear every terminal change (../shared/orchestration-wiring.ts). */
 	orchestration: Pick<Orchestration, "terminalChanged">;
 	/** Dispatch (issue 1091, see ../shared/dispatch-runner.ts). */
@@ -334,6 +336,8 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		newWorktree: request => parts.worktrees.create(request),
 		openWorktree: request => parts.worktrees.open(request),
 		rebaseWorktree: request => parts.worktrees.rebase(request),
+		mergeInBase: request => parts.worktrees.merge(request),
+		timberStatus: () => parts.timber(),
 		dispatchIssues: request => parts.dispatches.dispatch(request),
 		readDispatches: repository => parts.dispatches.read(repository),
 		changeDispatchQueue: request => parts.dispatches.changeQueue(request),

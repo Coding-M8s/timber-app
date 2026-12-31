@@ -2,10 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import { folderActionChosen } from "../src/mainview/folder-actions";
-import {
+import { FOLDER_MISSING_FOR_SESSION,
 	FOLDER_MISSING_FOR_FILE_MANAGER, FOLDER_MISSING_FOR_PATH, describePathCopied, describePathNotCopied, fileManagerName, folderMenuEntries, isFolderActionId,
 } from "../src/mainview/folder-actions-format";
-import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/palette";
 import { worktreeMenuChoice, worktreeMenuItems } from "../src/mainview/worktree-menu-format";
 import type { Worktree } from "../src/shared/model";
 

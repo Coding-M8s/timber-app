@@ -1,5 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { Worktree } from "../../shared/model";
+import type { MergeEntry } from "../merge-format";
 import type { PullRequest, PullRequestEntry, PullRequestHost } from "../../shared/pull-requests";
 import type { IssueEntry, RemovalStatus } from "../store/state";
 import { describeRowTitle } from "../base-format";
@@ -293,6 +294,8 @@ interface WorktreeRowProps {
 	 * Null by default.
 	 */
 	pullInstead?: SyncMenuEntry | null;
+	/** Merge in's entry in the row's menu (issue 1629, `mergeEntry` in ../merge-format.ts). */
+	merge?: MergeEntry;
 	/**
 	 * Snoozing (issue 533): whether the worktree is snoozed, so the row says
 	 * only that and a new review round, and why the menu's Snooze is off, or null when it is on.
@@ -784,7 +787,7 @@ function rowMenu(parts: RowParts) {
 	return (
 		<WorktreeMenu
 			label={describeWorktreeMenu(worktree)}
-			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze, p.pullInstead ?? null, p.pinned)}
+			items={worktreeMenuItems(worktree, look.removing, p.syncOptions, tags && { tags, current: tag.id }, p.snooze, p.pullInstead ?? null, p.pinned, p.merge)}
 			at={menuAt}
 			onClose={backToRow => closeMenu(parts, backToRow)}
 			onChoose={onMenuChoice}

@@ -101,6 +101,7 @@ import {
 import type { CredentialChanges, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
 import { type BranchDeletePreviewRequest, type BranchDeletePreviewResult, type BranchDeleteRequest, type BranchDeleteResult, describeBranchDeleteApply } from "../../shared/timber-branch-delete";
 import { type DoneApplyRequest, type DoneApplyResult, type DonePreviewRequest, type DonePreviewResult } from "../../shared/timber-done";
+import type { MergeRequest, MergeResult } from "../../shared/timber-merge";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncActionApplies, syncTargetOf } from "../../shared/sync-actions";
 import { type RepositoryAgentChange, forgetRepositoryAgent } from "../../shared/repository-agents";
@@ -1504,6 +1505,19 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 */
 	rebaseWorktree(request: RebaseRequest): Promise<RebaseResult>;
 	/**
+	 * Merge a worktree's base into its branch with `timber merge` and answer
+	 * how it ended (see `MergeResult`), as `rebaseWorktree` does for a rebase:
+	 * asked once, the repository read again before this answers, and never
+	 * throwing.
+	 */
+	mergeInBase(request: MergeRequest): Promise<MergeResult>;
+	/**
+	 * Show a worktree with its uncommitted changes beside it, read afresh,
+	 * as after a merge that stopped: Changes then lists the conflicted files
+	 * and offers Continue and Abort.
+	 */
+	showUncommittedChanges(repository: string, worktreeId: string): Promise<void>;
+	/**
 	 * Run a sync action, Pull, Push, or Align, and answer how it ended (see
 	 * `SyncActionResult`). The engine is asked once. The repository is read
 	 * again after every outcome, so the row's counts follow at once.
@@ -1886,9 +1900,9 @@ export const FETCH_TRIGGER_SPACING_MS = 30_000;
 export { FILE_CHECK_MILLISECONDS } from "./file-viewer";
 
 /** The dialogs that do not open on a worktree Timber is removing. */
-const OFF_WHILE_REMOVING: ReadonlySet<DialogRequest["kind"]> = new Set(["adopt-worktree", "done-worktree", "rebase-worktree", "set-base", "sync-action"]);
+const OFF_WHILE_REMOVING: ReadonlySet<DialogRequest["kind"]> = new Set(["adopt-worktree", "done-worktree", "rebase-worktree", "merge-worktree", "set-base", "sync-action"]);
 
-function offWhileRemoving(request: DialogRequest): request is Extract<DialogRequest, { kind: "adopt-worktree" | "done-worktree" | "rebase-worktree" | "set-base" | "sync-action" }> {
+function offWhileRemoving(request: DialogRequest): request is Extract<DialogRequest, { kind: "adopt-worktree" | "done-worktree" | "rebase-worktree" | "merge-worktree" | "set-base" | "sync-action" }> {
 	return OFF_WHILE_REMOVING.has(request.kind);
 }
 
@@ -4787,6 +4801,45 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
+	async function mergeInBase(request: MergeRequest): Promise<MergeResult> {
+		let result: MergeResult;
+		try {
+			result = await engine.mergeInBase(request);
+		} catch (error) {
+			const diagnostic = `The app did not hear how the merge ended: ${messageOf(error)}. The engine did not answer, so what it did is unknown. Check the worktree before trying again.`;
+			result = { outcome: "failed", ran: true, failure: { command: null, diagnostic, output: null } };
+		} finally {
+			await reloadOne(request.repository);
+		}
+		return result;
+	}
+
+	function showSidePanel(view: SidePanelView): boolean {
+		if (!canToggleSidePanel(state, view)) return false;
+		if (sidePanelShown(state) && sidePanelView(state) === view) return true;
+		changeLayout({ ...state.layout, chopsOpen: true, sidePanel: view });
+		void saveLayout("layout");
+		return true;
+	}
+
+	/** Compare a worktree with its base, or show what is uncommitted, and read that list afresh. */
+	async function showComparison(repository: string, worktreeId: string, compare: Comparison): Promise<void> {
+		const layout = chooseComparison(state.layout, worktreeId, compare);
+		if (layout !== state.layout) {
+			changeLayout(layout);
+			void saveLayout("layout");
+		}
+		await changesView.readAfresh(repository, worktreeId);
+	}
+
+	async function showUncommittedChanges(repository: string, worktreeId: string): Promise<void> {
+		// `select` would leave another worktree shown, and Changes would open on that one.
+		if (!selectionFor(state.repositories, worktreeId)) return showToast("That worktree is not listed any more.", true);
+		select(worktreeId, "workspace");
+		if (!showSidePanel("changes")) return showToast("Changes cannot be shown now.", true);
+		await showComparison(repository, worktreeId, "uncommitted");
+	}
+
 	async function runSyncAction(request: SyncActionRequest): Promise<SyncActionResult> {
 		let result: SyncActionResult;
 		try {
@@ -4860,13 +4913,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		const saved = result.outcome === "set" || (result.outcome === "failed" && result.ran && (worktree.base?.kind === "assigned" || worktree.base?.kind === "commit") && JSON.stringify(worktree.base) !== JSON.stringify(before));
 		if (!saved) return result;
 		// The worktree now compares with its base, as if the person had chosen Base there.
-		const layout = chooseComparison(state.layout, worktree.id, "base");
-		if (layout !== state.layout) {
-			changeLayout(layout);
-			void saveLayout("layout");
-		}
-		// A new base is a different list: read it afresh, so nothing of the old one shows under the new header.
-		await changesView.readAfresh(request.repository, worktree.id);
+		// A new base is a different list: it is read afresh, so nothing of the old one shows under the new header.
+		await showComparison(request.repository, worktree.id, "base");
 		return result;
 	}
 
@@ -5947,13 +5995,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		closeAllFolders: worktreeId => fileTree.closeAll(worktreeId),
 		readFoldersAgain: worktreeId => fileTree.readShownFolders(worktreeId),
 		createFile,
-		showSidePanel(view) {
-			if (!canToggleSidePanel(state, view)) return false;
-			if (sidePanelShown(state) && sidePanelView(state) === view) return true;
-			changeLayout({ ...state.layout, chopsOpen: true, sidePanel: view });
-			void saveLayout("layout");
-			return true;
-		},
+		showSidePanel,
 		hideChopsPanel() {
 			if (!state.layout.chopsOpen) return;
 			changeLayout({ ...state.layout, chopsOpen: false });
@@ -6323,6 +6365,8 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		startSessionsIn,
 		readSetupWait,
 		rebaseWorktree,
+		mergeInBase,
+		showUncommittedChanges,
 		runSyncAction,
 		setWorktreeBase,
 		startPullRequestForm,

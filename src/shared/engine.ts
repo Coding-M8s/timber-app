@@ -106,6 +106,7 @@ import type { OpenTerminalRequest, OpenTerminalResult, KeptSessionsPlan, PasteRe
 import type { AnswerTerminalRequest, AnswerTerminalResult } from "./terminal-answer";
 import type { SaveRecordingResult } from "./terminal-recording";
 import type { TimberConnectionCheckRequest, TimberConnectionCheckResult, TimberSettingsReadResult, TimberSettingsRequest, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "./timber-config";
+import type { MergeRequest, MergeResult } from "./timber-merge";
 import type { RebaseRequest, RebaseResult } from "./timber-rebase";
 import type { SyncActionRequest, SyncActionResult } from "./sync-actions";
 import type { SpeechStatus, TranscribeRequest, TranscribeResult } from "./speech";
@@ -579,6 +580,20 @@ export interface Engine extends EngineEventSubscriptions {
 	 * after every outcome.
 	 */
 	rebaseWorktree(request: RebaseRequest): Promise<RebaseResult>;
+	/**
+	 * Merge a worktree's base into its branch by running `timber merge
+	 * --result-file` in a repository from the list, and answer how it ended as
+	 * Timber's record says: merged, already up to date, stopped on conflicts,
+	 * refused, or failed. A merge that moved the branch forward, with no merge
+	 * commit, is told apart by the worktree's HEAD. The command is
+	 * `mergeResultArguments` in ./timber-merge.ts, so the interface can show
+	 * it before asking. With a Timber that has no `merge` (`whyNoMerge`),
+	 * nothing runs and the failure says what is needed. It runs once. A merge
+	 * that stopped on conflicts, or that a hook rejected, is left exactly as
+	 * Git left it: `finishOperation` continues or aborts it. Read the list after
+	 * every outcome.
+	 */
+	mergeInBase(request: MergeRequest): Promise<MergeResult>;
 	/**
 	 * Run a sync action, Pull or Push, in a worktree Timber lists, in the same
 	 * turn as the other commands of its repository, and answer how it ended.

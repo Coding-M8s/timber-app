@@ -13,7 +13,7 @@ import type { TimberFailure, TimberStatus } from "./model";
 import { SUPPORTED_SCHEMA_VERSION } from "./timber-ls";
 import { type Fields, displayText, isFields, readEnvelope } from "./timber-record";
 import { APPROVAL_FILE_PLACEHOLDER, RESULT_FILE_PLACEHOLDER, type TimberRun, describeTimberCommand, failureOf } from "./timber-result";
-import { satisfiesTimberVersion } from "./timber-version";
+import { whyTimberTooOld } from "./timber-version";
 
 /** The first Timber release with `branch delete`. */
 export const BRANCH_DELETE_TIMBER_VERSION = "0.5.11";
@@ -23,11 +23,7 @@ export const BRANCH_DELETE_TIMBER_VERSION = "0.5.11";
  * one can. `null` for the status is a look that has not answered yet.
  */
 export function whyNoBranchDelete(status: TimberStatus | null): string | null {
-	const needs = `Needs Timber ${BRANCH_DELETE_TIMBER_VERSION} or newer.`;
-	if (status === null) return `${needs} The app is still looking for Timber.`;
-	if (status.state === "not-found") return `${needs} Timber was not found.`;
-	if (status.state === "too-old") return `${needs} This one is ${status.found}.`;
-	return satisfiesTimberVersion(status.version, BRANCH_DELETE_TIMBER_VERSION) ? null : `${needs} This one is ${status.version}.`;
+	return whyTimberTooOld(status, BRANCH_DELETE_TIMBER_VERSION);
 }
 
 /** Everything after `timber` for a preview. The branch comes after `--`, so a name that starts with a dash is no option. */
