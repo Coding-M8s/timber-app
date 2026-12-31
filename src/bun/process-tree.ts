@@ -64,28 +64,38 @@ function load() {
 	}).symbols;
 }
 
-/** Every process running now, on Windows. Null when the snapshot cannot be taken, as anywhere else. */
-export function processSnapshot(): ProcessEntry[] | null {
+/** kernel32's calls, or null where there is none. */
+function kernel(): ReturnType<typeof load> | null {
 	try {
 		calls ??= load();
+		return calls;
 	} catch {
 		return null;
 	}
-	const snapshot = calls.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-	if (snapshot === -1n || snapshot === 0n) return null;
+}
+
+/** Every entry of an open snapshot. */
+function entriesOf(kernel32: ReturnType<typeof load>, snapshot: bigint): ProcessEntry[] {
+	const entry = new Uint8Array(ENTRY_SIZE);
+	const view = new DataView(entry.buffer);
+	view.setUint32(0, ENTRY_SIZE, true);
+	const entries: ProcessEntry[] = [];
+	for (let more = kernel32.Process32FirstW(snapshot, ptr(entry)); more; more = kernel32.Process32NextW(snapshot, ptr(entry))) {
+		entries.push({ pid: view.getUint32(PID_OFFSET, true), parent: view.getUint32(PARENT_OFFSET, true) });
+	}
+	return entries;
+}
+
+/** Every process running now, on Windows. Null when the snapshot cannot be taken, as anywhere else. */
+export function processSnapshot(): ProcessEntry[] | null {
+	const kernel32 = kernel();
+	if (kernel32 === null) return null;
+	const snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (snapshot <= 0n) return null;
 	try {
-		const entry = new Uint8Array(ENTRY_SIZE);
-		const view = new DataView(entry.buffer);
-		view.setUint32(0, ENTRY_SIZE, true);
-		const entries: ProcessEntry[] = [];
-		let more = calls.Process32FirstW(snapshot, ptr(entry));
-		while (more) {
-			entries.push({ pid: view.getUint32(PID_OFFSET, true), parent: view.getUint32(PARENT_OFFSET, true) });
-			more = calls.Process32NextW(snapshot, ptr(entry));
-		}
-		return entries;
+		return entriesOf(kernel32, snapshot);
 	} finally {
-		calls.CloseHandle(snapshot);
+		kernel32.CloseHandle(snapshot);
 	}
 }
 

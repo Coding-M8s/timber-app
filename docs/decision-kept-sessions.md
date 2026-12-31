@@ -592,7 +592,8 @@ Proposed design, the same host, protocol, setting, and quit rules as Linux:
    folder (token, handoff, status files) is `timber-app-host-<channel>...`
    under `%LOCALAPPDATA%\timber-app`. This changed after the design was
    agreed, which put it in the settings folder: that folder roams with the
-   account, and the host's copies of `bun.exe` are kept in it.
+   account, and the host's copies of `bun.exe` are kept in it. The change
+   was confirmed after it was built.
 2. **Only this user connects.** The host sets the pipe's protected access
    list (SYSTEM and the user) right after it listens, and refuses to run,
    ending at once, when that fails. In the moment between the two, Everyone

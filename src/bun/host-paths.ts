@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { type Stats, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, win32 } from "node:path";
 import type { WindowsSecurity } from "./windows-security";
 
@@ -153,20 +153,25 @@ function defaultSecurity(): WindowsSecurity | null {
 export function ensureHostFolder(folder: string, uid: number | null = process.getuid?.() ?? null, windows: WindowsSecurity | null = defaultSecurity()): void {
 	if (windows !== null) return ensureWindowsFolder(folder, windows);
 	if (!existsSync(folder)) mkdirSync(folder, { recursive: true, mode: 0o700 });
-	const info = lstatSync(folder);
-	if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`${folder} is not a folder.`);
+	const info = folderInfo(folder);
 	if (uid !== null && info.uid !== uid) throw new Error(`${folder} belongs to another user.`);
 	if ((info.mode & 0o077) !== 0) throw new Error(`${folder} can be opened by others. Remove it, or make it private with chmod 700.`);
 }
 
+/** What the folder is, refused when it is not a real folder. */
+function folderInfo(folder: string): Stats {
+	const info = lstatSync(folder);
+	if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`${folder} is not a folder.`);
+	return info;
+}
+
 /** On Windows: make the folder private by its access list as it is made, and refuse one that others can open. */
-function ensureWindowsFolder(folder: string, windows: WindowsSecurity): void {
+export function ensureWindowsFolder(folder: string, windows: Pick<WindowsSecurity, "protect" | "isPrivate">): void {
 	if (!existsSync(folder)) {
 		mkdirSync(folder, { recursive: true });
 		windows.protect(folder, true);
 	}
-	const info = lstatSync(folder);
-	if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`${folder} is not a folder.`);
+	folderInfo(folder);
 	if (!windows.isPrivate(folder)) throw new Error(`${folder} can be opened by others, or belongs to another user. Remove it.`);
 }
 

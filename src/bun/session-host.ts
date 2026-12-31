@@ -112,44 +112,54 @@ function windowsParts(socket: string): Pick<SessionHostDependencies, "processes"
 	return { processes: windowsSessionProcesses(), probeAnswer: asWin32KeyEvents(PROBE_ANSWER), secure: () => windowsSecurity().protectPipe(socket) };
 }
 
-async function runHost(socket: string, folder: string): Promise<number> {
-	const pipe = isPipePath(socket);
-	const problem = pipe ? null : socketPathProblem(socket);
-	if (problem !== null) {
-		console.error(problem);
-		return 1;
-	}
+/** What stops a host from starting at `socket`, or the terminals it starts sessions with. */
+function hostStart(socket: string): { problem: string } | { startTerminal: NonNullable<ReturnType<typeof startPseudoTerminal>> } {
+	const problem = isPipePath(socket) ? null : socketPathProblem(socket);
+	if (problem !== null) return { problem };
 	const startTerminal = startPseudoTerminal();
-	if (startTerminal === null) {
-		console.error("This system has no pseudo terminal to keep sessions in.");
-		return 1;
-	}
-	ensureHostFolder(folder);
-	const token = loadToken(join(folder, "token"));
-	let host: SessionHost | null = null;
-	const away = createAwayAlerts({
+	return startTerminal === null ? { problem: "This system has no pseudo terminal to keep sessions in." } : { startTerminal };
+}
+
+/** The host's notices and sounds while no app is attached: toasts on a Windows pipe, the notification server elsewhere. */
+function hostAlerts(pipe: boolean, clicked: (id: string) => void) {
+	return createAwayAlerts({
 		createOutputs: ({ searchPath, cacheFolder }) => ({
 			notices: createDesktopNotices({
 				path: searchPath,
 				connect: () => (pipe ? connectHostToasts(searchPath) : connectNotificationServer(sessionBusAddress(process.env))),
 				fallback: () => {},
-				onClick: id => host?.clicked(id),
+				onClick: clicked,
 			}),
 			sounds: createSoundPlayer({ path: searchPath, cacheFolder, soundsFolder: bundledSoundsFolder() }),
 		}),
 	});
-	host = createSessionHost({ socketPath: socket, token, folder, startTerminal, away, launchApp, ...(pipe ? windowsParts(socket) : {}) });
-	try {
-		await host.listen();
-	} catch (error) {
-		console.error(messageOf(error));
+}
+
+/** On a Windows pipe, copies of older builds that no host runs from any more go (./windows-host.ts). */
+function removeOtherCopies(socket: string, folder: string): void {
+	if (!isPipePath(socket)) return;
+	const copies = hostCopiesFolder(folder);
+	removeOldHostCopies(copies, copyOf(process.execPath, copies));
+}
+
+/** What differs for a host on a Windows pipe, and nothing elsewhere. */
+function platformParts(socket: string): Partial<SessionHostDependencies> {
+	return isPipePath(socket) ? windowsParts(socket) : {};
+}
+
+async function runHost(socket: string, folder: string): Promise<number> {
+	const start = hostStart(socket);
+	if ("problem" in start) {
+		console.error(start.problem);
 		return 1;
 	}
-	if (pipe) {
-		// Copies of older builds that no host runs from any more go (./windows-host.ts).
-		const copies = hostCopiesFolder(folder);
-		removeOldHostCopies(copies, copyOf(process.execPath, copies));
-	}
+	ensureHostFolder(folder);
+	let host: SessionHost | null = null;
+	const away = hostAlerts(isPipePath(socket), id => host?.clicked(id));
+	host = createSessionHost({ socketPath: socket, token: loadToken(join(folder, "token")), folder, startTerminal: start.startTerminal, away, launchApp, ...platformParts(socket) });
+	const listening = await host.listen().then(() => true, (error: unknown) => (console.error(messageOf(error)), false));
+	if (!listening) return 1;
+	removeOtherCopies(socket, folder);
 	// The system asks the host to end, as when the person logs out: the sessions are ended as the app ends them.
 	process.on("SIGTERM", () => void host?.stopAll());
 	process.on("SIGINT", () => void host?.stopAll());
