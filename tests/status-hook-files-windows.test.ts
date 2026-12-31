@@ -123,12 +123,18 @@ describe.skipIf(!windows)("the PowerShell script, run as Cursor CLI runs a hook 
 		rmSync(folder, { recursive: true, force: true });
 	});
 
-	/** The command in Windows PowerShell, with the switches Cursor CLI 2026.12.29 passes, and the hook's input piped in as it does. */
+	/**
+	 * The command in Windows PowerShell, with the switches Cursor CLI
+	 * 2026.12.29-c9d2c23 passes, and the hook's input from a temporary file
+	 * piped in as its `windows_temp_file` transport does.
+	 */
 	async function run(status: string | undefined): Promise<{ code: number; output: string }> {
 		const env: Record<string, string | undefined> = { ...process.env };
 		delete env.TIMBER_APP_STATUS;
 		if (status !== undefined) env.TIMBER_APP_STATUS = status;
-		const command = `@'\n{"hook_event_name":"stop"}\n'@ | & '${script}' cursor stop`;
+		const payload = join(folder, "payload.json");
+		writeFileSync(payload, '{"hook_event_name":"stop"}');
+		const command = `Get-Content -LiteralPath '${payload}' -Raw -Encoding UTF8 | & { $input | & '${script}' cursor stop }`;
 		const child = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { env, stdout: "pipe", stderr: "pipe" });
 		const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
 		return { code, output: stdout + stderr };

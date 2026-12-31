@@ -711,6 +711,8 @@ const ROWS = [
 				timeout: 5,
 				checked: "Cursor CLI 2026.11.22 on 2026-11-22",
 				run: true,
+				// Cursor CLI 2026.12.29-c9d2c23 runs a hook in Git Bash where `MSYSTEM` is set, but writes it for PowerShell (issue 1595).
+				caveat: "On Windows, Cursor CLI started from Git Bash takes no prompt while one of your hooks is on, this one too: it runs them in a shell that cannot read them.",
 			},
 		},
 	},

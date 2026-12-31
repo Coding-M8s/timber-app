@@ -86,13 +86,13 @@ describe("the status hook dialogs", () => {
 		const model = describeHookDialog(hook(), ["working", "done"], "install");
 		expect(model.title).toBe("Turn on the Cursor CLI status hook?");
 		expect(model.lead).toBe("Cursor CLI does not report its status. This adds an entry to its hooks file, so its sessions in the app show working and done, with their notifications and sounds. Cursor CLI runs them in every terminal; outside the app they do nothing.");
-		expect(model.note).toBe("Adds to ~/.cursor/hooks.json. Nothing else in it changes.");
+		expect(model.note).toBe("Adds to ~/.cursor/hooks.json. Nothing else in it changes. On Windows, Cursor CLI started from Git Bash takes no prompt while one of your hooks is on, this one too: it runs them in a shell that cannot read them.");
 		expect(model.blocks).toEqual([
 			{ label: "Added to ~/.cursor/hooks.json", text: ENTRIES },
 			{ label: "The script they run, ~/.config/timber-app/status-hook", text: STATUS_HOOK_SCRIPT },
 		]);
 		expect(model.confirm).toEqual({ label: "Turn on", danger: false, running: "Turning on…" });
-		expect(describeHookDialog(hook({ exists: false }), ["working", "done"], "install")).toMatchObject({ note: "Makes ~/.cursor/hooks.json, which is not there yet.", blocks: [{ label: "~/.cursor/hooks.json" }, {}] });
+		expect(describeHookDialog(hook({ exists: false }), ["working", "done"], "install")).toMatchObject({ note: "Makes ~/.cursor/hooks.json, which is not there yet. On Windows, Cursor CLI started from Git Bash takes no prompt while one of your hooks is on, this one too: it runs them in a shell that cannot read them.", blocks: [{ label: "~/.cursor/hooks.json" }, {}] });
 	});
 
 	test("Remove shows exactly what goes, and its button is the dangerous one", () => {

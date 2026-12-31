@@ -16336,9 +16336,12 @@ Off for every agent until the person turns it on.
   folder there. Cursor CLI picks the shell for a hook by `MSYSTEM`: in
   an environment that has it, as Git Bash sets, it runs the command it
   wrapped for PowerShell in Git Bash, which cannot parse it, so every user
-  hook, the app's among them, fails with exit code 2 and reports nothing
-  (2026.12.29-c9d2c23, issue 1595). Started from a session without it, as
-  the app's own environment is, its hooks run. macOS is not tried.
+  hook, the app's among them, exits 2, which Cursor takes as blocked: it
+  shows "Hook blocked" and does not answer the prompt (2026.12.29-c9d2c23,
+  issue 1595). So a Windows session never gets the `MSYSTEM` of an app
+  started from Git Bash (`sessionEnvironment`), and the hook's `caveat`
+  says it in the Turn on note; Cursor CLI run inside a Git Bash session
+  still stops. macOS is not tried.
 - **The entries.** One per event, added after the entries already there.
   Cursor CLI: `{ "command": "'<script>' cursor <event>", "timeout": 5 }`,
   and on Windows `{ "command": "& '<script>' cursor <event>", "timeout": 5 }`,
