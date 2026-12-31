@@ -12,8 +12,13 @@
 .sidebar-tools {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: 2px;
 	padding: 10px 8px 5px 10px;
+}
+
+/* Narrower than elsewhere, so the four of them leave the filter box its words (issue 1635). */
+.sidebar-tools .icon-button {
+	width: 26px;
 }
 
 /* The Filters button (issue 848): marked, with how many are on, while a filter hides rows. */

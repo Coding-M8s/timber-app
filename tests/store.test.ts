@@ -374,6 +374,7 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readShowIgnoredFiles: async () => false,
 		readShowOrchestration: async () => false,
 		readMergedName: async () => "purple",
+		readRowArrangement: async () => ({ groupByTag: true, sort: "my-order" }),
 		readPlanLimits: async () => ({ accounts: null, colors: {} }),
 		listStartableAgents: async () => [],
 		readDispatchAgents: async () => [],
@@ -1838,7 +1839,7 @@ describe("a sidebar state heard from the engine (issue 913)", () => {
 	const WORK: RepositoryGroups = { groups: [{ id: "group-1", name: "Work" }], membership: { [API_SERVER]: "group-1" } };
 	const OTHER: RepositoryGroups = { groups: [{ id: "group-2", name: "Home" }], membership: { [TIMBER]: "group-2" } };
 	const stateOf = (change: Partial<SidebarState>): SidebarState => ({
-		repositories: [TIMBER, API_SERVER], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: emptySidebarTags(), tags: [], mergedName: "purple", ...change,
+		repositories: [TIMBER, API_SERVER], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: emptySidebarTags(), tags: [], mergedName: "purple", rowArrangement: { groupByTag: true, sort: "my-order" }, ...change,
 	});
 
 	test("changes the list order, a repository's worktree order, and the groups at once", async () => {
@@ -2076,7 +2077,7 @@ describe("pinned worktrees and the sidebar's filters (issue 848)", () => {
 		expect(topOf(store)).toEqual(first);
 	});
 
-	test("a pinned row moves only among the pinned ones, and the whole order is saved pinned first", async () => {
+	test("a pinned row moves only among the pinned ones, and only those change places in the saved order", async () => {
 		const { store, worktreeReorders } = await loadedStore();
 		store.setPinned(TIMBER, first[2]!, true);
 		store.setPinned(TIMBER, first[3]!, true);
@@ -2084,7 +2085,7 @@ describe("pinned worktrees and the sidebar's filters (issue 848)", () => {
 		const moving = store.moveWorktree(TIMBER, first[2]!, null);
 		expect(topOf(store)).toEqual([first[3]!, first[2]!, first[0]!, first[1]!]);
 		await settle();
-		expect(worktreeReorders.map(pending => pending.order)).toEqual([[first[3]!, first[2]!, first[0]!, first[1]!]]);
+		expect(worktreeReorders.map(pending => pending.order)).toEqual([[first[0]!, first[1]!, first[3]!, first[2]!]]);
 		worktreeReorders.shift()!.resolve({ outcome: "saved" });
 		await moving;
 		// Into the other block, or past either edge of its own, nothing moves.
@@ -2103,6 +2104,34 @@ describe("pinned worktrees and the sidebar's filters (issue 848)", () => {
 		await settle();
 		worktreeReorders.shift()!.resolve({ outcome: "saved" });
 		await moving;
+	});
+
+	test("a drag in a tag group leaves the rows of other tags where the saved order has them (issue 1635)", async () => {
+		const { store, worktreeReorders, hear } = await loadedStore();
+		hear({ repositories: [TIMBER, API_SERVER], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { ...emptySidebarTags(), worktrees: { [TIMBER]: { [first[1]!]: "review" } } }, tags: [...DEFAULT_TAGS], mergedName: "purple", rowArrangement: { groupByTag: true, sort: "my-order" } });
+		const moving = store.moveWorktree(TIMBER, first[3]!, first[0]!);
+		await settle();
+		const saved = [first[3]!, first[1]!, first[0]!, first[2]!];
+		expect(worktreeReorders.map(pending => pending.order)).toEqual([saved]);
+		worktreeReorders.shift()!.resolve({ outcome: "saved" });
+		await moving;
+		await store.setRowArrangement({ groupByTag: false });
+		expect(topOf(store)).toEqual(saved);
+	});
+
+	test("sorted rows are not moved, the selection stays, and My order brings the dragged one back (issue 1635)", async () => {
+		const { store, worktreeReorders } = await loadedStore();
+		const selected = store.getState().selection;
+		await store.setRowArrangement({ sort: "name" });
+		expect(store.getState().preferences.worktreeSort).toBe("name");
+		expect(topOf(store)).not.toEqual(first);
+		const sorted = topOf(store);
+		await store.moveWorktree(TIMBER, sorted[0]!, null);
+		await store.stepWorktree(TIMBER, sorted[0]!, 1);
+		expect(worktreeReorders).toEqual([]);
+		expect(store.getState().selection).toEqual(selected);
+		await store.setRowArrangement({ sort: "my-order" });
+		expect(topOf(store)).toEqual(first);
 	});
 
 	test("a removed worktree drops its pin, and a repository Timber could not read keeps its pins", async () => {

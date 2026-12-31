@@ -10847,14 +10847,21 @@ nothing more is saved and a tag set anywhere moves its row at once.
 `BlockRank` gives a row's block by its path: `tagRank` is the place of its tag
 in Settings, Work's for a tag that was removed, and `sidebarRank`
 (src/mainview/sidebar-pins.ts) puts the pinned blocks before the rest. The
-phone uses `tagRank` alone. `inBlocks` sorts the rows, keeping the saved order
-in each block; `nestedRowsOf` (src/mainview/agent-worktree-rows.ts) does so to
-the top-level rows, after the agent worktrees are nested, and both the sidebar
-and the store's moves read it. A move or an Alt+Up or Alt+Down of a row stays
-in its block (`moveInBlock`, `stepInBlock`, which refuse a place in another)
-and still goes through `moveWorktrees`, which saves the whole top-level order
-as shown, pinned rows first, so the saved order phones read keeps them near
-the top. A move that changes nothing in its block saves nothing.
+phone uses `rowRank` alone, which is `tagRank` with Group by tag on and one
+block for every row with it off. `sortRows` (src/shared/row-sort.ts) gives the
+rows the order of Sort by, one comparison for each sort, so another sort is one
+entry more, and `inBlocks` then puts them in blocks, keeping that order in
+each. `nestedRowsOf` (src/mainview/agent-worktree-rows.ts) does both to the
+top-level rows, after the agent worktrees are nested, and sorts each list of
+agent worktrees. The two choices are the preferences `groupByTag` and
+`worktreeSort`, so they apply to every repository.
+
+A move or an Alt+Up or Alt+Down of a row is made only in My order. It stays in
+its block (`moveInBlock`, `stepInBlock`, which refuse a place in another), is
+worked out on the saved top-level order (`nestingOf`), not the drawn one, and
+goes through `moveWorktrees`: only the rows that moved change places, so tag
+groups and pins are never written into the order, and turning them off shows
+it as it was dragged. A move that changes nothing in its block saves nothing.
 The store drops the pins of worktrees a read of their repository no longer
 lists (`keepListedPins`), only from a read that listed its worktrees; a
 read that failed keeps them, as `keepLastGood` keeps its rows, and
@@ -17675,7 +17682,8 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   `src/mainview/phone-settings-format.ts`, kept pure for tests.
 - **What the page loads first (issue 1354).** A phone loads the page over the
   network, so the screens reached from another screen (a worktree, issues, the
-  Orchestration screens, arenas, New worktree, Add repository) are one chunk,
+  Orchestration screens, arenas, New worktree, Add repository), and Remove
+  repository's confirm sheet (issue 1635), are one chunk,
   `src/phone/later-screens.ts`, which `useLaterScreens` imports as soon as the
   page has drawn, so they are there before a tap and stay when the desktop
   goes. Until then `LaterScreen` stands in their place, and after a failed load

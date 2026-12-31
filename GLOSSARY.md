@@ -53,6 +53,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   upstream has its name, never the remote's default, and not `main` or
   `master` while the default is not known. Not the force-pushed mark, which
   says a fetch found an upstream rewritten. src/bun/force-push.ts.
+- **Group by tag.** The choice, on by default and the same for every
+  repository, of whether each **tag group** is drawn together (issue 1635).
+  The preference `groupByTag`.
 - **Held-out case.** A replayed conflict (scripts/replay-landing.ts) left
   out of what those who tune the merge see, chosen by a salt they do not have.
 - **Mass-merge.** Turning finished local branches into one tested stack on a
@@ -88,6 +91,11 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   chops panel's Tile. `LandingCards` and `LandingGrid` in
   src/mainview/components/LandingCards.tsx.
 - **Rail.** The row of a mass-merge's steps over its cards while it runs.
+- **Sort by.** The order every repository's worktree rows are drawn in, on
+  the desktop and the phone (issue 1635): **My order**, the dragged one and the
+  only one rows can be moved in; **Issue**, by the linked issue, the highest
+  number first; or **Name**. The preference `worktreeSort`;
+  src/shared/row-sort.ts.
 - **Tile.** A favorite chop as the chops panel draws it: a button that one
   click runs (issue 1453). src/mainview/components/ChopTile.tsx.
 - **Running chop.** A chop whose command still runs in a session of the
@@ -552,8 +560,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   dialog and the phone's Dispatch screen both start one, and both boards show
   it as one card. See arena, pick.
 - **Pinned worktree.** A row the person pinned from its menu (issue 848): it
-  sits first in its repository, with the other pinned rows, grouped by tag
-  among themselves, and moves only among those of its **tag group**. Kept in the window's layout per
+  sits first in its repository, with the other pinned rows, arranged among
+  themselves as **Group by tag** and **Sort by** say, and moves only among the
+  pinned rows, or with Group by tag on those of its **tag group**. Kept in the window's layout per
   repository, not shared with phones; a worktree that leaves the list drops
   its pin. `pinnedWorktrees` in src/shared/layout.ts;
   src/mainview/sidebar-pins.ts.
@@ -749,8 +758,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   a base backup first and then a move, which Undo puts back. Not Pull, which
   is a worktree row's action. `syncBaseSteps` in src/shared/base-ref.ts.
 - **Tag group.** The rows of one repository with the same tag, drawn together
-  in their saved order, one tag after another in the order of Settings (issue
-  1526). A row moves only inside it. It has no heading and is not saved. Pinned
+  while **Group by tag** is on, in the order **Sort by** gives them, one tag
+  after another in the order of Settings (issue
+  1526). While Sort by is My order, a row moves only inside it. It has no heading and is not saved. Pinned
   rows have tag groups of their own, before the rest. Not a group of
   repositories. src/shared/row-blocks.ts.
 - **Task line.** One line a program appends to its session's status file

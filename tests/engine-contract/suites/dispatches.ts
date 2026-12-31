@@ -93,6 +93,12 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await readOnly(() => engine().readMergedName())).toBe("purple");
 		});
 
+		test("how worktree rows are grouped and sorted is answered from the settings (issue 1635)", async () => {
+			expect(await readOnly(() => engine().readRowArrangement())).toEqual({ groupByTag: true, sort: "my-order" });
+			await engine().savePreferences({ groupByTag: false, worktreeSort: "issue" });
+			expect(await readOnly(() => engine().readRowArrangement())).toEqual({ groupByTag: false, sort: "issue" });
+		});
+
 		test("the plan limits a phone is shown ask no one, and come with the saved colors (issue 1193)", async () => {
 			const answer = await readOnly(() => engine().readPlanLimits());
 			// The main process has none before its window read them; the mock's window has read none either.

@@ -1,7 +1,8 @@
 /*
- * The screens the page loads after its first draw (./use-later-screens.ts),
- * so that its first load over the network is smaller. Each needs the desktop
- * and is reached from another screen or a tapped notification. What has to
+ * The screens, and one confirm sheet, the page loads after its first draw
+ * (./use-later-screens.ts), so that its first load over the network is
+ * smaller. Each needs the desktop and is reached from another screen, a
+ * sheet, or a tapped notification. What has to
  * work with no desktop stays in the first load: Welcome, Confirm, Workspace,
  * Settings, the connection log, and the problem report. Import these from
  * nowhere else in the page, or they are in the first load again
@@ -16,4 +17,5 @@ export { NewWorktreeScreen } from "./screens/NewWorktreeScreen";
 export { OrchestrationScreen } from "./screens/OrchestrationScreen";
 export { PlanReviewScreen } from "./screens/PlanReviewScreen";
 export { PlanStartScreen } from "./screens/PlanStartScreen";
+export { RemoveRepositoryHost } from "./screens/RemoveRepositorySheet";
 export { WorktreeScreen } from "./screens/WorktreeScreen";

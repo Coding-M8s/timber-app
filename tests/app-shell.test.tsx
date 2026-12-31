@@ -556,7 +556,7 @@ describe("settings dialog", () => {
 		expect(zoomList).not.toMatch(/<option value="1" selected="">/);
 	});
 
-	test("Layout has one sentence, then Window, Plan limits, Files, Changes, Issues board, Workspace, and Dialogs as labelled groups, with the fields in that order", async () => {
+	test("Layout has one sentence, then Window, Worktree rows, Plan limits, Files, Changes, Issues board, Workspace, and Dialogs as labelled groups, with the fields in that order", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings", section: "layout" });
 		const markup = render(store);
@@ -566,11 +566,11 @@ describe("settings dialog", () => {
 		expect(description.match(/\.(\s|$)/g)).toHaveLength(1);
 		expect(description.endsWith(".")).toBe(true);
 		const groups = [...section.matchAll(/<div role="group" class="settings-group" aria-labelledby="([^"]+)"[^>]*><div class="settings-group-head"><h4 id="\1" class="settings-group-title">([^<]+)<\/h4>/g)].map(match => match[2]);
-		expect(groups).toEqual(["Window", "Plan limits", "Files", "Changes", "Issues board", "Workspace", "Dialogs"]);
+		expect(groups).toEqual(["Window", "Worktree rows", "Plan limits", "Files", "Changes", "Issues board", "Workspace", "Dialogs"]);
 		expect(section).toContain("Where each agent&#x27;s 5-hour plan limit shows. Turn an agent&#x27;s limits on or off in Agents.");
 		expect(section).toContain('<legend class="field-label">Where the limits show</legend>');
 		// Each group's fields sit in a panel of its own.
-		expect(section.match(/class="settings-rows"/g)).toHaveLength(7);
+		expect(section.match(/class="settings-rows"/g)).toHaveLength(8);
 		// The keyboard reaches the fields in the order they are drawn: no CSS moves them.
 		const at = (pattern: string) => section.indexOf(pattern);
 		const order = [
@@ -580,6 +580,9 @@ describe("settings dialog", () => {
 			at(">After the name<"),
 			at(">Top right<"),
 			at(">Zoom</label>"),
+			at(">Worktree rows</h4>"),
+			at(">Group worktrees by tag<"),
+			at('name="worktree-sort"'),
 			at(">Plan limits</h4>"),
 			at('name="plan-limits-place"'),
 			at(">Files</h4>"),

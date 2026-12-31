@@ -2,6 +2,7 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import type { SleepingWorktree } from "../../shared/sleeping-sessions";
 import { SNOOZED_WORD } from "../../mainview/worktree-menu-format";
 import type { ArenaList } from "../../shared/arenas";
+import type { RowArrangement } from "../../shared/row-sort";
 import type { CrewQuestion } from "../../shared/crew";
 import type { DispatchState } from "../../shared/dispatch";
 import type { RepositoryFetch } from "../../shared/git-fetch";
@@ -50,6 +51,8 @@ export interface WorkspaceListProps {
 	sessions: readonly TerminalSession[];
 	tags: readonly Tag[];
 	sidebarTags: SidebarTags;
+	/** How rows are grouped and sorted (issue 1635), the desktop's choice. */
+	rowArrangement: RowArrangement;
 	pullRequests: Record<string, PullRequestList>;
 	fetches: Record<string, RepositoryFetch>;
 	/** Each repository's arenas (issue 920): an arena's attempts are drawn together under its header. */

@@ -2,6 +2,7 @@
  * Dragging a repository header to move its section, or a group header to move
  * the group. Pure, so it can be tested without a window.
  */
+import type { WorktreeSort } from "../shared/row-sort";
 
 /** How far, in pixels, the pointer moves before a press on a header becomes a drag instead of a click. */
 export const DRAG_THRESHOLD = 4;
@@ -138,12 +139,13 @@ export const MOVE_WORKTREE_SHORTCUTS = MOVE_REPOSITORY_SHORTCUTS;
 export const MOVE_WORKTREE_HINT = MOVE_REPOSITORY_HINT;
 
 /**
- * Whether the worktree rows of a repository can be moved: nothing is typed
- * in the filter and no filter of the menu is on (issue 848), so every row
- * shows, and at least two rows share the list they move in.
+ * Whether the worktree rows of a repository can be moved: they are in My
+ * order (issue 1635), nothing is typed in the filter and no filter of the
+ * menu is on (issue 848), so every row shows, and at least two rows share the
+ * list they move in.
  */
-export function canMoveWorktrees(rowCount: number, filtering: boolean): boolean {
-	return !filtering && rowCount >= 2;
+export function canMoveWorktrees(rowCount: number, filtering: boolean, sort: WorktreeSort): boolean {
+	return sort === "my-order" && !filtering && rowCount >= 2;
 }
 
 /** A worktree row drawn, with the vertical middle of the row and its second line together. */

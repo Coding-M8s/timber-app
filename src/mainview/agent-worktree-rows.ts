@@ -2,18 +2,22 @@ import { type NestedRows, nestAgentWorktrees } from "../shared/agent-worktrees";
 import type { Repository, Worktree } from "../shared/model";
 import { groupArenaRows } from "./arena-format";
 import { inBlocks } from "../shared/row-blocks";
+import { sortRows } from "../shared/row-sort";
 import { type RankState, sidebarRank } from "./sidebar-pins";
 import type { AppState } from "./store/state";
+
+type SortState = { preferences: Pick<AppState["preferences"], "worktreeSort"> };
 
 /**
  * A repository's rows as the sidebar draws them (issue 503): an arena's
  * attempts apart, and the other rows split into those at the top level and
- * the agent worktrees under each. Pure.
+ * the agent worktrees under each, sorted as Sort by says (issue 1635). Pure.
  */
-export function nestedRowsOf(state: NestingState & RankState, repository: Repository): NestedRows<Worktree> {
-	const nested = nestingOf(state, repository);
+export function nestedRowsOf(state: NestingState & RankState & SortState, repository: Repository): NestedRows<Worktree> {
+	const { top, children } = nestingOf(state, repository);
+	const sorted = (rows: readonly Worktree[]) => sortRows(rows, state.preferences.worktreeSort);
 	// Pinned rows first (issue 848), then by tag (issue 1526), only at the top level: an agent worktree stays under its row, whatever its tag.
-	return { ...nested, top: inBlocks(nested.top, sidebarRank(state, repository.path)) };
+	return { top: inBlocks(sorted(top), sidebarRank(state, repository.path)), children: new Map([...children].map(([path, rows]) => [path, sorted(rows)])) };
 }
 
 /**
@@ -21,7 +25,7 @@ export function nestedRowsOf(state: NestingState & RankState, repository: Reposi
  * collapsed or filtered there: each top-level row with its agent worktrees
  * after it, then the arenas' attempts.
  */
-export function sidebarOrderOf(state: NestingState & RankState, repository: Repository): Worktree[] {
+export function sidebarOrderOf(state: NestingState & RankState & SortState, repository: Repository): Worktree[] {
 	const { top, children } = nestedRowsOf(state, repository);
 	const attempts = groupArenaRows(repository.worktrees, state.arenas[repository.path]).arenas.flatMap(arena => arena.rows.map(row => row.worktree));
 	return [...top.flatMap(row => [row, ...(children.get(row.path) ?? [])]), ...attempts];

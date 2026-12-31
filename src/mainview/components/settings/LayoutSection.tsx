@@ -7,6 +7,9 @@ import { FILES_IGNORED_LABEL } from "../../files-panel-format";
 import { COMMIT_DETAILS_LABEL } from "../../commit-graph-format";
 import { AGENT_STATUS_LABEL, SIDEBAR_SIDE_LABELS } from "../../shell";
 import { useAppState, useStore } from "../../store/react";
+import { WORKTREE_SORTS } from "../../../shared/row-sort";
+import { rowArrangementOf } from "../../../shared/sidebar-state";
+import { ROW_SETTINGS_TEXT, SORT_LABELS } from "../../row-sort-format";
 import { SidePanelOrderField } from "./SidePanelOrderField";
 import { SIDE_PANEL_SIDE_LABEL } from "../../side-panel-format";
 import { SIDE_PANEL_SIDES, type SidePanelSide, type SidebarSide } from "../../../shared/preferences";
@@ -93,6 +96,38 @@ function DialogsGroup({ rememberDialogs, choose }: Pick<LayoutChoice, "rememberD
 	);
 }
 
+/** Worktree rows: how they are grouped and sorted (issue 1635), saved at once, as the sidebar's menu saves them. */
+function WorktreeRowsGroup() {
+	const store = useStore();
+	const { groupByTag, sort } = rowArrangementOf(useAppState().preferences);
+	const sortHintId = useId();
+	return (
+		<SettingsGroup title={ROW_SETTINGS_TEXT.group}>
+			<SettingsRows>
+				<label className="check">
+					<input type="checkbox" checked={groupByTag} onChange={event => void store.setRowArrangement({ groupByTag: event.target.checked })} />
+					<span className="check-text">
+						{ROW_SETTINGS_TEXT.groupByTag}
+						<span className="check-hint">Each tag's rows sit together, in the order of the tags.</span>
+					</span>
+				</label>
+				<fieldset className="settings-choice" aria-describedby={sortHintId}>
+					<legend className="field-label">{ROW_SETTINGS_TEXT.sort}</legend>
+					{WORKTREE_SORTS.map(option => (
+						<label key={option} className="check">
+							<input type="radio" name="worktree-sort" value={option} checked={sort === option} onChange={() => void store.setRowArrangement({ sort: option })} />
+							<span className="check-text">{SORT_LABELS[option]}</span>
+						</label>
+					))}
+					<span id={sortHintId} className="field-hint">
+						Rows can be dragged only in My order. Applies to every repository and to the phone. Applied at once.
+					</span>
+				</fieldset>
+			</SettingsRows>
+		</SettingsGroup>
+	);
+}
+
 /** Changes: the commit card's switch (issue 1214), saved at once, as Side panel side is. */
 function CommitDetailsSwitch() {
 	const store = useStore();
@@ -147,7 +182,8 @@ function CopyOnSelectGroup({ copyOnSelect, copyOnSelectInFiles, choose }: Pick<L
  * lists, what Start work shows, and whether selecting copies, in groups:
  * Window (the side of the sidebar and of the side panel, the order of the
  * side panel's buttons, where the title
- * bar's agent status shows, the zoom, and the Review tab's text size), Plan limits
+ * bar's agent status shows, the zoom, and the Review tab's text size), Worktree
+ * rows (how the sidebar groups and sorts them, issue 1635), Plan limits
  * (where they show), Files (ignored files), Changes (the sections at the
  * Changes view's foot), Issues board (whether Start
  * work shows the new worktree), and Workspace (copy on select, issue 415,
@@ -177,7 +213,7 @@ export function LayoutSection() {
 	return (
 		<SettingsSection
 			title="Layout"
-			description="How the window is laid out, where the plan limits show, what the Files view lists, whether a commit in the graph shows its details on hover, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
+			description="How the window is laid out, how the sidebar groups and sorts worktrees, where the plan limits show, what the Files view lists, whether a commit in the graph shows its details on hover, what Start work shows, and whether selecting text copies it, saved in the app's settings file."
 			save={save}
 			canSave={differsFromSaved(draft, saved)}
 			onSave={() => void commit(draft)}
@@ -227,6 +263,7 @@ export function LayoutSection() {
 					</div>
 				</SettingsRows>
 			</SettingsGroup>
+			<WorktreeRowsGroup />
 			<SettingsGroup title="Plan limits" description="Where each agent's 5-hour plan limit shows. Turn an agent's limits on or off in Agents.">
 				<SettingsRows>
 					<fieldset className="settings-choice">

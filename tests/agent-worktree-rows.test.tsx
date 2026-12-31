@@ -24,7 +24,7 @@ const B7 = agent("b7e09f1233aa4c21");
 const C4 = agent("c40d5a8812ef9b30");
 const D9 = agent("d91f3e0745bc6a12");
 /** The state that groups the rows, with nothing pinned and every row Work. */
-const UNGROUPED = { layout: { pinnedWorktrees: {} }, preferences: { tags: [...DEFAULT_TAGS] }, sidebarTags: emptySidebarTags() };
+const UNGROUPED = { layout: { pinnedWorktrees: {} }, preferences: { tags: [...DEFAULT_TAGS], groupByTag: true, worktreeSort: "my-order" as const }, sidebarTags: emptySidebarTags() };
 const pathsOf = (list: readonly Worktree[] | undefined) => list?.map(worktree => worktree.path);
 const nested = () => nestAgentWorktrees(worktrees, sampleAgentWorktreeParents);
 

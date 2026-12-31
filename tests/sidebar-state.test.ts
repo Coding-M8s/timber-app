@@ -83,8 +83,10 @@ describe("readSidebarState", () => {
 		expect(readSidebarState("x")).toBeNull();
 		expect(readSidebarState([])).toBeNull();
 		expect(readSidebarState({})).toBeNull();
-		// Without a merged color the state is an older desktop's, not a broken one.
-		for (const key of Object.keys(good).filter(each => each !== "mergedName")) {
+		// Without a merged color or a row arrangement the state is an older desktop's, not a broken one.
+		expect(readSidebarState({ ...good, rowArrangement: undefined })?.rowArrangement).toEqual({ groupByTag: true, sort: "my-order" });
+		expect(readSidebarState({ ...good, rowArrangement: { groupByTag: true, sort: "recent" } })).toBeNull();
+		for (const key of Object.keys(good).filter(each => each !== "mergedName" && each !== "rowArrangement")) {
 			const { [key]: _, ...without } = good;
 			expect(readSidebarState(without)).toBeNull();
 		}

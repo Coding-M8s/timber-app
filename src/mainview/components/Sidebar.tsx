@@ -10,6 +10,8 @@ import { clashMarksOf } from "../ports-format";
 import { useAppState, useStore } from "../store/react";
 import { type AppState, isRunning, isSnoozed } from "../store/state";
 import { knownTagFilters, passesSidebarFilters, sidebarFiltersOn } from "../../shared/sidebar-filters";
+import { ARRANGE_MENU, arrangeChange, arrangeItems, describeArrangeButton } from "../row-sort-format";
+import { rowArrangementOf } from "../../shared/sidebar-state";
 import { SIDEBAR_FILTERS_MENU, chooseSidebarFilter, describeFiltersButton, describeNothingMatches, sidebarFilterItems } from "../sidebar-filter-format";
 import { onScreen, worktreeShown } from "../on-screen";
 import { mostUrgent, summarizeStatuses } from "../../shared/session-status";
@@ -43,7 +45,7 @@ import type { Picks } from "../sidebar-picks";
 type MenuPlace = { left: number; top: number };
 
 /** An open menu: of a repository header, a group header, an arena header, or the filters (issue 848), and where it was asked to be. */
-type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace } | { kind: "arena"; repository: string; name: string; at: MenuPlace } | { kind: "filters"; at: MenuPlace };
+type OpenMenu = { kind: "repository"; path: string; at: MenuPlace } | { kind: "group"; id: string; at: MenuPlace } | { kind: "arena"; repository: string; name: string; at: MenuPlace } | { kind: "filters"; at: MenuPlace } | { kind: "arrange"; at: MenuPlace };
 
 /** A repository's row in the list: the repository, and its worktrees that match the filter. */
 type Row = { repository: Repository; matches: Worktree[] };
@@ -77,11 +79,12 @@ function useSidebarControls() {
 	const arenaHeaders = useRef(new Map<string, HTMLButtonElement>());
 	const newGroupButton = useRef<HTMLButtonElement>(null);
 	const filtersButton = useRef<HTMLButtonElement>(null);
+	const arrangeButton = useRef<HTMLButtonElement>(null);
 	const [naming, setNaming] = useState<Naming | null>(null);
 	const [menu, setMenu] = useState<OpenMenu | null>(null);
 	// A browser may follow Shift+F10 with a contextmenu event; the menu the key opened stays where it is (see WorktreeRow).
 	const menuByKey = useRef(false);
-	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, arenaHeaders, newGroupButton, filtersButton, naming, setNaming, menu, setMenu, menuByKey };
+	return { groupElements, headerButtons, repositoryGroupHeads, repositoryGroupHeaders, arenaHeaders, newGroupButton, filtersButton, arrangeButton, naming, setNaming, menu, setMenu, menuByKey };
 }
 
 /** Everything the sidebar keeps between draws: what the store holds, and its own filter, presses, drags, fields, menus, and controls. */
@@ -348,6 +351,7 @@ const MENU_OPENERS: { [Kind in OpenMenu["kind"]]: (view: SidebarView, menu: Extr
 	group: (view, menu) => view.repositoryGroupHeaders.current.get(menu.id),
 	arena: (view, menu) => view.arenaHeaders.current.get(arenaKey(menu.repository, menu.name)),
 	filters: view => view.filtersButton.current,
+	arrange: view => view.arrangeButton.current,
 };
 
 /** The control whose menu this is. */
@@ -706,6 +710,44 @@ function filtersControl(view: SidebarView) {
 	);
 }
 
+/** The button beside Filters that says how rows are grouped and sorted (issue 1635), and its menu while open. */
+function arrangeControl(view: SidebarView) {
+	const { menu, store } = view;
+	const arrangement = rowArrangementOf(view.state.preferences);
+	const label = describeArrangeButton(arrangement.sort);
+	const open = menu?.kind === "arrange";
+	return (
+		<>
+			<button
+				ref={view.arrangeButton}
+				type="button"
+				className="icon-button sidebar-arrange"
+				aria-label={label}
+				title={open ? undefined : label}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				onClick={event => {
+					view.menuByKey.current = false;
+					view.setMenu(open ? null : { kind: "arrange", at: underneath(event.currentTarget) });
+				}}
+			>
+				<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+					<path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" />
+				</svg>
+			</button>
+			{open && (
+				<RepositoryMenu
+					label={ARRANGE_MENU}
+					items={arrangeItems(arrangement)}
+					at={menu.at}
+					onClose={backToOpener => closeMenu(view, backToOpener)}
+					onChoose={choice => void store.setRowArrangement(arrangeChange(arrangement, choice))}
+				/>
+			)}
+		</>
+	);
+}
+
 /** Show the other list, with nothing left over from this one: no picked rows, open menu, name field, or drag. */
 function showList(view: SidebarView, list: SidebarListView) {
 	view.setPicks(null);
@@ -718,12 +760,13 @@ function showList(view: SidebarView, list: SidebarListView) {
 	view.store.setSidebarView(list);
 }
 
-/** What the Worktrees list has beside the filter: its Filters menu, Refresh, and New group. */
+/** What the Worktrees list has beside the filter: its Filters menu, Group and sort, Refresh, and New group. */
 function worktreeTools(view: SidebarView) {
 	const { store } = view;
 	return (
 		<>
 			{filtersControl(view)}
+			{arrangeControl(view)}
 			<button
 				type="button"
 				className="icon-button"

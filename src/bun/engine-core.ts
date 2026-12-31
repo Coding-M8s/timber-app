@@ -1,3 +1,4 @@
+import { rowArrangementOf } from "../shared/sidebar-state";
 import type { Computers } from "../shared/computers";
 import { roleFor } from "../shared/crews";
 import { type OrchestratorOffer, orchestratorOffer } from "../shared/orchestrator-start";
@@ -330,6 +331,7 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		},
 		readShowOrchestration: async () => (await parts.preferences.load()).showOrchestration,
 		readMergedName: async () => (await parts.preferences.load()).mergedName,
+		readRowArrangement: async () => rowArrangementOf(await parts.preferences.load()),
 		// Answered from memory: a phone's read asks no vendor (see ./shown-limits.ts).
 		readPlanLimits: async () => ({ accounts: parts.planLimits.accounts(), colors: (await parts.preferences.load()).planLimitsColors }),
 		useUsageReset: ({ name, attempt }) => parts.usage.useReset(name, attempt),

@@ -241,10 +241,12 @@ describe("worktreeStaysPut", () => {
 });
 
 describe("canMoveWorktrees", () => {
-	test("needs two rows and no filter, typed or from the menu", () => {
-		expect(canMoveWorktrees(2, false)).toBe(true);
-		expect(canMoveWorktrees(1, false)).toBe(false);
-		expect(canMoveWorktrees(3, true)).toBe(false);
+	test("needs My order, two rows, and no filter, typed or from the menu", () => {
+		expect(canMoveWorktrees(2, false, "my-order")).toBe(true);
+		expect(canMoveWorktrees(1, false, "my-order")).toBe(false);
+		expect(canMoveWorktrees(3, true, "my-order")).toBe(false);
+		expect(canMoveWorktrees(3, false, "issue")).toBe(false);
+		expect(canMoveWorktrees(3, false, "name")).toBe(false);
 	});
 });
 

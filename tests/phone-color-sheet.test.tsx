@@ -9,6 +9,7 @@ import type { PressedPart } from "../src/phone/press";
 import { ColorSheet, ColorSheetHost } from "../src/phone/screens/ColorSheet";
 import { SettingsScreen } from "../src/phone/screens/SettingsScreen";
 import { WorkspaceList, type WorkspaceListProps } from "../src/phone/screens/WorkspaceRows";
+import { DEFAULT_ROW_ARRANGEMENT } from "../src/shared/row-sort";
 import { type RepositoryGroups } from "../src/shared/repository-groups";
 import { type SidebarTags, emptySidebarTags } from "../src/shared/worktree-tags";
 import { noRemovals } from "./support/phone-removals";
@@ -26,7 +27,7 @@ const groups: RepositoryGroups = { groups: [{ id: "group-1", name: "Clients", co
 const theme = appearanceTheme("light", false);
 
 const listProps = (over: Partial<WorkspaceListProps> = {}): WorkspaceListProps => ({
-	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, pullRequests: {}, fetches: {}, arenas: {}, dispatches: {}, groups,
+	repositories: sampleRepositories, sessions: [], tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, rowArrangement: DEFAULT_ROW_ARRANGEMENT, pullRequests: {}, fetches: {}, arenas: {}, dispatches: {}, groups,
 	fetchAsked: new Set(), fetchNotes: {}, connected: true, now: Date.now(), onOpen: ignore, onOpenArena: ignore, onOpenPullRequest: ignore, onOpenReview: ignore, onPush: ignore, onFetch: ignore, onNewWorktree: ignore, onIssues: ignore, removals: [], permissions: null, cleanUpAsked: null, onCleanUp: ignore,
 	folded: [], onToggleFold: ignore, theme, look: NO_DRAG, onPress: ignore, ...over,
 });
@@ -144,7 +145,7 @@ describe("the sheet of a worktree and of a header (issue 912)", () => {
 	});
 
 	test("the sheet draws each choice as a pressable chip with its words, and while the phone is not connected the choices are off and it says why", () => {
-		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, pullRequests: undefined, onCleanUp: ignore, onRemove: ignore, onClose: ignore, move: { list: { repositories: sampleRepositories, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
+		const props = { part, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, engine: null, pullRequests: undefined, onCleanUp: ignore, onRemove: ignore, onClose: ignore, move: { list: { repositories: sampleRepositories, tags: browserSampleTags.tags, sidebarTags: browserSampleTags.sidebarTags, rowArrangement: DEFAULT_ROW_ARRANGEMENT, groups, folded: [] }, running: false, problem: null, onMove: ignore, onDismiss: ignore } };
 		const off = renderToStaticMarkup(<ColorSheet {...props} connected={false} />);
 		expect(off).toContain('data-sheet="color"');
 		expect(off).toContain("Not connected to Timber, so nothing can be changed.");

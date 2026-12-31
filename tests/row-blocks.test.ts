@@ -26,7 +26,7 @@ describe("rows grouped by tag (issue 1526)", () => {
 	});
 
 	test("pinned rows come first, grouped by tag among themselves", () => {
-		const rank = sidebarRank({ layout: { pinnedWorktrees: { [REPOSITORY]: ["/release-1", "/review-2", "/work-2", "/gone"] } }, preferences: { tags: [...tags] }, sidebarTags }, REPOSITORY);
+		const rank = sidebarRank({ layout: { pinnedWorktrees: { [REPOSITORY]: ["/release-1", "/review-2", "/work-2", "/gone"] } }, preferences: { tags: [...tags], groupByTag: true }, sidebarTags }, REPOSITORY);
 		expect(pathsOf(inBlocks(rows, rank))).toEqual(["/work-2", "/review-2", "/release-1", "/work-1", "/review-1"]);
 		// Pinned and not pinned are apart, also with the same tag.
 		expect(blockOf(["/work-2", "/work-1"], rank, "/work-1")).toEqual(["/work-1"]);

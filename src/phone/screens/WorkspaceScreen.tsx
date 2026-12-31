@@ -1,3 +1,4 @@
+import type { RowArrangement } from "../../shared/row-sort";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { SleepingWorktree } from "../../shared/sleeping-sessions";
 import type { ArenaList } from "../../shared/arenas";
@@ -43,6 +44,7 @@ export interface WorkspaceScreenProps {
 	sessions: readonly TerminalSession[];
 	tags: readonly Tag[];
 	sidebarTags: SidebarTags;
+	rowArrangement: RowArrangement;
 	pullRequests: Record<string, PullRequestList>;
 	/** This phone's edits not saved yet, which Clean up merged does not remove (issue 1263). */
 	drafts: HeldDrafts;
@@ -142,7 +144,7 @@ function useFetchPresses(onFetch: WorkspaceScreenProps["onFetch"]) {
 }
 
 export function WorkspaceScreen(props: WorkspaceScreenProps) {
-	const { repositories, sessions, tags, sidebarTags, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onOpenReview, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
+	const { repositories, sessions, tags, sidebarTags, rowArrangement, pullRequests, drafts, removals, fetches, arenas, dispatches, sleeping, asleep, crewQuestions, groups, engine, waitingOrder, problem, status, notice, refreshing, onRefresh, onOpen, onOpenArena, keepNotice, onDismissKeepNotice, onOpenPullRequest, onOpenReview, onFetch, onNewWorktree, onIssues, onOrchestration, onReadAgain, vibrate, folded, onToggleFold, reveal, onRevealed, onSynced, onAddRepository, onSettings, spot, appearance, onChangeAppearance, home = null, colors, mergedName } = props;
 	const scroller = useRef<HTMLDivElement>(null);
 	const { fetchAsked, fetchNotes, fetchPressed } = useFetchPresses(onFetch);
 	const [pushing, setPushing] = useState<Pushing | null>(null);
@@ -151,7 +153,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 	const connected = engine !== null && status !== "not-connected";
 	const cleanUp = useHeaderCleanUp(engine, connected);
 	// A press and hold on a row or header opens its sheet (issue 912), or drags it once the finger moves (issue 913). The rest of that touch must not pull the list.
-	const press = useListPress({ scroller, repositories, arenas, tags, sidebarTags, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
+	const press = useListPress({ scroller, repositories, arenas, tags, sidebarTags, rowArrangement, groups, folded, engine, connected, vibrate, cancelPull, onReadAgain });
 	const theme = appearanceTheme(appearance, useMedia("(prefers-color-scheme: dark)"));
 	// A tag, a group, or a repository told by the desktop changes the rows above the view: the row at the top stays there.
 	useSpot(scroller, spot ?? null, repositories !== null, LIST_PLACES);
@@ -188,7 +190,7 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 					<RemovalNotices removals={removals} />
 					{notice.map((line, index) => <p key={index} className="note" role="status" data-note="new-worktree">{line}</p>)}
 					<Repositories
-						repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
+						repositories={repositories} problem={problem} sessions={sessions} tags={tags} sidebarTags={sidebarTags} rowArrangement={rowArrangement} pullRequests={pullRequests} fetches={fetches} arenas={arenas} dispatches={dispatches} sleeping={sleeping} asleep={asleep} crewQuestions={crewQuestions} groups={groups}
 						fetchAsked={fetchAsked} fetchNotes={fetchNotes} connected={connected} theme={theme} look={press.look} onPress={press.open} onOpen={onOpen} onOpenArena={onOpenArena} onOpenPullRequest={onOpenPullRequest} onOpenReview={onOpenReview} onFetch={fetchPressed} onNewWorktree={onNewWorktree} onIssues={onIssues} onOrchestration={onOrchestration} folded={folded} onToggleFold={onToggleFold}
 						removals={removals.rows} permissions={cleanUp.permissions} cleanUpAsked={cleanUp.asked} onCleanUp={cleanUp.tap}
 						onPush={(repository, worktree) => setPushing(before => ({ key: (before?.key ?? 0) + 1, repository, worktree }))}

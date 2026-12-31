@@ -14,11 +14,13 @@ import type { TerminalSession } from "../../shared/terminal";
 import type { ListPress } from "../use-list-press";
 import { cleanUpOff } from "../clean-up";
 import type { HeldDrafts } from "../use-held-edits";
+import { useLaterScreens } from "../use-later-screens";
 import { usePermissions } from "../use-permissions";
+import { removeOff } from "../repository-words";
+import type { PhonePermissions } from "../../shared/phone/settings";
 import type { PhoneRemovalsView } from "../use-removals";
 import { CleanUpHost, CleanUpMergedRow } from "./CleanUpSheet";
 import { MoveOutcome, MoveRows, type MoveRowsProps } from "./MoveRows";
-import { RemoveRepositoryHost, RemoveRow } from "./RemoveRepositorySheet";
 
 export interface ColorSheetProps {
 	/** What was pressed, as the list has it now. */
@@ -37,7 +39,30 @@ export interface ColorSheetProps {
 	onCleanUp: () => void;
 	/** Remove repository was chosen in a repository's sheet (issue 914). */
 	onRemove: () => void;
+	/** Its confirm sheet, which the page loads after the first draw, did not load. */
+	removeFailed?: boolean | undefined;
 	onClose: () => void;
+}
+
+export const REMOVE_NOT_LOADED = "This did not load. Reload the page to get it.";
+
+/**
+ * The last row of a repository's sheet (issue 914), in the error color. While phones may not remove a repository, or the
+ * desktop cannot be asked, it is off and says why. `aria-disabled`, not `disabled`, as the move rows above it.
+ */
+function RemoveRow({ permissions, connected, failed, busy, onRemove }: { permissions: PhonePermissions | null; connected: boolean; failed: boolean; busy: boolean; onRemove: () => void }) {
+	const off = removeOff(permissions, connected) ?? (failed ? REMOVE_NOT_LOADED : null);
+	const on = off === null && !busy;
+	return (
+		<div className="sheet-rows">
+			<button type="button" className="row action-row remove-row" data-action="remove-repository" aria-disabled={!on} onClick={() => on && onRemove()}>
+				<span className="row-text">
+					<span className="row-name">Remove repository</span>
+					{off !== null && <span className="row-detail" data-permission="repositories">{off}</span>}
+				</span>
+			</button>
+		</div>
+	);
 }
 
 /** What a repository's sheet needs for the two sheets it can turn into. */
@@ -56,11 +81,13 @@ interface TurnsInto {
  */
 function PressedSheet({ sessions, drafts, removals, onReadAgain, ...props }: Omit<ColorSheetProps, "onCleanUp" | "onRemove"> & TurnsInto) {
 	const [chosen, setChosen] = useState<"clean-up" | "remove" | null>(null);
+	// Remove repository's confirm sheet is not in the page's first load.
+	const later = useLaterScreens();
 	const { part, engine, connected, pullRequests, onClose } = props;
 	// Clean up merged stays over a lost connection, which it has words for.
 	if (chosen === "clean-up" && part.kind === "repository") return <CleanUpHost engine={connected ? engine : null} repository={part.repository} pullRequests={pullRequests} sessions={sessions} drafts={drafts} removals={removals.rows} onSend={removals.start} onReadAgain={() => onReadAgain(part.repository.path)} onClose={onClose} />;
-	if (chosen === "remove" && part.kind === "repository" && engine !== null) return <RemoveRepositoryHost engine={engine} repository={part.repository} sessions={sessions} onClose={onClose} />;
-	return <ColorSheet {...props} onCleanUp={() => setChosen("clean-up")} onRemove={() => setChosen("remove")} />;
+	if (chosen === "remove" && part.kind === "repository" && engine !== null && typeof later !== "string") return <later.RemoveRepositoryHost engine={engine} repository={part.repository} sessions={sessions} onClose={onClose} />;
+	return <ColorSheet {...props} removeFailed={later === "failed"} onCleanUp={() => setChosen("clean-up")} onRemove={() => setChosen("remove")} />;
 }
 
 /** The sheet while a row or header is pressed, and how a drag ended while no sheet is open to say it. */
@@ -82,7 +109,7 @@ export function ColorSheetHost({ press, pullRequests, ...props }: Omit<ColorShee
  * leaves it open, for the next one. What shows follows the list, so a change made on the desktop while the sheet is
  * open shows in it. A repository's ends in Clean up merged (issue 1263) and Remove repository (issue 914).
  */
-export function ColorSheet({ part, tags, sidebarTags, engine, connected, move, pullRequests, onCleanUp, onRemove, onClose }: ColorSheetProps) {
+export function ColorSheet({ part, tags, sidebarTags, engine, connected, move, pullRequests, onCleanUp, onRemove, removeFailed, onClose }: ColorSheetProps) {
 	const sheet = useRef<HTMLDivElement>(null);
 	// The focus goes in, to the sheet itself, so a screen reader reads its name first, and the keyboard of a field that had it goes away.
 	useEffect(() => sheet.current?.focus(), []);
@@ -92,13 +119,14 @@ export function ColorSheet({ part, tags, sidebarTags, engine, connected, move, p
 		onClose();
 		return true;
 	});
+	const reachable = connected && engine !== null;
 	const rows = (
 		<>
-			<MoveRows movable={movableOfPart(part)} connected={connected && engine !== null} {...move} />
-			{part.kind === "repository" && <RepositoryRows repository={part.repository} pullRequests={pullRequests} engine={engine} connected={connected} busy={saving.busy || move.running} onCleanUp={onCleanUp} onRemove={onRemove} />}
+			<MoveRows movable={movableOfPart(part)} connected={reachable} {...move} />
+			{part.kind === "repository" && <RepositoryRows repository={part.repository} pullRequests={pullRequests} engine={engine} connected={connected} busy={saving.busy || move.running} onCleanUp={onCleanUp} onRemove={onRemove} removeFailed={removeFailed} />}
 		</>
 	);
-	const body = { sidebarTags, saving, off: !connected || engine === null, rows };
+	const body = { sidebarTags, saving, off: !reachable, rows };
 	return (
 		<div className="sheet-backdrop" data-sheet="color" onClick={event => {
 			if (event.target === event.currentTarget && !saving.busy) onClose();
@@ -118,12 +146,12 @@ function sheetTitle(tags: readonly Tag[], sidebarTags: SidebarTags, part: Presse
 }
 
 /** A repository's own rows, after its moves: Clean up merged, which also says why it is off without an engine, and Remove repository. */
-function RepositoryRows({ repository, pullRequests, engine, connected, busy, onCleanUp, onRemove }: Pick<ColorSheetProps, "pullRequests" | "engine" | "connected" | "onCleanUp" | "onRemove"> & { repository: Repository; busy: boolean }) {
+function RepositoryRows({ repository, pullRequests, engine, connected, busy, onCleanUp, onRemove, removeFailed = false }: Pick<ColorSheetProps, "pullRequests" | "engine" | "connected" | "onCleanUp" | "onRemove" | "removeFailed"> & { repository: Repository; busy: boolean }) {
 	const permissions = usePermissions(engine, connected);
 	return (
 		<>
 			<CleanUpMergedRow off={cleanUpOff(repository, pullRequests, permissions, connected && engine !== null)} busy={busy} onChoose={onCleanUp} />
-			{engine !== null && <RemoveRow permissions={permissions} connected={connected} busy={busy} onRemove={onRemove} />}
+			{engine !== null && <RemoveRow permissions={permissions} connected={connected} failed={removeFailed} busy={busy} onRemove={onRemove} />}
 		</>
 	);
 }

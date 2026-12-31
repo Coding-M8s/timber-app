@@ -1,3 +1,4 @@
+import type { RowArrangement } from "./row-sort";
 import type { CrewMergeRequest } from "./crew-merge";
 import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingMergeAnswer, LandingMergeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
@@ -347,6 +348,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * whole preferences (issue 1190), and hears a change with `sidebarChanged`.
 	 */
 	readMergedName(): Promise<MergedNameColor>;
+	/**
+	 * How worktree rows are grouped and sorted (`Preferences.groupByTag` and
+	 * `worktreeSort`, issue 1635). Read from the app's settings only. The phone
+	 * reads it with its list, and hears a change with `sidebarChanged`.
+	 */
+	readRowArrangement(): Promise<RowArrangement>;
 	/**
 	 * Give a worktree of a repository in the list one of the saved tags, or
 	 * with Work take its tag away. Only the app's settings change. A tag that

@@ -489,8 +489,8 @@ function agentList(props: ListProps, parent: Worktree, list: AgentListRows | und
 /** The worktrees of an open section, the Landing row first while Settings shows it (issue 1538). */
 function worktreeList(props: ListProps, rows: ShownRows) {
 	const { repository, query, filtering } = props;
-	// Rows can be moved among each other unless a filter is on. Attempts of an arena, and agent worktrees, stay where they are.
-	const movable = canMoveWorktrees(rows.agents.top.length, filtering);
+	// Rows can be moved among each other in My order unless a filter is on. Attempts of an arena, and agent worktrees, stay where they are.
+	const movable = canMoveWorktrees(rows.agents.top.length, filtering, props.state.preferences.worktreeSort);
 	// Pinned rows come first (issue 848), then each tag's (issue 1526), and a row moves only among the rows of its block, so one alone in it does not move.
 	const pins = pinsOf(props.state.layout, repository.path);
 	const rank = sidebarRank(props.state, repository.path);

@@ -116,6 +116,7 @@ export const PHONE_SAMPLES: Record<Exclude<PhoneMethod, "hello">, unknown> = {
 	readShowIgnoredFiles: undefined,
 	readShowOrchestration: undefined,
 	readMergedName: undefined,
+	readRowArrangement: undefined,
 	readPlanLimits: undefined,
 	refreshPlanLimits: { name: "Codex" },
 	useUsageReset: { name: "Codex", attempt: "0f8fad5b-d9cb-469f-a165-70867728950e" },
@@ -175,7 +176,7 @@ const removalsTold = {
 };
 
 /** A Workspace list state as the desktop sends it with sidebarChanged. */
-const sidebarState = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }], mergedName: "blue" };
+const sidebarState = { repositories: ["/r"], worktreeOrders: {}, groups: { groups: [], membership: {} }, sidebarTags: { worktrees: {}, repositories: {}, groups: {}, arenas: {} }, tags: [{ id: "work", name: "Work", color: 1 }], mergedName: "blue", rowArrangement: { groupByTag: false, sort: "name" } };
 const dispatched = { repository: "/work/sample", starting: [], failures: [], workers: [], queue: [], limit: 3, taken: 0, notOffered: [] };
 const fetchFailure = { kind: "offline", message: "no route", at: 9 };
 const fetched = { repository: "/work/sample", fetching: false, lastFetched: null, failure: null };

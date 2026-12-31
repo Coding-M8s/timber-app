@@ -114,7 +114,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	placeRepository: [REPOSITORY, null, [REPOSITORY]], moveRepositoryGroup: ["g-1", null, null], readPullRequestComments: [request()],
 	readIssue: [request()], readIssueDetails: [request(ISSUE)], listHostFolders: [{ path: null }], addRepositoryFolder: [{ folder: "/work/new" }],
 	removeRepository: [REPOSITORY], listWorktreeFolder: [request({ folder: "" })], listWorktreeFiles: [request()], readWorktreeFile: [request({ path: "a.txt" })],
-	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readPlanLimits: [], readDispatches: [REPOSITORY],
+	readImageFile: [request({ path: "a.png" })], readFileStamp: [request({ path: "a.txt" })], readShowIgnoredFiles: [], readShowOrchestration: [], readMergedName: [], readRowArrangement: [], readPlanLimits: [], readDispatches: [REPOSITORY],
 	readOrchestrator: [REPOSITORY], planWithOrchestrator: [request({ session: "s1", issues: [], goal: "Fix the build" })],
 	readCrewPlan: [REPOSITORY], decideCrewPlan: [request({ planId: "p", decision: "send-back", revision: 0, comment: "" })], decideCrewTask: [request({ id: "a", approve: false })], pauseCrew: [request({ paused: true })], changeCrewMerge: [request({ planId: "p", change: { kind: "plan", on: true } })],
 	readFollowUps: [REPOSITORY], changeFollowUp: [request({ change: { kind: "remove", id: "f1" } })],

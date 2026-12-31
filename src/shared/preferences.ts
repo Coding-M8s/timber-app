@@ -30,6 +30,7 @@ import { DEFAULT_ZOOM, readZoom } from "./zoom";
 import { DEFAULT_REVIEW_TEXT_SIZE, readReviewTextSize } from "./review-text-size";
 import { DEFAULT_TAGS, type Tag, readTags, salvageTags, sameTags, writeTags } from "./worktree-tags";
 import { DEFAULT_MERGED_NAME_COLOR, type MergedNameColor, readMergedNameColor } from "./merged-name";
+import { DEFAULT_ROW_ARRANGEMENT, type WorktreeSort, readWorktreeSort } from "./row-sort";
 import { DEFAULT_WORKTREE_COLORS, type WorktreeColors, readWorktreeColors } from "./worktree-colors";
 import { type FetchSetting, defaultFetchSetting, readFetchSetting, salvageFetchSetting, sameFetchSetting, writeFetchSetting } from "./fetch-setting";
 import { type SyncConfirmSetting, defaultSyncConfirmSetting, readSyncConfirmSetting, sameSyncConfirmSetting, writeSyncConfirmSetting } from "./sync-confirm-setting";
@@ -208,6 +209,10 @@ export interface Preferences {
 	 * left edge, the default, or only the bar. The phone keeps a choice of its own.
 	 */
 	worktreeColors: WorktreeColors;
+	/** Whether each tag's worktree rows sit together (issue 1635, ./row-sort.ts). On by default, and so is a file saved before it. */
+	groupByTag: boolean;
+	/** The order worktree rows are drawn in: the dragged one by default, or by issue or name (issue 1635). The phone follows both. */
+	worktreeSort: WorktreeSort;
 	/** The editor that "Open in editor" starts. Null until one is chosen. */
 	editor: EditorSetting | null;
 	/**
@@ -708,6 +713,18 @@ export const PREFERENCE_PARTS: { [Key in keyof Preferences]: PreferencePart<Pref
 	worktreeColors: {
 		fallback: () => DEFAULT_WORKTREE_COLORS,
 		read: readWorktreeColors,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	groupByTag: {
+		fallback: () => DEFAULT_ROW_ARRANGEMENT.groupByTag,
+		read: value => typeof value === "boolean" ? value : undefined,
+		same: (one, other) => one === other,
+		write: value => value,
+	},
+	worktreeSort: {
+		fallback: () => DEFAULT_ROW_ARRANGEMENT.sort,
+		read: readWorktreeSort,
 		same: (one, other) => one === other,
 		write: value => value,
 	},

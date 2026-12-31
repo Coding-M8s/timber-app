@@ -60,6 +60,22 @@ describe("agent worktrees in the store", () => {
 	});
 });
 
+describe("moving a row around agent worktrees", () => {
+	test("changes only the moved rows' places in the saved order, and agent worktrees keep theirs (issue 1635)", async () => {
+		const engine = createMockEngine([sampleAgentsRepository]);
+		const orders: string[][] = [];
+		engine.reorderWorktrees = async (_, order) => {
+			orders.push([...order]);
+			return { outcome: "saved" };
+		};
+		const store = await startedStore(engine);
+		const saved = store.getState().repositories[0]!.worktrees.map(worktree => worktree.path);
+		await store.moveWorktree(DOCS, LINKS, MAIN);
+		const next = [LINKS, MAIN, SEARCH];
+		expect(orders).toEqual([saved.map(path => ([MAIN, SEARCH, LINKS].includes(path) ? next.shift()! : path))]);
+	});
+});
+
 describe("agent worktrees in the sidebar", () => {
 	test("each parent's agent worktrees show as one collapsed toggle line under its row, not as rows of their own", async () => {
 		const store = await startedStore();
