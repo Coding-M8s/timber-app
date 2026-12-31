@@ -49,7 +49,7 @@ async function chooseEach({ mock, store }: Awaited<ReturnType<typeof started>>) 
 	const chopOrder = await store.saveChopOrder(ORDER);
 	await mock.runChop({ repository: TIMBER, worktree: WORKTREE, chop: "Lint", cols: 80, rows: 24 });
 	await store.arrangeSidePanel(["bots", "files", "changes", "chops", "workflows"]);
-	await store.arrangeChangesSections(["review", "graph", "branches", "stashes", "remotes", "repository"]);
+	await store.arrangeChangesSections(["review", "graph", "branches", "stashes", "remotes"]);
 	await store.keepDialogFrame("settings", FRAME);
 	await store.changeZoom("in");
 	await settle();

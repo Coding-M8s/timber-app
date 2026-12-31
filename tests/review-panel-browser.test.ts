@@ -104,7 +104,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		const commit = await box(".changes-panel .commit-box");
 		expect(commit.bottom).toBeLessThanOrEqual(520);
 		expect(commit.bottom).toBeLessThanOrEqual((await box(".changes-panel-body")).top + 1);
-		// Six headings do not fit under them here, so the foot scrolls to the review's (issue 1215).
+		// Five headings do not fit under them here, so the foot scrolls to the review's (issue 1215).
 		await page.evaluate(`document.querySelector(".review-head").scrollIntoView({ block: "nearest" })`);
 		expect((await box(".changes-panel .review-head")).bottom).toBeLessThanOrEqual(521);
 		expect(await page.evaluate<boolean>(`document.scrollingElement.scrollHeight <= window.innerHeight`)).toBe(true);
@@ -128,7 +128,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the Chang
 		await page.until(`document.activeElement?.classList.contains("change-file") === true`, "the selected file took the keyboard");
 		await page.click('[aria-label="More changes actions"]');
 		await page.until(`document.querySelector('.side-panel-menu [role="menuitem"]') === document.activeElement`, "the menu opened with its first entry");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role^="menuitem"] .session-menu-label, .side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…", "Graph", "Branches", "Stashes", "Remotes", "Repository", "Review", "Reset order"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.side-panel-menu [role^="menuitem"] .session-menu-label, .side-panel-menu [role="menuitem"]')].map(item => item.textContent)`)).toEqual(["Change base…", "Discard all…", "Graph", "Branches", "Stashes", "Remotes", "Review", "Reset order"]);
 		await page.press("Escape");
 		await page.until(`document.querySelector(".side-panel-menu") === null`, "Escape closed the menu");
 		expect(await page.evaluate<string>(ACTIVE)).toBe("More changes actions");

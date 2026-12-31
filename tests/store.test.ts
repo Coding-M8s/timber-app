@@ -333,7 +333,6 @@ function manualEngine(timber: TimberStatus = sampleTimberStatuses.ready) {
 		readCommitImage: async () => ({ outcome: "absent" }),
 		readLocalBranches: async () => ({ outcome: "failed", message: "Nothing was read." }),
 		readStashes: async () => ({ outcome: "failed", message: "Nothing was read." }),
-		readRepositoryCounts: async () => ({ outcome: "failed", message: "Nothing was read." }),
 		readRemoteBranches: async () => ({ outcome: "failed", message: "Nothing was read." }),
 		stageFiles: async () => ({ outcome: "refused", message: "Nothing was staged." }),
 		unstageFiles: async () => ({ outcome: "refused", message: "Nothing was unstaged." }),

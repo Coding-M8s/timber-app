@@ -14,7 +14,7 @@ export const REVIEW_TITLE = "Review";
 interface ChangesSectionText {
 	/** The section's heading, and its entry in the menus. */
 	title: string;
-	preference: "changesGraph" | "changesBranches" | "changesStashes" | "changesRemotes" | "changesRepository" | "changesReview";
+	preference: "changesGraph" | "changesBranches" | "changesStashes" | "changesRemotes" | "changesReview";
 }
 
 export const CHANGES_SECTIONS: Readonly<Record<ChangesSection, ChangesSectionText>> = {
@@ -22,7 +22,6 @@ export const CHANGES_SECTIONS: Readonly<Record<ChangesSection, ChangesSectionTex
 	branches: { title: "Branches", preference: "changesBranches" },
 	stashes: { title: "Stashes", preference: "changesStashes" },
 	remotes: { title: "Remotes", preference: "changesRemotes" },
-	repository: { title: "Repository", preference: "changesRepository" },
 	review: { title: REVIEW_TITLE, preference: "changesReview" },
 };
 

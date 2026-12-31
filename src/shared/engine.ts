@@ -53,7 +53,7 @@ import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, C
 import type { RemoteBranchesResult } from "./remote-branches";
 import type { StashActionRequest, StashActionResult } from "./stash-actions";
 import type { StashRequest, StashResult } from "./stash-files";
-import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
+import type { LocalBranchesResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
 import type { WorktreeTextReplaceRequest, WorktreeTextReplaceResult } from "./worktree-text-replace";
 import type { Layout } from "./layout";
@@ -1725,12 +1725,6 @@ export interface Engine extends EngineEventSubscriptions {
 	readLocalBranches(request: RepositoryFactsRequest): Promise<LocalBranchesResult>;
 	/** What the Changes view's Stashes section shows: the stashes, newest first. Writes nothing. Safe to call again. */
 	readStashes(request: RepositoryFactsRequest): Promise<StashesResult>;
-	/**
-	 * What the Changes view's Repository section shows: the branch, tag, and
-	 * size counts, and the time of the last fetch. The remotes come from
-	 * `readRemoteBranches`. Writes nothing. Safe to call again.
-	 */
-	readRepositoryCounts(request: RepositoryFactsRequest): Promise<RepositoryCountsResult>;
 	/**
 	 * Stage files of the Uncommitted list: `git add -- <paths>`, which for a
 	 * conflicted file marks it resolved. Only files listed now as unstaged,

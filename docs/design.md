@@ -4490,16 +4490,16 @@ approval. How it works is in
   header the worktree's name, Refresh, which turns while it reads, and ⋯
   with "Change base…" and "Discard all…" (Uncommitted only, every file that
   can be discarded, asked first as the group's Discard all is), then, after
-  a line, the six sections at its foot, each with a check mark while it
+  a line, the five sections at its foot, each with a check mark while it
   shows; under the
   header a full-width Uncommitted or Base switch, whose name "Compare with" is spoken but not shown, and a
   "Filter files" box; pinned under those, above the files, the commit box
   in Uncommitted or Commit… in Base (issue 908), with the side panel on
   either side of the window; in its body the compared
   base with "Change base…", the counts with the lines added and removed in
-  all, and the changed files in their groups; and pinned at its foot six
+  all, and the changed files in their groups; and pinned at its foot five
   sections, Graph (the commit graph, below), Branches, Stashes, Remotes,
-  Repository, and Review (see Review notes). Review's heading
+  and Review (see Review notes). Review's heading
   folds it to one line with its count, and "Send review…" sits on that
   line ("Send…" below 300 pixels); unfolded, its notes scroll within 168
   pixels with Discard and Copy review under them. The footer takes at most
@@ -4532,8 +4532,8 @@ approval. How it works is in
   comparison lists other files.
   Each worktree keeps its own diff tabs. A
   layout saved before the Changes view moved here reads as it was.
-- **Each of the six sections can be hidden** (issues 1110 and 1215), by
-  itself and for every worktree. All six show by default. Choosing one in the
+- **Each of the five sections can be hidden** (issues 1110 and 1215), by
+  itself and for every worktree. All five show by default. Choosing one in the
   ⋯ menu hides it, heading included, or shows it, and the menu stays open
   with the keyboard on that entry, so several can be changed in one go;
   Escape, ⋯, or a press outside closes it. A right-click on any of the headings, or Shift+F10
@@ -4555,9 +4555,9 @@ approval. How it works is in
   bottom. The menu a right-click or Shift+F10 opens on a heading starts with
   "Move up" and "Move down", each only where there is a place to go; the
   keyboard stays on the heading that moved, and a screen reader hears "Graph
-  moved, 2 of 6". Both menus list the sections in that order, and the ⋯ menu
+  moved, 2 of 5". Both menus list the sections in that order, and the ⋯ menu
   ends with "Reset order", dimmed while the order is the default: Graph,
-  Branches, Stashes, Remotes, Repository, Review. A hidden section keeps its
+  Branches, Stashes, Remotes, Review. A hidden section keeps its
   place, and one added in a later version goes at the end. The files and the
   commit box stay where they are. Settings has no field for it.
 - The commit graph sits in the Changes view's footer, at the top until the
@@ -4615,7 +4615,7 @@ approval. How it works is in
   Next file, which go round the commit's files, the kind letter, the file,
   the commit's short hash and subject, the counts, and Close. It has no
   notes, Viewed, or Split, and it is not kept across a restart.
-- Branches, Stashes, Remotes, and Repository sit between the graph and
+- Branches, Stashes, and Remotes sit between the graph and
   Review, each a section of its own with a heading as slim as Graph's. Each
   starts folded, keeps its fold across a restart, and reads only its own
   rows, and only while it is open. Branches
@@ -4633,9 +4633,16 @@ approval. How it works is in
   Stashes lists each stash's message, branch, and age, with its files, Pop,
   and a menu (below).
   Remotes lists
-  each remote and its address, without any credentials (below). Repository counts
-  local branches, remote branches, and tags, the size on disk, and the
-  last fetch.
+  each remote and its address, without any credentials (below).
+- The Branches heading says how many branches it lists, and each remote's
+  row how many it has, whatever the filter holds (issue 1622). A screen
+  reader hears the number after the name, as in "Branches, 12". A list cut
+  short says so, such as "500+". The numbers come from the lists those
+  sections read, so Branches has none until it is first opened. Folded, it
+  keeps its number until the branches checked out change, the app writes a
+  branch, or the view reads again, as by Refresh or by going to another
+  worktree. A branch made or deleted in a terminal
+  meanwhile is counted when Branches is next opened.
 - Delete branch (issue 1614) asks before anything is deleted. Its dialog
   shows the branch's last commit with its full hash, the commits that would
   be lost with Timber's reason, or where they are kept, and Timber's command.

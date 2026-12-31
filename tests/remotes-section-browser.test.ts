@@ -76,6 +76,10 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Remotes i
 		await page.until(`${SECTION}.textContent.includes("No branch matches.")`, "it said nothing matched");
 	});
 
+	test("a screen reader hears how many branches a remote has after its name (issue 1622)", async () => {
+		expect(await page.accessibleName(".remote-head")).toStartWith("origin, 500+, ");
+	});
+
 	test("a click opens a branch's menu, and Show in graph reads it into the graph", async () => {
 		await unfold();
 		await page.evaluate(`${rowOf("spare/000")}.click()`);

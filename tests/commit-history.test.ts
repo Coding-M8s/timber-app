@@ -9,7 +9,7 @@ import {
 	parseRefTips, parseRefs, parseWorktreeHeads, readCommitMessage,
 } from "../src/shared/commit-history";
 import type { Repository } from "../src/shared/model";
-import { parseObjectSize, parseRefDates, parseStashes } from "../src/shared/repository-facts";
+import { branchesWithoutWorktree, localBranches, parseRefDates, parseStashes } from "../src/shared/repository-facts";
 import { windows } from "./support/runtime";
 import { fingerprint, git, gitWith } from "./support/timber";
 
@@ -98,19 +98,30 @@ describe("the rules for a page of history", () => {
 	});
 });
 
-describe("the rules for Branches, Stashes, and Repository", () => {
-	test("counts branches, remote branches without their HEAD, and tags, with each branch's commit time", () => {
-		const parsed = parseRefDates("refs/heads/main\x001700000000\nrefs/heads/spare\x001700000100\nrefs/remotes/origin/HEAD\x001\nrefs/remotes/origin/main\x001\nrefs/tags/v1\x001\n");
-		expect(parsed).toEqual({ dates: new Map([["main", 1_700_000_000_000], ["spare", 1_700_000_100_000]]), localBranches: 2, remoteBranches: 1, tags: 1 });
+describe("the rules for Branches and Stashes", () => {
+	test("reads each local branch's commit time", () => {
+		const parsed = parseRefDates("refs/heads/main\x001700000000\nrefs/heads/spare\x001700000100\nrefs/tags/v1\x001\nbroken\n");
+		expect(parsed).toEqual(new Map([["main", 1_700_000_000_000], ["spare", 1_700_000_100_000]]));
 	});
 
-	test("reads the stashes and the size of the objects", () => {
+	test("lists the newest 500 branches and says when there are more (issue 1622)", () => {
+		const dates = (count: number) => new Map(Array.from({ length: count }, (_, index) => [`b${index}`, index] as const));
+		expect(localBranches(dates(500), new Map())).toMatchObject({ more: false, branches: { length: 500 } });
+		const cut = localBranches(dates(501), new Map());
+		expect(cut).toMatchObject({ more: true, branches: { length: 500 } });
+		expect(cut.branches.at(-1)!.name).toBe("b1");
+	});
+
+	test("Branches lists those no worktree has checked out", () => {
+		const branches = ["main", "spare"].map(name => ({ name, sync: null, at: 0 }));
+		expect(branchesWithoutWorktree(branches, [{ branch: "main" }, { branch: null }]).map(branch => branch.name)).toEqual(["spare"]);
+	});
+
+	test("reads the stashes", () => {
 		expect(parseStashes("stash@{0}\x001700000000\x00a1\x00h1 i1 u1\x00On main: try\nstash@{1}\x001600000000\x00b2\x00h2 i2\x00WIP on main: abc x\nbroken\n")).toEqual([
 			{ index: 0, hash: "a1", message: "On main: try", at: 1_700_000_000_000, untracked: "u1" },
 			{ index: 1, hash: "b2", message: "WIP on main: abc x", at: 1_600_000_000_000, untracked: null },
 		]);
-		expect(parseObjectSize("count: 3\nsize: 12\nin-pack: 9\nsize-pack: 30\n")).toBe(42);
-		expect(parseObjectSize("")).toBeNull();
 	});
 });
 
@@ -233,23 +244,23 @@ describe.skipIf(windows)("the history of a real repository", () => {
 		expect(lines).toEqual(["removed line 1", "added line 2"]);
 	});
 
-	test("Branches, Stashes, and Repository: every branch with its time, the stash, counts, and nothing written", async () => {
+	test("Branches and Stashes: every branch with its time, the stash, the last fetch, and nothing written", async () => {
 		const before = fingerprint(primary) + fingerprint(linked);
 		const facts = createRepositoryFacts({ findRepository });
 		const place = { repository: primary, worktree: linked };
-		const [branches, stashes, counts] = await Promise.all([facts.branches(place), facts.stashes(place), facts.counts(place)]);
+		const [branches, stashes] = await Promise.all([facts.branches(place), facts.stashes(place)]);
 		expect(fingerprint(primary) + fingerprint(linked)).toBe(before);
-		if (branches.outcome !== "read" || counts.outcome !== "read") throw new Error("The sections were not read");
+		if (branches.outcome !== "read") throw new Error("The sections were not read");
+		expect(branches.more).toBe(false);
 		expect(branches.branches.map(branch => branch.name).sort()).toEqual(["feat/x", "main", "spare"]);
 		expect(branches.branches.find(branch => branch.name === "main")?.sync).toEqual({ kind: "unpublished" });
 		expect(stashes).toEqual({ outcome: "read", stashes: [expect.objectContaining({ index: 0, message: "On main: try it" })] });
-		expect(counts.counts).toMatchObject({ localBranches: 3, remoteBranches: 0, tags: 1, fetchedAt: null });
-		expect(counts.counts.sizeKib).toBeGreaterThan(0);
+		expect(await facts.remoteBranches(place)).toMatchObject({ outcome: "read", fetchedAt: null });
 		// A fetch in a linked worktree writes its own FETCH_HEAD, which counts as the last fetch.
 		const own = git(linked, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD").trim();
 		await Bun.write(own, "");
-		const after = await facts.counts({ repository: primary, worktree: primary });
-		expect(after.outcome === "read" && after.counts.fetchedAt).toBeGreaterThan(0);
+		const after = await facts.remoteBranches({ repository: primary, worktree: primary });
+		expect(after.outcome === "read" && after.fetchedAt).toBeGreaterThan(0);
 		rmSync(own);
 	});
 
@@ -300,12 +311,12 @@ describe.skipIf(windows)("the history of a real repository", () => {
 			expect((await read).outcome).toBe("read");
 			const lines = (await Bun.file(log).text()).trim().split("\n");
 			rmSync(log);
-			return lines.map(line => /for-each-ref|stash list|count-objects|rev-parse/.exec(line)?.[0]).sort();
+			return lines.map(line => /for-each-ref|stash list|remote -v|rev-parse/.exec(line)?.[0]).sort();
 		};
 		expect(await asked(facts.stashes(place))).toEqual(["stash list"]);
 		expect(await asked(facts.branches(place))).toEqual(["for-each-ref", "for-each-ref"]);
-		expect(await asked(facts.counts(place))).toEqual(["count-objects", "for-each-ref", "rev-parse"]);
+		expect(await asked(facts.remoteBranches(place))).toEqual(["for-each-ref", "remote -v", "rev-parse"]);
 		const missing = createRepositoryFacts({ findRepository, git: join(root, "no-git") });
-		for (const read of [missing.branches(place), missing.stashes(place), missing.counts(place)]) expect((await read).outcome).toBe("failed");
+		for (const read of [missing.branches(place), missing.stashes(place), missing.remoteBranches(place)]) expect((await read).outcome).toBe("failed");
 	});
 });

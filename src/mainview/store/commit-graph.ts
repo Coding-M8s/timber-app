@@ -3,7 +3,7 @@ import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type FoldingSection, type Layout, chooseSectionFolded } from "../../shared/layout";
 import type { RemoteBranchesResult } from "../../shared/remote-branches";
-import type { FactsProblem, LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, Stash, StashesResult } from "../../shared/repository-facts";
+import type { FactsProblem, LocalBranchesResult, RepositoryFactsRequest, Stash, StashesResult } from "../../shared/repository-facts";
 import { changesSectionShown } from "../changes-sections-format";
 import type { DocTabs } from "./doc-tabs";
 import type { AppState, CommitDiffTab, GraphChoice, ShownCommit, ShownCommitFile, ShownFilesResult } from "./state";
@@ -16,7 +16,7 @@ import type { AppState, CommitDiffTab, GraphChoice, ShownCommit, ShownCommitFile
  * it is kept here.
  */
 export interface CommitGraphDeps {
-	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches">;
+	engine: Pick<Engine, "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff" | "readLocalBranches" | "readStashes" | "readRemoteBranches">;
 	state: () => AppState;
 	update: (patch: Partial<AppState>) => void;
 	/** Show this layout and save it, unless it is the one shown. */
@@ -45,11 +45,10 @@ export interface CommitGraphStore {
 	 * that left the list since it was read answers `failed`. Never throws.
 	 */
 	readStashFiles(worktreeId: string, stash: string): Promise<ShownFilesResult>;
-	/** What Branches, Stashes, Remotes, and Repository show, each read by itself. They never throw. */
+	/** What Branches, Stashes, and Remotes show, each read by itself. They never throw. */
 	readLocalBranches(worktreeId: string): Promise<LocalBranchesResult>;
 	readStashes(worktreeId: string): Promise<StashesResult>;
 	readRemoteBranches(worktreeId: string): Promise<RemoteBranchesResult>;
-	readRepositoryCounts(worktreeId: string): Promise<RepositoryCountsResult>;
 	/**
 	 * Open one file of a commit in a commit's diff tab and show it: the tab
 	 * that shows it already, else `into`, else the preview tab a single click
@@ -171,7 +170,6 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 		readStashFiles,
 		readLocalBranches: id => readFacts(id, place => engine.readLocalBranches(place)),
 		readStashes: id => readFacts(id, place => engine.readStashes(place)),
-		readRepositoryCounts: id => readFacts(id, place => engine.readRepositoryCounts(place)),
 		readRemoteBranches: id => readFacts(id, place => engine.readRemoteBranches(place)),
 		openCommitFile,
 		async stepCommitFile(id, by) {

@@ -237,7 +237,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 		await page.until(`${DIALOG} === null && document.activeElement === ${rowOf(first!)}`, "the row before had the keyboard");
 		await askToDelete(first!);
 		await press(button("Delete branch"));
-		await page.until(`${DIALOG} === null && document.activeElement?.textContent === "Branches" && document.activeElement.matches(".section-fold")`, "the heading had the keyboard");
+		await page.until(`${DIALOG} === null && document.activeElement?.matches('.section-fold[aria-label^="Branches, "]')`, "the heading had the keyboard");
 	}, 30_000);
 
 	test("a branch that went though Timber failed stays in the dialog with how to bring it back, and Close gives the next row the keyboard", async () => {

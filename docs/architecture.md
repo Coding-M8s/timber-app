@@ -309,7 +309,7 @@ suite makes its own scene, since some cases write.
   (`phoneEngine`), with `Engine`'s signatures, so a phone's params checks
   stay with `tests/phone-bridge.test.ts`. The requests of the suites a
   phone may not ask (`readLocalBranches`, `readStashes`,
-  `readRepositoryCounts`, `saveTerminalRecording`, and `shareBotOverview` among
+  `saveTerminalRecording`, and `shareBotOverview` among
   them) are the window build's there. The terminal suite also
   checks, for both builds, that a session's changes reach the save of the
   sessions and the phones' alerts (`HeardTerminalChanges`).
@@ -354,9 +354,8 @@ built handler set:
 
 - **The window's build** (`by: "window"`) answers every request a phone may
   ask (`PhoneEngineMethod`) and the window's `readLocalBranches`,
-  `readStashes`, `readRepositoryCounts`,
-  `saveTerminalRecording`, `shareBotOverview`, and `savePreferences`, plus the
-  glue of the window's messages that is a decision: `writeTerminal`,
+  `readStashes`, `saveTerminalRecording`, `shareBotOverview`, and
+  `savePreferences`, plus the glue of the window's messages that is a decision: `writeTerminal`,
   `attend` (the saved sessions, the alerts, what is watched, and the
   selected worktree's edits follow it, and a session coming forward is
   seen), and `terminalChanged`, where a session's change goes (the window,
@@ -4130,7 +4129,7 @@ Settings dialog and kept by the app. They are never Timber's configuration.
   `"after-name"`), where the plan limits show, "Show ignored files" (`showIgnoredFiles`, on
   by default; see [the file explorer](#the-file-explorer)), whether the
   Changes view shows each section at its foot (`changesGraph`,
-  `changesBranches`, `changesStashes`, `changesRemotes`, `changesRepository`,
+  `changesBranches`, `changesStashes`, `changesRemotes`,
   and `changesReview`, all on by default, issues 1110 and 1215) and their
   order (`changesSectionOrder`, issue 1216), chosen in the
   view and not in Settings (see
@@ -10029,11 +10028,9 @@ they were.
   - `readCommitFileDiff({ ..., file })`: one file's diff in that commit, the
     same `FileDiffResult` the Changes diffs read.
   - `readLocalBranches({ repository, worktree })`: every local branch with its
-    sync and the time of its commit.
+    sync and the time of its commit, the newest 500, and `more` when there
+    are others.
   - `readStashes({ repository, worktree })`: the stashes.
-  - `readRepositoryCounts({ repository, worktree })`: counts of branches,
-    remote branches, and tags, the size of the objects (`count-objects -v`),
-    and the newest `FETCH_HEAD` of the repository and its worktrees.
   - `readRemoteBranches({ repository, worktree })`: each remote with its
     address without credentials (`git remote -v`, `parseRemoteList`), its
     branches newest first, and the local branches that follow each with the
@@ -10062,7 +10059,7 @@ they were.
   repository's last fetch, or the count of the view's refreshes
   (`useRefreshCount` in `ChangesList.tsx`), so a commit, a checkout, a push,
   a fetch, or Refresh shows and a saved file does not. An open Branches,
-  Stashes, Remotes, or Repository reads again on the same key. A folded graph reads nothing. The next page is read when the
+  Stashes, or Remotes reads again on the same key. A folded graph reads nothing. The next page is read when the
   line under the rows comes within ten rows of sight
   (`IntersectionObserver`), and only the newest read counts. Rows off
   screen are not laid out (`content-visibility: auto`).
@@ -10089,12 +10086,22 @@ they were.
   beside file and diff tabs (see [File and diff tabs](#file-and-diff-tabs)).
   It is read-only, one column, with Previous file and Next file through the
   commit's files, and is not kept across a restart.
-- **Branches, Stashes, Remotes, and Repository.** Each is a `FactsSection`
+- **Branches, Stashes, and Remotes.** Each is a `FactsSection`
   (`src/mainview/components/FactsSection.tsx`), a section like Graph. It
   starts folded until the person opens it, which is kept across restarts. Its
-  read is its own request (`SECTION_READS`), made by the body, which is drawn
-  only while the section is open, so a folded or hidden one runs no Git and
-  an open one only its own.
+  read is its own request (`SECTION_READS`), made only while the section is
+  open (`useFacts`), so a folded or hidden one runs no Git and an open one
+  only its own.
+- **Branch counts** (issue 1622) come from those reads, never a read of their
+  own. `useFacts` keeps a section's last answer while it is folded, for the
+  Branches heading's number (`branchesWithoutWorktree` over the live
+  worktrees, the same function the rows use), and drops it once the branches
+  checked out, `branchWrites`, or another read of the view (Refresh, or going
+  to another worktree) say the list may differ. It is never drawn under another
+  repository, and is lost with the Changes view. A
+  remote's row counts its own branches (`RemoteItem`). `listCountText` adds
+  "+" to a list cut at `MAX_LISTED_ROWS`, and the number is in each control's
+  `aria-label`.
 - **A branch's menu** (issue 1613). A row of Branches opens a
   `WorktreeMenu` (`useBranchMenu` in `FactsSection.tsx`), placed by
   `openRowMenu` (`src/mainview/worktree-menu-format.ts`), which the
@@ -10118,8 +10125,8 @@ they were.
   always passed, so nothing on a remote changes, where `timber branch delete`
   run by hand may delete your merged review. Timber got the command after
   0.5.10, so `whyNoBranchDelete` turns the entry off below 0.5.11. The store
-  counts every delete that was asked for in `branchWrites`, which Branches,
-  Repository, and the graph read by, and notes a branch known to be gone in
+  counts every delete that was asked for in `branchWrites`, which Branches
+  and the graph read by, and notes a branch known to be gone in
   `deletedBranch` until `useFocusAfterDelete` has moved the keyboard off its row.
 - **Remotes' menus** (issue 1618). `RemotesSection.tsx` draws the section,
   and its rows use the same `useRowMenu` (`row-menu.tsx`) as Branches. The
@@ -10135,18 +10142,18 @@ they were.
   once the person chose again, left the worktree, or opened a dialog. No
   entry runs Timber. The web page of a remote is `remoteWebPage` in
   `src/shared/review-link.ts`.
-- **The six sections, shown and hidden** (issues 1110 and 1215).
+- **The five sections, shown and hidden** (issues 1110 and 1215).
   `CHANGES_SECTION_ORDER` in `src/shared/changes-sections.ts` is the one list
   of them, in the default order. `CHANGES_SECTIONS` in
   `src/mainview/changes-sections-format.ts` gives each its title and its
-  preference, on by default, for every worktree. They are six switches, not
+  preference, on by default, for every worktree. They are five switches, not
   one list, so each save changes one and two quick choices both hold.
   `changesSectionEntries` is what the view's ⋯ menu (`PanelMenu`) and the
   headings' menu (`useSectionHeads` in
   `src/mainview/components/ChangesSectionMenu.tsx`, a `WorktreeMenu`) both
   draw. A choice that could not be saved changes nothing and shows a toast.
-  The one switch an older app saved for the four between Graph and Review is
-  not read, so they show once after the update.
+  The one switch an older app saved for the sections between Graph and Review
+  is not read, so they show once after the update.
   - A hidden section is not drawn (`changesFooter` in `ChangesList.tsx`), so
     it reads nothing. `changesSectionShown` answers no until the saved
     preferences were read, so it does not read as the app starts either. With

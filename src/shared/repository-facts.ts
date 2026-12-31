@@ -1,13 +1,13 @@
 /**
- * What the Changes view's Branches, Stashes, and Repository sections show
- * (issues 836 and 1215): the local branches, the stashes, and a few counts of
- * the repository. Each is read by itself. The remotes and their branches
- * are in ./remote-branches.ts. Pure: the main process asks Git (see
- * src/bun/repository-facts.ts), and the mock engine and the tests use these too.
+ * What the Changes view's Branches and Stashes sections show (issues 836 and
+ * 1215): the local branches and the stashes. Each is read by itself. The
+ * remotes and their branches are in ./remote-branches.ts. Pure: the main
+ * process asks Git (see src/bun/repository-facts.ts), and the mock engine and
+ * the tests use these too.
  */
 
 import { BRANCH_SYNC_FORMAT } from "./git-parse";
-import type { SyncState } from "./model";
+import type { SyncState, Worktree } from "./model";
 
 /** The worktree a section asks from. */
 export interface RepositoryFactsRequest {
@@ -41,21 +41,9 @@ export interface Stash {
 	untracked: string | null;
 }
 
-export interface RepositoryCounts {
-	localBranches: number;
-	/** Remote branches, without each remote's HEAD. */
-	remoteBranches: number;
-	tags: number;
-	/** What the repository's objects take on disk, in kibibytes. Null when Git did not say. */
-	sizeKib: number | null;
-	/** When anything was last fetched (the newest `FETCH_HEAD` of the repository and its worktrees), in milliseconds since 1970. Null before the first fetch. */
-	fetchedAt: number | null;
-}
-
-/** Every local branch, newest commit first; the window leaves out the ones a worktree has checked out. */
-export type LocalBranchesResult = { outcome: "read"; branches: LocalBranch[] } | FactsProblem;
+/** Every local branch, newest commit first; the window leaves out the ones a worktree has checked out. `more` says the list was cut short. */
+export type LocalBranchesResult = { outcome: "read"; branches: LocalBranch[]; more: boolean } | FactsProblem;
 export type StashesResult = { outcome: "read"; stashes: Stash[] } | FactsProblem;
-export type RepositoryCountsResult = { outcome: "read"; counts: RepositoryCounts } | FactsProblem;
 
 /** At most this many stashes and branches are listed. */
 export const MAX_LISTED_ROWS = 500;
@@ -66,36 +54,32 @@ export const QUIET = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=fal
 /** The arguments that print each local branch's sync, as `parseBranchSync` reads it. */
 export const branchSyncArguments = (): string[] => [...QUIET, "for-each-ref", `--format=${BRANCH_SYNC_FORMAT}`, "refs/heads"];
 
-/** The arguments that print every branch, remote branch, and tag, with its commit's time, NUL between them. */
-export const refDatesArguments = (): string[] => [...QUIET, "for-each-ref", "--format=%(refname)%00%(committerdate:unix)", "refs/heads", "refs/remotes", "refs/tags"];
+/** The arguments that print every local branch with its commit's time, NUL between them. */
+export const refDatesArguments = (): string[] => [...QUIET, "for-each-ref", "--format=%(refname)%00%(committerdate:unix)", "refs/heads"];
 
 /** The arguments that list the stashes: index, time, hash, parents, and Git's line, NUL between them. */
 export const stashArguments = (): string[] => [...QUIET, "stash", "list", "--no-color", "--encoding=UTF-8", "--format=%gd%x00%ct%x00%H%x00%P%x00%gs"];
 
-/** The arguments that count the repository's objects and their size. */
-export const sizeArguments = (): string[] => [...QUIET, "count-objects", "-v"];
-
-/** Every branch's commit time, and the counts of branches, remote branches, and tags, from `refDatesArguments`' output. */
-export function parseRefDates(output: string): { dates: Map<string, number>; localBranches: number; remoteBranches: number; tags: number } {
+/** Every local branch's commit time, from `refDatesArguments`' output. */
+export function parseRefDates(output: string): Map<string, number> {
 	const dates = new Map<string, number>();
-	let localBranches = 0;
-	let remoteBranches = 0;
-	let tags = 0;
 	for (const line of output.split("\n")) {
 		const [ref, seconds] = line.split("\0");
-		if (ref === undefined || seconds === undefined) continue;
-		if (ref.startsWith("refs/heads/")) {
-			localBranches++;
-			if (/^\d+$/.test(seconds)) dates.set(ref.slice("refs/heads/".length), Number(seconds) * 1000);
-		} else if (ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD")) remoteBranches++;
-		else if (ref.startsWith("refs/tags/")) tags++;
+		if (ref?.startsWith("refs/heads/") && seconds !== undefined && /^\d+$/.test(seconds)) dates.set(ref.slice("refs/heads/".length), Number(seconds) * 1000);
 	}
-	return { dates, localBranches, remoteBranches, tags };
+	return dates;
 }
 
-/** The local branches, newest commit first, at most `MAX_LISTED_ROWS`. */
-export function localBranches(dates: ReadonlyMap<string, number>, syncs: ReadonlyMap<string, SyncState>): LocalBranch[] {
-	return [...dates].map(([name, at]) => ({ name, sync: syncs.get(name) ?? null, at })).sort((one, other) => other.at - one.at).slice(0, MAX_LISTED_ROWS);
+/** The local branches, newest commit first, at most `MAX_LISTED_ROWS`, and whether there are more. */
+export function localBranches(dates: ReadonlyMap<string, number>, syncs: ReadonlyMap<string, SyncState>): { branches: LocalBranch[]; more: boolean } {
+	const every = [...dates].map(([name, at]) => ({ name, sync: syncs.get(name) ?? null, at })).sort((one, other) => other.at - one.at);
+	return { branches: every.slice(0, MAX_LISTED_ROWS), more: every.length > MAX_LISTED_ROWS };
+}
+
+/** The branches no worktree has checked out, which are the ones Branches lists. */
+export function branchesWithoutWorktree(branches: readonly LocalBranch[], worktrees: readonly Pick<Worktree, "branch">[]): LocalBranch[] {
+	const checkedOut = new Set(worktrees.map(worktree => worktree.branch));
+	return branches.filter(branch => !checkedOut.has(branch.name));
 }
 
 /** The stashes of `stashArguments`' output, at most `MAX_LISTED_ROWS`. A line that does not fit is left out. */
@@ -107,13 +91,4 @@ export function parseStashes(output: string): Stash[] {
 		// A stash made with its untracked files holds them in a third parent.
 		return [{ index: Number(index), hash, message: message.join(" "), at: Number(seconds) * 1000, untracked: parents?.split(" ")[2] ?? null }];
 	}).slice(0, MAX_LISTED_ROWS);
-}
-
-/** The size of the repository's objects in kibibytes, loose and packed, from `git count-objects -v`. Null when neither is there. */
-export function parseObjectSize(output: string): number | null {
-	const values = new Map(output.split("\n").map(line => line.split(": ") as [string, string]));
-	const loose = values.get("size");
-	const packed = values.get("size-pack");
-	if (loose === undefined && packed === undefined) return null;
-	return Number(loose ?? 0) + Number(packed ?? 0);
 }

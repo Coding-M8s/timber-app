@@ -3,7 +3,7 @@ import type { Repository, Worktree } from "../../shared/model";
 import { type RemoteBranch, type RemoteWithBranches, hasWorktree } from "../../shared/remote-branches";
 import { MAX_LISTED_ROWS } from "../../shared/repository-facts";
 import { type BranchViewId, describeBranchMenu } from "../branch-menu-format";
-import { shortAgo } from "../commit-graph-format";
+import { listCountText, shortAgo } from "../commit-graph-format";
 import { describeAgo, fetchUnavailable } from "../fetch-format";
 import { worktreeLabel } from "../format";
 import { isFetching } from "../palette";
@@ -175,11 +175,14 @@ interface RemoteItemProps {
 
 /** A remote's row, and its branches while it is open. */
 export function RemoteItem({ remote, shown, matched, open, filtering, fetchable, worktrees, menus, onToggle }: RemoteItemProps) {
+	// How many it has, whatever the filter says (issue 1622): its list is cut at the newest of them.
+	const count = listCountText({ count: Math.min(remote.branches.length, MAX_LISTED_ROWS), more: remote.branches.length > MAX_LISTED_ROWS });
 	return (
 		<li>
-			<button type="button" className="facts-row remote-head" title={remote.url} aria-expanded={open} {...menus.context(remoteKey(remote.name))} onClick={onToggle}>
+			<button type="button" className="facts-row remote-head" title={remote.url} aria-label={`${remote.name}, ${count}, ${remote.url}`} aria-expanded={open} {...menus.context(remoteKey(remote.name))} onClick={onToggle}>
 				<FoldIcon open={open} />
 				<span className="facts-name">{remote.name}</span>
+				<span className="facts-meta">{count}</span>
 				<span className="facts-meta facts-url">{remote.url}</span>
 			</button>
 			{open && (

@@ -5,7 +5,7 @@ import type { PullRequest, PullRequestList } from "../src/shared/pull-requests";
 import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 import { sampleRepositories } from "../src/mainview/engine/mock";
 import {
-	type GraphContext, badgeText, commitBadges, commitDiffTabTitle, commitTooltip, describeBadge, describeCommitDiffNotice, describeCommitRow, describeSize,
+	type GraphContext, badgeText, commitBadges, commitDiffTabTitle, commitTooltip, describeBadge, describeCommitDiffNotice, describeCommitRow, listCountText,
 	graphReadKey, laneColorValue, messageBody, refColorFor, shortAgo, shortAuthor, shortSync, upstreamOf,
 } from "../src/mainview/commit-graph-format";
 
@@ -78,13 +78,13 @@ describe("the graph's words and colors (issue 836)", () => {
 		expect(graphReadKey({ scope: "branch", ref: null }, repository.worktrees, 1, 1)).not.toBe(key);
 	});
 
-	test("the sections under the graph say a branch's sync and a size in short", () => {
+	test("the sections under the graph say a branch's sync and how many a list holds in short", () => {
 		expect(shortSync(null)).toBe("");
 		expect(shortSync({ kind: "unpublished" })).toBe("local");
 		expect(shortSync({ kind: "gone", upstream: "origin/x" })).toBe("gone");
 		expect(shortSync({ kind: "tracking", upstream: "origin/x", ahead: 2, behind: 1 })).toBe("↑2 ↓1");
 		expect(shortSync({ kind: "tracking", upstream: "origin/x", ahead: 0, behind: 0 })).toBe("");
-		expect([840, 12_697, 1_258_291].map(describeSize)).toEqual(["840 KiB", "12.4 MiB", "1.2 GiB"]);
+		expect([{ count: 0, more: false }, { count: 12, more: false }, { count: 500, more: true }].map(listCountText)).toEqual(["0", "12", "500+"]);
 	});
 
 	test("a commit's diff tab names its file and commit, and says why a file has no lines", () => {

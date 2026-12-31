@@ -235,7 +235,7 @@ describe("the saved layout", () => {
 		expect(readLayout({ foldedSections: { graph: "yes", branches: false, bogus: true, stashes: 1 } }).foldedSections).toEqual({ branches: false });
 		for (const value of [undefined, null, 7, ["graph"]]) expect(readLayout({ foldedSections: value }).foldedSections).toEqual({});
 		expect(sectionFolded(defaultLayout(), "graph")).toBe(false);
-		expect(sectionFolded(defaultLayout(), "repository")).toBe(true);
+		expect(sectionFolded(defaultLayout(), "remotes")).toBe(true);
 		expect(sameLayout(defaultLayout(), { ...defaultLayout(), foldedSections: { graph: true } })).toBe(false);
 	});
 });

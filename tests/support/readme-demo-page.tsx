@@ -178,7 +178,7 @@ function showPulls(created: PullRequest | null): void {
 }
 showPulls(null);
 await engine.savePreferences({
-	changesGraph: false, changesBranches: false, changesStashes: false, changesRemotes: false, changesRepository: false, changesReview: false,
+	changesGraph: false, changesBranches: false, changesStashes: false, changesRemotes: false, changesReview: false,
 	showLanding: false, showOrchestration: true, multiplexers: [], terminal: { ...(await engine.loadPreferences()).terminal, fontSize: 13 },
 });
 
