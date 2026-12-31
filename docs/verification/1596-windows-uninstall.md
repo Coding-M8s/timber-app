@@ -52,14 +52,22 @@ So the app starts the uninstaller detached on Windows.
 ## Acceptance criteria
 
 - **Shows what will be removed and the command, then removes it:** covered
-  by the tests above. Not yet tried on an installed build.
+  by the tests above. Still to be run by the person on an installed (canary)
+  build; see `docs/windows-gaps/1596-uninstall-from-the-app.md`.
 - **Forgetting settings is optional:** on Linux only. On Windows the box is
   not offered, by the person's choice: the uninstaller stops the app before
   it could delete them, and deleting them first would lose them when the
   uninstaller then fails. A reinstall keeps them;
   [Installing on Windows](../install-windows.md#removing-it) says what to
   delete by hand.
-- **Uninstalling through Windows Settings:** not yet tried.
+- **Uninstalling through Windows Settings:** still to be run by the person,
+  with both "App" and "App and Data".
+
+## After rebasing on origin/main 0ce55db1
+
+- `bun run test tests/uninstall.test.ts tests/uninstall-panel.test.tsx tests/store.test.ts tests/app-identity.test.tsx tests/engine-drift.test.ts`:
+  296 pass, 14 skip, 0 fail.
+- `bun run typecheck`: no errors.
 
 ## Not tried
 
