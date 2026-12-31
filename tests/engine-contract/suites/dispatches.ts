@@ -144,7 +144,8 @@ export function dispatchesSuite(engineName: string, factory: EngineFactory): voi
 			expect(await change({ kind: "recheck" })).toEqual({ outcome: "changed" });
 			expect(await change({ kind: "limit", limit: 2 })).toEqual({ outcome: "changed" });
 			expect((await engine().readDispatches(repository))?.limit).toBe(2);
-		});
+			// 14 asks, each reading the repository before and after: over 6 s alone on Windows, and past 30 s on a busy one (issue 1685).
+		}, windows ? 120_000 : undefined);
 	});
 }
 
