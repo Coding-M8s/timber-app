@@ -143,6 +143,13 @@ describe("reading a handoff record", () => {
 });
 
 describe("a terminal session's environment", () => {
+	test("on Windows drops the MSYSTEM of an app started from Git Bash, and elsewhere keeps it (issue 1595)", () => {
+		const inherited = { PATH: "C:\\bin", MSYSTEM: "MINGW64" };
+		expect("MSYSTEM" in sessionEnvironment(inherited, null, null, null, "win32")).toBe(false);
+		expect(sessionEnvironment(inherited, null, null, null, "linux").MSYSTEM).toBe("MINGW64");
+		expect("Msystem" in sessionEnvironment({ Msystem: "MINGW64" }, null, null, null, "win32")).toBe(false);
+	});
+
 	test("names this run's handoff folder, never one inherited from the app's own environment", () => {
 		const inherited = { PATH: "/bin", [HANDOFF_VARIABLE]: "/old/run" };
 		expect(sessionEnvironment(inherited, "/run/now")).toMatchObject({ PATH: "/bin", TERM_PROGRAM: "timber-app", [HANDOFF_VARIABLE]: "/run/now" });

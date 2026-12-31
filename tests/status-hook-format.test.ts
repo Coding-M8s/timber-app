@@ -64,8 +64,8 @@ describe("entryCount", () => {
 
 describe("entriesInstallNote", () => {
 	test("says where the entries go and whether running the agent checked them", () => {
-		expect(entriesInstallNote(hook())).toBe("Adds to ~/.cursor/hooks.json. Nothing else in it changes.");
-		expect(entriesInstallNote(hook({ exists: false, run: false }))).toBe("Makes ~/.cursor/hooks.json, which is not there yet. Not yet checked by running Cursor CLI.");
+		expect(entriesInstallNote(hook())).toBe("Adds to ~/.cursor/hooks.json. Nothing else in it changes. On Windows, Cursor CLI started from Git Bash takes no prompt while one of your hooks is on, this one too: it runs them in a shell that cannot read them.");
+		expect(entriesInstallNote(hook({ exists: false, run: false }))).toBe("Makes ~/.cursor/hooks.json, which is not there yet. On Windows, Cursor CLI started from Git Bash takes no prompt while one of your hooks is on, this one too: it runs them in a shell that cannot read them. Not yet checked by running Cursor CLI.");
 	});
 });
 

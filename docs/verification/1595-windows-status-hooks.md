@@ -48,6 +48,17 @@ logged in, not on PATH, so run by its full path), and OpenCode 1.19.6
   breaks every Cursor CLI hook started from Git Bash, not only the app's.
 - `cursor-agent -p` ran no hook that reached the script in that environment
   either; headless runs were not tried again without `MSYSTEM`.
+- Again in a ConPTY, with the environment a session gets
+  (`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=timber-app`,
+  `TIMBER_APP_STATUS`) and the script at the real
+  `%APPDATA%\timber-app\status-hook.ps1`, only `MSYSTEM` varied:
+  - without it, the three lines came and the turn answered;
+  - with `MSYSTEM=MINGW64` and the hook on, "Hook blocked" showed, no line
+    came, and the prompt got no answer;
+  - with `MSYSTEM=MINGW64` and no `~\.cursor\hooks.json`, the turn answered.
+  So the app drops `MSYSTEM` from a Windows session's environment, and the
+  Cursor CLI hook's Turn on note says it (issue 1595). The script and the
+  file were deleted after.
 - Remove through the module, with an `exit 0` entry of another tool added to
   `sessionStart`: "The app's entries were taken out of ~\.cursor\hooks.json.",
   and the file then held only that entry. The file, made for the check, was
