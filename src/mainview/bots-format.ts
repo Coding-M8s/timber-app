@@ -299,7 +299,7 @@ export function describeBotApproval(bot: ListedBot): BotApprovalWords {
 	return {
 		title: `Approve ${bot.name}?`,
 		text: `${bot.name} comes from the repository. Once approved and on, it runs on this machine by itself while the app is open: it checks the tracker${every} and, at its level, takes issues, makes worktrees, and starts agents. Read its file before you approve it.`,
-		covers: `Approving covers this file and what .timber.toml adds when it runs: ${workflow === null ? "the default workflow" : `the workflow ${workflow}`}, the agent it falls back to with its command and arguments, and the setup hooks. A change to either asks again.`,
+		covers: `Approving covers this file and what .timber.toml adds when it runs: ${workflow === null ? "the default workflow" : `the workflow ${workflow}`}, the agent it falls back to with its command and arguments, the setup hooks, and the list of copied ignored files while copying is on. A change to any of these asks again.`,
 		submit: `Approve and turn on`,
 	};
 }

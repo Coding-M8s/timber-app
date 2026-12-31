@@ -94,21 +94,21 @@ describe.skipIf(browserPath === null || process.platform === "win32")("dialog fo
 
 				test("stepping through the setup wizard, saving, and a failed save never move Cancel, Back, or Next", async () => {
 					await page.evaluate(`${STORE}.openDialog({ kind: "set-up-timber", repository: ${JSON.stringify(REPOSITORY)} })`);
-					await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step 1 of 7") && !document.querySelector("dialog[open] .dialog-body [role=status]")`, "the wizard read the settings");
+					await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step 1 of 8") && !document.querySelector("dialog[open] .dialog-body [role=status]")`, "the wizard read the settings");
 					const looks = [await look("Step 1")];
-					for (let step = 2; step <= 7; step++) {
+					for (let step = 2; step <= 8; step++) {
 						await press("dialog[open] button[type=submit]");
-						await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step ${step} of 7")`, `step ${step} showed`);
+						await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step ${step} of 8")`, `step ${step} showed`);
 						looks.push(await look(`Step ${step}`));
 					}
 					// The Issue tracking step was taller than the dialog, so it scrolled, and others did not: the body in a
 					// window of usual height, and the whole dialog in one too short for that.
 					const scroller = height > 540 ? ".dialog-body" : "";
 					await press("dialog[open] .dialog-buttons .button:nth-child(2)");
-					await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step 6 of 7")`, "Back went to step 6");
+					await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step 7 of 8")`, "Back went to step 7");
 					expect(await page.evaluate<boolean>(`(() => { const box = document.querySelector("dialog[open] ${scroller}"); return box.scrollHeight > box.clientHeight; })()`)).toBe(true);
 					await press("dialog[open] button[type=submit]");
-					await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step 7 of 7")`, "Next went back to step 7");
+					await page.until(`document.querySelector("dialog[open] .wizard-step")?.textContent.startsWith("Step 8 of 8")`, "Next went back to step 8");
 					if (await page.evaluate<boolean>(`document.querySelector("dialog[open] .wizard-summary ~ * input[type=checkbox]") !== null`)) {
 						await press("dialog[open] .wizard-summary ~ * input[type=checkbox]");
 					}

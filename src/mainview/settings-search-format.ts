@@ -56,6 +56,9 @@ function timberItems(scope: "machine" | "repository"): SearchItem[] {
 		...inGroup(TIMBER_GROUP_TITLES.agent, ["Command", "Argument", "Start it by itself when opening a workspace", "Wait for setup scripts first"]),
 		...inGroup(TIMBER_GROUP_TITLES.git, ["Starting branch", "Git remote", "Worktree folder"]),
 		...inGroup(TIMBER_GROUP_TITLES.scripts, ["Setup script", "Pre-done script"]),
+		// Found by what people copy too.
+		{ label: TIMBER_GROUP_TITLES.copied, keywords: [".env", "secrets", "copied files"] },
+		{ label: "File or pattern", group: TIMBER_GROUP_TITLES.copied },
 		...inGroup(TIMBER_GROUP_TITLES.tracking, [
 			"Default issue tracker", "Project", "Milestone", "Jira site", "Site address", "Cloud ID", "Current sprint from", "Board ID", "Sprint JQL",
 			"Jira project", "Jira email", "Jira API token", "Remove the saved Jira login", "Team", "Linear API key", "Remove the saved Linear key",

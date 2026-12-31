@@ -93,7 +93,7 @@ describe("Set up Timber", () => {
 		expect(store.getState().dialog).toEqual({ kind: "set-up-timber", repository: DOCS });
 		const markup = render(store);
 		expect(markup).toContain(WIZARD);
-		expect(markup).toContain("Step 1 of 7: Where to save");
+		expect(markup).toContain("Step 1 of 8: Where to save");
 		// The longer explanation the prompt leaves to its tooltip is here too.
 		expect(markup).toContain("Everything works with Timber&#x27;s defaults.");
 		await settle();

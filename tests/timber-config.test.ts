@@ -101,6 +101,8 @@ describe("what Timber's settings commands print", () => {
 		expect(JSON.parse(settingsInput(null, values, undefined, false)).values).toEqual({ remote: "origin" });
 		expect(JSON.parse(settingsInput(null, values, undefined, true)).values).toEqual({ remote: "origin", workflows: { review: false } });
 		expect(JSON.parse(settingsInput(null, { workflows: false }, undefined, true)).values).toEqual({ workflows: false });
+		// Timber keeps a copied-files table a draft leaves out, so null, which removes it, must reach it (issue 1628).
+		expect(JSON.parse(settingsInput(null, { copy_ignored: null }, undefined)).values).toEqual({ copy_ignored: null });
 	});
 
 	test("a save of the named workflows must hold them, so it never quietly keeps the saved ones", () => {

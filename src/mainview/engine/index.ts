@@ -84,6 +84,7 @@ export async function createEngine(): Promise<Engine> {
 	// a file Timber cannot read, and timberMock.setConnection(false) a login check that fails. Removing the Bitbucket login in
 	// Settings, Machine makes /work/billing's pull requests need Bitbucket sign-in, and saving one reads them again;
 	// timberMock.setBitbucketLoginUnknown(true) acts out a Timber that says nothing of a Bitbucket login.
+	// timberMock.setCopiedFilesUnsupported(true) acts out a Timber released before copied files, which refuses to save them.
 	// For workflows: timberMock.setWorkflows("/work/timber", { ok: false, message: "..." }), or null for the sample.
 	// For the New worktree Tracker field: timber has GitHub and Jira, api-server GitHub only. timberMock.setGithubRemote(path, false)
 	// takes GitHub away (null for the sample), and saving or removing a Jira or Linear login in Settings adds or takes away that tracker.

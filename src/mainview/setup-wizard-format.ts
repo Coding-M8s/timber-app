@@ -1,7 +1,7 @@
 import { describeCommandLine } from "../shared/command-line";
 import { type TimberConfigScope, type TimberSettingsSaveRequest, type TimberSettingsSnapshot, type TimberValues, invalidFieldsAt } from "../shared/timber-config";
 import {
-	type GroupDrafts, type LauncherDraft, type TimberGroup, type TrackingDraft, DRAWN_PATHS, TIMBER_GROUPS, TIMBER_GROUP_TITLES, TRACKER_CHOICES, credentialsToSave,
+	type CopiedDraft, type GroupDrafts, type LauncherDraft, type TimberGroup, type TrackingDraft, DRAWN_PATHS, TIMBER_GROUPS, TIMBER_GROUP_TITLES, TRACKER_CHOICES, credentialsToSave,
 	describeJiraSprint, loginsChange, valuesWithAll,
 } from "./timber-settings-format";
 
@@ -47,6 +47,15 @@ function describeLauncher(draft: LauncherDraft, inherit: string, automatic: stri
 	return draft.enabled ? `${line}, ${automatic}` : line;
 }
 
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** The copied files in one line: on with how many, or off, saying how many are kept. */
+function describeCopied({ mode, files }: CopiedDraft, inherit: string): string {
+	if (mode === "inherit") return inherit;
+	if (mode === "set") return `On, ${plural(files.length, "file")}`;
+	return files.length > 0 ? `Off, ${plural(files.length, "file")} kept` : "Off";
+}
+
 /** The Jira site with its sprint source and project, as one part of the tracking line. */
 function describeJira(tracking: TrackingDraft): string | null {
 	if (tracking.jiraMode === "off") return "Jira off";
@@ -67,13 +76,12 @@ function describeJira(tracking: TrackingDraft): string | null {
  */
 export function describeChoices(drafts: GroupDrafts, scope: TimberConfigScope): { group: TimberGroup; text: string }[] {
 	const inherit = scope === "repository" ? "Machine default" : "Timber's default";
-	const { editor, agent, git, scripts, tracking } = drafts;
+	const { editor, agent, git, scripts, copied, tracking } = drafts;
 	const gitParts = [
 		git.base_branch !== "" ? `starts from ${git.base_branch}` : null,
 		git.remote !== "" ? `remote ${git.remote}` : null,
 		git.worktree_dir !== "" ? `worktrees in ${git.worktree_dir}` : null,
 	].filter(part => part !== null);
-	const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 	const tracker = TRACKER_CHOICES.find(choice => choice.value === tracking.tracker)?.label;
 	const trackingParts = [
 		tracker !== undefined ? `${tracker} issues` : null,
@@ -92,6 +100,7 @@ export function describeChoices(drafts: GroupDrafts, scope: TimberConfigScope): 
 			text: scripts.mode === "inherit" ? inherit : scripts.mode === "off" ? "Off"
 				: `${plural(scripts.setup.length, "setup script")}, ${plural(scripts.preDone.length, "pre-done script")}`,
 		},
+		{ group: "copied", text: describeCopied(copied, inherit) },
 		{ group: "tracking", text: trackingParts.length > 0 ? trackingParts.join(", ") : inherit },
 	];
 }

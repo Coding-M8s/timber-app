@@ -78,6 +78,14 @@ export interface HooksValue {
 	post_create: string[];
 	pre_delete?: string[];
 }
+/**
+ * The ignored files Timber copies from the primary checkout into a new
+ * worktree: names and patterns only, never contents. Off unless `enabled`.
+ */
+export interface CopiedFilesValue {
+	enabled: boolean;
+	files: string[];
+}
 export interface JiraValue {
 	site_url: string;
 	cloud_id?: string;
@@ -115,6 +123,11 @@ export interface TimberValues {
 	editor?: false | EditorValue;
 	agent?: false | AgentValue;
 	hooks?: false | HooksValue;
+	/**
+	 * Timber keeps the saved table when a draft leaves this out, unlike other
+	 * keys, so a draft sends null to remove it. Timber never reads back null.
+	 */
+	copy_ignored?: null | false | CopiedFilesValue;
 	jira?: false | JiraValue;
 	github?: false | GithubValue;
 	linear?: false | LinearValue;
@@ -285,6 +298,7 @@ const SHAPES: Record<string, (value: unknown) => boolean> = {
 	editor: value => value === false || (isLauncher(value) && optional(value, "integration", integration => integration === "orca")),
 	agent: value => value === false || (isLauncher(value) && optional(value, "wait_for_setup", wait => typeof wait === "boolean")),
 	hooks: value => value === false || (isTable(value) && isTextList(value.post_create) && optional(value, "pre_delete", isTextList)),
+	copy_ignored: value => value === false || (isTable(value) && typeof value.enabled === "boolean" && isTextList(value.files)),
 	jira: value => value === false || (isTable(value) && isText(value.site_url) && optional(value, "cloud_id", isText)
 		&& optional(value, "board", board => typeof board === "number") && optional(value, "sprint_jql", isText) && optional(value, "project", isText)),
 	github: value => value === false || (isTable(value) && optional(value, "project", isText) && optional(value, "milestone", isText)),

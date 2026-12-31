@@ -166,6 +166,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
 - **Deduction.** Points a Timber review took off its score, with the reason
   and, from Timber 0.5.6, the finding it is for. `ReviewDeduction`
   in src/shared/review-artifact.ts.
+- **Copied files.** The files Git ignores, such as `.env`, that Timber copies
+  from the primary checkout into a new worktree, named by `[copy_ignored]` in
+  Timber's settings. Set in Settings' Copy ignored files group; only their
+  names are saved.
 - **Crew.** A named set of roles, with its label rules, saved in Settings,
   Orchestration (issue 1231). One may be the default, and a repository may use
   its own; a Dispatch may pick another for itself alone (issue 1237). `Crew`

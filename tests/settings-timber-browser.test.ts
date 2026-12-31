@@ -15,10 +15,10 @@ const ENGINE = "window.timberTestEngine";
 const PANEL = `document.querySelector(".settings-panel:not([hidden])")`;
 const TITLES = `[...${PANEL}.querySelectorAll(".settings-group-title")].map(title => title.textContent)`;
 /** A repository adds the app's own Reviews group after Timber's (issue 688). */
-const GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Workflows", "Reviews"];
+const GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Copy ignored files", "Issue tracking", "Workflows", "Reviews"];
 /** The machine has one more: its Bitbucket login, after Issue tracking (issue 661). */
-const MACHINE_GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking", "Bitbucket login", "Workflows"];
-const formsOf = (section: "machine" | "repository") => section === "machine" ? 7 : 6;
+const MACHINE_GROUPS = ["File", "Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Copy ignored files", "Issue tracking", "Bitbucket login", "Workflows"];
+const formsOf = (section: "machine" | "repository") => section === "machine" ? 8 : 7;
 const groupForm = (title: string) => `[...${PANEL}.querySelectorAll("form.timber-group")].find(form => form.querySelector(".settings-group-title").textContent === ${JSON.stringify(title)})`;
 const header = (name: string) => `section.group[aria-label="${name}"] .group-header`;
 const DIALOG_OPEN = `document.querySelector("dialog.settings-dialog")?.open === true`;
@@ -67,7 +67,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<number>(`${PANEL}.textContent.split("saves on its own").length - 1`)).toBe(1);
 		expect(await page.evaluate<string[]>(`[...${PANEL}.querySelector(".settings-group .settings-rows").querySelectorAll("button")].map(button => button.textContent)`)).toEqual(["Set up Timber", "Read again"]);
 		// Every Timber group keeps its own Save.
-		expect(await page.evaluate<number>(`[...${PANEL}.querySelectorAll("form.timber-group")].filter(form => [...form.querySelectorAll("button")].some(button => button.textContent === "Save")).length`)).toBe(7);
+		expect(await page.evaluate<number>(`[...${PANEL}.querySelectorAll("form.timber-group")].filter(form => [...form.querySelectorAll("button")].some(button => button.textContent === "Save")).length`)).toBe(8);
 		expect(await page.evaluate<number>(`${PANEL}.querySelectorAll(".timber-block-title, .timber-subtitle, .timber-head").length`)).toBe(0);
 		expect(await page.evaluate<Record<string, boolean>>(PLACE)).toEqual({ inOrder: true, fits: true });
 		await page.resize(360, 800);
@@ -97,7 +97,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		expect(await page.evaluate<number>(`${PANEL}.querySelectorAll(".settings-group-text").length`)).toBe(0);
 		await page.evaluate(`${ENGINE}.breakTimberConfig("machine", null)`);
 		await page.click(".settings-panel:not([hidden]) .settings-group .button-row button");
-		await page.until(`${PANEL}.querySelectorAll("form.timber-group").length === 7`, "the groups showed once read");
+		await page.until(`${PANEL}.querySelectorAll("form.timber-group").length === 8`, "the groups showed once read");
 		expect(await page.evaluate<string[]>(TITLES)).toEqual(MACHINE_GROUPS);
 	}, 30_000);
 
@@ -131,6 +131,67 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 		await page.until(`${git}.querySelector(".settings-section-status").textContent === "Saved"`, "the group was saved");
 		const remote = await page.evaluate<string | undefined>(`${STORE}.readTimberSettings({ scope: "machine", repository: null }).then(read => read.settings.values.remote)`);
 		expect(remote).toBe("upstream");
+	}, 30_000);
+
+	const copied = groupForm("Copy ignored files");
+	const rows = () => page.evaluate<string[]>(`[...${copied}.querySelectorAll(".list-field-row input")].map(input => input.value + (input.getAttribute("aria-invalid") === "true" ? " (refused)" : ""))`);
+	const press = (form: string, name: string) => page.evaluate(`[...${form}.querySelectorAll("button")].find(button => (button.getAttribute("aria-label") ?? button.textContent) === ${JSON.stringify(name)}).click()`);
+	const addFile = async (number: number, value: string) => {
+		await press(copied, "Add file or pattern");
+		await page.until(`${copied}.querySelectorAll(".list-field-row").length === ${number}`, "a row was added");
+		await page.evaluate(`(() => {
+			const input = [...${copied}.querySelectorAll(".list-field-row input")][${number - 1}];
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`);
+	};
+	const choose = (label: string) => page.evaluate(`[...${copied}.querySelectorAll("label.check")].find(choice => choice.textContent === ${JSON.stringify(label)}).querySelector("input").click()`);
+	const savedCopies = () => page.evaluate<unknown>(`${STORE}.readTimberSettings({ scope: "machine", repository: null }).then(read => read.settings.values.copy_ignored ?? null)`);
+
+	test("copied files are added, refused on their row, followed there as rows are removed, and kept while off (issue 1628)", async () => {
+		await open("machine");
+		await choose("Copy these files");
+		await addFile(1, ".env");
+		await addFile(2, "../key");
+		await press(copied, "Save");
+		await page.until(`${copied}.querySelector('input[aria-invalid="true"]') !== null`, "Timber refused a row");
+		expect(await rows()).toEqual([".env", "../key (refused)"]);
+		await press(copied, "Remove file or pattern 1");
+		await page.until(`${copied}.querySelectorAll(".list-field-row").length === 1`, "the first row was removed");
+		expect(await rows()).toEqual(["../key (refused)"]);
+		await press(copied, "Remove file or pattern 1");
+		await page.until(`${copied}.querySelector(".sidebar-error") === null`, "the refusal was put away with its row");
+
+		await addFile(1, ".env");
+		await press(copied, "Save");
+		await page.until(`${copied}.querySelector(".settings-section-status").textContent === "Saved"`, "the list was saved");
+		expect(await savedCopies()).toEqual({ enabled: true, files: [".env"] });
+		await choose("Off");
+		await press(copied, "Save");
+		await page.until(`${STORE}.readTimberSettings({ scope: "machine", repository: null }).then(read => read.settings.values.copy_ignored.enabled === false)`, "copying was turned off");
+		expect(await savedCopies()).toEqual({ enabled: false, files: [".env"] });
+		expect(await rows()).toEqual([".env"]);
+
+		// Removing a row is a change too, so "Saved" no longer stands beside it.
+		await page.until(`${copied}.querySelector(".settings-section-status").textContent === "Saved"`, "the group said it saved");
+		await press(copied, "Remove file or pattern 1");
+		await page.until(`${copied}.querySelectorAll(".list-field-row").length === 0`, "the row was removed");
+		expect(await page.evaluate<string>(`${copied}.querySelector(".settings-section-status").textContent`)).toBe("");
+	}, 30_000);
+
+	test("an older Timber's refusal of copied files says so in the group, and nothing is saved (issue 1628)", async () => {
+		await page.evaluate(`${ENGINE}.setCopiedFilesUnsupported(true)`);
+		try {
+			await open("machine");
+			await choose("Copy these files");
+			await addFile(1, ".env");
+			await press(copied, "Save");
+			await page.until(`${copied}.querySelector(".sidebar-error")?.textContent.includes("This Timber cannot copy ignored files") === true`, "the refusal showed");
+			expect(await savedCopies()).toBeNull();
+			expect(await rows()).toEqual([".env"]);
+		} finally {
+			await page.evaluate(`${ENGINE}.setCopiedFilesUnsupported(false)`);
+		}
 	}, 30_000);
 
 	const bitbucket = groupForm("Bitbucket login");
@@ -196,7 +257,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 			await open("repository", "/work/api-server");
 			expect(await page.evaluate<string[]>(TITLES)).toEqual(GROUPS);
 			await page.evaluate(`${STORE}.openDialog({ kind: "settings", section: "machine" })`);
-			await page.until(`${PANEL}?.querySelector(".settings-section-title")?.textContent === "Machine" && ${PANEL}.querySelectorAll("form.timber-group").length === 6`, "machine was read");
+			await page.until(`${PANEL}?.querySelector(".settings-section-title")?.textContent === "Machine" && ${PANEL}.querySelectorAll("form.timber-group").length === 7`, "machine was read");
 			expect(await page.evaluate<string[]>(TITLES)).toEqual(MACHINE_GROUPS);
 			expect(await page.evaluate<string>(`[...${PANEL}.querySelectorAll(".settings-group")].find(group => group.querySelector(".settings-group-title").textContent === "Bitbucket login").textContent`)).toContain("This Timber does not say whether a Bitbucket login is saved");
 		} finally {
@@ -216,7 +277,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Settings,
 			expect(await page.evaluate<string>(`${PANEL}.querySelector(".settings-section-title").textContent`)).toBe("Repository");
 			// The picker sits in the header, and File is the first group under it.
 			expect(await page.evaluate<boolean>(`${PANEL}.querySelector(".settings-section-head select") !== null`)).toBe(true);
-			await page.until(`${PANEL}.querySelectorAll("form.timber-group").length === 6`, "the repository was read");
+			await page.until(`${PANEL}.querySelectorAll("form.timber-group").length === 7`, "the repository was read");
 			expect(await page.evaluate<string[]>(TITLES)).toEqual(GROUPS);
 			if (close === "Escape") await page.press("Escape");
 			else await page.click(".settings-close");

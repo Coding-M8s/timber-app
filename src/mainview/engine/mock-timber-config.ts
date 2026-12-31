@@ -29,6 +29,11 @@ export interface TimberConfigControls {
 	 * goes back to a Timber that says it.
 	 */
 	setBitbucketLoginUnknown(unknown: boolean): void;
+	/**
+	 * Act out a Timber released before copied files, which refuses a save
+	 * that sets or removes them and writes nothing. False goes back.
+	 */
+	setCopiedFilesUnsupported(unsupported: boolean): void;
 	/** Whether the mock's Timber has a Bitbucket login saved, so the mock's pull requests on bitbucket.org follow it. */
 	bitbucketLoginSaved(): boolean;
 	/** Decide what checking a login answers from now on: whether it works, or null for the sample answers. */
@@ -120,6 +125,20 @@ export function hookFields(values: Record<string, unknown>): string[] {
 	return fields;
 }
 
+/** Whether Timber takes a copied-file entry: a relative path or glob with forward slashes that stays in the repository. */
+function isCopiedPattern(pattern: unknown): boolean {
+	if (typeof pattern !== "string" || blank(pattern) || pattern.includes("\0") || pattern.includes("\\") || pattern.startsWith("/") || /^[A-Za-z]:/.test(pattern)) return false;
+	const parts = (pattern.endsWith("/") ? pattern.slice(0, -1) : pattern).split("/");
+	return !parts.some(part => part === "" || part === "." || part === ".." || part.toLowerCase() === ".git");
+}
+
+/** The copied files: every entry one Timber takes. */
+export function copiedFields(values: Record<string, unknown>): string[] {
+	const { copy_ignored: copied } = values;
+	if (!isTable(copied) || !Array.isArray(copied.files)) return [];
+	return copied.files.flatMap((pattern, index) => isCopiedPattern(pattern) ? [] : [`copy_ignored.files.${index} is invalid`]);
+}
+
 /** Jira's site and cloud id. */
 export function jiraSiteFields(values: Record<string, unknown>): string[] {
 	const { jira } = values;
@@ -184,7 +203,7 @@ export function trackerFields(values: Record<string, unknown>): string[] {
 /** A few of Timber's checks, enough to act out a refused field. Timber itself checks everything. */
 export function invalidFields(values: Record<string, unknown>): string[] {
 	const fields = [
-		...pathFields(values), ...launcherFields(values), ...hookFields(values), ...jiraSiteFields(values), ...jiraSprintFields(values),
+		...pathFields(values), ...launcherFields(values), ...hookFields(values), ...copiedFields(values), ...jiraSiteFields(values), ...jiraSprintFields(values),
 		...workflowFields(values), ...trackerFields(values),
 	];
 	return [...new Set(fields)];
@@ -243,6 +262,15 @@ export function normalizedValues(draft: TimberValues, saved: TimberValues, carri
 	return values;
 }
 
+/**
+ * A draft's copied files as Timber takes them: null removes them and is not
+ * checked, and a draft without them keeps the saved ones, so they are carried.
+ */
+export function copiedDraftParts(sent: Record<string, unknown>, carried: readonly string[]): { checked: Record<string, unknown>; carried: readonly string[]; given: boolean } {
+	const { copy_ignored: copied, ...others } = sent;
+	return { checked: copied === null ? others : sent, carried: copied === undefined ? [...carried, "copy_ignored"] : carried, given: copied !== undefined };
+}
+
 /** Where a check's login comes from: the GitHub CLI, a login typed for this check, or the saved one. */
 export function connectionSource(integration: Integration, credentials: TimberCredentialsDraft | undefined): ConnectionCheck["source"] {
 	if (integration === "github") return "github-cli";
@@ -271,6 +299,8 @@ interface ConfigState {
 	credentials: { jira: CredentialState; linear: CredentialState; bitbucket: CredentialState };
 	/** Act out a Timber older than 0.1.4, which knows no Bitbucket login. */
 	bitbucketUnknown: boolean;
+	/** Act out a Timber released before copied files, which refuses a draft that has them. */
+	copiedUnsupported: boolean;
 	connection: boolean | null;
 }
 
@@ -365,9 +395,10 @@ async function saveTimberSettings(state: ConfigState, request: TimberSettingsSav
 	const saved = file.values ?? {};
 	// What Timber would read from the input file: the app leaves out what it does not edit.
 	const sent = JSON.parse(settingsInput(request.revision, request.values, undefined, request.saveWorkflows === true)).values as Record<string, unknown>;
-	const carried = keysLeftOut(request.saveWorkflows);
-	const draft = readTimberValues(sent);
-	const fields = draftProblems(sent, saved, carried, draft, draftJiraSite(state, request.scope, request.values), request.credentials);
+	const { checked, carried, given } = copiedDraftParts(sent, keysLeftOut(request.saveWorkflows));
+	const draft = readTimberValues(checked);
+	const fields = state.copiedUnsupported && given ? ["copy_ignored is not supported"]
+		: draftProblems(checked, saved, carried, draft, draftJiraSite(state, request.scope, request.values), request.credentials);
 	if (fields.length > 0) {
 		return { outcome: "invalid", invalidFields: fields, failure: { command, diagnostic: `Invalid settings draft: ${fields.join("; ")}. Nothing was saved.`, output: null } };
 	}
@@ -418,7 +449,7 @@ export function createMockTimberConfig(
 	timber: () => TimberStatus = () => ({ state: "ready", source: "path", path: "/home/sam/.local/bin/timber", version: REQUIRED_TIMBER_VERSION }),
 	onSaved: (scope: TimberConfigScope, repository: string | null) => void = () => {},
 ): TimberConfigCapabilities & TimberConfigControls {
-	const state: ConfigState = { isListed, timber, onSaved, files: new Map(), broken: new Map(), credentials: { jira: "saved", linear: "none", bitbucket: "saved" }, bitbucketUnknown: false, connection: null };
+	const state: ConfigState = { isListed, timber, onSaved, files: new Map(), broken: new Map(), credentials: { jira: "saved", linear: "none", bitbucket: "saved" }, bitbucketUnknown: false, copiedUnsupported: false, connection: null };
 	return {
 		readTimberSettings: request => readTimberSettings(state, request),
 		saveTimberSettings: request => saveTimberSettings(state, request),
@@ -433,6 +464,9 @@ export function createMockTimberConfig(
 		bitbucketLoginSaved: () => state.credentials.bitbucket === "saved",
 		setBitbucketLoginUnknown(unknown) {
 			state.bitbucketUnknown = unknown;
+		},
+		setCopiedFilesUnsupported(unsupported) {
+			state.copiedUnsupported = unsupported;
 		},
 		setConnection(ok) {
 			state.connection = ok;

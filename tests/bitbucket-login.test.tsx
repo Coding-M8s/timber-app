@@ -80,7 +80,7 @@ describe("the Bitbucket login as data", () => {
 	});
 
 	test("the machine has the group after Issue tracking, and a repository has none", () => {
-		expect(scopeGroups("machine")).toEqual(["editor", "agent", "git", "scripts", "tracking", "bitbucket", "workflows"]);
+		expect(scopeGroups("machine")).toEqual(["editor", "agent", "git", "scripts", "copied", "tracking", "bitbucket", "workflows"]);
 		expect(scopeGroups("repository")).not.toContain("bitbucket");
 	});
 

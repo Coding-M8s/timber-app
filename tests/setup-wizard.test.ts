@@ -12,7 +12,7 @@ const READ: TimberValues = {
 
 describe("the setup wizard as data", () => {
 	test("asks what timber setup asks, in its order, between where to save and the one save", () => {
-		expect([...WIZARD_STEPS]).toEqual(["scope", "editor", "agent", "git", "scripts", "tracking", "review"]);
+		expect([...WIZARD_STEPS]).toEqual(["scope", "editor", "agent", "git", "scripts", "copied", "tracking", "review"]);
 	});
 
 	test("Timber's message about a field sends the person to the step that draws it", () => {
@@ -102,6 +102,7 @@ describe("the setup wizard as data", () => {
 			{ group: "agent", text: "codex, starts by itself" },
 			{ group: "git", text: "Machine default" },
 			{ group: "scripts", text: "Machine default" },
+			{ group: "copied", text: "Machine default" },
 			{ group: "tracking", text: "logins change" },
 		]);
 		expect(JSON.stringify(words)).not.toContain("lin_secret");
