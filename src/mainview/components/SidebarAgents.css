@@ -1,0 +1,150 @@
+/* The sidebar's Agents view (SidebarAgents.tsx, issue 1656): the switch above the filter, and the chats. */
+.sidebar-switch {
+	flex: none;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 2px;
+	margin: 8px 8px 0;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--fill-field);
+}
+
+.sidebar-switch button {
+	height: 28px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-2);
+	font-weight: 500;
+}
+
+.sidebar-switch button:hover {
+	background: var(--fill-hover);
+	color: var(--text);
+}
+
+.sidebar-switch button[aria-pressed="true"] {
+	background: var(--fill-selected);
+	color: var(--text);
+}
+
+/* Keeps its height in a list too long for the window, which scrolls instead. */
+.agent-groups > .group {
+	flex: none;
+}
+
+/* Workers sit under their orchestrator. Two classes, to stand over .rows's padding, which comes later. */
+.agent-chats.agent-workers {
+	padding-left: 15px;
+}
+
+.agent-chat {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	min-height: 40px;
+	padding: 3px 9px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text);
+	text-align: left;
+}
+
+.agent-chat:hover {
+	background: var(--fill-hover);
+}
+
+.agent-chat[aria-current] {
+	background: var(--fill-selected);
+}
+
+.agent-chat-text {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.agent-chat-title,
+.agent-chat-detail {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.agent-chat-title {
+	font-weight: 500;
+}
+
+.agent-chat-detail {
+	color: var(--text-2);
+	font-size: 12px;
+}
+
+.agent-chat-marks {
+	flex: none;
+	display: flex;
+	gap: 4px;
+}
+
+.agent-lead {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.agent-lead > .agent-chat {
+	flex: 1;
+}
+
+/* The orchestrator on screen is marked across its whole row, the arrow too. */
+.agent-lead.current {
+	border-radius: 6px;
+	background: var(--fill-selected);
+}
+
+.agent-lead.current .agent-chat {
+	background: transparent;
+}
+
+.agent-lead .agent-chat-title {
+	font-weight: 600;
+}
+
+/* The arrow is a full target here, where the chip's has no room for one. */
+.agent-lead .session-chip-pick {
+	width: 28px;
+	height: 28px;
+}
+
+.agent-others {
+	margin: 0;
+	padding: 8px 9px 2px;
+	color: var(--text-3);
+	font-size: 12px;
+}
+
+.agent-offer {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	margin: 2px 0;
+	padding: 10px 12px;
+	border: 1px dashed var(--line-raised);
+	border-radius: 6px;
+}
+
+.agent-offer-title {
+	font-weight: 600;
+}
+
+.agent-offer-text {
+	color: var(--text-2);
+	font-size: 12px;
+}

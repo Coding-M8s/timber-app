@@ -411,7 +411,9 @@ describe("Timber's settings through the store and the mock engine", () => {
 	test("the sections are listed under Timber, and no longer offer timber setup", async () => {
 		const { store } = await startedStore();
 		store.openDialog({ kind: "settings", section: "machine" });
-		const markup = render(store);
+		// The dialog alone: the sidebar behind it has an "Agents" of its own, its view switch.
+		const drawn = render(store);
+		const markup = drawn.slice(drawn.indexOf('aria-label="Settings sections"'));
 		const order = ["Layout", "Editor", "Agents", "Timber", "Machine", "Repository"].map(label => markup.indexOf(`>${label}<`));
 		expect(order.every(at => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);

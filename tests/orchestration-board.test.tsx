@@ -372,16 +372,24 @@ describe("the board's view", () => {
 });
 
 describe("Settings, Orchestration", () => {
-	const below: OrchestrationDraft = { landing: { shown: false, view: "list", checks: {} }, shown: false, answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, rounds: 3, mergeUnreviewed: false, crews: { crews: [], default: "", repositories: {} } };
+	const below: OrchestrationDraft = { landing: { shown: false, view: "list", checks: {} }, shown: false, place: "beside", answerers: "both", agentFollowUpsOff: [], agentSignInKinds: {}, floor: 10, reserve: 10, rounds: 3, mergeUnreviewed: false, crews: { crews: [], default: "", repositories: {} } };
 	const section = (change: Partial<OrchestrationDraft> = {}, saved: OrchestrationDraft = below) => renderToStaticMarkup(<OrchestrationSectionView draft={{ ...below, ...change }} saved={saved} save={{ state: "idle" }} onEdit={() => {}} onSave={() => {}} onOpenLink={() => {}} />);
 	/** One agent's card. */
 	const card = (markup: string, name: string) => markup.split('<li class="settings-card">').slice(1).find(one => one.includes(`>${name}</h5>`))!;
 	const switchOf = (markup: string, name: string) => card(markup, name).match(/<input type="checkbox" role="switch"[^>]*>/)![0];
 
-	test("has the board's group with the switch, its hint, and what turning it off does not do, and places no row (issue 1654)", () => {
+	test("places the row beside Issues or under it, and only while the switch is on", () => {
+		const choice = (markup: string) => markup.match(/<fieldset[^>]*><legend class="field-label">Orchestration row<\/legend>.*?<\/fieldset>/)![0];
+		expect(choice(section())).toMatch(/^<fieldset[^>]* disabled=""/);
+		const on = choice(section({ shown: true, place: "below" }));
+		expect(on).not.toContain("disabled");
+		expect(on.match(/<input[^>]*checked=""[^>]*>/g)).toEqual([expect.stringContaining('value="below"')]);
+		expect(on).toContain("Beside Issues");
+		expect(on).toContain("Under Issues");
+	});
+
+	test("has the board's group with the switch, its hint, and what turning it off does not do", () => {
 		const markup = section();
-		expect(markup).not.toContain('type="radio"');
-		expect(markup).not.toContain("Beside Issues");
 		expect(markup).toContain("Orchestration board");
 		expect(markup).toContain("Show Orchestration");
 		expect(markup).toContain("Adds an Orchestration row at the top of the sidebar, for every repository.");
@@ -488,7 +496,7 @@ describe("showing the Orchestration board", () => {
 		const markup = renderToStaticMarkup(<App store={store} />);
 		expect(rows(markup)).toHaveLength(1);
 		expect(markup.indexOf('class="row global-row')).toBeLessThan(markup.indexOf('class="sidebar-tools"'));
-		expect(markup).toContain('<nav class="sidebar-global" aria-label="All repositories">');
+		expect(markup).toContain('<nav class="sidebar-global beside" aria-label="All repositories">');
 	});
 
 	test("the row opens the dashboard in place of the selected worktree, and a board has the title and tab of its repository", async () => {

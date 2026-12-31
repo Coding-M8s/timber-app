@@ -20,7 +20,8 @@ import { type AppState, type Chip, type DocTab, type SavedChip, chipId, chipsOf,
 import { DocChip, DocPane, closeDoc } from "./DocTabs";
 import { type SleepingSession, sleepingChipName } from "../../shared/sleeping-sessions";
 import { OrchestrationIcon } from "./OrchestrationIcon";
-import { OrchestratorPicker, orchestratorChatIn } from "./OrchestratorPicker";
+import { orchestratorChatIn } from "../orchestration-state";
+import { OrchestratorPicker } from "./OrchestratorPicker";
 import { OrchestratorPlanLine } from "./OrchestratorPlanLine";
 import { ORCHESTRATOR_TEXT } from "../orchestrator-format";
 import { focusedItem, useClosesWhenMoved, useSessionMenuClosing } from "./menu-parts";

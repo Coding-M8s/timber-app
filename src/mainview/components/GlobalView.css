@@ -21,6 +21,45 @@
 	gap: 8px;
 }
 
+/* Beside Issues, as Settings places it: the rows share one line. Issues keeps its name whole; a narrow sidebar shortens Orchestration's, and both counts stay. */
+.sidebar-global.beside {
+	flex-direction: row;
+	gap: 4px;
+	container-type: inline-size;
+}
+
+.sidebar-global.beside > .global-row {
+	width: auto;
+	min-width: 0;
+	flex: 1 1 auto;
+	padding-inline: 8px;
+}
+
+.sidebar-global.beside > .global-row:first-child {
+	flex: 1 0 max-content;
+}
+
+/* As wide as its word, not the least width a row's name has, or the row is measured short of its count. */
+.sidebar-global.beside > .global-row:first-child .row-name {
+	flex: 1 0 auto;
+	min-width: 0;
+}
+
+.sidebar-global.beside .row-line {
+	gap: 5px;
+}
+
+.sidebar-global.beside > .global-row:last-child .row-name {
+	min-width: 0;
+}
+
+/* Too narrow for the icons too: the names say which row is which. */
+@container (max-width: 236px) {
+	.sidebar-global.beside .row-line > svg {
+		display: none;
+	}
+}
+
 .count-badge {
 	flex: none;
 	min-width: 18px;

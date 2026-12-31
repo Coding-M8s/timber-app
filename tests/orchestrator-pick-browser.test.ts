@@ -12,7 +12,7 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
 
 const STORE = "window.timberTestStore";
 const REPOSITORY = "/work/timber";
-const ROW = ".sidebar-global .global-row";
+const ROW = ".sidebar-global .global-row:has(.orchestration-row-icon)";
 const CARD = `[...document.querySelectorAll(".repository-card")].find(card => card.getAttribute("aria-label") === "timber")`;
 const PICK = ".orchestrator-picker-button";
 const CHIP_PICK = ".session-chip-pick";

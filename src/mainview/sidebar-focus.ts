@@ -11,6 +11,7 @@ export interface FocusTarget {
 
 export interface FocusRoot {
 	querySelectorAll(selectors: string): Iterable<{ dataset: { repository?: string; group?: string }; querySelector(selectors: string): FocusTarget | null }>;
+	querySelector?(selectors: string): FocusTarget | null;
 }
 
 /**
@@ -30,7 +31,18 @@ export function focusFirstWorktree(repository: string, root: FocusRoot = documen
 		target?.focus();
 		return target !== null;
 	}
-	return focusGroupHeader(groups, root);
+	return focusGroupHeader(groups, root) || focusAgents(root);
+}
+
+/**
+ * While the sidebar shows Agents (issue 1656), which has no worktree rows: put
+ * the keyboard on the chat on screen, else on the view switch. Answers whether
+ * one took it, and false while Worktrees shows.
+ */
+function focusAgents(root: Pick<FocusRoot, "querySelector">): boolean {
+	const target = root.querySelector?.(".sidebar.agents .agent-chat[aria-current]") ?? root.querySelector?.(".sidebar.agents .sidebar-switch button[aria-pressed=true]") ?? null;
+	target?.focus();
+	return target !== null;
 }
 
 /**
@@ -55,8 +67,15 @@ export function focusLost(active: Element | null, body: Element | null): boolean
 	return active === null || active === body;
 }
 
+/** Puts the keyboard back on the Agents view's chat that had it, when a redraw that moved its row dropped it. */
+export function keepChatFocused(list: { querySelector(selectors: string): { focus(options?: FocusOptions): void } | null } | null, chat: string | null | undefined, active: Element | null, body: Element | null): void {
+	if (!chat || !focusLost(active, body)) return;
+	list?.querySelector(`[data-chat=${JSON.stringify(chat)}]`)?.focus({ preventScroll: true });
+}
+
 export interface RowRoot {
 	querySelectorAll(selectors: string): Iterable<{ dataset: { worktreePath?: string }; querySelector(selectors: string): FocusTarget | null }>;
+	querySelector?(selectors: string): FocusTarget | null;
 }
 
 /**
@@ -71,5 +90,5 @@ export function focusWorktreeRow(path: string, root: RowRoot = document as unkno
 		row?.focus();
 		return row !== null;
 	}
-	return false;
+	return focusAgents(root);
 }

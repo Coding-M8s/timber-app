@@ -1291,7 +1291,9 @@ decides, both when it previews and again when it removes.
   nowhere, because Done in the More menu is disabled, or gone once the
   removal worked, so it goes to the first worktree row of the repository's
   group, or to the group's header while it is collapsed (`focusFirstWorktree`
-  in `src/mainview/sidebar-focus.ts`). A second removal of the same worktree
+  in `src/mainview/sidebar-focus.ts`). While the sidebar shows Agents (issue
+  1656) there are no worktree rows, so it goes to the chat on screen, else to
+  the view switch. A second removal of the same worktree
   runs nothing. Other worktrees, sessions, and dialogs keep working, and
   removals of different worktrees run at the same time. Two real `timber
   __ide-done apply` runs in one repository at once have not been tested
@@ -3694,7 +3696,8 @@ cancels the event it used and is left alone.
   the keyboard's. After each draw, before it is painted
   (`useLayoutEffect`), the sidebar calls `revealWishedRow` with the
   selected worktree: the wish scrolls the selected row
-  (`.row-item.selected[data-worktree-path]`) with
+  (`.row-item.selected[data-worktree-path]`), or in the Agents view the chat
+  on screen (`.agent-chat[aria-current]`, issue 1656), with
   `scrollIntoView({ block: "nearest" })` and is used up; it waits while
   the row is not drawn yet, and is dropped once another worktree is
   selected or while a typed filter hides the row. Before the transcripts
@@ -3948,6 +3951,8 @@ cancels the event it used and is left alone.
   and the approved crew plan collapsed to one line in each repository
   (`collapsedPlans`, by the path of its primary checkout, the plan's id,
   written only while one is collapsed; issue 1513),
+  and which list the sidebar shows (`sidebarView`, written only while it is
+  Agents; issue 1656),
   are the `layout` part of the settings file (`Layout` in
   `src/shared/layout.ts`). The interface never keeps them itself: it reads them once through `loadLayout` and hands the
   whole layout to `saveLayout`. A file without a `layout` part is valid and
@@ -6863,8 +6868,10 @@ and Dispatch and the plan an event each.
 
 - **The preference.** `showOrchestration` in `Preferences`
   (`src/shared/preferences.ts`), false by default and for a file saved
-  before it. A file that still has `orchestrationPlace`, which once placed a
-  row in each repository, loads and saves without it (issue 1654). Settings,
+  before it. `orchestrationPlace` places the sidebar's Orchestration row
+  against its Issues row: `"beside"`, the default, or `"below"`. A file from
+  before issue 1654, when it placed a row in each repository, has its value
+  read again. Settings,
   Orchestration (`components/settings/OrchestrationSection.tsx`, after Agents
   in `SETTINGS_SECTIONS` and the Workflow group of `SETTINGS_NAV_GROUPS`)
   saves it with the section's Save; its words are

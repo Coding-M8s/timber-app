@@ -13,6 +13,7 @@ import { type ShownStatus, alertStatus, describeShownStatus } from "../shared/se
 import type { TerminalSession } from "../shared/terminal";
 import type { ReviewLoopCard } from "../shared/review-loop";
 import { type WorkerGroup, workerGroup } from "../shared/worker-groups";
+import type { OrchestrationPlace } from "../shared/preferences";
 import { newestAgent } from "./arena-dashboard-format";
 import { arenaTitle, groupArenaRows } from "./arena-format";
 import { describeBaseCounts } from "./base-format";
@@ -95,7 +96,15 @@ export const ORCHESTRATION_SETTINGS_TEXT = {
 	groupDescription: "Turning it off hides the row and the board, agents can then use no timber crew command, and nothing that waits in the queue starts; it stops no agent and removes no worktree.",
 	label: "Show Orchestration",
 	hint: "Adds an Orchestration row at the top of the sidebar, for every repository.",
+	place: "Orchestration row",
+	placeHint: "Beside Issues puts the two rows on one line. Off while Show Orchestration is off.",
 } as const;
+
+/** The choices of where the Orchestration row sits. */
+export const ORCHESTRATION_PLACE_LABELS: Readonly<Record<OrchestrationPlace, string>> = {
+	beside: "Beside Issues",
+	below: "Under Issues",
+};
 
 /** Settings, Orchestration: who answers workers' questions (issue 1242). */
 export const CREW_ANSWERERS_TEXT = {

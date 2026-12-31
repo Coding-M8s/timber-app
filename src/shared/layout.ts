@@ -12,6 +12,10 @@ import { isMilestoneFilter } from "./issue-milestones";
 import type { IssueTracker } from "./model";
 import { CHANGES_SECTION_ORDER, type ChangesSection } from "./changes-sections";
 
+/** The lists the sidebar switches between (issue 1656). */
+export const SIDEBAR_LIST_VIEWS = ["worktrees", "agents"] as const;
+export type SidebarListView = typeof SIDEBAR_LIST_VIEWS[number];
+
 /**
  * How the person arranged the window: the part of the layout that is
  * remembered between runs. Everything here is pure.
@@ -99,6 +103,8 @@ export interface Layout {
 	pinnedWorktrees: Record<string, string[]>;
 	/** The kinds of worktree the sidebar's filter menu hides (issue 848). All off until the person turns one on. */
 	sidebarFilters: SidebarFilters;
+	/** Which list the sidebar shows, its worktrees or their agents' chats (issue 1656). */
+	sidebarView: SidebarListView;
 	/**
 	 * Whether the side panel shows beside the workspace, with the chops, the
 	 * files, or the changes (`sidePanel`). Hidden until the person shows it. Named for
@@ -211,6 +217,7 @@ export function defaultLayout(): Layout {
 		openAgentLists: [],
 		pinnedWorktrees: {},
 		sidebarFilters: noSidebarFilters(),
+		sidebarView: "worktrees",
 		chopsOpen: false,
 		chopsWidth: DEFAULT_CHOPS_WIDTH,
 		sidePanel: "chops",
@@ -247,7 +254,7 @@ export function clampChopsWidth(width: number): number {
 export function readLayout(value: unknown): Layout {
 	const layout = defaultLayout();
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return layout;
-	const { sidebarWidth, collapsed, setupDismissed, expectedContainers, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups, collapsedPlans } = value as Record<string, unknown>;
+	const { sidebarWidth, collapsed, setupDismissed, expectedContainers, baseChanges, issueLists, issueFilters, savedIssueFilters, issueMilestones, issueViews, quickFilters, collapsedGroups, openAgentLists, pinnedWorktrees, sidebarFilters, sidebarView, chopsOpen, chopsWidth, sidePanel, diffLayout, reviewLogins, foldedSections, recentFiles, chopGroups, collapsedPlans } = value as Record<string, unknown>;
 	if (typeof sidebarWidth === "number") layout.sidebarWidth = clampSidebarWidth(sidebarWidth);
 	if (typeof chopsOpen === "boolean") layout.chopsOpen = chopsOpen;
 	if (typeof chopsWidth === "number") layout.chopsWidth = clampChopsWidth(chopsWidth);
@@ -267,6 +274,7 @@ export function readLayout(value: unknown): Layout {
 	layout.openAgentLists = readPaths(openAgentLists);
 	layout.pinnedWorktrees = readPathsByPath(pinnedWorktrees);
 	layout.sidebarFilters = readSidebarFilters(sidebarFilters);
+	if ((SIDEBAR_LIST_VIEWS as readonly unknown[]).includes(sidebarView)) layout.sidebarView = sidebarView as SidebarListView;
 	layout.reviewLogins = readReviewLogins(reviewLogins);
 	layout.foldedSections = readFoldedSections(foldedSections);
 	layout.recentFiles = [...recentFilesFrom(recentFiles)];
@@ -445,6 +453,10 @@ const sameSidePanel = (one: Layout, other: Layout) =>
 const sameSetAside = (one: Layout, other: Layout) =>
 	samePaths(one.setupDismissed, other.setupDismissed) && samePaths(one.expectedContainers, other.expectedContainers);
 
+/** Whether the sidebar shows the same list, filtered the same way. */
+const sameSidebarList = (one: Layout, other: Layout) =>
+	one.sidebarView === other.sidebarView && sameSidebarFilters(one.sidebarFilters, other.sidebarFilters);
+
 export function sameLayout(one: Layout, other: Layout): boolean {
 	return one.sidebarWidth === other.sidebarWidth
 		&& samePaths(one.collapsed, other.collapsed)
@@ -459,7 +471,7 @@ export function sameLayout(one: Layout, other: Layout): boolean {
 		&& samePaths(one.collapsedGroups, other.collapsedGroups)
 		&& samePaths(one.openAgentLists, other.openAgentLists)
 		&& samePathsByPath(one.pinnedWorktrees, other.pinnedWorktrees)
-		&& sameSidebarFilters(one.sidebarFilters, other.sidebarFilters)
+		&& sameSidebarList(one, other)
 		&& sameSidePanel(one, other)
 		&& one.diffLayout === other.diffLayout
 		&& sameByPath(one.reviewLogins, other.reviewLogins)
@@ -647,6 +659,11 @@ export function keepListedPins(layout: Layout, repository: string, listed: reado
 function withPins(layout: Layout, repository: string, pins: string[]): Layout {
 	const { [repository]: _was, ...rest } = layout.pinnedWorktrees;
 	return { ...layout, pinnedWorktrees: pins.length === 0 ? rest : { ...rest, [repository]: pins } };
+}
+
+/** The layout with the sidebar showing this list; the same layout when it shows it. */
+export function chooseSidebarView(layout: Layout, sidebarView: SidebarListView): Layout {
+	return layout.sidebarView === sidebarView ? layout : { ...layout, sidebarView };
 }
 
 /** The layout with these sidebar filters; the same layout when they are the ones it has. */

@@ -41,7 +41,8 @@ export function revealWishedRow(selected: string | null, filtering: boolean, roo
 		wish = null;
 		return false;
 	}
-	const row = root.querySelector(".sidebar .row-item.selected[data-worktree-path]");
+	// The worktree's row, or in the Agents view (issue 1656) the chat on screen.
+	const row = root.querySelector(".sidebar .row-item.selected[data-worktree-path], .sidebar .agent-chat[aria-current]");
 	if (row === null) {
 		// Without a filter, the row is only not drawn yet; under one, it may never be.
 		if (filtering) wish = null;

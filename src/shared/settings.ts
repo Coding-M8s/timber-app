@@ -469,6 +469,8 @@ function writeLayout(layout: Layout) {
 		...recordWhenAny("pinnedWorktrees", layout.pinnedWorktrees),
 		// Written only while a filter of the sidebar's menu is on, so an older file stays as it was.
 		...(sidebarFiltersOn(layout.sidebarFilters) > 0 ? { sidebarFilters: { ...layout.sidebarFilters } } : {}),
+		// Written only while the sidebar shows Agents, so an older file stays as it was.
+		...(layout.sidebarView !== "worktrees" ? { sidebarView: layout.sidebarView } : {}),
 		// Written only once the chops panel was shown or resized, so an older file stays as it was until then.
 		...(layout.chopsOpen ? { chopsOpen: true } : {}),
 		...(layout.chopsWidth !== DEFAULT_CHOPS_WIDTH ? { chopsWidth: layout.chopsWidth } : {}),

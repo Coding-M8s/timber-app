@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type FocusRoot, focusFirstWorktree, focusLost } from "../src/mainview/sidebar-focus";
+import { type FocusRoot, focusFirstWorktree, focusLost, focusWorktreeRow, keepChatFocused } from "../src/mainview/sidebar-focus";
 
 /** A sidebar with groups, each with its header and rows, recording which one took the keyboard. */
 function sidebar(groups: { repository: string; rows: string[] }[]) {
@@ -76,5 +76,51 @@ describe("where the keyboard goes after the Done dialog closes", () => {
 		expect(focusLost(null, body)).toBe(true);
 		expect(focusLost(body, body)).toBe(true);
 		expect(focusLost({} as Element, body)).toBe(false);
+	});
+});
+
+describe("while the sidebar shows Agents, with no worktree rows", () => {
+	/** A sidebar that draws no repository: the chat on screen, when there is one, and the view switch. */
+	function agents(current: boolean) {
+		const focused: string[] = [];
+		const target = (name: string) => ({ focus: () => void focused.push(name) });
+		const root = {
+			querySelectorAll: () => [],
+			querySelector: (selectors: string) => {
+				if (selectors.includes(".agent-chat[aria-current]")) return current ? target("chat") : null;
+				return selectors.includes(".sidebar-switch") ? target("switch") : null;
+			},
+		};
+		return { root, focused };
+	}
+
+	test("the keyboard goes to the chat on screen, else to the switch", () => {
+		const shown = agents(true);
+		expect(focusFirstWorktree("/work/timber", shown.root)).toBe(true);
+		expect(focusWorktreeRow("/work/timber", shown.root)).toBe(true);
+		expect(shown.focused).toEqual(["chat", "chat"]);
+		const none = agents(false);
+		expect(focusWorktreeRow("/work/timber", none.root)).toBe(true);
+		expect(none.focused).toEqual(["switch"]);
+	});
+});
+
+describe("a chat row that moved in the Agents view", () => {
+	function list() {
+		const asked: string[] = [];
+		let focused = 0;
+		return { asked, focused: () => focused, root: { querySelector: (selectors: string) => (asked.push(selectors), { focus: () => void (focused += 1) }) } };
+	}
+
+	test("takes the keyboard back only when nothing has it", () => {
+		const body = {} as Element;
+		const moved = list();
+		keepChatFocused(moved.root, "chat-1", body, body);
+		expect(moved.asked).toEqual(['[data-chat="chat-1"]']);
+		expect(moved.focused()).toBe(1);
+		keepChatFocused(moved.root, "chat-1", {} as Element, body);
+		keepChatFocused(moved.root, null, body, body);
+		keepChatFocused(null, "chat-1", body, body);
+		expect(moved.focused()).toBe(1);
 	});
 });

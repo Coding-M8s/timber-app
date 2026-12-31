@@ -10,6 +10,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   rewrote the branch (see Rewritten by); the menu and the palette for every
   diverged branch. Not Pull, which only fast-forwards, nor Sync base, which
   is for a Start from base. src/bun/align.ts.
+- **Agents view.** The sidebar's other list, chosen with its Worktrees and
+  Agents switch (issue 1656): each repository's chats, its orchestrator first,
+  its workers' under it, then the rest. `agentRepositories` in
+  src/mainview/sidebar-agents-format.ts.
 - **Arena.** A beta feature that gives two or more agents the same task from
   the same commit, each in its own worktree, and keeps one. Timber owns its
   rules. `Arena` in src/shared/arenas.ts; `listArenas` on the `Engine`;
@@ -36,6 +40,9 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   in Dispatch too unless its rule keeps it out of there, or send it a
   follow-up. An agent by hand only gets neither from the app by itself.
   `AgentAllowance` in src/shared/agent-registry.ts.
+- **Chat.** A session an agent runs in, as the person knows it: one started as
+  an agent, one typed into a terminal, or one that sleeps and comes back as an
+  agent. Its chip is in its worktree, and the Agents view lists it.
 - **Chop.** A saved, named thing to run in a worktree: a command (shell text)
   or a prompt (text for an agent). Chops are the person's own or come from
   the repository's `.timber/chops.json`. `Chop` in src/shared/chops.ts.

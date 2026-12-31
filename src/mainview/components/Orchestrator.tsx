@@ -108,15 +108,17 @@ export function OrchestratorView(props: OrchestratorViewProps) {
 	);
 }
 
-/** Start or wake the orchestrator from its tile, and hold why it did not happen. */
-function useStart(store: AppStore, repository: string) {
+/** Start or wake the orchestrator from its tile or its offer in the sidebar, and hold why it did not happen. Answers that too, null once it started. */
+export function useStart(store: AppStore, repository: string) {
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 	const start = async (target: OrchestratorTarget) => {
 		setBusy(true);
 		setFailure(null);
-		setFailure(await store.runOrchestrator(repository, target, null));
+		const answer = await store.runOrchestrator(repository, target, null);
+		setFailure(answer);
 		setBusy(false);
+		return answer;
 	};
 	return { busy, failure, start };
 }

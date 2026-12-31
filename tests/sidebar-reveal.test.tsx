@@ -39,12 +39,19 @@ function rowRoot(drawn: boolean) {
 }
 
 describe("the wish to scroll a row into sight", () => {
+	test("takes the chat on screen while the sidebar shows Agents", () => {
+		const { root, asked } = rowRoot(true);
+		wantSidebarReveal("w1");
+		expect(revealWishedRow("w1", false, root)).toBe(true);
+		expect(asked[0]).toContain(".agent-chat[aria-current]");
+	});
+
 	test("scrolls the selected row once, only as far as needed", () => {
 		const { root, scrolls, asked } = rowRoot(true);
 		wantSidebarReveal("w1");
 		expect(revealWishedRow("w1", false, root)).toBe(true);
 		expect(scrolls).toEqual([{ block: "nearest" }]);
-		expect(asked).toEqual([".sidebar .row-item.selected[data-worktree-path]"]);
+		expect(asked).toEqual([".sidebar .row-item.selected[data-worktree-path], .sidebar .agent-chat[aria-current]"]);
 		// Used up: the next draw scrolls nothing.
 		expect(revealWishedRow("w1", false, root)).toBe(false);
 		expect(scrolls).toHaveLength(1);

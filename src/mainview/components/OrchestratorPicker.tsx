@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { planUnderWay } from "../../shared/plan-standing";
-import { markIn, orchestratorSources } from "../orchestration-state";
-import { orchestratorTarget } from "../orchestrator-format";
+import { markIn, orchestratorChatIn, orchestratorSources } from "../orchestration-state";
 import { LOCKED_NOTE, PICKER_TEXT, type PickerEntry, pickerEntries, waitingOf } from "../orchestrator-pick-format";
 import { LAST, pickStep } from "../orchestrator-pick-plan";
 import { useAppState, useStore } from "../store/react";
@@ -23,14 +22,6 @@ export function pickerOf(state: AppState, repository: string) {
 		name: state.repositories.find(candidate => candidate.path === repository)?.name ?? repository,
 		entries: pickerEntries(sources, waiting, locked),
 	};
-}
-
-/** The id of the chat the board shows as the orchestrator, running or asleep, or null. */
-export function orchestratorChatIn(state: AppState, repository: string): string | null {
-	const { sessions, sleeping } = orchestratorSources(state, repository);
-	const target = orchestratorTarget(sessions, sleeping);
-	if (target === null) return null;
-	return target.kind === "running" ? target.session.id : target.chip.id;
 }
 
 /** The plan decides what can be picked and what is sent, so it is read where the list is shown. */
