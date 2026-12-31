@@ -15,8 +15,9 @@ import { until } from "./support/runtime";
 
 const linux = process.platform === "linux";
 const posix = process.platform !== "win32";
-/** The bundled Timber, where it was fetched (CI fetches it). Its `crew ask` is the other end of this contract. */
-const TIMBER = resolve(import.meta.dir, "..", vendorFolder(TIMBER_PIN.version, "linux-x64"), "timber");
+const windows = process.platform === "win32";
+/** The bundled Timber, for Linux or Windows (issue 1591), where it was fetched (CI fetches it). Its `crew ask` is the other end of this contract. */
+const TIMBER = resolve(import.meta.dir, "..", vendorFolder(TIMBER_PIN.version, windows ? "windows-x64" : "linux-x64"), windows ? "timber.exe" : "timber");
 
 const SESSION = "11111111-0000-4000-8000-000000000001";
 const id = (digit: string) => digit.repeat(32);
@@ -661,9 +662,49 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 		expect(crew.questions().map(question => question.waiting)).toEqual([null]);
 	});
 
-	test("Windows gets no folder", () => {
-		expect(start({ platform: "win32" }).add(SESSION)).toBeNull();
-		expect(readdirSync(root)).toEqual([]);
+	/** A folder a run that was killed left: its `app` file last touched long ago. */
+	const leftBehind = (crew: CrewAsks, session: string) => {
+		const folder = crew.add(session)!;
+		crew.stop();
+		const old = new Date(Date.now() - 60_000);
+		utimesSync(join(folder, "app"), old, old);
+		return folder;
+	};
+
+	test("a folder a killed run left is removed at the next launch, also with no kept sessions (issue 1591)", () => {
+		const folder = leftBehind(start(), "killed");
+		expect(existsSync(folder)).toBe(true);
+		start().cleanup(new Set());
+		expect(existsSync(folder)).toBe(false);
+		expect(existsSync(mapFile)).toBe(false);
+	});
+
+	test("the cleanup at launch leaves kept sessions, this run's sessions, and another copy's touched folders (issue 1591)", () => {
+		const first = start();
+		const kept = first.add("kept")!;
+		first.keep("kept");
+		first.release("kept");
+		utimesSync(kept, new Date(0), new Date(0));
+		const touched = first.add("another copy's")!;
+		first.stop();
+		const next = start();
+		const own = leftBehind(next, "this run's");
+		next.cleanup(new Set(["kept"]));
+		expect([kept, touched, own].map(existsSync)).toEqual([true, true, true]);
+	});
+
+	test("the cleanup at launch leaves what this app could not have made (issue 1591)", () => {
+		const other = join(root, "keep-me");
+		mkdirSync(other, { mode: 0o700 });
+		const open = join(root, "timber-app-crew-open");
+		mkdirSync(open);
+		chmodSync(open, 0o755);
+		const link = join(root, "timber-app-crew-link");
+		symlinkSync(other, link);
+		const file = join(root, "timber-app-crew-file");
+		writeFileSync(file, "");
+		start().cleanup(new Set());
+		expect([other, open, link, file].map(existsSync)).toEqual([true, true, true, true]);
 	});
 
 	describe("the note beside a request that waits (issue 1555)", () => {
@@ -790,7 +831,74 @@ describe.skipIf(!posix)("the sessions' crew folders", () => {
 	});
 });
 
-describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", () => {
+describe("the sessions' crew folders on Windows (issue 1591)", () => {
+	let root: string;
+	let mapFile: string;
+	const made: CrewAsks[] = [];
+
+	beforeEach(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-crew-windows-test-")));
+		mapFile = join(root, "crew-folders.json");
+	});
+
+	afterEach(() => {
+		for (const crew of made.splice(0)) crew.stop();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	const running = { repository: "C:\\work\\repo", worktree: "C:\\work\\repo-worktrees\\feat", path: "C:\\work\\repo-worktrees\\feat", name: "Claude Code" };
+	const start = (more: Partial<CrewAsksDependencies> = {}): CrewAsks => {
+		const crew = createCrewAsks({
+			root, mapFile, platform: "win32", prepareRoot: () => null, session: () => running, enabled: () => true, onChange: () => {}, waiting: async () => null, now: () => 1000, beatMilliseconds: 0, ...more,
+		});
+		made.push(crew);
+		return crew;
+	};
+
+	test("a session gets a folder in the crew parent, made ready once before the first", async () => {
+		const prepared: string[] = [];
+		const crew = start({ prepareRoot: path => (prepared.push(path), null) });
+		const one = crew.add("one")!;
+		const two = crew.add("two")!;
+		expect(prepared).toEqual([root]);
+		for (const folder of [one, two]) expect(folder.startsWith(join(root, "timber-app-crew-"))).toBe(true);
+		await crew.beat();
+		expect(json(join(one, "app"))).toMatchObject({ schemaVersion: 1, session: "one" });
+	});
+
+	test("a parent that cannot be kept to the person gives no folder, and says why once", () => {
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const crew = start({ prepareRoot: () => "icacls could not keep it to this user" });
+			expect(crew.add("one")).toBeNull();
+			expect(crew.add("two")).toBeNull();
+			expect(warn.mock.calls.map(call => String(call[0]))).toEqual(["timber crew finds no app in this app's sessions: icacls could not keep it to this user."]);
+			expect(readdirSync(root)).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("a kept session's folder is taken up after a restart, and a killed run's is removed", () => {
+		const first = start();
+		const kept = first.add("kept")!;
+		first.keep("kept");
+		first.release("kept");
+		const killed = first.add("killed")!;
+		first.stop();
+		const old = new Date(Date.now() - 60_000);
+		utimesSync(join(killed, "app"), old, old);
+		const next = start();
+		expect(next.adopt("kept")).toBe(kept);
+		next.cleanup(new Set(["kept"]));
+		expect([existsSync(kept), existsSync(killed)]).toEqual([true, false]);
+	});
+});
+
+/** Timber starts slowly the first time on Windows, while the system scans it. */
+const RUNS_TIMBER = 60_000;
+
+describe.skipIf(!(linux || windows) || !existsSync(TIMBER))("timber crew ask in a session", () => {
 	let root: string;
 	let folder: string;
 	let crew: CrewAsks;
@@ -819,10 +927,48 @@ describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", (
 
 	/** The command as an agent runs it, from its own folder, with the question by a relative name. */
 	const ask = () => {
-		const child = Bun.spawn([TIMBER, "crew", "ask", "question.md"], { cwd: root, env: { PATH: process.env.PATH, HOME: root, [CREW_VARIABLE]: folder }, stdout: "pipe", stderr: "pipe" });
+		const child = Bun.spawn([TIMBER, "crew", "ask", "question.md"], { cwd: root, env: { PATH: process.env.PATH, HOME: root, ...windows && { SystemRoot: process.env.SystemRoot, USERPROFILE: root }, [CREW_VARIABLE]: folder }, stdout: "pipe", stderr: "pipe" });
 		children.push(child);
 		return child;
 	};
+
+	test("every command the app answers reaches it from Timber, and Timber prints the answer (issue 1591)", async () => {
+		const heard: string[] = [];
+		const replies: Record<string, object> = {
+			propose: { decision: "approved", text: "" },
+			add: { decision: "rejected", text: "Not now." },
+			wait: { event: { type: "finished", worker: "GH-12", text: "Done." } },
+			status: { status: { schemaVersion: 1, workers: [], queue: [], pullRequests: [], checks: [], limits: [] } },
+			delegate: {},
+			send: {},
+		};
+		const orchestrator = createCrewAsks({
+			root, mapFile: join(root, "crew-folders.json"), session: () => ({ ...running, orchestrator: true }), enabled: () => true, onChange: () => {}, waiting: async () => null, beatMilliseconds: 0,
+			command: async (_caller, request) => (heard.push(request.command), crewReplyFile(request.id, replies[request.command] as Record<string, never>)),
+		});
+		const own = orchestrator.add("orchestrator")!;
+		writeFileSync(join(root, "brief.md"), "Fix it.\n");
+		const run = async (...args: string[]) => {
+			const child = Bun.spawn([TIMBER, "crew", ...args], { cwd: root, env: { PATH: process.env.PATH, HOME: root, ...windows && { SystemRoot: process.env.SystemRoot, USERPROFILE: root }, [CREW_VARIABLE]: own }, stdout: "pipe", stderr: "pipe" });
+			children.push(child);
+			let done = false;
+			void child.exited.then(() => (done = true));
+			await until(async () => (await orchestrator.beat(), done), 50_000);
+			return { code: await child.exited, out: await new Response(child.stdout).text() };
+		};
+		try {
+			expect(await run("propose", "brief.md")).toEqual({ code: 0, out: expect.stringContaining("\"approved\"") });
+			expect(await run("delegate", "GH-12", "brief.md")).toEqual({ code: 0, out: expect.stringContaining("accepted") });
+			expect(await run("wait")).toEqual({ code: 0, out: expect.stringContaining("\"finished\"") });
+			expect(await run("send", "GH-12", "brief.md")).toEqual({ code: 0, out: expect.stringContaining("accepted") });
+			expect(await run("status", "--json")).toEqual({ code: 0, out: expect.stringContaining("\"pullRequests\":[]") });
+			expect(await run("add", "GH-13", "brief.md")).toEqual({ code: 0, out: expect.stringContaining("\"rejected\"") });
+			// A beat may read a request again before Timber took its reply.
+			expect([...new Set(heard)]).toEqual(["propose", "delegate", "wait", "send", "status", "add"]);
+		} finally {
+			orchestrator.stop();
+		}
+	}, 6 * RUNS_TIMBER);
 
 	const asked = async (waits: boolean) => {
 		expect(await until(async () => {
@@ -839,7 +985,7 @@ describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", (
 		expect(await crew.answer({ session: SESSION, id: question.id, text: "8080" })).toEqual({ outcome: "sent" });
 		expect(await child.exited).toBe(0);
 		expect(await new Response(child.stdout).text()).toContain("8080");
-	});
+	}, RUNS_TIMBER);
 
 	test("interrupted in the terminal, its question leaves the card", async () => {
 		const child = ask();
@@ -850,7 +996,7 @@ describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", (
 		clock += CREW_ENDED_MILLISECONDS;
 		await crew.beat();
 		expect(crew.questions()).toEqual([]);
-	});
+	}, RUNS_TIMBER);
 
 	test("an answer given after a restart reaches the same command run again", async () => {
 		const first = ask();
@@ -865,7 +1011,7 @@ describe.skipIf(!linux || !existsSync(TIMBER))("timber crew ask in a session", (
 		const again = ask();
 		expect(await again.exited).toBe(0);
 		expect(await new Response(again.stdout).text()).toContain("3000");
-	});
+	}, RUNS_TIMBER);
 });
 
 describe("the crew folder in a session's environment", () => {
