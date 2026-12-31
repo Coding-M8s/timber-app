@@ -3,7 +3,7 @@ import { CANNOT_OPEN_PICTURE, type PhotoBrowser, screenshotJpeg } from "../src/p
 import { MAX_KEPT_CHARS, MAX_WAITING, ONLY_IN_MEMORY, QUEUE_FULL, SHOT_DROPPED, type WaitingReport, createReportQueue } from "../src/phone/report-queue";
 import { reportSwitches } from "../src/phone/report-switches";
 import { KEPT_FOR_LATER, MAX_PICKED_BYTES, type ReportDraft, SCREENSHOT_TOO_LARGE, SENT, destination, pickedShot, sendDraft, sendOutcome, sendableTo } from "../src/phone/use-reports";
-import { newSavedDesktop, serializeSavedDesktop } from "../src/phone/saved-desktop";
+import { newSavedDesktop, serializeSavedDesktop } from "../src/shared/phone/saved-desktop";
 import type { PhoneReporting, ProblemReport } from "../src/shared/phone/reports";
 import type { PhoneUploads } from "../src/shared/phone/uploads";
 import { b64 } from "../src/shared/phone/secure-channel";

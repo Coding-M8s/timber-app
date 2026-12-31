@@ -8,8 +8,8 @@ import { TEST_CONTROL_VARIABLE } from "./test-control";
 import { atMost } from "./timber-release";
 
 /**
- * The keys the app keeps (phone.json, agent-keys.json, slack-tokens.json) go
- * into the system keyring (issue 1154): the macOS Keychain, the Secret Service
+ * The keys the app keeps (phone.json, agent-keys.json, slack-tokens.json,
+ * computers.json) go into the system keyring (issue 1154): the macOS Keychain, the Secret Service
  * on Linux, the Windows Credential Manager. Each secret is one entry, named by
  * its file's full path, so a test or sandbox run with a settings folder of its
  * own never reads or replaces the person's.
@@ -479,7 +479,7 @@ export function createKeyPlaces(folder: string, files: Record<Exclude<keyof KeyP
 	return async () => {
 		// One queue serves every file of a keeper.
 		await atMost(files.phone.settled(), PLACES_WAIT_MILLISECONDS);
-		return { folder, phone: files.phone.place(), agents: files.agents.place(), slack: files.slack.place() };
+		return { folder, phone: files.phone.place(), agents: files.agents.place(), slack: files.slack.place(), computers: files.computers.place() };
 	};
 }
 

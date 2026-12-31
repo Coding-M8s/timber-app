@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import nacl from "tweetnacl";
-import { anotherDesktop, engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/phone/saved-desktop";
+import { anotherDesktop, engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/shared/phone/saved-desktop";
 
 const offer = { publicKey: nacl.box.keyPair().publicKey, desktopName: "work-laptop", deviceId: "dev", token: "tok" };
 

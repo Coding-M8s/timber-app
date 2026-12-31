@@ -2091,6 +2091,7 @@ the keyring.
 | `phone.json` | the desktop's secret key, the VAPID private key |
 | `agent-keys.json` | each agent's API key |
 | `slack-tokens.json` | each workspace's configuration and refresh tokens, each bot's bot and app-level tokens |
+| `computers.json` | for each of [my computers](#my-computers), the pairing's token and this computer's secret key for it (issue 1648) |
 
 - **Entries.** One per secret, under the service `com.codingm8s.timber-app`,
   named by the file's full path, `#`, and the secret's place in it. A test, a
@@ -2135,7 +2136,7 @@ the keyring.
   Both are tried again when a secret changes. At a start with a locked keyring
   that never had the keys, the reads and writes of those two secrets can each
   ask, so a dismissed prompt can come back.
-- **At start.** `src/bun/index.ts` loads the three files, and the window does
+- **At start.** `src/bun/index.ts` loads the four files, and the window does
   not wait for them. When none has keys in the keyring, or they are already
   here, the phone bridge starts at once. Otherwise it starts when the keyring
   has answered, and the bots and the plan limits of the agents read with a key
@@ -2146,7 +2147,7 @@ the keyring.
   deletes it. A paired phone has no entry (`phone.json` holds its public key
   and a hash of its token), so unpairing has none to delete; the desktop's two
   keys stay.
-- **Uninstalling** with forget settings deletes the entries and the three
+- **Uninstalling** with forget settings deletes the entries and the four
   files. It waits at most 10 seconds for the keyring, and says so when an
   entry may be left. Deleting the settings folder by hand leaves the entries;
   look for `com.codingm8s.timber-app` in the keyring.
@@ -17620,7 +17621,7 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   wait each entry names (see "The table of methods" in docs/phone.md), with
   request ids from a counter, since a phone's
   plain http page has neither `crypto.subtle` nor `crypto.randomUUID`.
-  `src/phone/saved-desktop.ts` reads and checks the saved desktop, and
+  `src/shared/phone/saved-desktop.ts` reads and checks the saved desktop, and
   `src/phone/platform.ts` keeps it in the phone's local storage. Only what
   the pinned desktop key opens, an encrypted refused or revoked frame, makes
   the page forget the saved desktop. A bare close never does, and no answer
@@ -17706,6 +17707,46 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   engine, and leaving the demo or forgetting drops first. `App.tsx` reads its
   snapshot with `useSyncExternalStore`. Tested without a browser in
   `tests/phone-current-desktop.test.ts`.
+
+## My computers
+
+Settings, Computers lists the other computers this one can reach (issue 1648),
+the other direction from the paired computers of Settings, Phone. Opening one
+in the window is issue 1649, decided in
+[decision 0006](decisions/0006-open-another-computer.md).
+
+- **Rules.** `createComputers` in `src/shared/computers.ts` is the list's one
+  set of rules, for the app and the mock engine. Each gives it where the list
+  is kept and how a computer is asked. The window is never given a key.
+- **Adding** takes the link of the other computer's Connect a computer. The
+  main process pairs by it as the phone page does, under this computer's host
+  name, and keeps the pairing (`SavedDesktop`,
+  `src/shared/phone/saved-desktop.ts`), which is the record the page will need.
+  The name in the list is kept apart from it. A phone's link and this
+  computer's own are refused. Another try of a link whose answer was lost sends
+  the same keys, which the other computer may have taken. The whole of it has
+  10 seconds.
+- **Several addresses** (for issue 1650). A link of a computer already in the
+  list adds the link's address: it is asked there with the keys it has, so no
+  second pairing is left behind. Only one that no longer takes them is paired
+  anew, and keeps its id and name. No address is typed or edited by hand.
+- **Asking** (`src/bun/computer-link.ts`) says the page's hello and reads the
+  welcome, which only the pinned key opens, then closes without `ready`. The
+  other computer changes nothing for it, and a live connection with the same
+  keys stays. Every address is asked at once, each for 5 seconds, when the
+  section comes into view. It is not the page's socket engine, which always
+  says `ready` and takes the other computer's command style for the whole
+  process.
+- **Another build.** A desktop pairs only a page of its own build, so the app,
+  which has no page, says hello again as the build the welcome named.
+- **Kept** in `computers.json` beside the settings (`src/bun/computers.ts`),
+  its tokens and secret keys by the rules in
+  [the keys the app keeps](#the-keys-the-app-keeps). While the keyring does not
+  give them, or the file cannot be read, the section says so and nothing
+  changes: replacing the file would lose every pairing.
+- **Removing** deletes the computer's keyring entries. It does not revoke
+  anything on the other computer. Nothing is logged by the list, the store, or
+  the hello.
 
 ## Speech to text
 

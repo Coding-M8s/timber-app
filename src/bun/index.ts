@@ -1,6 +1,7 @@
 // First, before Electrobun loads: chooses how WebKitGTK draws (see webkit-rendering.ts).
 import { renderingAtStart } from "./webkit-rendering-setup";
 import { existsSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Screen, Updater, Utils } from "electrobun/main";
@@ -44,6 +45,9 @@ import { createChopsWatcher } from "./chops-watcher";
 import { createTextGenerator } from "./generate-text";
 import { createSignInReader } from "./agent-sign-in";
 import { createAgentKeys, agentKeysFilePath } from "./agent-keys";
+import { shakeHands } from "./computer-link";
+import { computersFilePath, createComputerStore } from "./computers";
+import { COMPUTER_NAME_LENGTH, createComputers } from "../shared/computers";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper, forgetSecretFiles, systemKeyring } from "./secret-store";
 import { createUsageReader } from "./agent-usage";
 import { createShownLimits, readAnew } from "./shown-limits";
@@ -262,7 +266,23 @@ const phonePairing = createPhonePairing({ file: phoneFilePath(settingsFile), kee
 // The Slack tokens (see ./slack-tokens.ts) and the API keys for plan limits (see ./agent-keys.ts). A key never reaches the window.
 const slackTokens = createSlackTokens(slackTokensFilePath(settingsFile), keeper);
 const agentKeys = createAgentKeys(agentKeysFilePath(settingsFile), keeper);
-const keyFiles = { phone: phonePairing.secrets, agents: agentKeys.secrets, slack: slackTokens.secrets };
+// My computers (issue 1648): the other computers this one can reach, and the keys of each pairing.
+const computerStore = createComputerStore(computersFilePath(settingsFile), keeper);
+const computers = createComputers({
+	read: computerStore.read,
+	write: computerStore.write,
+	handshake: shakeHands,
+	ownKey: () => {
+		try {
+			return phonePairing.problem() === null ? phonePairing.publicKey() : null;
+		} catch {
+			return null;
+		}
+	},
+	ownName: hostname().slice(0, COMPUTER_NAME_LENGTH),
+	newId: () => randomUUID(),
+});
+const keyFiles = { phone: phonePairing.secrets, agents: agentKeys.secrets, slack: slackTokens.secrets, computers: computerStore.secrets };
 // Fetched while the rest is set up. The phone bridge starts once they are here; the window does not wait.
 const keysLoaded = Promise.all(Object.values(keyFiles).map(file => file.load()));
 // The files phones attach (issue 866, see ./phone-uploads.ts). Made once: the start wipes what an earlier run left unsent and sweeps old sent files, and a daily timer sweeps again: only time makes a sent file old, and no event says so.
@@ -1301,6 +1321,7 @@ const engineParts: EngineCoreParts = {
 	landings,
 	keyPlaces,
 	unlockKeys: createKeyUnlock(Object.values(keyFiles), keyPlaces, () => followLateKeys()),
+	computers,
 	createPullRequest: (request, by) => by === "phone" ? createdByPhone(request) : createdByWindow(request),
 	runSyncAction: (request, by) => by === "phone" ? syncedByPhone(request) : syncedByWindow(request),
 	readAlign: createAlignReader({ findRepository: path => repositories.find(path), runGit: gitRunner }),

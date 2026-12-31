@@ -71,6 +71,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 		keyPlaces: notGivenCall("keyPlaces"),
 		readLimitsAgain: notGivenCall("readLimitsAgain"),
 		unlockKeys: notGivenCall("unlockKeys"),
+		computers: { list: notGivenCall("computers.list"), add: notGivenCall("computers.add"), rename: notGivenCall("computers.rename"), remove: notGivenCall("computers.remove"), check: notGivenCall("computers.check") },
 		unsavedOnDesktop: notGivenCall("unsavedOnDesktop"),
 		unsavedWorktrees: notGivenCall("unsavedWorktrees"),
 		// What only hears.

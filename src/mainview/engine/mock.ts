@@ -134,6 +134,7 @@ import { type SpeechControls, createMockSpeech } from "./mock-speech";
 import { followSpeechSwitch } from "../../shared/speech-service";
 import type { AddHostRepositoryResult } from "../../shared/host-folders";
 import { createMockHostFolders } from "./mock-host-folders";
+import { type ComputerControls, createMockComputers } from "./mock-computers";
 import { type PhoneControls, createMockPhone } from "./mock-phone";
 import { type MergingControls, createMockMerging } from "./mock-merging";
 import { type LandingControls, createMockLanding } from "./mock-landing";
@@ -570,8 +571,8 @@ export const sampleTimberStatuses = {
 
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
-/** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, BranchDeleteControls, ArenaControls, BotControls, SlackControls, WatchControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
+/** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, for my computers in ./mock-computers.ts, and for phones in ./mock-phone.ts. */
+export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, BranchDeleteControls, ArenaControls, BotControls, SlackControls, WatchControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, ComputerControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
@@ -1425,7 +1426,7 @@ export function createMockEngine(
 
 	// "Open in editor", acted out with the same checks as the main process, and nothing started.
 	let editorEnding: EditorEnding = "opens";
-	let keyPlaces: KeyPlaces = { folder: sampleUninstallPlan.settingsFolder, phone: "keyring", agents: "keyring", slack: "keyring" };
+	let keyPlaces: KeyPlaces = { folder: sampleUninstallPlan.settingsFolder, phone: "keyring", agents: "keyring", slack: "keyring", computers: "keyring" };
 	let keysStayLocked = false;
 	let uninstallEnding: UninstallEnding = "uninstalls";
 	const uninstalls: UninstallRequest[] = [];
@@ -2265,6 +2266,7 @@ export function createMockEngine(
 		...usage,
 		refreshPlanLimits,
 		...createMockPhone(emit),
+		...createMockComputers(() => keyPlaces.computers === "unreadable"),
 		...landings,
 		...timberConfig,
 		...createMockThemeFiles(),
@@ -2643,7 +2645,7 @@ export function createMockEngine(
 		},
 		async unlockKeys() {
 			const given = (place: KeyPlace): KeyPlace => place === "unreadable" && !keysStayLocked ? "keyring" : place;
-			keyPlaces = { ...keyPlaces, phone: given(keyPlaces.phone), agents: given(keyPlaces.agents), slack: given(keyPlaces.slack) };
+			keyPlaces = { ...keyPlaces, phone: given(keyPlaces.phone), agents: given(keyPlaces.agents), slack: given(keyPlaces.slack), computers: given(keyPlaces.computers) };
 			return structuredClone(keyPlaces);
 		},
 		keepKeysLocked(locked) {

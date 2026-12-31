@@ -1,6 +1,6 @@
 import { type AppCode, type OfferData, appLink, isAppHash, readAppOffer } from "../shared/phone/offer";
 import { fromB64 } from "../shared/phone/secure-channel";
-import type { SavedDesktop } from "./saved-desktop";
+import type { SavedDesktop } from "../shared/phone/saved-desktop";
 
 /**
  * The decisions about the home-screen app on an iPhone or iPad (issue 860, see docs/phone.md), kept apart from the

@@ -21,6 +21,7 @@ import { LINE_BLAME_TEXT } from "./line-blame-format";
 import { AGENT_RULES_TEXT, followUpsLabel, signInLabel } from "./agent-rules-format";
 import { LANDING_COLOR_TEXT, LANDING_SETTINGS_TEXT, LANDING_TEXT } from "./landing-format";
 import { CREW_ANSWERERS_TEXT, ORCHESTRATION_SETTINGS_TEXT, PLAN_HOLD_TEXT, REVIEW_LOOP_SETTINGS_TEXT } from "./orchestration-format";
+import { COMPUTERS_GROUPS, COMPUTERS_LINKS_LABEL, LINK_LABEL } from "./computers-format";
 import { PHONE_GROUPS } from "./phone-settings-format";
 import { SPEECH_TEXT } from "./speech-format";
 import { COMPOSITING_TEXT } from "./rendering-format";
@@ -182,6 +183,12 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PHONE_GROUPS.reports, keywords: ["bug", "report a problem", "copy path"] },
 		...inGroup(PHONE_GROUPS.notifications, ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"]),
 		...inGroup(PHONE_GROUPS.permissions, ["Let phones resolve merge conflicts", "Let phones edit files", "Allow adding and removing repositories from phones and computers", "Allow making and changing issues from phones and computers", "Allow Done, Discard, and removing containers from phones and computers"]),
+	],
+	computers: [
+		{ label: COMPUTERS_LINKS_LABEL, keywords: ["phone", "paired computers"] },
+		{ label: COMPUTERS_GROUPS.add, keywords: ["pair a computer", "connect", "laptop"] },
+		{ label: LINK_LABEL, group: COMPUTERS_GROUPS.add },
+		{ label: COMPUTERS_GROUPS.list, keywords: ["rename", "remove", "reachable", "address"] },
 	],
 	notifications: [
 		{ label: "Status hooks" },

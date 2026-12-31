@@ -3,7 +3,7 @@ import { messageOf } from "../shared/error-message";
 import type { PhoneEngine } from "../shared/phone/methods";
 import { type HomeHint, appAddress, appManifest, wantsAppCode } from "./home-screen";
 import type { PhonePlatform } from "./platform";
-import { parseSavedDesktop } from "./saved-desktop";
+import { parseSavedDesktop } from "../shared/phone/saved-desktop";
 import type { HomeView } from "./screens/WorkspaceScreen";
 
 /**

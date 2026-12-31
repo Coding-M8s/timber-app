@@ -3,7 +3,7 @@ import { App, showAppearance } from "./App";
 import { readAppearance } from "./appearance";
 import { browserPlatform } from "./platform";
 import { type ReportRecorder, browserReportPage, createReportRecorder } from "./report-watch";
-import { parseSavedDesktop } from "./saved-desktop";
+import { parseSavedDesktop } from "../shared/phone/saved-desktop";
 import { watchFingers } from "./fingers";
 import { hasTextFocus } from "./keyboard";
 import { pageSize, watchTurns } from "./turn-repair";

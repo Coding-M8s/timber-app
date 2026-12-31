@@ -13,6 +13,10 @@ import { createBackupCommands } from "../../src/bun/backups";
 import { createBranchDelete } from "../../src/bun/branch-delete";
 import { BRANCH_DELETE_TIMBER_VERSION } from "../../src/shared/timber-branch-delete";
 import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
+import { shakeHands } from "../../src/bun/computer-link";
+import { computersFilePath, createComputerStore } from "../../src/bun/computers";
+import { createComputers } from "../../src/shared/computers";
+import { type OtherComputer, startOtherComputer } from "../support/other-computer";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/bun/secret-store";
 import { createSlackTokens, slackTokensFilePath } from "../../src/bun/slack-tokens";
 import { type By, type WindowCore, createEngineCore } from "../../src/bun/engine-core";
@@ -77,7 +81,7 @@ export type ContractEngine = Pick<Engine,
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "readWatchJobs" | "runWatchJob" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
-	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys"
+	| "savePreferences" | "readDispatchAgents" | "listArenaModels" | "listArenaTools" | "speechStatus" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "listComputers" | "addComputer" | "renameComputer" | "removeComputer" | "checkComputer"
 	| "readBackups" | "deleteBackup" | "readCrewQuestions" | "answerCrewQuestion" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "changeCrewMerge" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard"
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
@@ -114,6 +118,8 @@ export interface RunningEngine {
 	speech: Pick<SpeechControls, "endSpeechDownloads" | "setSpeech">;
 	/** Have a report arrive as a paired phone sends one (issue 1188). */
 	receiveReport(phone: string, note: string): void;
+	/** Another computer of this name, which can be paired with (issue 1648): the same one each time it is asked for. */
+	computer(name: string): ContractComputer;
 	/** Run `timber crew add` in a running session, as Timber does. */
 	crewAdd(session: string, worker: string, text?: string): Promise<CrewRun>;
 	/** Write a file of a worktree of the scene as the person's editor would. */
@@ -140,6 +146,15 @@ export interface RunningEngine {
 	reviewChanges(): unknown[];
 	/** End what the engine started, such as terminal sessions. */
 	close(): Promise<void>;
+}
+
+/** What a suite does to another computer. */
+export interface ContractComputer {
+	/** A new link, as its Connect a computer dialog copies it. */
+	link(): string;
+	turnOff(): void;
+	/** Press Revoke there for this computer. */
+	revoke(): void;
 }
 
 /** A container of the pretend Docker both engines read, which publishes, or asks for, its port 80. */
@@ -183,6 +198,7 @@ export interface SceneEngine {
 	heard(): HeardTerminalChanges | undefined;
 	speech(): RunningEngine["speech"];
 	receiveReport: RunningEngine["receiveReport"];
+	computer: RunningEngine["computer"];
 	setContainers: RunningEngine["setContainers"];
 	landings(): LandingDriver;
 	publishReview: RunningEngine["publishReview"];
@@ -232,6 +248,7 @@ export function onScene(factory: EngineFactory, options: Parameters<typeof makeS
 		reviewChanges: () => made(running).reviewChanges(),
 		receiveReport: (phone, note) => made(running).receiveReport(phone, note),
 		setContainers: containers => made(running).setContainers(containers),
+		computer: name => made(running).computer(name),
 		crewAdd: (session, worker, text) => made(running).crewAdd(session, worker, text),
 		edit: (worktree, path, text) => made(running).edit(worktree, path, text),
 		async readOnly(read) {
@@ -416,7 +433,7 @@ export const mockEngine: EngineFactory = async scene => {
 	// One leftover of an interrupted backup, as the backups suite makes on disk.
 	engine.setBackups(scene.primary, { state: "listed", backups: [], unfinished: [], notUsable: [{ name: LEFTOVER, reason: "incomplete creation left by an interrupted backup; not a usable backup", removable: true }], totalBytes: 0 });
 	// No keys are saved yet, as in the main process's engine's scene.
-	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none" });
+	engine.setKeyPlaces({ phone: "none", agents: "none", slack: "none", computers: "none" });
 	// The scene's watch bot, approved, on, and connected, as the main process's engine has it.
 	engine.setBots(scene.primary, { state: "listed", slack: true, bots: [watchBotEntry(scene.primary)] });
 	const watchBot = [scene.primary, CONTRACT_WATCH.bot] as const;
@@ -454,6 +471,11 @@ export const mockEngine: EngineFactory = async scene => {
 			if (applied.outcome !== "removed") throw new Error(JSON.stringify(applied));
 		},
 		receiveReport: (phone, note) => engine.sendMockPhoneReport(phone, note),
+		computer: name => ({
+			link: () => engine.makeMockComputerLink(name),
+			turnOff: () => engine.setMockComputerOff(name, true),
+			revoke: () => engine.revokeOnMockComputer(name),
+		}),
 		setContainers: containers => {
 			engine.setDocker(containers.map(({ name, state, workingDir, port }) => mockContainer(workingDir, name, [[port, 80]], { name, state, image: "nginx:1.29" })));
 			for (const { name, stuck } of containers) engine.failContainer(name, stuck === undefined ? null : `Error response from daemon: ${stuck}`);
@@ -652,10 +674,19 @@ function bunEngineBy(by: By): EngineFactory {
 		let asked: string | null = null;
 		// The real stores over the scene's settings folder, with no keyring: the suites never reach the person's.
 		const keeper = createSecretKeeper(null);
+		const computerStore = createComputerStore(computersFilePath(settingsFile), keeper);
+		// Another computer is the real phone bridge on this machine.
+		const others = new Map<string, OtherComputer>();
+		const otherComputer = (name: string): OtherComputer => {
+			const made = others.get(name) ?? startOtherComputer(join(scene.root, "computers"), name);
+			others.set(name, made);
+			return made;
+		};
 		const keys = {
 			phone: createPhonePairing({ file: phoneFilePath(settingsFile), keeper }).secrets,
 			agents: createAgentKeys(agentKeysFilePath(settingsFile), keeper).secrets,
 			slack: createSlackTokens(slackTokensFilePath(settingsFile), keeper).secrets,
+			computers: computerStore.secrets,
 		};
 		const keyPlaces = createKeyPlaces(dirname(settingsFile), keys);
 		const contractPreferences = { ...preferences, load: async () => ({ ...await preferences.load(), agents: machineAgents }) };
@@ -751,6 +782,7 @@ function bunEngineBy(by: By): EngineFactory {
 				},
 			},
 			find: { known: path => repositories.findKnown(path), fresh: path => repositories.findRecent(path) },
+			computers: createComputers({ read: computerStore.read, write: computerStore.write, handshake: shakeHands, ownKey: () => null, ownName: "contract", newId: () => crypto.randomUUID() }),
 			keyPlaces,
 			unlockKeys: createKeyUnlock(Object.values(keys), keyPlaces, () => {}),
 			repositories,
@@ -821,6 +853,7 @@ function bunEngineBy(by: By): EngineFactory {
 				phoneReports.save({ deviceId: "contract", name: phone }, { id: `contract-report-${String(reportsReceived).padStart(6, "0")}`, note, text: "What the page saw." });
 			},
 			setContainers: docker.setContainers,
+			computer: name => ({ link: () => otherComputer(name).link(), turnOff: () => otherComputer(name).turnOff(), revoke: () => otherComputer(name).revoke() }),
 			async crewAdd(session, worker, text) {
 				const folder = readdirSync(crewRoot).map(name => join(crewRoot, name)).find(each => (JSON.parse(readFileSync(join(each, "app"), "utf8")) as { session: string }).session === session);
 				if (folder === undefined) throw new Error(`No session ${session} has a crew folder.`);
@@ -873,6 +906,7 @@ function bunEngineBy(by: By): EngineFactory {
 			removeWorktree: async () => void git(scene.primary, "worktree", "remove", "--force", scene.linked),
 			awaitRemoval: waits => removals.windowRemoving(waits ? [{ repository: scene.primary, path: scene.linked, status: "waiting" }] : []),
 			async close() {
+				for (const each of others.values()) each.turnOff();
 				watch.runner.stopAll();
 				upkeep.stop();
 				fetcher.stop();
@@ -906,7 +940,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["previewBranchDelete", "deleteBranch", "readLocalBranches", "readStashes", "stashFiles", "stashAction", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "readWatchJobs", "runWatchJob", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "pickOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
+const WINDOW_ONLY = ["listComputers", "addComputer", "renameComputer", "removeComputer", "checkComputer", "previewBranchDelete", "deleteBranch", "readLocalBranches", "readStashes", "stashFiles", "stashAction", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "readWatchJobs", "runWatchJob", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "pickOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

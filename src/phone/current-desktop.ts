@@ -5,7 +5,7 @@ import { FORGET_REASONS, NOT_ALLOWED_REASON, REMOVED_REASON, STALE_REASON, endsS
 import { type ConnectionLog, type LogFacts, followConnection } from "./connection-log";
 import { LEFT_NOTE } from "./home-screen";
 import type { PhonePlatform } from "./platform";
-import { type SavedDesktop, anotherDesktop, parseSavedDesktop, serializeSavedDesktop } from "./saved-desktop";
+import { type SavedDesktop, anotherDesktop, parseSavedDesktop, serializeSavedDesktop } from "../shared/phone/saved-desktop";
 import type { Asking, Connection, SocketEngine } from "./socket-engine";
 import type { WorkspaceReads } from "./workspace-reads";
 

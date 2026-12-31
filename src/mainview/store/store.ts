@@ -282,7 +282,7 @@ export interface OpenFileHow {
 /** The chat picked in the window: one that runs, or one to start, with the sleeping chip it wakes (null for a new chat). */
 export type PickedChatChoice = { session: string } | { chip: string | null; request: OpenTerminalRequest };
 
-export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore, LandingActions, SearchViewActions {
+export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged" | "listComputers" | "addComputer" | "renameComputer" | "removeComputer" | "checkComputer">, CommitGraphStore, LandingActions, SearchViewActions {
 	getState(): AppState;
 	/** Hear about every change of state. Returns a function that stops listening. */
 	subscribe(listener: () => void): () => void;
@@ -6494,6 +6494,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 			}
 		},
 		revokePhone: request => engine.revokePhone(request),
+		async listComputers() {
+			try {
+				return await engine.listComputers();
+			} catch (error) {
+				return { computers: [], problem: messageOf(error) };
+			}
+		},
+		addComputer: request => engine.addComputer(request),
+		renameComputer: request => engine.renameComputer(request),
+		removeComputer: request => engine.removeComputer(request),
+		checkComputer: request => engine.checkComputer(request),
 		async listPhoneReports() {
 			try {
 				return await engine.listPhoneReports();

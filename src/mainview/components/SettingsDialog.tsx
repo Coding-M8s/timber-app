@@ -8,6 +8,7 @@ import { MultiplexersSection } from "./settings/MultiplexersSection";
 import { OrchestrationSection } from "./settings/OrchestrationSection";
 import { ChopsSection } from "./settings/ChopsSection";
 import { EditorSection } from "./settings/EditorSection";
+import { ComputersSection } from "./settings/ComputersSection";
 import { PhoneSection } from "./settings/PhoneSection";
 import { ShortcutsSection } from "./settings/ShortcutsSection";
 import { FetchSection } from "./settings/FetchSection";
@@ -49,6 +50,7 @@ const SECTION_VIEWS: Record<SettingsSection, ComponentType> = {
 	chops: ChopsSection,
 	shortcuts: ShortcutsSection,
 	phone: PhoneSection,
+	computers: ComputersSection,
 	speech: SpeechSection,
 	notifications: NotificationsSection,
 	fetch: FetchSection,

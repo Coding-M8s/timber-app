@@ -1,3 +1,4 @@
+import type { Computers } from "../shared/computers";
 import { roleFor } from "../shared/crews";
 import { type OrchestratorOffer, orchestratorOffer } from "../shared/orchestrator-start";
 import { type Attention, assumedAttention, openedSession } from "../shared/attention";
@@ -66,7 +67,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "previewBranchDelete" | "deleteBranch" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "listComputers" | "addComputer" | "renameComputer" | "removeComputer" | "checkComputer" | "readBackups" | "deleteBackup" | "previewBranchDelete" | "deleteBranch" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -188,6 +189,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	keyPlaces(): Promise<KeyPlaces>;
 	/** Ask the keyring again for the keys it did not give. The window's alone. */
 	unlockKeys(): Promise<KeyPlaces>;
+	/** My computers (issue 1648, ../shared/computers.ts). The window's alone. */
+	computers: Computers;
 	/** The plain reads and writes of other parts, as the window calls them. */
 	reads: Pick<Engine, PlainRequest>;
 	/** What hears the window's attention and the terminal changes. */
@@ -345,6 +348,11 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		cancelTranscription: async id => parts.speech.cancel(id),
 		keyPlaces: () => parts.keyPlaces(),
 		unlockKeys: () => parts.unlockKeys(),
+		listComputers: () => parts.computers.list(),
+		addComputer: request => parts.computers.add(request),
+		renameComputer: request => parts.computers.rename(request),
+		removeComputer: request => parts.computers.remove(request),
+		checkComputer: request => parts.computers.check(request),
 		createPullRequest: request => parts.createPullRequest(request, "window"),
 		runSyncAction: request => parts.runSyncAction(request, "window"),
 		listWorktreeFolder: request => parts.folders.list(request),

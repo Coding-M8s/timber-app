@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, askStep, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, pairingRecord, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, askStep, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { publicOffer } from "../src/shared/phone/offer";
-import type { SavedDesktop } from "../src/phone/saved-desktop";
+import { type SavedDesktop, pairingRecord } from "../src/shared/phone/saved-desktop";
 import type { Repository } from "../src/shared/model";
 
 const memory = () => {

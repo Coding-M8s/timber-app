@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import nacl from "tweetnacl";
 import { IN_FRONT_MS, LOG_LINES, type LogEvent, type LogFacts, type LogLine, REASONS, type ReasonId, createConnectionLog, followConnection, inFront, logReason, logText, readLog, reasonText, unopenedReason, withLine } from "../src/phone/connection-log";
-import { newSavedDesktop } from "../src/phone/saved-desktop";
+import { newSavedDesktop } from "../src/shared/phone/saved-desktop";
 import type { Connection } from "../src/phone/socket-engine";
 import { ConnectionLogButton, ConnectionLogScreen } from "../src/phone/screens/ConnectionLogScreen";
 import { ConnectionStatus } from "../src/phone/screens/parts";

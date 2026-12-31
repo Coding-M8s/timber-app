@@ -29,6 +29,7 @@ const ROWS = [
 	{ key: "phone", label: "Phone", file: "phone.json" },
 	{ key: "agents", label: "Agent keys", file: "agent-keys.json" },
 	{ key: "slack", label: "Slack", file: "slack-tokens.json" },
+	{ key: "computers", label: "My computers", file: "computers.json" },
 ] as const;
 
 function describeKeyPlace(place: KeyPlace, file: string, folder: string): string {

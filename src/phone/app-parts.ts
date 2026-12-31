@@ -1,7 +1,7 @@
 import type { OpeningTab } from "./worktree-views";
 import type { Repository, Worktree } from "../shared/model";
 import { type OfferData, ownIdAndToken, readOffer, readPublicOffer } from "../shared/phone/offer";
-import { type SavedDesktop, newSavedDesktop } from "./saved-desktop";
+import { type SavedDesktop, newSavedDesktop } from "../shared/phone/saved-desktop";
 import type { Connection, SocketEngine } from "./socket-engine";
 
 /**
@@ -78,15 +78,6 @@ export function forgetReload(storage: () => Pick<Storage, "removeItem">): void {
 	} catch {
 		// Nothing to forget.
 	}
-}
-
-/**
- * The desktop an offer pairs, as kept while pairing. Another try of the same offer keeps the keys of the one before,
- * which the desktop may have taken with the code, and takes the computer's `name` as it is typed now.
- */
-export function pairingRecord(kept: SavedDesktop | null, { origin, offer }: { origin: string; offer: OfferData }, name?: string): SavedDesktop {
-	const record = kept !== null && kept.deviceId === offer.deviceId && kept.origin === origin ? kept : newSavedDesktop(origin, offer);
-	return name === undefined ? record : { ...record, name };
 }
 
 /** The workspace with `reason` as its problem while it has no list yet; a list already shown keeps its problem. */

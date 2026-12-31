@@ -4,7 +4,7 @@ import type { PhoneEngine } from "../src/shared/phone/methods";
 import { BUSY_REASON, NOT_ALLOWED_REASON, REMOVED_REASON, STALE_REASON, TAKEN_OVER_REASON, UNKNOWN_REASON, USED_REASON } from "../src/phone/app-parts";
 import { type CurrentDesktopOptions, type Kept, createCurrentDesktop } from "../src/phone/current-desktop";
 import { LEFT_NOTE } from "../src/phone/home-screen";
-import { type SavedDesktop, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/phone/saved-desktop";
+import { type SavedDesktop, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop } from "../src/shared/phone/saved-desktop";
 import type { Asking, Connection, SocketEngine } from "../src/phone/socket-engine";
 
 /*
