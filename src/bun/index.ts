@@ -99,7 +99,7 @@ import { createRepositoryUpkeep } from "./repository-upkeep";
 import { createShownListings } from "./shown-listings";
 import { createHostClient } from "./kept-sessions";
 import { findHostPaths, keptSessionsUnavailable } from "./host-paths";
-import { hostCopiesFolder, removeHostFiles, windowsLaunch } from "./windows-host";
+import { removeHostFiles, windowsLaunch } from "./windows-host";
 import { windowsSecurity } from "./windows-security";
 import type { HostLaunch } from "../shared/host-protocol";
 import type { WorktreeHandoff } from "../shared/handoff";
@@ -880,6 +880,16 @@ Utils.onNotificationClick(click => {
 // Sounds play here, not in the window, so they play while it is hidden. The sounds made from notes are written to the
 // cache folder the first time they play; the recorded ones play from the app's own sounds folder.
 const sounds = createSoundPlayer({ path: searchPath, cacheFolder: join(Utils.paths.userCache, "sounds"), soundsFolder: bundledSoundsFolder() });
+
+/**
+ * On Windows the host's folder, with its copies in it, is outside the install and what the uninstaller removes, so an
+ * uninstall removes it once the kept sessions ended, and only when the uninstall goes ahead.
+ */
+async function removeWindowsHostFiles(): Promise<void> {
+	if (process.platform !== "win32" || !(await uninstaller.plan()).available) return;
+	const left = await removeHostFiles([hostFolderPaths.folder]);
+	if (left.length > 0) console.warn(`The session host's files could not all be removed: ${left.join(", ")}`);
+}
 
 /** On Windows, the person's SID, which names the host's pipe; or why it cannot be read, and sessions are not kept. */
 function windowsHostUser(): { user: string | null; problem: string | null } {
@@ -1696,8 +1706,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				// Kept sessions end first, awaited: their host and its folders are the app's, and go with it.
 				const stopped = await terminals.stopKept();
 				if (stopped.outcome === "failed") return { outcome: "failed", message: `The sessions kept running in the background did not end, so nothing was removed: ${stopped.message}` };
-				// On Windows the host's folder and its copies are outside the install, and outside what the uninstaller removes.
-				if (process.platform === "win32") await removeHostFiles([hostFolderPaths.folder, hostCopiesFolder(hostFolderPaths.folder)]);
+				await removeWindowsHostFiles();
 				return uninstaller.uninstall(request);
 			},
 			restartPlan: () => restarter.plan(),

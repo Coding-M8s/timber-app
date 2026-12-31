@@ -285,7 +285,124 @@ built host.
   console window), it outlived its parent, and node-pty's ConPTY ran
   `cmd.exe` in it to the end, exit code 0.
 
+- The app's limits, with `.e2e.ts` below, run by the dev build's Bun
+  (1.4.4) against the same laid-out install, the copies now in the host's
+  folder. `cold` with no copy yet: `copy ready in 1351 ms`, `started
+  through the app's client in 3392 ms (limit 5000)`; again with the copy
+  there: `copy ready in 2 ms`, `started ... in 611 ms`. The copy is made
+  before the limit starts, but a first start of a new `bun.exe` took 2
+  seconds of a 5-second limit, so a host on a pipe now gets 15 seconds
+  (`WINDOWS_STARTUP_MILLISECONDS`).
+- A killed app: `.e2e.ts kill` started a counting session, then
+  `taskkill /F /PID <the script's pid>` (no `/T`) printed `SUCCESS`;
+  5 seconds later `tasklist` still listed the host's `bun.exe`, and
+  `.e2e.ts check` printed `attached: true sessions: 1 replay ends at count 8`
+  and `stop: {"outcome":"stopped","count":1}`. A kill of the app's whole tree
+  (`/T`) also ends the host, which Windows records as the app's child.
+- While no app is attached: `.alert.ts` below started a PowerShell session
+  that reports `working`, then `done` 8 seconds later, sent the settings
+  with notifications on for Done and the system sound, and let go. 12
+  seconds later the host's children were `OpenConsole.exe ... --headless`
+  (the session's ConPTY), `powershell.exe -Command`, and
+  `powershell.exe -EncodedCommand` (the toast script,
+  `src/bun/windows-toasts.ts`), and the host said the session was `"done"`.
+  Whether the toast showed and the sound played was not seen: nobody was
+  at the screen.
+- `tests/session-host-windows.test.ts` now also runs the app's
+  `createTerminalSessions` with `platform: "win32"` and a host on a pipe.
+  It found that `terminals.ts` kept sessions on Linux only (`keepsInHost`),
+  which this change opens to Windows. With that: a PowerShell session opened
+  kept, renamed "Build", outlived its client, came back under its name with
+  what it printed, took typing, and Stop all left none of its process tree.
+  `bun test tests/session-host-windows.test.ts tests/windows-host-parts.test.ts`:
+  21 pass, 0 fail.
+
+`.e2e.ts` (run from the worktree, with the laid-out install's folder and a
+mode):
+
+```ts
+// Experiment (issue 1589): the built host run by the bundled Bun from a copy outside a laid-out install, as the app starts it,
+// with the app's own limits. Mode "cold": first start with no copy yet, timed. Mode "kill": the parent is killed after the start.
+import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { createHostClient } from "./src/bun/kept-sessions";
+import { hostCopiesFolder, prepareHostCopy } from "./src/bun/windows-host";
+import { processSnapshot } from "./src/bun/process-tree";
+const [base, mode] = [process.argv[2]!, process.argv[3] ?? "cold"];
+const install = join(base, "install", "app");
+const folder = join(base, "local", "timber-app-host-e2e");
+const socketPath = `\\\\.\\pipe\\timber-app-host-e2e-${mode === "cold" ? "cold" : "kill"}`;
+const id = "6f1c2a3e-1111-4222-8333-444455556666";
+const cmd = "C:\\Windows\\System32\\cmd.exe";
+const env = Object.fromEntries(Object.entries(process.env).filter(e => e[1] !== undefined)) as Record<string, string>;
+const record = { id, kind: "terminal" as const, name: "Terminal 1", repository: "C:\\r", worktree: "wt", path: base, shell: cmd, command: cmd, state: { kind: "running" as const }, status: null, children: [] };
+let hostPid = 0;
+const spawnHost = (path: string, hostFolder: string) => {
+	const began = Date.now();
+	const copy = prepareHostCopy({ execPath: join(install, "bin", "bun.exe"), script: join(install, "Resources", "app", "bun", "session-host.js"), root: hostCopiesFolder(hostFolder) });
+	console.log(`copy ready in ${Date.now() - began} ms`);
+	const child = Bun.spawn([copy.execPath, copy.script, "--socket", path, "--folder", hostFolder], { env, cwd: process.env.USERPROFILE!, detached: true, stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
+	hostPid = child.pid;
+	child.unref();
+};
+if (mode === "check") {
+	const client = createHostClient({ socketPath, tokenFile: join(folder, "token"), folder, spawnHost: () => {} });
+	const attached = await client.attach();
+	console.log("attached:", attached !== null, "sessions:", attached?.sessions.length, "replay ends at", attached?.sessions[0]?.replay.match(/count \d+/g)?.pop());
+	console.log("stop:", JSON.stringify(await client.stopAll()));
+	process.exit(0);
+}
+const client = createHostClient({ socketPath, tokenFile: join(folder, "token"), folder, spawnHost });
+const began = Date.now();
+let text = "";
+await client.start({ id, argv: [cmd, "/d", "/c", "for /l %i in (1,1,60) do @(echo count %i & ping -n 2 127.0.0.1 >nul)"], cwd: base, env, cols: 80, rows: 24, session: record, statusFile: false }, d => void (text += d));
+console.log(`started through the app's client in ${Date.now() - began} ms (limit 5000), host pid ${hostPid}`);
+while (!text.includes("count 2")) await Bun.sleep(100);
+console.log("parent pid", process.pid, "waits to be killed");
+if (mode === "kill") await Bun.sleep(60_000);
+console.log("stop:", JSON.stringify(await client.stopAll()));
+console.log("copies:", readdirSync(hostCopiesFolder(folder)), "host gone:", !processSnapshot()!.some(e => e.pid === hostPid), "pipe gone:", !existsSync(socketPath));
+```
+
+`.alert.ts`:
+
+```ts
+// Experiment (issue 1589): a kept session reports Done while no app is attached; the host's toast and sound programs start.
+import { join } from "node:path";
+import { createHostClient } from "./src/bun/kept-sessions";
+import { hostCopiesFolder, prepareHostCopy } from "./src/bun/windows-host";
+const base = process.argv[2]!;
+const install = join(base, "install", "app");
+const folder = join(base, "local", "timber-app-host-e2e");
+const socketPath = "\\\\.\\pipe\\timber-app-host-e2e-alert";
+const id = "6f1c2a3e-1111-4222-8333-444455556666";
+const ps = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+const env = Object.fromEntries(Object.entries(process.env).filter(e => e[1] !== undefined)) as Record<string, string>;
+const record = { id, kind: "terminal" as const, name: "Build", repository: "C:\\r", worktree: "wt", path: base, shell: ps, command: ps, state: { kind: "running" as const }, status: null, children: [] };
+let hostPid = 0;
+const spawnHost = (path: string, hostFolder: string) => {
+	const copy = prepareHostCopy({ execPath: join(install, "bin", "bun.exe"), script: join(install, "Resources", "app", "bun", "session-host.js"), root: hostCopiesFolder(hostFolder) });
+	const child = Bun.spawn([copy.execPath, copy.script, "--socket", path, "--folder", hostFolder], { env, cwd: process.env.USERPROFILE!, detached: true, stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
+	hostPid = child.pid;
+	child.unref();
+};
+const client = createHostClient({ socketPath, tokenFile: join(folder, "token"), folder, spawnHost });
+const script = "$e=[char]27; [Console]::Write(\"$e]7501;state=working$e\\\"); Start-Sleep 8; [Console]::Write(\"$e]7501;state=done$e\\\"); Start-Sleep 60";
+await client.start({ id, argv: [ps, "-NoProfile", "-Command", script], cwd: base, env, cols: 80, rows: 24, session: record, statusFile: false }, () => {});
+client.settings({ alerts: { notify: true, notifyStates: ["done"], sounds: { "needs-you": null, done: { kind: "system" }, error: null, crashed: null } }, searchPath: env.PATH ?? env.Path ?? "", cacheFolder: join(base, "cache"), launch: null });
+await Bun.sleep(1500);
+client.detach();
+console.log("host", hostPid, "detached; waiting for Done");
+await Bun.sleep(12_000);
+const tree = Bun.spawnSync([ps, "-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "ParentProcessId=${hostPid}" | ForEach-Object { $_.Name + ' ' + ($_.CommandLine -replace '.*(-Command|-EncodedCommand|-File).*', '$1') }`]);
+console.log("children of the host:\n" + tree.stdout.toString().trim());
+const other = createHostClient({ socketPath, tokenFile: join(folder, "token"), folder, spawnHost: () => {} });
+const attached = await other.attach();
+console.log("session state at the host:", JSON.stringify(attached?.sessions[0]?.status.root?.state));
+console.log("stop:", JSON.stringify(await other.stopAll()));
+```
+
 Not tried yet: the installed app's window (quit and relaunch, a kill, the
-quit table, an update, an uninstall), toasts and sounds while the app is
-closed, and a connection from a second Windows account. The Linux suites
+quit table, an update, an uninstall), a toast and its click seen on the
+screen, and a connection from a second Windows account. The Linux suites
 were not run on this machine.

@@ -10,8 +10,8 @@
   quit", and check Task Manager for what the sessions ran. Install an update
   while sessions are kept, and see the new version take them over. Uninstall
   from Settings while sessions are kept: they end, and
-  `%LOCALAPPDATA%\timber-app` holds no `timber-app-host-*` folder and no
-  `host-copies`. While Timber is closed, a kept agent that needs you, is
+  `%LOCALAPPDATA%\timber-app` holds no `timber-app-host-*` folder (the copies
+  of the host are in it). While Timber is closed, a kept agent that needs you, is
   done, errs, or crashes shows a toast with its sound; a click opens Timber
   on that session. No console window opens at any point. From a second
   Windows account, the first account's pipe cannot be opened.

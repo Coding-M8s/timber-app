@@ -27,6 +27,8 @@ export const ATTACH_MILLISECONDS = 500;
 export const LATE_MILLISECONDS = 5000;
 /** How long a new host gets to listen. */
 export const STARTUP_MILLISECONDS = 5000;
+/** How long a new host gets on Windows, where its first start from a new copy took 2 seconds on the machine tried (issue 1589), as the system looks at the new `bun.exe`. */
+export const WINDOWS_STARTUP_MILLISECONDS = 15_000;
 /** How long stopping every session may take: each gets two seconds to end, all at once. */
 export const STOP_MILLISECONDS = 10_000;
 /** How long a host on a Windows pipe gets to answer `prove`. A host answers at once; what does not is not Timber's. */
@@ -379,7 +381,7 @@ export function createHostClient(dependencies: HostClientDependencies): HostClie
 	const folder = dependencies.folder ?? dirname(socketPath);
 	const spawnHost = dependencies.spawnHost ?? startHostProcess;
 	const attachMilliseconds = dependencies.attachMilliseconds ?? ATTACH_MILLISECONDS;
-	const startupMilliseconds = dependencies.startupMilliseconds ?? STARTUP_MILLISECONDS;
+	const startupMilliseconds = dependencies.startupMilliseconds ?? (isPipePath(socketPath) ? WINDOWS_STARTUP_MILLISECONDS : STARTUP_MILLISECONDS);
 	const stopMilliseconds = dependencies.stopMilliseconds ?? STOP_MILLISECONDS;
 	const speaks = dependencies.protocolVersion ?? PROTOCOL_VERSION;
 	let link: Link | null = null;

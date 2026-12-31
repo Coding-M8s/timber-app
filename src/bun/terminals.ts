@@ -1579,7 +1579,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 
 	/** Whether a new session starts in the host. Asked only where a host can run, so with the setting off the host is never touched. */
 	async function keepsInHost(): Promise<boolean> {
-		if (host === null || platform !== "linux") return false;
+		if (host === null || (platform !== "linux" && platform !== "win32")) return false;
 		return await keepSessions().catch(() => false) && await hostUsable();
 	}
 

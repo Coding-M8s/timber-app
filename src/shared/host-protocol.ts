@@ -32,7 +32,9 @@
  * they know, pass on or ignore the rest, and read a field added later that
  * is absent as its default, so either side reads the other's newer payload.
  * Frozen for good: the framing, both hellos' `version`, the app's `token`,
- * the session list in the host's hello, `attach`, `stop-all`, and `lost`.
+ * the session list in the host's hello, `attach`, `stop-all`, and `lost`;
+ * and since version 7 `prove`, `proof`, and how a proof is made
+ * (../bun/host-proof.ts), as every Windows app proves its host first.
  * Frames carry nothing tied to one platform: a signal is its name as text,
  * leftovers a list of process ids or null, and paths are opaque text.
  */
