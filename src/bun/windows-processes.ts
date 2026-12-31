@@ -218,40 +218,106 @@ function wideText(bytes: Uint8Array, start: number, length: number): string {
 	return end < 0 ? text : text.slice(0, end);
 }
 
-/** The buffer the list is read into, kept between lists, as one takes about a megabyte. */
-let listBuffer = new Uint8Array(FIRST_LIST_SIZE);
+/** What a list or a command line needs more room than it was given for, and the steps it grows by. */
+const MORE_ROOM = 256 * 1024;
 
-/** The processes in a list `NtQuerySystemInformation` filled: entries chained by their offsets, each name pointing into the same buffer. */
-function entriesOf(buffer: Uint8Array): ProcessEntry[] {
-	const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-	const base = BigInt(ptr(buffer));
-	const entries: ProcessEntry[] = [];
-	for (let at = 0; ;) {
-		const pid = Number(view.getBigUint64(at + ENTRY_PID, true));
-		const length = view.getUint16(at + ENTRY_NAME, true);
-		const name = length === 0 ? "" : wideText(buffer, Number(view.getBigUint64(at + ENTRY_NAME + 8, true) - base), length);
-		const created = view.getBigInt64(at + ENTRY_CREATED, true);
-		if (pid !== 0) entries.push({ pid, parent: Number(view.getBigUint64(at + ENTRY_PARENT, true)), name, started: created > 0n ? created : null });
-		const next = view.getUint32(at + ENTRY_NEXT, true);
-		if (next === 0) return entries;
-		at += next;
-	}
-}
-
-function listWith(calls: Calls): ProcessEntry[] | null {
+/**
+ * A buffer `query` filled, growing it while the system says it is too small
+ * (`returned` then holds the size it needs), or null when the system says
+ * no. `query` gives the system's status, 0 for done.
+ */
+export function filledBuffer(first: Uint8Array, query: (buffer: Uint8Array, returned: Uint32Array) => number): Uint8Array | null {
+	let buffer = first;
 	for (let attempt = 0; attempt < 4; attempt += 1) {
 		const returned = new Uint32Array(1);
-		const status = calls.NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, listBuffer, listBuffer.length, returned);
-		if (status === 0) return entriesOf(listBuffer);
-		if (status !== STATUS_INFO_LENGTH_MISMATCH) return null;
-		// More processes than the buffer holds: room for what it said, and some to start more meanwhile.
-		listBuffer = new Uint8Array(Math.max(returned[0]!, listBuffer.length) + 256 * 1024);
+		const status = query(buffer, returned);
+		if (status === 0) return buffer;
+		if (status !== STATUS_INFO_LENGTH_MISMATCH && status !== STATUS_BUFFER_TOO_SMALL) return null;
+		// Room for what it said, and some for what starts meanwhile.
+		buffer = new Uint8Array(Math.max(returned[0]!, buffer.length) + MORE_ROOM);
 	}
 	return null;
 }
 
+/** The text of the UNICODE_STRING at `at` of a buffer whose text it points to in the same buffer, which starts at address `base`; null when it points outside it. */
+export function unicodeStringAt(buffer: Uint8Array, at: number, base: bigint): string | null {
+	const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+	const length = view.getUint16(at, true);
+	if (length === 0) return "";
+	const start = Number(view.getBigUint64(at + 8, true) - base);
+	return start < 0 || start + length > buffer.length ? null : wideText(buffer, start, length);
+}
+
+/** The processes in a list `NtQuerySystemInformation` filled at address `base`: entries chained by their offsets, each name pointing into the same buffer. The idle process, id 0, is left out. */
+export function entriesOf(buffer: Uint8Array, base: bigint): ProcessEntry[] {
+	const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+	const entries: ProcessEntry[] = [];
+	for (let at = 0; ;) {
+		const pid = Number(view.getBigUint64(at + ENTRY_PID, true));
+		const created = view.getBigInt64(at + ENTRY_CREATED, true);
+		if (pid !== 0) entries.push({ pid, parent: Number(view.getBigUint64(at + ENTRY_PARENT, true)), name: unicodeStringAt(buffer, at + ENTRY_NAME, base) ?? "", started: created > 0n ? created : null });
+		const next = view.getUint32(at + ENTRY_NEXT, true);
+		if (next === 0 || at + next >= buffer.length) return entries;
+		at += next;
+	}
+}
+
+/** Reads `size` bytes at `address` of a process, or gives null. */
+export type MemoryReader = (address: bigint, size: number) => Uint8Array | null;
+
+/** The working folder and the environment block of a 64-bit process whose PEB is at `peb`, from its process parameters; each null when it cannot be read. */
+export function parametersWith(memory: MemoryReader, peb: bigint): { folder: string | null; environment: string | null } {
+	const none = { folder: null, environment: null };
+	const pointer = memory(peb + PEB_PARAMETERS, 8);
+	const parameters = pointer === null ? null : memory(new DataView(pointer.buffer).getBigUint64(0, true), PARAMETERS_SIZE);
+	if (parameters === null) return none;
+	const view = new DataView(parameters.buffer);
+	const folderBytes = memory(view.getBigUint64(PARAMETERS_FOLDER + 8, true), view.getUint16(PARAMETERS_FOLDER, true));
+	const environmentSize = Math.min(Number(view.getBigUint64(PARAMETERS_ENVIRONMENT_SIZE, true)), ENVIRONMENT_LIMIT);
+	const environmentBytes = memory(view.getBigUint64(PARAMETERS_ENVIRONMENT, true), environmentSize);
+	return {
+		folder: folderBytes === null ? null : folderWithoutSeparator(wideText(folderBytes, 0, folderBytes.length)),
+		environment: environmentBytes === null ? null : Buffer.from(environmentBytes).toString("utf16le"),
+	};
+}
+
+/** What was read of an opened process. */
+export interface ProcessDetails {
+	commandLine: string | null;
+	realPath: string | null;
+	folder: string | null;
+	/** Its environment block as text, every entry ending in NUL. */
+	environment: string | null;
+}
+
+/** A listed process as a program in front of a shell, from what was read of it, null when it could not be opened: then its arguments are just its name. */
+export function processOf(entry: ProcessEntry, details: ProcessDetails | null, variables: ReadonlySet<string>): ForegroundProcess {
+	const { started } = entry;
+	const line = details?.commandLine ?? "";
+	return {
+		pid: entry.pid,
+		parent: entry.parent,
+		argv: line === "" ? [entry.name] : commandLineArguments(line),
+		realPath: details?.realPath ?? null,
+		cwd: details?.folder ?? null,
+		environment: details?.environment == null ? null : pickEnvironment(details.environment, variables, true),
+		startedAt: started === null ? null : epochMillisecondsOf(started),
+		startTicks: started === null ? null : started.toString(),
+	};
+}
+
+/** The buffer the list is read into, kept between lists, as one takes about a megabyte. */
+let listBuffer: Uint8Array = new Uint8Array(FIRST_LIST_SIZE);
+
+function listWith(calls: Calls): ProcessEntry[] | null {
+	const filled = filledBuffer(listBuffer, (buffer, returned) => calls.NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, buffer, buffer.length, returned));
+	if (filled === null) return null;
+	listBuffer = filled;
+	return entriesOf(filled, BigInt(ptr(filled)));
+}
+
 /** Run `use` with a process opened with `access`, or give null when it cannot be opened. */
-function withProcess<T>(calls: Calls, pid: number, access: number, use: (handle: number) => T | null): T | null {
+function withProcess<T>(calls: Calls, pid: number, access: number, use: (handle: number) => T): T | null {
 	const handle = Number(calls.OpenProcess(access, 0, pid));
 	if (handle === 0) return null;
 	try {
@@ -265,30 +331,13 @@ function imagePathOf(calls: Calls, handle: number): string | null {
 	const capacity = 32_768;
 	const path = new Uint8Array(capacity * 2);
 	const size = new Uint32Array([capacity]);
-	if (calls.QueryFullProcessImageNameW(handle, 0, path, size) === 0) return null;
-	return wideText(path, 0, size[0]! * 2);
+	return calls.QueryFullProcessImageNameW(handle, 0, path, size) === 0 ? null : wideText(path, 0, size[0]! * 2);
 }
 
-/** The command line of an opened process, which needs no more than limited query access. */
+/** The command line of an opened process, a UNICODE_STRING whose text follows it in the same buffer. */
 function commandLineOf(calls: Calls, handle: number): string | null {
-	let size = 4096;
-	for (let attempt = 0; attempt < 3; attempt += 1) {
-		const buffer = new Uint8Array(size);
-		const returned = new Uint32Array(1);
-		const status = calls.NtQueryInformationProcess(handle, PROCESS_COMMAND_LINE_INFORMATION, buffer, size, returned);
-		if (status === STATUS_INFO_LENGTH_MISMATCH || status === STATUS_BUFFER_TOO_SMALL) {
-			size = Math.max(returned[0]!, size * 2);
-			continue;
-		}
-		if (status !== 0) return null;
-		// A UNICODE_STRING, whose text follows it in the same buffer.
-		const view = new DataView(buffer.buffer);
-		const length = view.getUint16(0, true);
-		const start = Number(view.getBigUint64(8, true) - BigInt(ptr(buffer)));
-		if (start < 16 || start + length > size) return null;
-		return wideText(buffer, start, length);
-	}
-	return null;
+	const filled = filledBuffer(new Uint8Array(4096), (buffer, returned) => calls.NtQueryInformationProcess(handle, PROCESS_COMMAND_LINE_INFORMATION, buffer, buffer.length, returned));
+	return filled === null ? null : unicodeStringAt(filled, 0, BigInt(ptr(filled)));
 }
 
 /** Read `size` bytes at `address` of an opened process, or null. */
@@ -298,60 +347,26 @@ function memoryOf(calls: Calls, handle: number, address: bigint, size: number): 
 	return calls.ReadProcessMemory(handle, address, buffer, BigInt(size), null) === 0 ? null : buffer;
 }
 
-/** The working folder and the environment block of an opened 64-bit process, from its process parameters; each null when it cannot be read. */
+/** The working folder and the environment of an opened process. */
 function parametersOf(calls: Calls, handle: number): { folder: string | null; environment: string | null } {
-	const none = { folder: null, environment: null };
 	const basic = new Uint8Array(48);
-	if (calls.NtQueryInformationProcess(handle, PROCESS_BASIC_INFORMATION, basic, basic.length, null) !== 0) return none;
-	const peb = new DataView(basic.buffer).getBigUint64(8, true);
-	const pointer = memoryOf(calls, handle, peb + PEB_PARAMETERS, 8);
-	if (pointer === null) return none;
-	const parameters = memoryOf(calls, handle, new DataView(pointer.buffer).getBigUint64(0, true), PARAMETERS_SIZE);
-	if (parameters === null) return none;
-	const view = new DataView(parameters.buffer);
-	const folderBytes = memoryOf(calls, handle, view.getBigUint64(PARAMETERS_FOLDER + 8, true), view.getUint16(PARAMETERS_FOLDER, true));
-	const environmentSize = Math.min(Number(view.getBigUint64(PARAMETERS_ENVIRONMENT_SIZE, true)), ENVIRONMENT_LIMIT);
-	const environmentBytes = memoryOf(calls, handle, view.getBigUint64(PARAMETERS_ENVIRONMENT, true), environmentSize);
-	return {
-		folder: folderBytes === null ? null : folderWithoutSeparator(wideText(folderBytes, 0, folderBytes.length)),
-		environment: environmentBytes === null ? null : Buffer.from(environmentBytes).toString("utf16le"),
-	};
+	if (calls.NtQueryInformationProcess(handle, PROCESS_BASIC_INFORMATION, basic, basic.length, null) !== 0) return { folder: null, environment: null };
+	return parametersWith((address, size) => memoryOf(calls, handle, address, size), new DataView(basic.buffer).getBigUint64(8, true));
 }
 
 function readWith(calls: Calls, entry: ProcessEntry, variables: ReadonlySet<string>): ForegroundProcess {
-	const { started } = entry;
-	const known: ForegroundProcess = {
-		pid: entry.pid,
-		parent: entry.parent,
-		argv: [entry.name],
-		realPath: null,
-		cwd: null,
-		environment: null,
-		startedAt: started === null ? null : epochMillisecondsOf(started),
-		startTicks: started === null ? null : started.toString(),
-	};
-	return withProcess(calls, entry.pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, handle => {
-		const line = commandLineOf(calls, handle);
-		const { folder, environment } = parametersOf(calls, handle);
-		return {
-			...known,
-			argv: line === null || line === "" ? known.argv : commandLineArguments(line),
-			realPath: imagePathOf(calls, handle),
-			cwd: folder,
-			environment: environment === null ? null : pickEnvironment(environment, variables, true),
-		};
-	}) ?? known;
+	const details = withProcess(calls, entry.pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, (handle): ProcessDetails => ({
+		commandLine: commandLineOf(calls, handle),
+		realPath: imagePathOf(calls, handle),
+		...parametersOf(calls, handle),
+	}));
+	return processOf(entry, details, variables);
 }
 
 let calls: Calls | null | undefined;
 
-/**
- * The processes of this Windows machine, read with the system's own calls,
- * or null on any other system or where they cannot be loaded. The calls are
- * loaded once, at the first use.
- */
-export function windowsProcesses(platform: NodeJS.Platform = process.platform): ProcessSystem | null {
-	if (platform !== "win32") return null;
+/** The system's calls, loaded at the first use, or null where they cannot be. */
+function loadedCalls(): Calls | null {
 	if (calls === undefined) {
 		try {
 			calls = openCalls();
@@ -359,10 +374,14 @@ export function windowsProcesses(platform: NodeJS.Platform = process.platform): 
 			calls = null;
 		}
 	}
-	const loaded = calls;
-	if (loaded === null) return null;
-	return {
-		list: () => listWith(loaded),
-		read: (entry, variables) => readWith(loaded, entry, variables),
-	};
+	return calls;
+}
+
+/**
+ * The processes of this Windows machine, read with the system's own calls,
+ * or null on any other system or where they cannot be loaded.
+ */
+export function windowsProcesses(platform: NodeJS.Platform = process.platform): ProcessSystem | null {
+	const loaded = platform === "win32" ? loadedCalls() : null;
+	return loaded === null ? null : { list: () => listWith(loaded), read: (entry, variables) => readWith(loaded, entry, variables) };
 }

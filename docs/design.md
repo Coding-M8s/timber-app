@@ -65,8 +65,8 @@ change them here first when they change.
   it, the title bar says "3 working" with the Working mark (a ring of fading dots)
   while any agent works, in any repository, and shows nothing when none
   does. Agent sessions count, and so does a Terminal chip while an agent
-  typed into it runs there and reports working (issue 693, Linux and
-  Windows, as the chip's mark is): each once. A plain terminal never counts, even when
+  typed into it runs there and reports working (issue 693, Linux only, as
+  the chip's mark is): each once. A plain terminal never counts, even when
   its program reports working, and neither does a sleeping session or one
   whose task needs you. Its tooltip names the key: "Show working agents
   (Ctrl+Shift+M)". A click opens a menu under it of every working agent,
@@ -2238,7 +2238,7 @@ logins. The app never reads a tracker login and never signs in.
   "An agent made <worktree> with timber new. It is in the sidebar." and,
   with an agent, "<agent> starts in the new worktree in the background." A
   session that does not start is said as Start work's is. An agent typed
-  into a Terminal chip is seen on Linux and Windows only, and one inside a multiplexer
+  into a Terminal chip is seen on Linux only, and one inside a multiplexer
   is not seen, so there the app still shows the new worktree, as it does
   for a session that a session host started before this.
 - Assigning (issue 633). The List's assignee and the details panel's

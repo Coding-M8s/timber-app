@@ -21,6 +21,7 @@ some 370 to 440 processes running.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
 - `bunx --no-install fallow audit --base origin/main`: no introduced issues.
+- `bun run test tests/windows-processes.test.ts`: 17 pass, 0 fail (the parsing of what the system's calls fill in is tested with made buffers, on every system).
 
 ## By hand, with real agents in a real ConPTY
 
@@ -62,9 +63,16 @@ the app does), types into it, and reads with this change's code.
   record for its new pid named the same conversation, and
   `claudeConversationOfProcess` found it by process; Codex printed
   "Resuming session".
+- **An npm install.** `typedAgent` given what an npm install of Claude Code
+  runs on Windows, `node.exe` with `...\node_modules\@anthropic-ai\claude-code\cli.js`
+  (and under `cmd.exe` running `claude.cmd`), finds no agent: npm's shims on
+  Windows are scripts that start Node, not links named `claude`. Not fixed
+  here.
 - **Idle load.** Five PowerShell shells idle at their prompts, the watch
   checking all five 200 times: 3.95 ms at least, 5.11 ms in the median, and
-  15.7 ms at most per check, with 368 processes. Idle, the typed watch
+  15.7 ms at most per check, with 368 processes (a later run, after the
+  reading was split into pure parts: 4.33, 7.25, and 23.6 ms, with other
+  test runs on the machine). Idle, the typed watch
   checks every 30 s, so about 0.02 % of one core. A shell at its prompt
   opens no process: a check lists the processes once
   (`NtQuerySystemInformation`, about 1.3 to 2 ms alone) and builds the
