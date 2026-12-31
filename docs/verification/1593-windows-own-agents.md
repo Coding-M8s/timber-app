@@ -24,7 +24,7 @@ as that process in ConPTY.
   its label, the workflow's under its chip's name.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
-- `bunx --no-install fallow audit --base origin/main`: see the pull request.
+- `bunx --no-install fallow audit --base origin/main`: no issues in 5 changed files.
 
 ## By hand, with real agents
 
