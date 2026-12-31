@@ -1,12 +1,12 @@
-import type { CommitFile, CommitFilesResult, CommitHistoryResult, CommitSummary } from "../../shared/commit-history";
+import type { CommitFilesResult, CommitHistoryResult } from "../../shared/commit-history";
 import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import { type FoldingSection, type Layout, chooseSectionFolded } from "../../shared/layout";
 import type { RemoteBranchesResult } from "../../shared/remote-branches";
-import type { FactsProblem, LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "../../shared/repository-facts";
+import type { FactsProblem, LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, Stash, StashesResult } from "../../shared/repository-facts";
 import { changesSectionShown } from "../changes-sections-format";
 import type { DocTabs } from "./doc-tabs";
-import type { AppState, CommitDiffTab, GraphChoice } from "./state";
+import type { AppState, CommitDiffTab, GraphChoice, ShownCommit, ShownCommitFile, ShownFilesResult } from "./state";
 
 /**
  * The Changes view's commit graph, and the sections under it, in the store (issue
@@ -40,6 +40,11 @@ export interface CommitGraphStore {
 	readHistory(worktreeId: string, choice: GraphChoice, tips: string[] | null, skip: number): Promise<CommitHistoryResult>;
 	/** The message and files of one commit. Never throws. */
 	readCommitFiles(worktreeId: string, commit: string): Promise<CommitFilesResult>;
+	/**
+	 * The files of one stash (issue 1609), its untracked ones last. A stash
+	 * that left the list since it was read answers `failed`. Never throws.
+	 */
+	readStashFiles(worktreeId: string, stash: string): Promise<ShownFilesResult>;
 	/** What Branches, Stashes, Remotes, and Repository show, each read by itself. They never throw. */
 	readLocalBranches(worktreeId: string): Promise<LocalBranchesResult>;
 	readStashes(worktreeId: string): Promise<StashesResult>;
@@ -50,17 +55,23 @@ export interface CommitGraphStore {
 	 * that shows it already, else `into`, else the preview tab a single click
 	 * replaces, else a new one. A double click (`sticky`), or the setting
 	 * Opening a file (issue 910), keeps the tab, but not one stepped `into`.
+	 * A stash's diff is read each time, so one dropped meanwhile says so.
 	 */
-	openCommitFile(worktreeId: string, commit: Pick<CommitSummary, "hash" | "subject">, files: readonly CommitFile[], file: CommitFile, sticky?: boolean, into?: string): Promise<void>;
+	openCommitFile(worktreeId: string, commit: ShownCommit, files: readonly ShownCommitFile[], file: ShownCommitFile, sticky?: boolean, into?: string): Promise<void>;
 	/** The previous or next file of the commit, round at either end, in the same tab. Answers the file it opened, or null. */
-	stepCommitFile(id: string, by: 1 | -1): Promise<CommitFile | null>;
+	stepCommitFile(id: string, by: 1 | -1): Promise<ShownCommitFile | null>;
 	closeCommitDiff(id: string): void;
 }
 
-const sameFile = (one: Pick<CommitFile, "path" | "previousPath">, other: Pick<CommitFile, "path" | "previousPath">) => one.path === other.path && one.previousPath === other.previousPath;
+/** A stash can hold one path twice, as a change and as an untracked file, so where it is from counts too. */
+export const sameFile = (one: Pick<ShownCommitFile, "path" | "previousPath" | "from">, other: Pick<ShownCommitFile, "path" | "previousPath" | "from">) =>
+	one.path === other.path && one.previousPath === other.previousPath && one.from === other.from;
 
 /** Why nothing was read: the worktree left the list. */
 const GONE = "The worktree is no longer in the list.";
+
+/** Why a stash's files or diff were not read once it left the list. Its commit would still read, so the list is asked. */
+const STASH_GONE = "This stash is no longer in the list: it was dropped or popped since the list was read.";
 
 export function createCommitGraph({ engine, state, update, showLayout, worktreeOf, showGraph, docs }: CommitGraphDeps): CommitGraphStore {
 	/** Runs a read, turning a throw into a failure with its reason. */
@@ -76,8 +87,9 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 		const tab = state().commitDiffs[id];
 		const place = tab && worktreeOf(tab.worktree);
 		if (!tab || !place) return;
-		const answer = await guarded(
-			() => engine.readCommitFileDiff({ repository: place.repository, worktree: place.path, commit: tab.commit.hash, file: { kind: tab.file.kind, path: tab.file.path, previousPath: tab.file.previousPath } }),
+		const stash = tab.commit.stash ? await listedStash(tab.worktree, tab.commit.hash) : null;
+		const answer = stash && "outcome" in stash ? stash : await guarded(
+			() => engine.readCommitFileDiff({ repository: place.repository, worktree: place.path, commit: tab.file.from ?? tab.commit.hash, file: { kind: tab.file.kind, path: tab.file.path, previousPath: tab.file.previousPath } }),
 			message => ({ outcome: "failed" as const, message }),
 		);
 		const now = state().commitDiffs[id];
@@ -86,16 +98,16 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 		update({ commitDiffs: { ...state().commitDiffs, [id]: { ...now, diff: answer } } });
 	}
 
-	async function openCommitFile(worktreeId: string, commit: Pick<CommitSummary, "hash" | "subject">, files: readonly CommitFile[], file: CommitFile, sticky = false, into?: string): Promise<void> {
+	async function openCommitFile(worktreeId: string, commit: ShownCommit, files: readonly ShownCommitFile[], file: ShownCommitFile, sticky = false, into?: string): Promise<void> {
 		const { id, open, patch } = docs.showing("commitDiffs", {
 			worktree: worktreeId,
 			same: tab => tab.commit.hash === commit.hash && sameFile(tab.file, file),
 			sticky,
 			into,
-			tab: ({ id, preview }, open): CommitDiffTab => ({ id, worktree: worktreeId, commit: { hash: commit.hash, subject: commit.subject }, files: [...files], file, preview, diff: open?.diff ?? null }),
+			tab: ({ id, preview }, open): CommitDiffTab => ({ id, worktree: worktreeId, commit: { hash: commit.hash, subject: commit.subject, ...(commit.stash ? { stash: true as const } : {}) }, files: [...files], file, preview, diff: open?.diff ?? null }),
 		});
 		update(patch);
-		if (!open?.diff) await readDiffInto(id);
+		if (!open?.diff || commit.stash) await readDiffInto(id);
 	}
 
 	function setGraphChoice(worktreeId: string, choice: GraphChoice): void {
@@ -115,6 +127,30 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 		return guarded<Read | FactsProblem>(() => read({ repository: place.repository, worktree: place.path }), message => ({ outcome: "failed" as const, message }));
 	}
 
+	/** The stash of the list with this commit, or why there is none to read. */
+	async function listedStash(worktreeId: string, hash: string): Promise<{ stash: Stash } | FactsProblem> {
+		const read = await readFacts<StashesResult>(worktreeId, place => engine.readStashes(place));
+		if (read.outcome !== "read") return read;
+		const stash = read.stashes.find(listed => listed.hash === hash);
+		return stash ? { stash } : { outcome: "failed", message: STASH_GONE };
+	}
+
+	async function readCommitFiles(worktreeId: string, commit: string): Promise<CommitFilesResult> {
+		const place = worktreeOf(worktreeId);
+		if (!place) return { outcome: "not-listed", message: GONE };
+		return guarded(() => engine.readCommitFiles({ repository: place.repository, worktree: place.path, commit }), message => ({ outcome: "failed" as const, message }));
+	}
+
+	async function readStashFiles(worktreeId: string, hash: string): Promise<ShownFilesResult> {
+		const found = await listedStash(worktreeId, hash);
+		if ("outcome" in found) return found;
+		const { untracked } = found.stash;
+		const [changed, added] = await Promise.all([readCommitFiles(worktreeId, hash), untracked === null ? null : readCommitFiles(worktreeId, untracked)]);
+		if (changed.outcome !== "read" || added === null) return changed;
+		if (added.outcome !== "read") return added;
+		return { ...changed, files: [...changed.files, ...added.files.map(file => ({ ...file, from: untracked! }))], more: changed.more || added.more };
+	}
+
 	return {
 		setGraphChoice,
 		showBranchInGraph(worktreeId, ref, scope = "ref") {
@@ -131,11 +167,8 @@ export function createCommitGraph({ engine, state, update, showLayout, worktreeO
 				message => ({ outcome: "failed" as const, message }),
 			);
 		},
-		async readCommitFiles(worktreeId, commit) {
-			const place = worktreeOf(worktreeId);
-			if (!place) return { outcome: "not-listed", message: GONE };
-			return guarded(() => engine.readCommitFiles({ repository: place.repository, worktree: place.path, commit }), message => ({ outcome: "failed" as const, message }));
-		},
+		readCommitFiles,
+		readStashFiles,
 		readLocalBranches: id => readFacts(id, place => engine.readLocalBranches(place)),
 		readStashes: id => readFacts(id, place => engine.readStashes(place)),
 		readRepositoryCounts: id => readFacts(id, place => engine.readRepositoryCounts(place)),

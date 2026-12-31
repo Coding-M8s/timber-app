@@ -12,11 +12,13 @@ import { describeSync } from "../format";
 import { afterDelete, focusBranch, neighbourBranch } from "../deleted-branch-focus";
 import { focusLost } from "../sidebar-focus";
 import { useAppState, useStore } from "../store/react";
-import { writesWait } from "../store/state";
+import { type ShownFilesResult, writesWait } from "../store/state";
 import type { AppStore } from "../store/store";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
+import { CommitFileList, openedNote, useOpenedFiles } from "./CommitFileList";
 import { FoldIcon } from "./FoldIcon";
+import { MoreIcon } from "./MoreIcon";
 import { RemotesBody } from "./RemotesSection";
 import { useRowMenu } from "./row-menu";
 import { STASH_WAITS, stashMenuEntries } from "./stash-action-dialog-parts";
@@ -94,7 +96,25 @@ function BranchesBody({ branches: every, repository, worktree }: { branches: rea
 /** A stash's place and commit, which name its row: a menu never moves to another stash. */
 const stashKey = (stash: Stash) => `${stash.index} ${stash.hash}`;
 
-/** Each stash has Pop, and Apply and Drop in its menu (issue 1608). Every one asks first, in a dialog with its commands. */
+/** An opened stash, under its row (issue 1609): its files, each opening its diff read-only. */
+export function OpenedStash({ files, hash, message, worktree }: { files: ShownFilesResult | null; hash: string; message: string; worktree: Worktree }) {
+	const store = useStore();
+	if (files?.outcome !== "read") return openedNote(files, "Reading the stash");
+	const commit = { hash, subject: message, stash: true as const };
+	return (
+		<div className="graph-opened">
+			{files.files.length === 0 && <p className="graph-opened-note">No files differ from the commit it was made on.</p>}
+			<CommitFileList files={files.files} label={`Files of ${message}`} onOpen={(file, sticky) => void store.openCommitFile(worktree.id, commit, files.files, file, sticky)} />
+			{files.more && <p className="graph-opened-note">Not every file is listed.</p>}
+		</div>
+	);
+}
+
+/**
+ * A click on a stash lists its files (issue 1609). Each has Pop, and Apply and
+ * Drop in its menu (issue 1608). Every action asks first, in a dialog with its
+ * commands.
+ */
 function StashesBody({ stashes, repository, worktree }: { stashes: readonly Stash[] } & FactsPlace) {
 	const store = useStore();
 	const state = useAppState();
@@ -104,7 +124,8 @@ function StashesBody({ stashes, repository, worktree }: { stashes: readonly Stas
 	const ask = (action: StashAction, stash: Stash) => {
 		if (waiting === null) store.openDialog({ kind: "stash-action", repository: repository.path, worktree: worktree.id, action, stash });
 	};
-	const { row, menu } = useRowMenu(key => {
+	const { opened, toggle } = useOpenedFiles();
+	const { context, show, menu, openKey } = useRowMenu(key => {
 		const stash = stashes.find(listed => stashKey(listed) === key);
 		return stash === undefined ? null : {
 			label: `Actions for ${stashName(stash.index)}`,
@@ -120,15 +141,26 @@ function StashesBody({ stashes, repository, worktree }: { stashes: readonly Stas
 				{stashes.map(stash => {
 					const { branch, message } = stashParts(stash.message);
 					const where = `${stashName(stash.index)}, ${commitDate(stash.at)}`;
+					const key = stashKey(stash);
+					// By the worktree too: the section outlives a switch to another one.
+					const place = `${worktree.id}\0${stash.hash}`;
+					const files = opened?.key === place ? opened.files : undefined;
+					const actions = `Actions for ${stashName(stash.index)}`;
 					return (
-						<li key={stashKey(stash)} className="stash-row">
-							<button type="button" className="facts-row" title={`${stash.message}\n${where}`} {...row(stashKey(stash))}>
-								<span className="facts-name">{message}</span>
-								{branch !== null && <span className="facts-meta stash-branch"><span className="visually-hidden">, on </span>{branch}</span>}
-								<span className="facts-meta" aria-hidden="true">{shortAgo(stash.at, now)}</span>
-								<span className="visually-hidden">{`, ${where}`}</span>
-							</button>
-							<button type="button" className="text-button" aria-label={`Pop ${stashName(stash.index)}`} aria-disabled={waiting !== null} title={waiting ?? undefined} onClick={() => ask("pop", stash)}>Pop</button>
+						<li key={key}>
+							<div className="stash-row">
+								<button type="button" className="facts-row" title={`${stash.message}\n${where}`} aria-expanded={files !== undefined} {...context(key)} onClick={() => void toggle(place, () => store.readStashFiles(worktree.id, stash.hash))}>
+									<span className="facts-name">{message}</span>
+									{branch !== null && <span className="facts-meta stash-branch"><span className="visually-hidden">, on </span>{branch}</span>}
+									<span className="facts-meta" aria-hidden="true">{shortAgo(stash.at, now)}</span>
+									<span className="visually-hidden">{`, ${where}`}</span>
+								</button>
+								<button type="button" className="text-button" aria-label={`Pop ${stashName(stash.index)}`} aria-disabled={waiting !== null} title={waiting ?? undefined} onClick={() => ask("pop", stash)}>Pop</button>
+								<button type="button" className="icon-button stash-more" aria-label={actions} aria-haspopup="menu" aria-expanded={openKey === key} title={openKey === key ? undefined : actions} onClick={event => show(key, event.currentTarget, null)}>
+									<MoreIcon />
+								</button>
+							</div>
+							{files !== undefined && <OpenedStash files={files} hash={stash.hash} message={message} worktree={worktree} />}
 						</li>
 					);
 				})}

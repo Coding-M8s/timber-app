@@ -1,24 +1,19 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type CommitFile, type CommitFilesResult, type CommitSummary, HISTORY_LIMIT } from "../../shared/commit-history";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type CommitSummary, HISTORY_LIMIT } from "../../shared/commit-history";
 import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
-import { splitPath } from "../changes-format";
 import { type GraphContext, GRAPH_TITLE, HISTORY_LIMIT_NOTE, MAX_DRAWN_LANES, SCOPE_LABELS, SCOPE_NOTES, badgeText, commitBadges, commitTooltip, describeBadge, describeCommitRow, describeOpenedCommit, graphReadKey, laneColorValue, messageBody, refColorFor, shortAgo, shortAuthor, type CommitBadge } from "../commit-graph-format";
 import type { GraphRow } from "../commit-graph-lanes";
 import { NO_PAGES, type Pages, pagesAfter, pagesReading, wantsMore } from "../commit-graph-pages";
-import { iconFor } from "../file-icons";
 import { useAppState, useStore } from "../store/react";
-import { BRANCH_GRAPH } from "../store/state";
+import { BRANCH_GRAPH, type ShownFilesResult } from "../store/state";
 import type { AppStore } from "../store/store";
-import { currentAppearance, onAppearanceChange } from "../theme-apply";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
 import { CommitCard } from "./CommitCard";
+import { CommitFileList, type OpenedRow, openedNote, useOpenedFiles } from "./CommitFileList";
 import { type HoverCardParts, useHoverCard } from "./HoverCard";
-import { LineCounts } from "./LineCounts";
-import { FileIcon } from "./FileIcon";
 import { FoldIcon } from "./FoldIcon";
-import { KindLetter } from "./KindLetter";
 import { ModeSwitch } from "./worktree-modes/ModeSwitch";
 
 /** The width of one lane, and the height of a row, in pixels. */
@@ -55,40 +50,15 @@ function Badge({ badge, named }: { badge: CommitBadge; named: boolean }) {
  * commit's diff tab. With `details`, as while the commit card is off, who and
  * when and the rest of its message come first.
  */
-function OpenedCommit({ store, worktree, commit, files, details }: { store: AppStore; worktree: Worktree; commit: CommitSummary; files: CommitFilesResult | null; details: boolean }) {
-	const appearance = useSyncExternalStore(onAppearanceChange, currentAppearance, currentAppearance);
-	if (files === null) return <p className="graph-opened-note" role="status">Reading the commit</p>;
-	if (files.outcome !== "read") return <p className="graph-opened-note problem" role="alert">{files.message}</p>;
+function OpenedCommit({ store, worktree, commit, files, details }: { store: AppStore; worktree: Worktree; commit: CommitSummary; files: ShownFilesResult | null; details: boolean }) {
+	if (files?.outcome !== "read") return openedNote(files, "Reading the commit");
 	const body = details ? messageBody(files.message) : "";
-	const open = (file: CommitFile, sticky: boolean) => void store.openCommitFile(worktree.id, commit, files.files, file, sticky);
 	return (
 		<div className="graph-opened">
 			{details && <p className="graph-opened-head">{describeOpenedCommit(commit)}</p>}
 			{body !== "" && <p className="graph-opened-body">{body}</p>}
 			{files.files.length === 0 && <p className="graph-opened-note">No files changed.</p>}
-			<ul className="graph-files" aria-label={`Files of ${commit.subject}`}>
-				{files.files.map(file => {
-					const { name, folder } = splitPath(file.path);
-					return (
-						<li key={`${file.previousPath ?? ""}>${file.path}`}>
-							<button
-								type="button"
-								className="change-file graph-file"
-								title={file.previousPath === null ? file.path : `${file.previousPath} → ${file.path}`}
-								// A click opens the diff in the pane's preview tab, a double click in a tab of its own, as the changed files do.
-								onClick={() => open(file, false)}
-								onDoubleClick={() => open(file, true)}
-							>
-								<FileIcon className="change-file-icon" icon={iconFor(name, "file", false, appearance)} />
-								<span className="change-file-name">{name}</span>
-								{folder !== "" && <span className="change-file-folder">{folder}</span>}
-								<LineCounts file={file} />
-								<KindLetter file={file} />
-							</button>
-						</li>
-					);
-				})}
-			</ul>
+			<CommitFileList files={files.files} label={`Files of ${commit.subject}`} onOpen={(file, sticky) => void store.openCommitFile(worktree.id, commit, files.files, file, sticky)} />
 			{files.more && <p className="graph-opened-note">Only the first {files.files.length} files are listed.</p>}
 		</div>
 	);
@@ -239,24 +209,6 @@ function CommitRow({ commit, row, index, open, parts }: { commit: CommitSummary;
 	);
 }
 
-export type Opened = { hash: string; files: CommitFilesResult | null } | null;
-
-/**
- * The commit opened under its row, and its files once read. It stays open
- * when the graph is read again, as after a fetch, and shows while its row is
- * listed: a commit's files never change.
- */
-function useOpenedCommit(store: AppStore, worktree: Worktree) {
-	const [opened, setOpened] = useState<Opened>(null);
-	const toggle = async (commit: CommitSummary) => {
-		if (opened?.hash === commit.hash) return setOpened(null);
-		setOpened({ hash: commit.hash, files: null });
-		const files = await store.readCommitFiles(worktree.id, commit.hash);
-		setOpened(now => (now?.hash === commit.hash ? { hash: commit.hash, files } : now));
-	};
-	return { opened, toggle };
-}
-
 /** The row that has the keyboard's one stop, which a new first page (`key`) puts back on the first. */
 function useRowFocus(key: string) {
 	const [focused, setFocused] = useState(0);
@@ -270,11 +222,11 @@ function useRowFocus(key: string) {
 }
 
 /** The list of rows, with the opened commit under its row. */
-export function GraphList({ store, worktree, pages, opened, parts }: { store: AppStore; worktree: Worktree; pages: Pages; opened: Opened; parts: RowParts }) {
+export function GraphList({ store, worktree, pages, opened, parts }: { store: AppStore; worktree: Worktree; pages: Pages; opened: OpenedRow; parts: RowParts }) {
 	return (
 		<ul className="graph-rows" aria-label="Commits">
 			{pages.commits.map((commit, index) => {
-				const files = opened?.hash === commit.hash ? opened.files : undefined;
+				const files = opened?.key === commit.hash ? opened.files : undefined;
 				return (
 					<li key={commit.hash} className={files === undefined ? "graph-item" : "graph-item opened"}>
 						<CommitRow commit={commit} row={pages.rows[index]!} index={index} open={files !== undefined} parts={parts} />
@@ -295,7 +247,8 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 	// A deleted branch moves no worktree, so its label would stay without the count of deletes.
 	const key = `${graphReadKey(choice, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed)}\n${state.branchWrites}`;
 	const { pages, more, retry } = useGraphPages(store, worktree, key, context);
-	const { opened, toggle } = useOpenedCommit(store, worktree);
+	// It stays open when the graph is read again, as after a fetch, and shows while its row is listed: a commit's files never change.
+	const { opened, toggle } = useOpenedFiles();
 	const { focused, setFocused, rows, focus } = useRowFocus(key);
 	const card = useHoverCard({ enabled: state.preferences.commitDetailsOnHover, key, rows: ".graph-row" });
 	const scroller = useRef<HTMLDivElement>(null);
@@ -311,7 +264,7 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 		rows,
 		setFocused,
 		focus,
-		onOpen: commit => void toggle(commit),
+		onOpen: commit => void toggle(commit.hash, () => store.readCommitFiles(worktree.id, commit.hash)),
 		card: card.parts,
 	};
 	return (

@@ -90,9 +90,22 @@ describe("the graph's words and colors (issue 836)", () => {
 	test("a commit's diff tab names its file and commit, and says why a file has no lines", () => {
 		expect(commitDiffTabTitle({ file: { path: "b.ts", previousPath: "a.ts" }, commit: { hash: "abcdef1234", subject: "Rename" } })).toBe("a.ts → b.ts, in commit abcdef1 Rename");
 		const text = (hunks: number): FileDiff => ({ kind: "text", sections: [{ header: [], hunks: Array.from({ length: hunks }, () => ({ header: "@@", lines: [], unchanged: null })) }] } as unknown as FileDiff);
-		expect(describeCommitDiffNotice(text(1))).toBeNull();
-		expect(describeCommitDiffNotice(text(0))?.title).toBe("No lines changed");
-		expect(describeCommitDiffNotice({ kind: "binary" } as FileDiff)?.title).toBe("Binary file");
-		expect(describeCommitDiffNotice({ kind: "too-large", lines: 9000 } as FileDiff)?.text).toContain("9000 lines");
+		const commit = { file: { kind: "modified" as const }, commit: { hash: "abcdef1234", subject: "Rename" } };
+		expect(describeCommitDiffNotice(text(1), commit)).toBeNull();
+		expect(describeCommitDiffNotice(text(0), commit)?.title).toBe("No lines changed");
+		expect(describeCommitDiffNotice({ kind: "binary" } as FileDiff, commit)?.title).toBe("Binary file");
+		expect(describeCommitDiffNotice({ kind: "too-large", lines: 9000 } as FileDiff, commit)?.text).toContain("9000 lines, too many to show here. Read it in a terminal: git show.");
+	});
+
+	test("a stash's diff tab names the stash, and its notices give commands that show it", () => {
+		const stash = { hash: "abcdef1234", subject: "try lanes", stash: true as const };
+		const large = { kind: "too-large", lines: null } as FileDiff;
+		const empty = { kind: "text", sections: [{ header: [], hunks: [] }] } as unknown as FileDiff;
+		expect(commitDiffTabTitle({ file: { path: "a.ts", previousPath: null }, commit: stash })).toBe("a.ts, in stash try lanes");
+		expect(describeCommitDiffNotice(large, { file: { kind: "modified" }, commit: stash })?.text).toEndWith("git stash show -p abcdef1.");
+		expect(describeCommitDiffNotice(large, { file: { kind: "added", from: "1234567890" }, commit: stash })?.text).toEndWith("git show 1234567.");
+		expect(describeCommitDiffNotice(empty, { file: { kind: "added", from: "1234567890" }, commit: stash })?.title).toBe("Empty file");
+		expect(describeCommitDiffNotice(empty, { file: { kind: "modified" }, commit: stash })?.text).toContain("in this stash");
+		expect(describeCommitDiffNotice({ kind: "unchanged" }, { file: { kind: "modified" }, commit: stash })?.title).toBe("Not in this stash");
 	});
 });
