@@ -22,6 +22,18 @@ import type { ProgramStatus } from "./program-status";
 export const STATUS_VARIABLE = "TIMBER_APP_STATUS";
 /** The name of the script the entries run, in the app's settings folder. */
 export const STATUS_HOOK_NAME = "status-hook";
+/** Its name on Windows, where Cursor CLI runs a hook's command in PowerShell. */
+export const STATUS_HOOK_POWERSHELL_NAME = "status-hook.ps1";
+
+/** The script's name on an operating system, as `process.platform` names it. */
+export function statusHookName(platform: NodeJS.Platform): string {
+	return platform === "win32" ? STATUS_HOOK_POWERSHELL_NAME : STATUS_HOOK_NAME;
+}
+
+/** Whether the script at a path is the PowerShell one, known by its name. */
+export function isPowerShellScript(scriptPath: string): boolean {
+	return scriptPath.toLowerCase().endsWith(".ps1");
+}
 /** How much of a status file is read. A turn writes a few dozen bytes. */
 export const STATUS_FILE_LIMIT = 64 * 1024;
 /** The longest line read, in bytes. A longer one is dropped whole. */
@@ -43,6 +55,29 @@ export const STATUS_HOOK_SCRIPT = `#!/bin/sh
 printf 'agent=%s:event=%s\\n' "$1" "$2" >>"$TIMBER_APP_STATUS" 2>/dev/null
 exit 0
 `;
+
+/**
+ * The script on Windows, as written and as shown before it is. Cursor CLI
+ * runs a hook's command in Windows PowerShell there (`-NoProfile
+ * -NonInteractive -ExecutionPolicy Bypass`), so the entries call it with
+ * `&`. It does what the `sh` one does: nothing outside the app's sessions,
+ * no output, and exit code 0 whatever happens.
+ */
+export const STATUS_HOOK_POWERSHELL_SCRIPT = `# Timber app status hook, turned on in Settings, Agents.
+# Appends this agent's event to the file its session names, and does
+# nothing outside the app's sessions.
+try {
+	if ($env:TIMBER_APP_STATUS) {
+		[System.IO.File]::AppendAllText($env:TIMBER_APP_STATUS, "agent=$($args[0]):event=$($args[1])\`n")
+	}
+} catch {}
+exit 0
+`;
+
+/** The script the app writes at a path: the PowerShell one for a `.ps1`, else the `sh` one. */
+export function statusHookScript(scriptPath: string): string {
+	return isPowerShellScript(scriptPath) ? STATUS_HOOK_POWERSHELL_SCRIPT : STATUS_HOOK_SCRIPT;
+}
 
 /** The first line of the app's OpenCode plugin, by which the app knows the file as its own. */
 export const OPENCODE_PLUGIN_MARKER = "// Timber app status plugin, turned on in Settings, Agents.";
@@ -204,18 +239,27 @@ export function describeStates(states: readonly ReportedState[]): string {
 	return `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
 }
 
-/**
- * The command an entry runs: the script's full path in single quotes, then
- * the agent's id and the event. Null for a path a single quote would break.
- */
-export function hookCommand(scriptPath: string, agent: string, event: string): string | null {
-	if (scriptPath.includes("'")) return null;
-	return `'${scriptPath}' ${agent} ${event}`;
+/** The quotes that end a single-quoted string in PowerShell, which takes the curly ones too. */
+const POWERSHELL_QUOTES = /['\u2018\u2019\u201A\u201B]/;
+
+/** What an entry's command starts with: the script's path in single quotes, called with `&` in PowerShell. */
+function commandStart(scriptPath: string): string {
+	return isPowerShellScript(scriptPath) ? `& '${scriptPath}' ` : `'${scriptPath}' `;
 }
 
-/** Whether an entry's command is one of the app's: it starts with the script's quoted path and a space. */
+/**
+ * The command an entry runs: the script's full path in single quotes, then
+ * the agent's id and the event; for the PowerShell script, after `&`, which
+ * runs it. Null for a path a single quote would break.
+ */
+export function hookCommand(scriptPath: string, agent: string, event: string): string | null {
+	if (isPowerShellScript(scriptPath) ? POWERSHELL_QUOTES.test(scriptPath) : scriptPath.includes("'")) return null;
+	return `${commandStart(scriptPath)}${agent} ${event}`;
+}
+
+/** Whether an entry's command is one of the app's: it starts as `hookCommand` writes it, up to the space before the agent's id. */
 export function isOwnCommand(command: unknown, scriptPath: string): boolean {
-	return typeof command === "string" && command.startsWith(`'${scriptPath}' `);
+	return typeof command === "string" && command.startsWith(commandStart(scriptPath));
 }
 
 /** A hook as found in the agent's file. */

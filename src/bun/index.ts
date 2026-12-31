@@ -35,7 +35,7 @@ import { knowsKeptSessions } from "./crew";
 import { type StatusFolder, openStatusFolder } from "./status-files";
 import { type QuitEvent, createShutdown } from "./shutdown";
 import { createStatusHookFiles } from "./status-hook-files";
-import { STATUS_HOOK_NAME } from "../shared/status-hooks";
+import { statusHookName } from "../shared/status-hooks";
 import { createSavedForcePushes } from "./force-pushes";
 import { createChops } from "./chops";
 import { chopOptionsDiffer } from "../shared/chop-options";
@@ -1355,7 +1355,7 @@ const stopTypedWatch = typedWatch.start();
 // The script the hooks run sits beside the settings, so every install of the app that shares them shares one hook.
 const statusHooks = createStatusHookFiles({
 	home: homedir(),
-	scriptPath: join(dirname(settingsFile), STATUS_HOOK_NAME),
+	scriptPath: join(dirname(settingsFile), statusHookName(process.platform)),
 	savedPrograms: () => terminals.savedPrograms(),
 	// OpenCode's plugins folder moves with XDG_CONFIG_HOME; the app's own environment is what its sessions start with.
 	xdgConfigHome: process.env.XDG_CONFIG_HOME,

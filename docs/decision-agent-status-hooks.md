@@ -370,9 +370,11 @@ agent's file and looks for its entries, known by the path of its script.
 ### Windows
 
 The same design: the file is a path in the environment, which ConPTY passes
-on. The hook needs a second form for Windows (`status-hook.cmd`, or
-PowerShell), and the file locations of each agent there are to be
-confirmed. Nothing is claimed for Windows or macOS until tested.
+on. The script's second form is PowerShell, `status-hook.ps1`, since Cursor
+CLI runs a hook's command in Windows PowerShell there; its entries call it
+with `&`. The agents read the same files under the home folder as on Linux
+(issue 1595, see [docs/architecture.md](architecture.md#status-hooks)).
+Nothing is claimed for macOS until tested.
 
 ### Not covered
 

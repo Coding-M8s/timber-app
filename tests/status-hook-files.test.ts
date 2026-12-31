@@ -226,15 +226,6 @@ describe.skipIf(!posix)("status hooks in a temporary home folder", () => {
 		expect(readFileSync(file, "utf8")).toBe(after);
 	});
 
-	test("on Windows nothing is offered or written", async () => {
-		const files = createStatusHookFiles({ home, scriptPath: script, savedPrograms: async () => rows, platform: "win32" });
-		const views = await files.list();
-		expect(views.find(view => view.agent === "cursor")).toMatchObject({ source: "hook", hook: null });
-		expect(await files.install({ agent: "cursor", token: "missing" })).toMatchObject({ outcome: "refused", message: "Status hooks are not built for Windows yet. Nothing was written." });
-		expect(existsSync(file)).toBe(false);
-		expect(existsSync(script)).toBe(false);
-	});
-
 	test("a file with comments is never written", async () => {
 		writeFileSync(file, '{\n  // mine\n  "version": 1,\n  "hooks": {}\n}\n');
 		const files = hooks();

@@ -365,13 +365,6 @@ describe.skipIf(!posix)("the OpenCode plugin in a temporary home folder", () => 
 		expect(statSync(file).isDirectory()).toBe(true);
 	});
 
-	test("on Windows nothing is offered or written", async () => {
-		const hooks = createStatusHookFiles({ home, scriptPath: script, savedPrograms: async () => rows, platform: "win32" });
-		expect((await hooks.list()).find(view => view.agent === "opencode")).toMatchObject({ source: "hook", hook: null });
-		expect(await hooks.install({ agent: "opencode", token: "missing" })).toMatchObject({ outcome: "refused" });
-		expect(existsSync(file)).toBe(false);
-	});
-
 	test.skipIf(root())("a plugins folder that cannot be written is added to by hand", async () => {
 		mkdirSync(plugins, { recursive: true });
 		chmodSync(plugins, 0o555);

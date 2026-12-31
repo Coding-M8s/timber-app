@@ -658,6 +658,11 @@ const ROWS = [
 		 * before Cursor decides whether to ask, so mapping it would alert for
 		 * commands that never wait. Esc and Ctrl+C run `stop`, so an
 		 * interrupted turn shows done.
+		 *
+		 * On Windows, 2026.12.29-c9d2c23 reads the same `~\.cursor\hooks.json`
+		 * and runs a hook's command in Windows PowerShell, so the app writes
+		 * `status-hook.ps1` there; run interactively on Windows 11 on
+		 * 2026-12-31, it ran all three events (issue 1595).
 		 */
 		/*
 		 * cursor-agent 2026.12.02-5c6ebdc shows usage only in its interactive
@@ -935,6 +940,10 @@ const ROWS = [
 		 * plugin `session.status` (busy, idle), `permission.asked` and
 		 * `.replied`, and `question.asked`, `.replied`, and `.rejected`. The
 		 * plugin (`OPENCODE_STATUS_PLUGIN`) turns those into the events here.
+		 *
+		 * On Windows 11, 1.19.6 names `~\.config\opencode` as its config
+		 * folder (`opencode debug paths`) and, run on 2026-12-31, loaded the
+		 * plugin from `plugins` there and wrote busy and idle (issue 1595).
 		 *
 		 * OpenCode 2 does not load this plugin and needs none: 2.4.1, run on
 		 * 2026-11-25, reports itself through OSC 7501 as `opencode`, with
