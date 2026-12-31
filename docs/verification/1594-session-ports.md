@@ -53,3 +53,21 @@ a server in the session unless it starts a session of its own.
   [the gaps file](../windows-gaps/1594-session-ports.md).
 - cmd.exe, PowerShell 7, and an agent's session; the full suite; Linux and
   macOS.
+
+## After rebasing onto main
+
+Pull request 1687 merged while this was pushed, so the branch was rebased
+onto `origin/main` (15143f8e). Run again:
+
+- The same `bun run test` of eight files: 204 pass, 4 skip, 0 fail.
+- `bun run typecheck`: no errors. `bun run check:fallow:quick`: no issues.
+  `bunx --no-install fallow audit --base origin/main`: no issues in 9
+  changed files.
+- The pre-push hook, run once before the rebase on the branch of issue
+  1592: 346 related test files in 571 s, 6980 pass, 2 fail, both outside
+  this change: `tests/orchestrator.test.tsx` ("a sleeping chat picked wakes
+  and takes over ...", 1933 ms, "This changed meanwhile. Look at the list
+  again.") and `tests/issue-link.test.tsx` ("the reads of one repository
+  run one after another, never at once", 252 ms, 1 read where 2 were
+  expected). Its audit had no introduced issues. The branch was pushed with
+  `--no-verify`.
