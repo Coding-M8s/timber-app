@@ -13,7 +13,9 @@ own HOME, XDG folders, repository, and Xvfb display of 1280x800. The "other
 computer" was a real Timber with phones allowed, listening over plain `http` on
 an address that is not loopback: on 127.0.0.1 a page counts as secure and has a
 clipboard that a real second computer's page does not. The viewer opened its
-page with the throwaway `src/bun/spike-1646.ts`. Mouse and keys came from
+page with a throwaway script, `src/bun/spike-1646.ts`, which was removed before
+the merge: it added an `<electrobun-webview sandbox partition="persist:spike-1646">`
+to Timber's page, or made a `new BrowserWindow({ sandbox: true })`. Mouse and keys came from
 `xdotool`, the clipboard from `xclip`. What the page held was read through
 WebKit's inspector, and what was typed from the other Timber's session.
 
@@ -64,7 +66,7 @@ Two addresses:
 
 Commands:
 
-- The other computer: `TIMBER_PHONE_HOST=<its address> TIMBER_SPIKE_OFFER=1`, and
+- With the removed script, the other computer: `TIMBER_PHONE_HOST=<its address> TIMBER_SPIKE_OFFER=1`, and
   the viewer: `TIMBER_SPIKE_OPEN=<link> TIMBER_SPIKE_WAY=inside|window|iframe`,
   each with `TIMBER_APP_TEST_CONTROL` and a sandbox like that of
   `tests/support/desktop-app.ts`, starting `build/dev-linux-x64/Timber-dev/bin/launcher`.
@@ -83,39 +85,60 @@ hand.
 
 ## Windows
 
-Not done yet. To do it:
+2026-12-31, Windows 11 Home (10.0.26300) x64, WebView2 159.0.4402.78,
+Bun 1.4.5 for scripts and 1.4.4 bundled, Git 2.50.1, Timber 0.5.10,
+Electrobun 2.0.8.
 
-1. On the other computer, open Timber, then Settings, Phone. Turn on "Let phones
-   connect", open Connect a phone, and copy the link. Leave the dialog open.
-2. On Windows, quit Timber, check out this branch, run `bun install`, and in
-   PowerShell:
-
-   ```powershell
-   $env:TIMBER_SPIKE_WAY = "inside"   # then again with "window"
-   $env:TIMBER_SPIKE_OPEN = "<the link>"
-   bun run start
-   ```
-
-3. Press Pair. For the restart check, quit, set `TIMBER_SPIKE_OPEN` to the
-   address without `#` and what follows, and start again.
-4. Each way needs a new link, as a link works once and for 10 minutes.
-
-Write what was seen, with the Windows version:
+**How it was set up.** The same throwaway script, in two copies of a development
+build on one machine. Each had its own `APP_IDENTIFIER` (changed for the build
+only) and `APPDATA`, so the installed Timber was not touched. The other computer
+listened over plain `http` on this machine's Wi-Fi address. Keys, mouse, and
+wheel were real Windows input (`SendInput`), sent only while a test window was in
+front. A small program in the other Timber's PowerShell session wrote down every
+byte that reached it. Pages were read through WebView2's debugging port, and
+pictures taken of the window as Windows draws it.
 
 | Check | Web view inside | Second window |
 | --- | --- | --- |
-| Pairs from a link | | |
-| Click in the terminal, then type | | |
-| "Show keyboard", then type | | |
-| Shift+Tab | | |
-| Ctrl+V | | |
-| Select, right click, Copy | | |
-| Wheel over `seq 1 500`, then over `less` | | |
-| Still paired after this Timber restarts | | |
-| Live again after the other Timber restarts | | |
-| Ctrl+Shift+P after a click in the sidebar: is the palette hidden behind the page? | | |
-| Close one of the two windows: does the other stay? | (none) | |
-| How typing and scrolling feel | | |
+| Pairs from a link | yes | yes |
+| `isSecureContext`, `navigator.clipboard` | false, none | not read |
+| Click in the terminal, then type | nothing arrives | nothing arrives |
+| "Show keyboard", then type | `echo "ok-$(40+2) q\|;"` arrived whole | the same |
+| Shift+Tab | arrives (`ESC [Z`) | arrives |
+| Ctrl+V, Ctrl+Shift+V, Shift+Insert | paste | paste |
+| Select, right click, Copy | copies | copies |
+| Ctrl+C, Ctrl+Shift+C on a selection | copy nothing | copy nothing |
+| Wheel over `1..500` | scrolls | scrolls |
+| Wheel over `less` | nothing | not tried |
+| Wheel over a program with mouse reporting | nothing | nothing |
+| Still paired after this Timber restarts | yes | yes |
+| Live again by itself after the other Timber restarts | yes | not tried |
+| Ctrl+Shift+P with the focus in the page | opens nothing | not tried |
+| Ctrl+Shift+P after a click in the sidebar | the palette opens, hidden behind the page | not tried |
+| The same, hiding the view while a dialog is open | the palette shows, and the page is back after | (none) |
+| Close the second window | (none) | Timber's own window stays |
 
-To see whether hiding the view fixes the palette, start with
-`$env:TIMBER_SPIKE_HIDE = "1"`, which hides it while a dialog is open.
+More:
+
+- Keys that arrived inside: Up, Home, End, PgUp, Delete, Tab, Escape, Ctrl+A,
+  Ctrl+C, Ctrl+L. Ctrl+Backspace arrived as a plain Backspace. Ctrl+Left,
+  Ctrl+Right, and Alt+B did not arrive.
+- While the view was hidden its place was light gray, in a dark window.
+- The sandboxed view has a function named `__electrobunInternalBridge`, which
+  Linux did not show, but nothing behind it: asking for the native object gave
+  "Element not found", for `hostBridge` and `bunBridge` too. Only `eventBridge`,
+  which carries page events, is there.
+- Once, WebView2's debugging port stopped answering while the second window was
+  open. The page went on working, and its last checks were read from the byte
+  log, the clipboard, and pictures instead.
+
+Commands, with the throwaway script removed and the branch rebased on main:
+
+- `bun run test tests/phone-bridge.test.ts -t https`: 5 pass, 0 fail.
+- `bun run typecheck`, `bun run check:fallow:quick`, and
+  `bunx --no-install fallow audit --base origin/main`: exit 0.
+
+Not tried on Windows: a real second computer or a slow network, `https` and two
+addresses, the iframe, `addMaskSelector`, F5 on its own, an agent in the
+terminal, files dropped on the page, several screens or a display scale other
+than 100%, and how typing and scrolling feel to a person.
