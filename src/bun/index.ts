@@ -141,6 +141,7 @@ import { createRemovals } from "./removals";
 import { endWorktreeSessions } from "./worktree-sessions";
 import { createAppOrchestration, createListParts, createSessionParts, createWakes, createLandingParts } from "./engine-parts";
 import { createBackupCommands } from "./backups";
+import { createBranchDelete } from "./branch-delete";
 import { createArenaCommands } from "./arenas";
 import { createAgentWorktreeParents, createAgentWorktreeReader } from "./agent-worktrees";
 import { createSavedBotApprovals } from "./bot-approvals";
@@ -456,6 +457,7 @@ const createdByWindow = afterAnswer((request: CreatePullRequestRequest) => workt
 const createdByPhone = afterAnswer((request: CreatePullRequestRequest) => worktrees.pullRequest(request), (request, result) => pullRequestChanges.created(request, result, true));
 // Timber's recovery backups. Names and paths are the person's own, and what Timber printed is private: never log either (see ./backups.ts).
 const backups = createBackupCommands({ timber: () => timber.current(), isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), turns });
+const branchDelete = createBranchDelete({ timber: () => timber.current(), isListed: path => repositories.includes(path), turns });
 // Which session's worktree made an agent worktree, from Claude Code's transcripts, read only (see ./agent-worktrees.ts).
 const agentWorktreeParents = createAgentWorktreeParents({
 	isListed: path => repositories.includes(path),
@@ -1281,6 +1283,7 @@ const engineParts: EngineCoreParts = {
 	readBranches,
 	baseRefs,
 	backups,
+	branchDelete,
 	phoneReports,
 	textSearch: worktreeTextSearch,
 	fileOverlaps,

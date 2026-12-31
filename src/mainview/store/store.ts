@@ -99,6 +99,7 @@ import {
 	REVIEW_COPIED, describeReviewSent, noNewReviewAgent,
 } from "../review-format";
 import type { CredentialChanges, TimberSettingsSaveRequest, TimberSettingsSaveResult } from "../../shared/timber-config";
+import { type BranchDeletePreviewRequest, type BranchDeletePreviewResult, type BranchDeleteRequest, type BranchDeleteResult, describeBranchDeleteApply } from "../../shared/timber-branch-delete";
 import { type DoneApplyRequest, type DoneApplyResult, type DonePreviewRequest, type DonePreviewResult } from "../../shared/timber-done";
 import type { RebaseRequest, RebaseResult } from "../../shared/timber-rebase";
 import { type SyncActionRequest, type SyncActionResult, syncActionApplies, syncTargetOf } from "../../shared/sync-actions";
@@ -196,7 +197,7 @@ import {
 } from "../review-artifact-format";
 import { describePathCopied, describePathNotCopied } from "../folder-actions-format";
 import {
-	type AppState, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
+	type AppState, BRANCH_GRAPH, type ChangesView, type DialogRequest, dialogBack, type FileMode, type FilePlace, type Operation, type PullRequestForm, type ReadChangesOptions, type SearchFilesStart, type SessionAgent, type WorkspaceTab, TOAST_ACTION_MILLISECONDS, TOAST_MILLISECONDS, type Toast, type ToastAction, initialState, isBeingRemoved, keepLastGood, syncOptionsOf,
 	reconcileSelection, keptMain, botsPanelShown, containersPanelShown, canToggleSidePanel, chopsEnabled, filesPanelShown, offeredChops, shownRecentChops, shownSectionOrder, shownSidePanelOrder, sidePanelShown, sidePanelView, selectedWorktree, busyWorktrees, selectionFor, selectionForRepository, sessionsOf, sessionsToVisit, workingSessions, shownSession, timberReady, chipId, chipOverDocs, chipsOf, docById, shownDoc, type SavedChip, staysAsleep, withTerminal, withoutSession, fileViewed, viewedKey, type CommitRun, type Selection, type GenerationRun, writesWait, repositoryPick } from "./state";
 import { type Schedule, scheduleWithTimer } from "../../shared/schedule";
 import { messageOf, notHeard as notHeardMessage } from "../../shared/error-message";
@@ -1016,6 +1017,16 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * another write runs or once the view shows another worktree.
 	 */
 	stashAction(worktreeId: string, action: StashAction, stash: StashRef): Promise<StashActionResult | null>;
+	/** What deleting a branch would do, as `Engine.previewBranchDelete` answers. Never throws. */
+	previewBranchDelete(request: BranchDeletePreviewRequest): Promise<BranchDeletePreviewResult>;
+	/**
+	 * Delete a branch, as `Engine.deleteBranch` does, then have the branches
+	 * and the graph read again. A graph of a branch that is gone goes back to
+	 * the worktree's own. Never throws: with no answer, what happened is unknown.
+	 */
+	deleteBranch(request: BranchDeleteRequest): Promise<BranchDeleteResult>;
+	/** The Branches section moved the keyboard on from a deleted branch's row. */
+	branchDeleteSeen(): void;
 	/**
 	 * The file the Changes list's keyboard goes to once the list was read
 	 * again after a stage, unstage, or discard: the file in its new group,
@@ -5053,6 +5064,43 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return result;
 	}
 
+	async function previewBranchDelete(request: BranchDeletePreviewRequest): Promise<BranchDeletePreviewResult> {
+		try {
+			return await engine.previewBranchDelete(request);
+		} catch (error) {
+			return { outcome: "failed", failure: { command: null, diagnostic: `The preview did not answer: ${messageOf(error)}`, output: null } };
+		}
+	}
+
+	async function deleteBranch(request: BranchDeleteRequest): Promise<BranchDeleteResult> {
+		let result: BranchDeleteResult;
+		try {
+			result = await engine.deleteBranch(request);
+		} catch (error) {
+			const failure = notHeardFailure("how the delete ended", error, ". What it did is unknown, so check the list of branches before trying again.");
+			result = { outcome: "failed", ran: true, failure: { ...failure, command: describeBranchDeleteApply(request.branch) } };
+		}
+		const gone = result.outcome === "deleted" || result.gone !== undefined;
+		update({
+			branchWrites: state.branchWrites + 1,
+			// Noted only for a branch known to be gone: a later removal of one that stayed would move the keyboard too.
+			deletedBranch: gone ? { repository: request.repository, branch: request.branch } : null,
+			...(gone ? { graphChoices: graphChoicesWithout(request.repository, request.branch) } : {}),
+		});
+		return result;
+	}
+
+	/** The graph choices with each one of a deleted branch, in its own repository, back on the worktree's branch. */
+	function graphChoicesWithout(repository: string, branch: string): AppState["graphChoices"] {
+		const worktrees = new Set(state.repositories.find(candidate => candidate.path === repository)?.worktrees.map(worktree => worktree.id));
+		return Object.fromEntries(Object.entries(state.graphChoices).map(([id, choice]) =>
+			[id, worktrees.has(id) && choice.scope === "ref" && choice.ref === branch ? BRANCH_GRAPH : choice]));
+	}
+
+	function branchDeleteSeen(): void {
+		if (state.deletedBranch !== null) update({ deletedBranch: null });
+	}
+
 	async function listReviews(repository: string): Promise<ReviewList> {
 		return engine.listReviews({ repository });
 	}
@@ -6162,6 +6210,9 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		discardFiles,
 		stashFiles,
 		stashAction,
+		previewBranchDelete,
+		deleteBranch,
+		branchDeleteSeen,
 		takeKeyboard: changesView.takeKeyboard,
 		resolveConflict: request => changesView.resolveConflict(request, () => reloadOne(request.repository)),
 		finishOperation: request => changesView.finishOperation(request, () => reloadOne(request.repository)),

@@ -10,6 +10,8 @@ import { agentKeysFilePath, createAgentKeys } from "../../src/bun/agent-keys";
 import { createChops } from "../../src/bun/chops";
 import { createRemovals } from "../../src/bun/removals";
 import { createBackupCommands } from "../../src/bun/backups";
+import { createBranchDelete } from "../../src/bun/branch-delete";
+import { BRANCH_DELETE_TIMBER_VERSION } from "../../src/shared/timber-branch-delete";
 import { createPhonePairing, phoneFilePath } from "../../src/bun/phone-pairing";
 import { createKeyPlaces, createKeyUnlock, createSecretKeeper } from "../../src/bun/secret-store";
 import { createSlackTokens, slackTokensFilePath } from "../../src/bun/slack-tokens";
@@ -71,7 +73,7 @@ import { LANDING, LANDING_LIST, MERGING, OVERLAPPING, SCENE, type Scene, makeSce
  * `createEngineCore` (src/bun/engine-core.ts) and gets its case in a suite here.
  */
 export type ContractEngine = Pick<Engine,
-	| "listRepositories" | "loadRepository" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileImage" | "readCommitImage" | "readFileOverlaps" | "stageFiles" | "unstageFiles" | "stashFiles" | "stashAction"
+	| "listRepositories" | "loadRepository" | "previewBranchDelete" | "deleteBranch" | "listBranches" | "readFileChanges" | "readFileDiff" | "readFileImage" | "readCommitImage" | "readFileOverlaps" | "stageFiles" | "unstageFiles" | "stashFiles" | "stashAction"
 	| "resolveConflict" | "finishOperation" | "readCommitHistory" | "readCommitFiles" | "readCommitFileDiff"
 	| "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches" | "listTerminals" | "openTerminal" | "readTerminal" | "renameTerminal" | "saveTerminalRecording" | "closeTerminal" | "answerTerminal" | "planWithOrchestrator" | "listSleepingSessions" | "listSleepingWorktrees" | "readSleepingSaved" | "wakeSession"
 	| "listSessionStarts" | "readChopOptions" | "shareBotOverview" | "readBotOverview" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "readWatchJobs" | "runWatchJob" | "dispatchIssues" | "readDispatches" | "readShowOrchestration" | "readMergedName" | "readPlanLimits" | "changeDispatchQueue"
@@ -379,7 +381,8 @@ export const mockEngine: EngineFactory = async scene => {
 	savedSessions.write(JSON.stringify({ version: 1, worktrees: { [`contract:${scene.linked}`]: { shown: 0, sessions: [{ kind: "terminal", name: ASLEEP }] } } }));
 	if (scene.landing) spare.push(...Object.values(LANDING).map(selector => ({ selector, kind: "local" as const })));
 	if (scene.remote) spare.push(...REMOTE.branches.map(branch => ({ selector: `${REMOTE.name}/${branch}`, kind: "remote" as const })));
-	const engine = createMockEngine([repository], undefined, { spareBranches: { [scene.primary]: spare }, savedSessions });
+	// New enough for every command, so the suites hold the mock to what a current Timber does.
+	const engine = createMockEngine([repository], { state: "ready", source: "path", path: "/home/sam/.local/bin/timber", version: BRANCH_DELETE_TIMBER_VERSION }, { spareBranches: { [scene.primary]: spare }, savedSessions });
 	if (scene.remote) engine.setRemotes(scene.primary, [{ name: REMOTE.name, url: REMOTE.url }]);
 	if (scene.landing) engine.setLandingConflicts(scene.primary, [
 		{ branch: LANDING.other, with: LANDING.one, files: ["tracked.txt"] },
@@ -638,6 +641,7 @@ function bunEngineBy(by: By): EngineFactory {
 		const temporaryRoot = join(scene.app, "temporary");
 		mkdirSync(temporaryRoot);
 		const backups = createBackupCommands({ timber: async () => timber, isListed: path => repositories.includes(path), environment, temporaryRoot });
+		const branchDelete = createBranchDelete({ timber: async () => timber, isListed: path => repositories.includes(path), environment, temporaryRoot });
 		// Off, as the setting is at first: what a recording holds is tests/terminal-recordings.test.ts's.
 		const recordings = createTerminalRecordings({ folder: join(scene.root, "terminal-recordings"), sessions: () => [], read: id => sessionParts.terminals.read(id) });
 		let reportsReceived = 0;
@@ -751,6 +755,7 @@ function bunEngineBy(by: By): EngineFactory {
 			unlockKeys: createKeyUnlock(Object.values(keys), keyPlaces, () => {}),
 			repositories,
 			backups,
+			branchDelete,
 			shown: { list: upkeep.list, reload: upkeep.load },
 			addRepositoryFolder: ({ folder }, whyNot) => upkeep.addFolder(folder, whyNot),
 			removeRepository: upkeep.remove,
@@ -901,7 +906,7 @@ const askedByPhone = (window: WindowCore, phone: PhoneCore): ContractEngine =>
 const noTracker = async () => ({ ok: false as const, unsupported: false as const, message: "The scene has no tracker." });
 
 /** The requests of the suites a phone may not ask. */
-const WINDOW_ONLY = ["readLocalBranches", "readStashes", "stashFiles", "stashAction", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "readWatchJobs", "runWatchJob", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "pickOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
+const WINDOW_ONLY = ["previewBranchDelete", "deleteBranch", "readLocalBranches", "readStashes", "stashFiles", "stashAction", "readRepositoryCounts", "readRemoteBranches", "saveTerminalRecording", "shareBotOverview", "readBase", "fetchBaseBranch", "syncBase", "undoSyncBase", "readAlign", "readForcePush", "readContainers", "actOnContainers", "readWatchJobs", "runWatchJob", "savePreferences", "downloadSpeechModel", "cancelSpeechDownload", "removeSpeechModel", "transcribeClip", "cancelTranscription", "keyPlaces", "unlockKeys", "readBackups", "deleteBackup", "listPhoneReports", "readFileOverlaps", "readCrewQuestions", "answerCrewQuestion", "changeCrewWorkers", "readWorkerLimits", "changeWorkerLimit", "readSleepingSaved", "readOrchestratorSwitch", "changeOrchestrator", "pickOrchestrator", "readReviewLoops", "changeReviewLoop", "readScorecard", "clearScorecard", "planLanding", "readLanding", "startLanding", "changeLanding", "approveLanding", "readLandingMerge", "suggestLandingCheck", "replaceWorktreeText"] as const;
 
 function pick<Source extends object, Key extends keyof Source>(source: Source, keys: readonly Key[]): Pick<Source, Key> {
 	return Object.fromEntries(keys.map(key => [key, source[key]])) as Pick<Source, Key>;

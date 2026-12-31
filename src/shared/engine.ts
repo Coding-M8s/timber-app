@@ -29,6 +29,7 @@ import type { WatchJobs } from "./watch";
 import type { SlackAddCallersResult, SlackConfigTokens, SlackConnectFinishResult, SlackConnectStartResult, SlackDisconnectResult, SlackMembersResult, SlackState } from "./slack";
 import type { SlackItem, SlackReplyResult } from "./slack-items";
 import type { ChopList, ChopOptions, ChopsRequest, RunChopRequest, RunChopResult } from "./chops";
+import type { BranchDeletePreviewRequest, BranchDeletePreviewResult, BranchDeleteRequest, BranchDeleteResult } from "./timber-branch-delete";
 import type { BackupCreateRequest, BackupCreateResult, BackupDeleteRequest, BackupDeleteResult, BackupList, BackupRestoreRequest, BackupRestoreResult } from "./backups";
 import type { Attention } from "./attention";
 import type { PaneRef, SavedPanes } from "./saved-panes";
@@ -690,6 +691,23 @@ export interface Engine extends EngineEventSubscriptions {
 	 * nothing run.
 	 */
 	applyDone(request: DoneApplyRequest): Promise<DoneApplyResult>;
+	/**
+	 * Ask Timber what deleting a local branch that has no worktree would do,
+	 * with `timber __app-branch-delete preview`, in a repository from the list
+	 * (issue 1614). Nothing is deleted. The answer names the preview, and the
+	 * engine keeps what Timber printed for `deleteBranch`. A refusal, such as
+	 * of the default branch, or a Timber too old for the command, is a failure
+	 * with the reason.
+	 */
+	previewBranchDelete(request: BranchDeletePreviewRequest): Promise<BranchDeletePreviewResult>;
+	/**
+	 * Delete that branch with `timber __app-branch-delete apply`, approving one
+	 * preview by its name, in the repository's turn. A preview is used up by
+	 * one call. Timber refuses when the branch, its commits, or where they are
+	 * kept changed since. The remote branch and a review on the remote stay.
+	 * Read the branches again after every outcome.
+	 */
+	deleteBranch(request: BranchDeleteRequest): Promise<BranchDeleteResult>;
 	/**
 	 * Say whether the window shows, whether it has the focus, and which
 	 * worktree is selected, whenever one of them changes. The machine watches

@@ -16,6 +16,7 @@ import { samePersonalChops } from "../shared/chops";
 import type { TerminalChange } from "../shared/terminal";
 import type { ArenaCommands } from "./arenas";
 import type { BackupCommands } from "./backups";
+import type { BranchDelete } from "./branch-delete";
 import type { PhoneReportStore } from "./phone-reports";
 import type { BaseRefs } from "./base-refs";
 import type { BotOverviews } from "./bot-overviews";
@@ -65,7 +66,7 @@ export type By = "window" | "phone";
  * ask (`PhoneEngineMethod`), and the few the window alone asks that the engine
  * contract suites check.
  */
-export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
+export type CoreRequest = Exclude<PhoneEngineMethod, "writeTerminal" | "reviewSeen"> | "readLocalBranches" | "readStashes" | "stashFiles" | "stashAction" | "readRepositoryCounts" | "readRemoteBranches" | "saveTerminalRecording" | "shareBotOverview" | "readWatchJobs" | "runWatchJob" | "savePreferences" | "readBase" | "fetchBaseBranch" | "syncBase" | "undoSyncBase" | "readAlign" | "readForcePush" | "readContainers" | "actOnContainers" | "downloadSpeechModel" | "cancelSpeechDownload" | "removeSpeechModel" | "transcribeClip" | "cancelTranscription" | "keyPlaces" | "unlockKeys" | "readBackups" | "deleteBackup" | "previewBranchDelete" | "deleteBranch" | "listPhoneReports" | "readFileOverlaps" | "planWithOrchestrator" | "readOrchestrator" | "readCrewPlan" | "decideCrewPlan" | "decideCrewTask" | "changeCrewWorkers" | "pauseCrew" | "readFollowUps" | "changeFollowUp" | "readWorkerLimits" | "changeWorkerLimit" | "readReviewLoops" | "changeReviewLoop" | "readScorecard" | "clearScorecard" | "readSleepingSaved" | "readOrchestratorSwitch" | "changeOrchestrator" | "pickOrchestrator" | "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck" | "replaceWorktreeText";
 
 /**
  * The window's build: the core's requests with `Engine`'s signatures, and the
@@ -106,6 +107,8 @@ export interface EngineCoreParts extends PhoneRuleParts {
 	readBranches(path: string): Promise<BranchSuggestion[] | null>;
 	/** Timber's recovery backups: the list, and deleting one or a leftover (see ./backups.ts). The window's alone. */
 	backups: Pick<BackupCommands, "list" | "remove">;
+	/** Deleting a local branch that has no worktree (see ./branch-delete.ts). The window's alone. */
+	branchDelete: BranchDelete;
 	/** The problem reports phones sent (issue 1188, see ./phone-reports.ts). The window's alone. */
 	phoneReports: Pick<PhoneReportStore, "list">;
 	/** What a typed "Start from" base names, its fetch, and Sync base (see ./base-refs.ts). */
@@ -236,6 +239,9 @@ function sharedRequests(parts: EngineCoreParts, reviewSend: ReviewSend): Omit<Wi
 		readBackups: repository => parts.backups.list(repository),
 		// Deletes only as the person confirmed it: Timber checks the digest, or that the leftover is still one.
 		deleteBackup: request => parts.backups.remove(request),
+		previewBranchDelete: request => parts.branchDelete.preview(request),
+		// Deletes only as previewed: Timber refuses once the branch or what keeps its commits changed.
+		deleteBranch: request => parts.branchDelete.remove(request),
 		readBase: request => parts.baseRefs.read(request),
 		fetchBaseBranch: request => parts.baseRefs.fetchRemote(request),
 		syncBase: request => parts.baseRefs.sync(request),

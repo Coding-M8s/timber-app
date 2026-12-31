@@ -1,13 +1,16 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ChangesSection } from "../../shared/changes-sections";
 import { sectionFolded } from "../../shared/layout";
 import type { Repository, Worktree } from "../../shared/model";
+import { whyNoBranchDelete } from "../../shared/timber-branch-delete";
 import type { LocalBranch, RepositoryCounts, Stash } from "../../shared/repository-facts";
 import { type StashAction, stashName, stashParts } from "../../shared/stash-actions";
-import { BRANCH_MENU_ENTRIES, type BranchMenuId, chooseFromBranchMenu, describeBranchMenu } from "../branch-menu-format";
+import { type BranchMenuId, branchMenuEntries, chooseFromBranchMenu, describeBranchMenu } from "../branch-menu-format";
 import { CHANGES_SECTIONS } from "../changes-sections-format";
 import { commitDate, describeSize, graphReadKey, shortAgo, shortSync } from "../commit-graph-format";
 import { describeSync } from "../format";
+import { afterDelete, focusBranch, neighbourBranch } from "../deleted-branch-focus";
+import { focusLost } from "../sidebar-focus";
 import { useAppState, useStore } from "../store/react";
 import { writesWait } from "../store/state";
 import type { AppStore } from "../store/store";
@@ -23,12 +26,41 @@ export type FactsSectionId = Exclude<ChangesSection, "graph" | "review">;
 
 type FactsPlace = { repository: Repository; worktree: Worktree };
 
+/** The id of a section's body, which its heading's button controls. */
+const factsBodyId = (section: FactsSectionId, worktree: Worktree) => `facts-${section}-${worktree.id}`;
+
+/**
+ * Once a deleted branch has left the list, and its dialog is closed, the
+ * keyboard goes on to the branch after it, or else the one before, or else the
+ * section's heading (issue 1614). Only when nothing has the keyboard, as when
+ * it was on the row that went: a person who moved on is not interrupted.
+ */
+function useFocusAfterDelete(names: readonly string[], { repository, worktree }: FactsPlace) {
+	const store = useStore();
+	const { deletedBranch, dialog } = useAppState();
+	// The list as last drawn with the deleted branch still in it, which says where its neighbours were.
+	const before = useRef<readonly string[]>(names);
+	useEffect(() => {
+		const step = afterDelete(deletedBranch, repository.path, names, dialog !== null);
+		if (step === "wait") return;
+		if (step === "move") {
+			// By id, never by selector: a worktree's id holds characters no selector can name.
+			const body = document.getElementById(factsBodyId("branches", worktree));
+			if (body && focusLost(document.activeElement, document.body)) focusBranch(neighbourBranch(before.current, deletedBranch!.branch, names), body);
+			store.branchDeleteSeen();
+		}
+		before.current = names;
+	});
+}
+
 /** A branch's menu (issue 1613): a click, a right-click, Shift+F10, or the menu key opens it. */
 function useBranchMenu(listed: readonly LocalBranch[], { repository, worktree }: FactsPlace) {
 	const store = useStore();
+	const { timber } = useAppState();
+	const items = branchMenuEntries(whyNoBranchDelete(timber?.known === true ? timber.status : null));
 	return useRowMenu(name => !listed.some(branch => branch.name === name) ? null : {
 		label: describeBranchMenu(name),
-		items: BRANCH_MENU_ENTRIES,
+		items,
 		onChoose: id => void chooseFromBranchMenu(store, { repository: repository.path, worktree: worktree.id }, name, id as BranchMenuId),
 	});
 }
@@ -38,6 +70,7 @@ function BranchesBody({ branches: every, repository, worktree }: { branches: rea
 	const checkedOut = new Set(repository.worktrees.flatMap(other => (other.branch === null ? [] : [other.branch])));
 	const branches = every.filter(branch => !checkedOut.has(branch.name));
 	const { row, menu } = useBranchMenu(branches, { repository, worktree });
+	useFocusAfterDelete(branches.map(branch => branch.name), { repository, worktree });
 	const now = Date.now();
 	if (branches.length === 0) return <p className="facts-note">Every branch has a worktree.</p>;
 	return (
@@ -45,7 +78,7 @@ function BranchesBody({ branches: every, repository, worktree }: { branches: rea
 			<ul className="facts-rows" aria-label="Branches without a worktree">
 				{branches.map(branch => (
 					<li key={branch.name}>
-						<button type="button" className="facts-row" title={`${branch.name}${branch.sync ? `. ${describeSync(branch.sync)}` : ""}`} {...row(branch.name)}>
+						<button type="button" className="facts-row" data-branch={branch.name} title={`${branch.name}${branch.sync ? `. ${describeSync(branch.sync)}` : ""}`} {...row(branch.name)}>
 							<span className="facts-name">{branch.name}</span>
 							<span className="facts-meta">{shortSync(branch.sync)}</span>
 							<span className="facts-meta">{shortAgo(branch.at, now)}</span>
@@ -166,7 +199,7 @@ function OpenFacts({ section, repository, worktree, refreshed }: { section: Fact
 	// The branches, their sync, and the counts change with the same things the graph's first page does.
 	const read = graphReadKey({ scope: "all", ref: null }, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed);
 	// A stash moves no branch, so only Stashes hears of it.
-	const key = section === "stashes" ? `${read}\n${state.stashWrites}` : read;
+	const key = `${read}\n${section === "stashes" ? state.stashWrites : state.branchWrites}`;
 
 	useEffect(() => {
 		let current = true;
@@ -192,7 +225,7 @@ export function FactsSection({ section, repository, worktree, refreshed, head }:
 	const store = useStore();
 	const open = !sectionFolded(useAppState().layout, section);
 	const { title } = CHANGES_SECTIONS[section];
-	const bodyId = `facts-${section}-${worktree.id}`;
+	const bodyId = factsBodyId(section, worktree);
 	return (
 		<section className="facts-panel" aria-label={title}>
 			<div className="facts-head" {...head}>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Repository, Worktree } from "../../shared/model";
 import { type RemoteBranch, type RemoteWithBranches, hasWorktree } from "../../shared/remote-branches";
 import { MAX_LISTED_ROWS } from "../../shared/repository-facts";
-import { type BranchMenuId, describeBranchMenu } from "../branch-menu-format";
+import { type BranchViewId, describeBranchMenu } from "../branch-menu-format";
 import { shortAgo } from "../commit-graph-format";
 import { describeAgo, fetchUnavailable } from "../fetch-format";
 import { worktreeLabel } from "../format";
@@ -106,7 +106,7 @@ function useRemoteMenus(remotes: readonly RemoteWithBranches[], shown: ReadonlyM
 				label: describeBranchMenu(called),
 				items: REMOTE_BRANCH_MENU_ENTRIES,
 				onChoose: (id, button) => {
-					const chosen = id as BranchMenuId;
+					const chosen = id as BranchViewId;
 					if (chosen === "open") {
 						void open(branch.remote, branch.name, pick => {
 							if (button.isConnected) menus.show(pick, button, null);

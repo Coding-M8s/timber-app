@@ -10,7 +10,7 @@ import { describeExit, readEnvelope } from "./timber-record";
  */
 
 /** The Timber commands that write a result file, as each record names its command. */
-export type ResultCommand = "new" | "open" | "done" | "rebase" | "base" | "publish" | "pr" | "config" | "backup-create" | "backup-restore" | "backup-delete" | "arena-new" | "arena-pick";
+export type ResultCommand = "new" | "open" | "done" | "rebase" | "base" | "publish" | "pr" | "config" | "backup-create" | "backup-restore" | "backup-delete" | "arena-new" | "arena-pick" | "branch-delete";
 
 /** How a command is named in messages, as a person would type it. A record names some commands otherwise. */
 export function resultCommandName(command: ResultCommand): string {
@@ -25,6 +25,8 @@ export function resultCommandName(command: ResultCommand): string {
 			return "timber arena new";
 		case "arena-pick":
 			return "timber arena pick";
+		case "branch-delete":
+			return "timber __app-branch-delete apply";
 		default:
 			return `timber ${command}`;
 	}

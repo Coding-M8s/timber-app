@@ -56,6 +56,10 @@ export interface MockHistoryControls {
 	/** The repository's stashes now, and what the one with this hash holds. */
 	stashesOf(repository: string): { hashes: string[]; files(hash: string): MockFileChange[] };
 	dropStash(repository: string, index: number): void;
+	/** The last commit of a branch, and the commits that no other branch, remote branch, or tag holds, newest first. */
+	branchTip(repository: string, branch: string): { tip: MockCommit | null; lost: MockCommit[] };
+	/** Take a deleted branch's name off the pretend commits. */
+	forgetBranch(repository: string, branch: string): void;
 }
 
 type FactsRequest = "readLocalBranches" | "readStashes" | "readRepositoryCounts" | "readRemoteBranches";
@@ -256,6 +260,30 @@ export function createMockHistory({ listed, repository, branches, remotes, now =
 	}
 
 	return {
+		branchTip(repository, branch) {
+			const { commits } = historyOf(repository);
+			const byHash = new Map(commits.map(commit => [commit.hash, commit]));
+			const reach = (from: readonly MockCommit[]) => {
+				const seen = new Set<string>();
+				const next = from.map(commit => commit.hash);
+				for (let hash = next.pop(); hash !== undefined; hash = next.pop()) {
+					const commit = byHash.get(hash);
+					if (seen.has(hash) || !commit) continue;
+					seen.add(hash);
+					next.push(...commit.parents);
+				}
+				return seen;
+			};
+			const tip = commits.find(commit => commit.branches?.includes(branch)) ?? null;
+			const held = reach(commits.filter(commit => commit.branches?.some(name => name !== branch) || commit.remotes?.length || commit.tags?.length));
+			const own = tip === null ? new Set<string>() : reach([tip]);
+			return { tip, lost: commits.filter(commit => own.has(commit.hash) && !held.has(commit.hash)) };
+		},
+		forgetBranch(repository, branch) {
+			for (const commit of historyOf(repository).commits) {
+				if (commit.branches) commit.branches = commit.branches.filter(name => name !== branch);
+			}
+		},
 		setHistory(path, history) {
 			histories.set(path, structuredClone(history));
 		},
