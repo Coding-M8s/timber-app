@@ -27,11 +27,13 @@ const markButton = (label: string, text: string) => `(() => {
 })()`;
 const QUESTION = `${tileOf("amp-1")}?.querySelector(".arena-tile-question")`;
 /**
- * Whether a tile shows its changes compared with the base. The comparison is
- * read again after a session in the attempt closes, and a line longer than
- * before makes the tile taller a moment later. WebKit does not keep the
+ * Whether a tile shows its changes compared with the base. The dashboard
+ * counts them a moment after an attempt's files change, or after Compare
+ * closes, and until then a tile shows one line of uncommitted files: the
+ * counted changes, two lines, make the tile taller. WebKit does not keep the
  * scroll in place, as Chrome does, so a button pressed before then moves
- * away from under the pointer: Start agent on amp-1 fell below the window.
+ * away from under the pointer: Start agent on amp-1 fell below the window,
+ * and on codex-3 it was pressed as the count came (issue 1695).
  */
 const compared = (label: string) => `(${tileOf(label)}?.querySelector(".screen-tile-changes")?.textContent ?? "").includes("Uncommitted:")`;
 const screenText = (label: string) => `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-label")?.textContent === ${JSON.stringify(label)})?.querySelector(".screen-tile-terminal .xterm-rows")?.textContent ?? ""`;
@@ -110,6 +112,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("an arena'
 		await page.evaluate(`${STORE}.closeTerminal(${sessionId("codex-3")})`);
 		const tile = `[...document.querySelectorAll(".screen-tile")].find(tile => tile.querySelector(".screen-tile-label")?.textContent === "codex-3")`;
 		await page.until(`${tile}?.getAttribute("aria-label") === "codex-3: Not started"`, "codex-3 not started");
+		// Start agent sits at the bottom of the window here, so the taller changes would move it from under the pointer (issue 1695).
+		await page.until(compared("codex-3"), "codex-3's changes compared");
 		await page.evaluate(`${tile}.querySelector(".screen-tile-actions .text-button").setAttribute("data-start", "")`);
 		await page.click(`[data-start]`);
 		await page.until(`${tile}?.getAttribute("aria-label") === "codex-3: Running"`, "codex-3 running again");
