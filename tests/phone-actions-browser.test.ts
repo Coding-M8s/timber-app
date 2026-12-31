@@ -242,7 +242,7 @@ test.skipIf(browserPath === null)("the Branch button opens the Branch sheet with
 	const page = await openSessions(BRANCH);
 	const before = await historyLength();
 	// The button keeps its line: the plain icon buttons have none.
-	expect(await style(".branch-button")).toMatchObject({ height: "36px", border: "1px" });
+	expect(await style(".branch-button")).toMatchObject({ height: "44px", border: "1px" });
 	await openBranch(page, "worktree");
 	expect(await historyLength()).toBe(before + 1);
 	expect(await text(".sheet-title")).toBe("Branch");
@@ -403,7 +403,7 @@ test.skipIf(browserPath === null)("a rebase that stops on conflicts offers a she
 	await noSheet();
 });
 
-/** Whether the Branch button of the header on screen is inside it, clear of its neighbours, at least 36px, and the page does not scroll sideways. */
+/** Whether the Branch button of the header on screen is inside it, clear of its neighbours, at least 44px with its word whole inside it, and the page does not scroll sideways. */
 const BUTTON_FITS = (shown: string) => `(() => {
 	const header = document.querySelector("[data-screen=${shown}] header");
 	const box = element => element.getBoundingClientRect();
@@ -413,6 +413,11 @@ const BUTTON_FITS = (shown: string) => `(() => {
 	return {
 		inside: button.left >= 0 && button.right <= innerWidth && button.top >= 0 && button.bottom <= innerHeight,
 		clear, size: [button.width, button.height], title: box(header.querySelector(".worktree-title")).width,
+		word: (() => {
+			const word = header.querySelector(".branch-button span");
+			const at = box(word);
+			return word.textContent === "Branch" && at.width > 0 && at.left >= button.left && at.right <= button.right && at.top >= button.top && at.bottom <= button.bottom;
+		})(),
 		sideways: document.documentElement.scrollWidth - innerWidth,
 	};
 })()`;
@@ -420,12 +425,13 @@ const BUTTON_FITS = (shown: string) => `(() => {
 /** The Branch button's fit in the header of the screen shown, on a screen this wide. */
 async function expectFits(shown: "worktree" | "terminal", width: number): Promise<void> {
 	expect(await phone!.evaluate<number>(`innerWidth`)).toBe(width);
-	const fit = await phone!.evaluate<{ inside: boolean; clear: boolean; size: number[]; title: number; sideways: number }>(BUTTON_FITS(shown));
+	const fit = await phone!.evaluate<{ inside: boolean; clear: boolean; size: number[]; title: number; word: boolean; sideways: number }>(BUTTON_FITS(shown));
 	expect(fit.inside).toBe(true);
 	expect(fit.clear).toBe(true);
-	expect(fit.size[0]).toBeGreaterThanOrEqual(36);
-	expect(fit.size[1]).toBeGreaterThanOrEqual(36);
-	expect(fit.title).toBeGreaterThanOrEqual(40);
+	expect(fit.size[0]).toBeGreaterThanOrEqual(44);
+	expect(fit.size[1]).toBeGreaterThanOrEqual(44);
+	expect(fit.word).toBe(true);
+	expect(fit.title).toBeGreaterThanOrEqual(48);
 	expect(fit.sideways).toBeLessThanOrEqual(0);
 }
 
@@ -583,8 +589,8 @@ test.skipIf(browserPath === null)("the + on a repository header opens New worktr
 	const section = `section[data-repository="${timber.path}"]`;
 	const inTimber = JSON.stringify(section).slice(1, -1);
 	const rows = () => page.evaluate<number>(`document.querySelectorAll("${inTimber} [data-worktree-path]").length`);
-	// The header is the fold button (the arrow and the name), then Fetch, then the +, the last two each 36px by 36px.
-	expect(await phone!.evaluate(`[...document.querySelector("${inTimber} .repository-head").querySelectorAll("button")].map(button => button.className.split(" ").find(name => name === "repository-fold" || name === "group-fetch" || name === "group-new"))`)).toEqual(["repository-fold", "group-fetch", "group-new"]);
+	// The header is the fold button (the arrow and the name), then Fetch, then the +, each of those two 36px by 36px, then More.
+	expect(await phone!.evaluate(`[...document.querySelector("${inTimber} .repository-head").querySelectorAll("button")].map(button => button.className.split(" ").find(name => name === "repository-fold" || name === "group-fetch" || name === "group-new" || name === "more-button"))`)).toEqual(["repository-fold", "group-fetch", "group-new", "more-button"]);
 	for (const selector of [plus, `[data-fetch="${timber.path}"]`]) {
 		expect(await phone!.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.width, box.height]; })()`)).toEqual([36, 36]);
 	}

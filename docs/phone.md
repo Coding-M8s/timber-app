@@ -1020,10 +1020,10 @@ outside it, so the + still only opens New worktree. Groups fold the same way (is
 - **On a phone narrower than 441px**, a folded header that shows a summary
   hides the words "fetch failed" and "PRs unknown" (`.fetch-failed`,
   `.pulls-failed`), since their sentences are written below the header.
-  "fetching" stays. 441px is where a short name such as api-server fits whole
-  beside both words and the summary; below it they are hidden.
-  Narrower than 390px every header hides them, open or folded, for the same
-  reason.
+  "fetching" stays. Narrower than 390px every header hides them, open or folded.
+  Below 441px the summary of a folded header also goes under the name, so the
+  name keeps its room beside the header's buttons (issue 1496), and below 390px
+  "fetching" is read out and not drawn: the Fetch arrow's color says it.
 - **Remembered per repository, on this phone only.** The folded paths are a
   JSON array in localStorage under `timber-phone-folded`
   (`src/phone/folded.ts`, through `PhonePlatform.folded`); a value that cannot
@@ -1102,13 +1102,12 @@ of its own is not saved yet.
   They go through every place a drag can drop it, one at a time. The sheet stays
   open between moves, the place is a live region, and a row that can do nothing
   stays focusable and says why.
-- **More, for a screen reader and a keyboard.** Every header and row has a button
-  "More for <name>" ("More for <name> in <repository>" for a worktree) that
-  opens the same sheet. It shows only while the keyboard's focus is on it, 44 by
-  44px over the end of the header or row, and otherwise takes no room and no
-  tap. Closing the sheet gives the focus back to what opened it, or, when that is
-  no longer drawn, to the thing's More or to that of the folded group it went
-  into.
+- **The ⋯ button** (issue 1496). Every header and row shows one, 44 by 44px, at
+  the end of a header or the top right of a row, named "More for <name>" ("More
+  for <name> in <repository>" for a worktree). A tap opens the same sheet, so
+  nothing on the list needs a press and hold, which stays as a shortcut. Closing
+  the sheet gives the focus back to what opened it, or, when that is no longer
+  drawn, to the thing's More or to that of the folded group it went into.
 - **Nothing is shown before it is saved.** The thing stays lifted until the
   desktop told the new order or answered. One move runs at a time. A move that
   was refused says why under the list, or in the sheet while it is open.
@@ -1703,8 +1702,8 @@ remove one from it. The looks are in [design](design.md#phone).
   While it is off, the Add repository screen shows that line alone, and
   "Remove repository" is off with the line under it; both follow the setting at
   once. "Add repository" at the end of Workspace stays, and leads to the line.
-  "Remove repository" is the last row of the repository's sheet (press and hold
-  its header, or its More button, issues 912 and 913), and a second sheet asks
+  "Remove repository" is the last row of the repository's sheet (its header's ⋯,
+  or a press and hold on the header, issues 912, 913, and 1496), and a second sheet asks
   first. Both sheets keep the repository's path and look the repository up in
   the list as it is now, so its name and the count of its sessions are live,
   and the sheet closes when the repository leaves the list.
@@ -3228,8 +3227,9 @@ when its header has one, and the sheet says "Color: Color 2 now.".
 
 ### Changing a tag or a color
 
-A **press and hold** on a row, a repository's header, or a group's header opens
-a sheet. A tap does something else on these (a tap on a row opens the worktree,
+The ⋯ button of a row, a repository's header, or a group's header opens a sheet
+(issue 1496), and so does a **press and hold** on the row or header, a
+shortcut. A tap does something else on these (a tap on a row opens the worktree,
 a tap on a repository's name folds it), so the press is a finger held still for
 500 ms, within 10px, and let go (`src/phone/press.ts`,
 `src/phone/press-touch.ts`), since a finger that moves after the hold drags the
@@ -3314,7 +3314,8 @@ it does:
   the tab (see "Issue 950" below). A session started there opens on the
   Terminal screen.
 - **Change the branch is Branch.** The Worktree header, before the connection
-  status, and the Terminal header, after Stop, have a Branch button. It opens
+  status, and the Terminal header, after Stop, have a Branch button, the branch
+  icon with the word "Branch" under it (issue 1496). It opens
   the Branch sheet, a bottom sheet with "Rebase…", "New branch from this one…"
   (issue 820, which goes to the New worktree screen), and "Open pull
   request…". Choosing another row replaces the Branch sheet with that action's own
@@ -3662,7 +3663,7 @@ The back gesture over the two sheets is checked only in headless Chrome.
 After several pull requests merge, the phone can remove their worktrees
 together, as the desktop's Clean up merged does. It starts in two places, both
 in the Workspace list: the button on a repository's header (issue 1346), and
-"Clean up merged" in the sheet a press and hold on the header opens, above
+"Clean up merged" in the header's sheet (its ⋯, or a press and hold), above
 "Remove repository". No new permission or setting: it is "Allow Done and
 Discard from phones and computers", and every removal is the phone's Done.
 

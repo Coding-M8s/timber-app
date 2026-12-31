@@ -101,7 +101,7 @@ export interface WorkspaceListProps {
 	theme: Pick<Theme, "ui">;
 	/** What a drag has lifted and where it would land (issue 913). */
 	look: DragLook;
-	/** A tap on a group's name, or a thing's More button: open its sheet, and give the focus back to that button after it. The press and hold on a row or header is heard by the list's scroller. */
+	/** A tap on a group's name, or a thing's More button: open its sheet, and give the focus back to that button after it. The press and hold on a row or header, a shortcut to the same sheet, is heard by the list's scroller. */
 	onPress: (target: PressTarget, opener: HTMLElement) => void;
 }
 
@@ -125,8 +125,8 @@ export function WorkspaceList(props: WorkspaceListProps) {
 }
 
 /**
- * Opens a thing's sheet without a press and hold (issue 913), for a screen reader and a keyboard. It shows only while the
- * focus is on it, over the end of its header or row, and takes no room and no tap while it does not.
+ * A thing's ⋯ button (issues 913 and 1496), at the end of its header or at the top right of its row: it opens the sheet
+ * with its tag or color, its moves, and a repository's Clean up merged and Remove repository.
  */
 function MoreButton({ target, name, onPress }: { target: PressTarget; name: string; onPress: WorkspaceListProps["onPress"] }) {
 	return (
@@ -173,10 +173,10 @@ function GroupHead({ shown, ...props }: WorkspaceListProps & { shown: ShownGroup
 				{words !== "" && <span className={`group-status status-${urgent}`} aria-hidden="true">{words}</span>}
 				{needsLook && <span className="group-flag repository-group-check" title={GROUP_NEEDS_LOOK_TITLE} aria-hidden="true">check</span>}
 				<span className="repository-group-count">{shown.paths.length}</span>
+				<MoreButton target={{ kind: "group", group: id }} name={name} onPress={props.onPress} />
 			</div>
 			{words !== "" && <span id={summaryId} hidden>{`Agents: ${words}.`}</span>}
 			{needsLook && <span id={checkId} hidden>{GROUP_NEEDS_LOOK_TITLE}</span>}
-			<MoreButton target={{ kind: "group", group: id }} name={name} onPress={props.onPress} />
 		</>
 	);
 }
@@ -277,7 +277,7 @@ function HeadButtons({ repository, head, connected, onFetch, onNewWorktree }: { 
 	);
 }
 
-/** A repository's header: the arrow and name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, Fetch, and the + for New worktree. */
+/** A repository's header: the arrow and name, the quiet words for a failed fetch and unreadable pull requests, its worktree count, Fetch, the + for New worktree, and ⋯. */
 function RepositoryHead({ repository, isFolded, ...props }: WorkspaceListProps & { repository: Repository; isFolded: boolean }) {
 	const { fetches, pullRequests, fetchAsked, fetchNotes, connected, now, onFetch, onNewWorktree } = props;
 	const head = describeRepositoryHead({ repository, fetch: fetches[repository.path], pullRequests: pullRequests[repository.path], now, fetchAsked: fetchAsked.has(repository.path) });
@@ -298,8 +298,8 @@ function RepositoryHead({ repository, isFolded, ...props }: WorkspaceListProps &
 				: <span className="group-flag">unavailable</span>}
 			{cleanUp.button}
 			{repository.available && <HeadButtons repository={repository} head={head} connected={connected} onFetch={onFetch} onNewWorktree={onNewWorktree} />}
+			<MoreButton target={{ kind: "repository", repository: repository.path }} name={repository.name} onPress={props.onPress} />
 		</div>
-		<MoreButton target={{ kind: "repository", repository: repository.path }} name={repository.name} onPress={props.onPress} />
 		{notes.map(note => <p key={note} className="repository-note" data-note="repository">{note}</p>)}
 		{cleanUp.why}
 		</>

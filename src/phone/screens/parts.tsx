@@ -69,11 +69,12 @@ export function BranchIcon() {
 	);
 }
 
-/** The Branch button of the Worktree and Terminal headers (issue 807): it opens the Branch sheet. */
+/** The Branch button of the Worktree and Terminal headers (issue 807): it opens the Branch sheet. It says its word, as the icon alone is not clear (issue 1496). */
 export function BranchButton({ onOpen }: { onOpen: () => void }) {
 	return (
 		<button type="button" className="icon-button branch-button" aria-label="Branch actions" aria-haspopup="dialog" onClick={onOpen}>
 			<BranchIcon />
+			<span>Branch</span>
 		</button>
 	);
 }

@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { type PhoneBridge, startPhoneBridge } from "../src/bun/phone-bridge";
 import { type PhoneCore, phoneHandlers } from "../src/bun/phone-handlers";
 import { createPhonePairing } from "../src/bun/phone-pairing";
-import { type MockEngine, browserSampleRepositories, createMockEngine } from "../src/mainview/engine/mock";
+import { type MockEngine, type MockEngineOptions, browserSampleRepositories, createMockEngine } from "../src/mainview/engine/mock";
 import type { Repository } from "../src/shared/model";
+import { DEFAULT_TAGS, emptySidebarTags } from "../src/shared/worktree-tags";
 import { type PhonePage, browserPath, openPhonePage } from "./support/browser";
 import { otherReads } from "./support/phone";
 import { phonePageFolder } from "./support/phone-page-build";
@@ -15,7 +16,8 @@ import { phonePageFolder } from "./support/phone-page-build";
  * The layout of the phone's Workspace rows (issue 1190) in headless Chrome: the page as it ships, paired through the
  * real bridge with a desktop that is the mock engine, at the widths of current iPhones upright and sideways. The bar
  * of a row's tag runs its whole height, no line starts with a dot, the parts of a line are evenly spaced, rows with
- * the same number of lines are equally high, and a merged worktree's name follows the desktop's chosen color.
+ * the same number of lines are equally high, and a merged worktree's name follows the desktop's chosen color. Every
+ * header and row has its ⋯ clear of everything else (issue 1496).
  */
 
 setDefaultTimeout(90_000);
@@ -76,9 +78,9 @@ function pullRequestsShown(engine: MockEngine, listed: Repository[]): string {
 }
 
 /** A desktop with agents and shells in some worktrees, paired with the page. */
-async function pairedDesktop() {
+async function pairedDesktop(overrides: Partial<PhoneCore> = {}, options: MockEngineOptions = {}) {
 	const listed = repositories();
-	const engine: MockEngine = createMockEngine(listed);
+	const engine: MockEngine = createMockEngine(listed, undefined, options);
 	const open = async (branch: string, agent?: string) => {
 		const repository = listed.find(each => each.worktrees.some(worktree => worktree.branch === branch))!;
 		const opened = await engine.openTerminal({ repository: repository.path, worktree: pathOf(listed, branch), cols: 80, rows: 24, ...(agent === undefined ? {} : { agent }) });
@@ -92,7 +94,7 @@ async function pairedDesktop() {
 	pairing.setEnabled(true);
 	bridge = startPhoneBridge({
 		host: "127.0.0.1", port: 0, pageFolder, log: () => {}, pairing,
-		handlers: { ...otherReads, ...phoneHandlers(engine as unknown as PhoneCore) },
+		handlers: { ...otherReads, ...phoneHandlers(Object.assign(engine as unknown as PhoneCore, overrides)) },
 		terminals: { unsupported: null, redraw: () => undefined, size: () => ({ cols: 80, rows: 24 }), snapshot: () => ({ data: "", seq: 1 }) },
 	});
 	engine.onSidebarChanged(state => bridge?.send("sidebarChanged", state));
@@ -247,6 +249,84 @@ describe.skipIf(browserPath === null)("the phone's Workspace rows", () => {
 		await phone!.finger.down(at);
 		await phone!.finger.up();
 		await phone!.until(`document.querySelector("[data-screen=worktree]")`, "the worktree opened");
+	});
+
+	test("keep every ⋯ 44px and clear of names and buttons, and headers as high as before, open, folded, and fetching, at every iPhone width", async () => {
+		// The sample's timber, which has agents, in a group. A Fetch that never ends keeps its repository saying "fetching".
+		const timber = repositories().find(each => each.name === "timber")!.path;
+		await pairedDesktop({ fetchNow: () => new Promise<never>(() => undefined) }, { sidebar: { tags: [...DEFAULT_TAGS], sidebarTags: emptySidebarTags(), groups: [{ id: "g", name: "Client projects" }], membership: { [timber]: "g" } } });
+		const measure = () => evaluate<{ problems: string[]; summarizedWithCleanUp: number; summarizedGroups: number; fetching: number }>(`(() => {
+			const problems = [];
+			const list = document.querySelector(".workspace-list");
+			const probe = document.createElement("div");
+			probe.style.cssText = "position:absolute;width:var(--safe-right)";
+			document.body.append(probe);
+			const right = innerWidth - probe.getBoundingClientRect().width;
+			probe.remove();
+			const box = element => element.getBoundingClientRect();
+			const meet = (one, other) => one.left < other.right - 0.5 && other.left < one.right - 0.5 && one.top < other.bottom - 0.5 && other.top < one.bottom - 0.5;
+			for (const head of list.querySelectorAll(".repository-head, .repository-group-header")) {
+				const name = head.querySelector(".repository-name, .repository-group-name");
+				const words = name.textContent;
+				// A group's header is its 44px name under its own 4px.
+				const high = head.matches(".repository-group-header") ? 48 : 44;
+				if (Math.abs(box(head).height - high) > 0.5) problems.push(words + ": the header is " + box(head).height + " high");
+				// Room for the name: all of it, or enough to tell which it is.
+				if (name.scrollWidth > name.clientWidth && box(name).width < 60) problems.push(words + ": the name has " + box(name).width + " beside " + [...head.children].map(each => each.className + " " + Math.round(box(each).width)).join(", "));
+				const more = head.querySelector(".more-button");
+				if (box(more).width < 44 || box(more).height < 44) problems.push(words + ": More is " + box(more).width + " by " + box(more).height);
+				if (box(more).right > right + 0.5) problems.push(words + ": More is under the notch");
+				const parts = [...head.children].filter(each => box(each).width > 1);
+				for (let at = 1; at < parts.length; at += 1) {
+					if (box(parts[at]).left < box(parts[at - 1]).right - 0.5) problems.push(words + ": " + parts[at - 1].className + " lies over " + parts[at].className);
+				}
+				const summary = head.querySelector(".group-status");
+				if (summary !== null && box(summary).bottom > box(head).bottom + 0.5) problems.push(words + ": the summary hangs below");
+			}
+			for (const row of list.querySelectorAll(".worktree-item")) {
+				const words = row.dataset.worktreePath.split("/").pop();
+				const more = box(row.querySelector(".more-button"));
+				if (more.width < 44 || more.height < 44) problems.push(words + ": More is " + more.width + " by " + more.height);
+				if (more.right > right + 0.5) problems.push(words + ": More is under the notch");
+				for (const other of row.querySelectorAll(".row-line > .row-name, .row-parts, .row-sync-button")) {
+					if (meet(more, box(other))) problems.push(words + ": More lies over " + other.className);
+				}
+			}
+			if (document.documentElement.scrollWidth > innerWidth) problems.push("the page scrolls sideways");
+			return {
+				problems,
+				summarizedWithCleanUp: list.querySelectorAll(".repository-head.summarized:has(.group-clean-up)").length,
+				summarizedGroups: list.querySelectorAll(".repository-group-header:has(.group-status)").length,
+				fetching: list.querySelectorAll(".repository-head .fetching-word").length,
+			};
+		})()`);
+		const everywhere = async () => {
+			let seen = { summarizedWithCleanUp: 0, summarizedGroups: 0, fetching: 0 };
+			for (const { way, width, height } of LAYOUTS) {
+				await phone!.turn(way);
+				await phone!.resize(width, height);
+				const { problems, ...found } = await measure();
+				expect({ way, width, problems }).toEqual({ way, width, problems: [] });
+				seen = found;
+			}
+			await phone!.turn("upright");
+			await phone!.resize(390, 844);
+			return seen;
+		};
+		await everywhere();
+		for (const fold of await evaluate<string[]>(`[...document.querySelectorAll(".repository-fold")].map(each => each.dataset.fold)`)) {
+			const button = `.repository-fold[data-fold=${JSON.stringify(fold)}]`;
+			await evaluate(`document.querySelector(${JSON.stringify(button)}).click()`);
+			await phone!.until(`document.querySelector(${JSON.stringify(button)}).getAttribute("aria-expanded") === "false"`, "the repository folded");
+		}
+		expect((await everywhere()).summarizedWithCleanUp).toBeGreaterThan(0);
+		// The group last, as folding it takes its repository out of the list.
+		await evaluate(`document.querySelector(".group-fold").click()`);
+		await phone!.until(`document.querySelector(".group-fold").getAttribute("aria-expanded") === "false"`, "the group folded");
+		expect((await everywhere()).summarizedGroups).toBe(1);
+		await evaluate(`document.querySelector(".group-fetch:not([aria-disabled=true])").click()`);
+		await phone!.until(`document.querySelector(".fetching-word")`, "a repository said fetching");
+		expect((await everywhere()).fetching).toBe(1);
 	});
 
 	test("name a merged worktree in the color chosen on the desktop, at once, and keep upstream gone beside a long name", async () => {

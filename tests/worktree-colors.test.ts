@@ -19,7 +19,8 @@ describe("Worktree colors (issues 912 and 1414)", () => {
 	test("names its choices, and the phone says what a press does and where its choice stays", () => {
 		expect(WORKTREE_COLORS_TITLE).toBe("Worktree colors");
 		expect(WORKTREE_COLORS.map(colors => WORKTREE_COLORS_LABELS[colors])).toEqual(["Full color", "Left edge only"]);
-		expect(WORKTREE_COLORS_NOTE).toContain("Press and hold");
+		expect(WORKTREE_COLORS_NOTE).toContain("press and hold");
+		expect(WORKTREE_COLORS_NOTE).toContain("Tap More (⋯)");
 		expect(WORKTREE_COLORS_NOTE).toContain("stays on this phone");
 	});
 

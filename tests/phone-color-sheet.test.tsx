@@ -178,7 +178,7 @@ describe("the Settings row for Worktree colors (issue 912)", () => {
 			expect(markup).toContain("Worktree colors");
 			expect(markup).toContain("Full color");
 			expect(markup).toContain("Left edge only");
-			expect(markup).toContain("Press and hold a worktree or a header in the list to pick its tag or color. This choice stays on this phone.");
+			expect(markup).toContain("Tap More (⋯) on a worktree or a header in the list to pick its tag or color, or press and hold it. This choice stays on this phone.");
 			const checked = [...markup.matchAll(/<input class="mode-radio" type="radio"[^>]*?(checked="")?[^>]*>/g)].map(found => found[0]!.includes("checked"));
 			expect(checked).toEqual(colors === "full" ? [true, false] : [false, true]);
 		}

@@ -438,10 +438,10 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 		});
 	});
 
-	describe("More, for a screen reader and a keyboard (issue 913)", () => {
+	describe("the ⋯ button, More (issues 913 and 1496)", () => {
 		const groups = { groups: [{ id: "g1", name: "Work" }], membership: { [mine]: "g1" } } as unknown as ReturnType<typeof emptyGroups>;
 
-		test("every repository header, group header, and worktree row has one, named for what it opens, outside the header and any other button", () => {
+		test("every repository header, group header, and worktree row has one, named for what it opens, inside its header and no other button", () => {
 			const markup = renderToStaticMarkup(<WorkspaceList {...props({ groups })} />);
 			const buttons = [...markup.matchAll(/<button[^>]*data-move="([^"]+)"[^>]*>/g)];
 			const kinds = buttons.map(match => match[1]!.split(":")[0]);
@@ -453,9 +453,10 @@ describe.skipIf(windows || realTimber === null)("the phone's rows say what the d
 			expect(markup).toContain('aria-label="More for Work"');
 			expect(markup).toContain(`aria-label="More for ${repository.name}"`);
 			expect(markup).toContain(` in ${repository.name}"`);
-			// No button is inside another, and a header ends before its More.
+			// No button is inside another, and a header's More is the last thing in it.
 			expect(markup).not.toMatch(/<button(?:(?!<\/button>)[\s\S])*<button/);
-			expect(markup).toMatch(new RegExp(`</div><button type="button" class="more-button" data-move="repository:${mine}"`));
+			expect(markup).toMatch(new RegExp(`<button type="button" class="more-button" data-move="repository:${mine}"(?:(?!</button>)[\\s\\S])*</button></div>`));
+			expect(markup).toMatch(/<button type="button" class="more-button" data-move="group:g1"(?:(?!<\/button>)[\s\S])*<\/button><\/div>/);
 		});
 
 		test("a press opens the sheet of that thing, and says which button to give the focus back to", () => {

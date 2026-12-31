@@ -43,7 +43,7 @@ describe.skipIf(browserPath === null)("the Workspace list's colors on the phone 
 		await screen("settings");
 		expect(await evaluate(`document.querySelector("[data-colors-row] .push-title").textContent`)).toBe("Worktree colors");
 		expect(await evaluate(`[...document.querySelectorAll("[data-colors-row] .mode-label")].map(label => label.textContent)`)).toEqual(["Full color", "Left edge only"]);
-		expect(await evaluate(`document.querySelector("[data-colors-row] .push-note").textContent`)).toBe("Press and hold a worktree or a header in the list to pick its tag or color. This choice stays on this phone.");
+		expect(await evaluate(`document.querySelector("[data-colors-row] .push-note").textContent`)).toBe("Tap More (⋯) on a worktree or a header in the list to pick its tag or color, or press and hold it. This choice stays on this phone.");
 		// The options are at least 44px high.
 		expect(await evaluate<number>(`Math.min(...[...document.querySelectorAll("[data-colors-row] .mode-option")].map(option => option.getBoundingClientRect().height))`)).toBeGreaterThanOrEqual(44);
 		await phone!.tap("[data-colors-row] .mode-option:nth-child(2)");
