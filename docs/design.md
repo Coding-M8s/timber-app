@@ -6666,7 +6666,8 @@ approval. How it works is in
 - **Uninstall:** the last group of Settings, About. The first button only shows
   what would be removed and the command; "Uninstall and quit" is the
   dangerous one, and Cancel has the focus. The saved repository list stays
-  unless a box is ticked. Repositories and worktrees are never touched.
+  unless a box is ticked. On Windows there is no box: a line says where the
+  settings stay. Repositories and worktrees are never touched.
 
 ## Connect a phone (issue 1224)
 

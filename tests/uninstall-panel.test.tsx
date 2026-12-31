@@ -6,7 +6,7 @@ import { UninstallPanelView, type UninstallPanelViewProps } from "../src/mainvie
 import { createMockEngine, sampleUninstallPlan } from "../src/mainview/engine/mock";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeEndingTerminals } from "../src/mainview/terminal-format";
-import { describeForgetHint, describeUninstallCommand, uninstallRemovals, uninstallRunOf } from "../src/mainview/uninstall-format";
+import { describeForgetHint, describeKeptSettings, describeUninstallCommand, uninstallRemovals, uninstallRunOf } from "../src/mainview/uninstall-format";
 
 const nothing = () => {};
 
@@ -56,6 +56,10 @@ describe("what the Uninstall part of About says", () => {
 	test("the hint under the checkbox says what happens to the settings either way", () => {
 		expect(describeForgetHint("/home/sam/.config/timber-app", false)).toBe("/home/sam/.config/timber-app stays, so another install finds the same repositories.");
 		expect(describeForgetHint("/home/sam/.config/timber-app", true)).toBe("/home/sam/.config/timber-app is deleted once the app is removed, and the app's keys are deleted from the system keyring. Another install starts with an empty list.");
+	});
+
+	test("where the app cannot forget its settings, it says where they stay", () => {
+		expect(describeKeptSettings("C:\\Users\\sam\\AppData\\Roaming\\timber-app")).toBe("C:\\Users\\sam\\AppData\\Roaming\\timber-app stays, so another install finds the same repositories. To forget them, delete that folder yourself once the app is gone.");
 	});
 
 	test("running terminals are counted, and none is not mentioned", () => {
@@ -145,6 +149,16 @@ describe("the Uninstall part of About", () => {
 		expect(markup).toContain("<li>/home/sam/.config/timber-app</li>");
 		expect(markup).toContain('<input type="checkbox" checked=""/>');
 		expect(markup).toContain("is deleted once the app is removed");
+	});
+
+	test("on Windows there is no checkbox: it says where the settings stay instead", () => {
+		const plan = { ...sampleUninstallPlan, settingsFolder: "C:\\Users\\sam\\AppData\\Roaming\\timber-app", canForgetSettings: false };
+		const markup = render({ plan, confirming: true });
+		expect(markup).not.toContain('type="checkbox"');
+		expect(markup).not.toContain("Also forget");
+		expect(markup).toContain('<p class="about-text">C:\\Users\\sam\\AppData\\Roaming\\timber-app stays, so another install finds the same repositories. To forget them, delete that folder yourself once the app is gone.</p>');
+		expect(markup).not.toContain("<li>C:\\Users\\sam\\AppData\\Roaming\\timber-app</li>");
+		expect(topLevelElements(markup)).toBe(1);
 	});
 
 	test("running terminals are mentioned, because they end without another question", () => {

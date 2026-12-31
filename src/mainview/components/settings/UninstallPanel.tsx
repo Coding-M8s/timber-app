@@ -11,6 +11,7 @@ import {
 	UNINSTALL_NO_UNDO,
 	type UninstallRun,
 	describeForgetHint,
+	describeKeptSettings,
 	describeUninstallCommand,
 	uninstallRemovals,
 	uninstallRunOf,
@@ -83,13 +84,15 @@ export function UninstallPanelView(props: UninstallPanelViewProps) {
 			<ul className="uninstall-list mono">
 				{uninstallRemovals(plan, forgetSettings).map(path => <li key={path}>{path}</li>)}
 			</ul>
-			<label className="check">
-				<input type="checkbox" checked={forgetSettings} disabled={running} onChange={event => onForgetSettings(event.target.checked)} />
-				<span className="check-text">
-					{UNINSTALL_FORGET_LABEL}
-					<span className="check-hint">{describeForgetHint(plan.settingsFolder, forgetSettings)}</span>
-				</span>
-			</label>
+			{plan.canForgetSettings ? (
+				<label className="check">
+					<input type="checkbox" checked={forgetSettings} disabled={running} onChange={event => onForgetSettings(event.target.checked)} />
+					<span className="check-text">
+						{UNINSTALL_FORGET_LABEL}
+						<span className="check-hint">{describeForgetHint(plan.settingsFolder, forgetSettings)}</span>
+					</span>
+				</label>
+			) : <p className="about-text">{describeKeptSettings(plan.settingsFolder)}</p>}
 			<p className="about-text">{UNINSTALL_KEEPS} {UNINSTALL_NO_UNDO}</p>
 			{ending !== null && <p className="about-text" role="note">{ending}</p>}
 			{unsaved !== null && <p className="about-text" role="note">{unsaved}</p>}

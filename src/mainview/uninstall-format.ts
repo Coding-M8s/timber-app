@@ -23,6 +23,11 @@ export function describeForgetHint(settingsFolder: string, forget: boolean): str
 		: `${settingsFolder} stays, so another install finds the same repositories.`;
 }
 
+/** In place of the checkbox where the app cannot forget its settings (Windows). */
+export function describeKeptSettings(settingsFolder: string): string {
+	return `${settingsFolder} stays, so another install finds the same repositories. To forget them, delete that folder yourself once the app is gone.`;
+}
+
 /** The command as it would run, for showing before it does. */
 export function describeUninstallCommand(plan: AvailableUninstallPlan): string {
 	return describeCommandLine(plan.command);

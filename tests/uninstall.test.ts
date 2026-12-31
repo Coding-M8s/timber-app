@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createSettingsHolder, removeSettings } from "../src/bun/settings";
-import { type UninstallerDependencies, createUninstaller, installRootOf } from "../src/bun/uninstall";
+import { type RunOptions, type UninstallerDependencies, createUninstaller, installRootOf, runUninstaller } from "../src/bun/uninstall";
 import { emptySettings } from "../src/shared/settings";
 import { UNINSTALL_ARGUMENTS, parseInstallRecord, uninstallTargets } from "../src/shared/uninstall";
 import { until, windows } from "./support/runtime";
@@ -26,6 +26,21 @@ const RECORDED = `{
   "xdg_cache_home": "/home/sam/.cache",
   "xdg_state_home": "/home/sam/.local/state",
   "install_root_name": "stable"
+}`;
+
+/** The record Electrobun 2.0.8 wrote for an install on Windows, with the user name changed. */
+const RECORDED_ON_WINDOWS = `{
+  "schema_version": 1,
+  "install_nonce": "d464011e0460e10eb2e5e35c1239ea5b",
+  "identifier": "com.codingm8s.timber-app",
+  "name": "Timber",
+  "channel": "stable",
+  "desktop_shortcut": "C:\\\\Users\\\\sam\\\\Desktop\\\\Timber.lnk",
+  "start_menu_shortcut": "C:\\\\Users\\\\sam\\\\AppData\\\\Roaming\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Timber.lnk",
+  "install_root_name": "stable",
+  "data_path_versions": [
+    1
+  ]
 }`;
 
 describe("the install record", () => {
@@ -56,6 +71,19 @@ describe("the install record", () => {
 		expect(uninstallTargets("/data/com.example.app/canary", record!)).toEqual(["/data/com.example.app/canary", "/a/App.desktop"]);
 	});
 
+	test("reads what Electrobun recorded for an install on Windows, where the data is in the install's folder", () => {
+		const record = parseInstallRecord(RECORDED_ON_WINDOWS);
+		expect(record).toEqual({
+			identifier: "com.codingm8s.timber-app",
+			installRoot: "stable",
+			entries: ["C:\\Users\\sam\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Timber.lnk", "C:\\Users\\sam\\Desktop\\Timber.lnk"],
+			cacheHome: null,
+			stateHome: null,
+		});
+		const root = "C:\\Users\\sam\\AppData\\Local\\com.codingm8s.timber-app\\stable";
+		expect(uninstallTargets(root, record!)).toEqual([root, ...record!.entries]);
+	});
+
 	test("anything else is not a record", () => {
 		for (const content of ["", "not json", "[]", "null", "{}", JSON.stringify({ identifier: "com.example.app" }), JSON.stringify({ identifier: 7, channel: "stable" })]) {
 			expect(parseInstallRecord(content)).toBeNull();
@@ -70,6 +98,11 @@ describe("the install record", () => {
 describe("where the app runs from", () => {
 	test("an install runs from app/bin under its folder", () => {
 		expect(installRootOf("/home/sam/.local/share/com.codingm8s.timber-app/stable/app/bin/bun")).toBe("/home/sam/.local/share/com.codingm8s.timber-app/stable");
+	});
+
+	test("an install on Windows runs bun.exe from app\\bin under its folder", () => {
+		const root = join("C:", "Users", "sam", "AppData", "Local", "com.codingm8s.timber-app", "stable");
+		expect(installRootOf(join(root, "app", "bin", "bun.exe"))).toBe(root);
 	});
 
 	test("a build in a checkout is not an install", () => {
@@ -165,6 +198,7 @@ describe.skipIf(windows)("uninstalling, with a stand-in uninstaller in real fold
 			// The log folder under .local/state was never made, so it is not listed.
 			removes: [made.installRoot, made.cache, made.menuEntry, made.shortcut],
 			settingsFolder: made.settingsFolder,
+			canForgetSettings: true,
 		});
 		expect(listing(made.home)).toEqual(before);
 		expect(made.ranWith()).toBeNull();
@@ -200,14 +234,20 @@ describe.skipIf(windows)("uninstalling, with a stand-in uninstaller in real fold
 		expect(damaged.ranWith()).toBeNull();
 	});
 
-	test("only Linux is offered so far", async () => {
+	test("only Linux and Windows are offered so far", async () => {
 		const made = install();
-		for (const platform of ["win32", "darwin"]) {
-			expect(await createUninstaller({ ...made.dependencies, platform }).plan()).toEqual({
-				available: false,
-				reason: "Uninstalling from inside the app is built for Linux only so far.",
-			});
-		}
+		expect(await createUninstaller({ ...made.dependencies, platform: "darwin" }).plan()).toEqual({
+			available: false,
+			reason: "Uninstalling from inside the app is built for Linux and Windows only so far.",
+		});
+	});
+
+	test("on Linux the uninstaller is not detached: the app waits for it and outlives it", async () => {
+		const made = install();
+		const runs: RunOptions[] = [];
+		const uninstaller = createUninstaller({ ...made.dependencies, run: async (_command, options) => (runs.push(options), { exitCode: 0, output: "" }) });
+		expect(await uninstaller.uninstall({ forgetSettings: false })).toEqual({ outcome: "uninstalled", settingsProblem: null });
+		expect(runs).toEqual([{ detached: false }]);
 	});
 
 	test("uninstalling runs the uninstaller with its two arguments, keeps the settings, and quits", async () => {
@@ -284,6 +324,112 @@ describe.skipIf(windows)("uninstalling, with a stand-in uninstaller in real fold
 		expect(await first).toEqual({ outcome: "uninstalled", settingsProblem: null });
 		expect(runs).toBe(1);
 		expect(made.forgotten).toEqual([]);
+	});
+});
+
+// Real folders laid out as Electrobun installs on Windows. The uninstaller is never run, so these run everywhere.
+describe("uninstalling on Windows", () => {
+	let root: string;
+	let count = 0;
+
+	beforeAll(() => {
+		root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-uninstall-windows-")));
+	});
+
+	afterAll(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	function install() {
+		const home = join(root, `user ${++count}`);
+		const installRoot = join(home, "AppData", "Local", "com.codingm8s.timber-app", "stable");
+		const startMenu = join(home, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Timber.lnk");
+		const desktop = join(home, "Desktop", "Timber.lnk");
+		const settingsFolder = join(home, "AppData", "Roaming", "timber-app");
+		for (const folder of [join(installRoot, "app", "bin"), join(installRoot, "WebView2"), dirname(startMenu), dirname(desktop), settingsFolder]) mkdirSync(folder, { recursive: true });
+		const execPath = join(installRoot, "app", "bin", "bun.exe");
+		const uninstaller = join(installRoot, "uninstall.exe");
+		for (const file of [execPath, uninstaller, startMenu, desktop]) writeFileSync(file, "");
+		writeFileSync(join(settingsFolder, "settings.json"), "{}\n");
+		writeFileSync(join(installRoot, ".electrobun-uninstall.json"), JSON.stringify({
+			identifier: "com.codingm8s.timber-app",
+			channel: "stable",
+			install_root_name: "stable",
+			desktop_shortcut: desktop,
+			start_menu_shortcut: startMenu,
+		}));
+		const runs: { command: readonly string[]; options: RunOptions }[] = [];
+		const quits: number[] = [];
+		const forgotten: number[] = [];
+		let ending: { exitCode: number | null; output: string } = { exitCode: 0, output: "" };
+		const dependencies: UninstallerDependencies = {
+			settingsFolder,
+			forgetSettings: async () => void forgotten.push(Date.now()),
+			quit: () => void quits.push(Date.now()),
+			execPath,
+			platform: "win32",
+			run: async (command, options) => (runs.push({ command, options }), ending),
+			quitDelayMilliseconds: 0,
+		};
+		return { home, installRoot, startMenu, desktop, settingsFolder, uninstaller, runs, quits, forgotten, dependencies, endWith: (next: typeof ending) => void (ending = next) };
+	}
+
+	test("the plan names uninstall.exe, the install's folder and both shortcuts, and keeps the settings", async () => {
+		const made = install();
+		const before = (readdirSync(made.home, { recursive: true }) as string[]).sort();
+		expect(await createUninstaller(made.dependencies).plan()).toEqual({
+			available: true,
+			command: [made.uninstaller, "--quiet", "--delete-data"],
+			removes: [made.installRoot, made.startMenu, made.desktop],
+			settingsFolder: made.settingsFolder,
+			canForgetSettings: false,
+		});
+		expect((readdirSync(made.home, { recursive: true }) as string[]).sort()).toEqual(before);
+		expect(made.runs).toEqual([]);
+	});
+
+	test("the uninstaller is started detached, since it stops the app it was started from", async () => {
+		const made = install();
+		expect(await createUninstaller(made.dependencies).uninstall({ forgetSettings: false })).toEqual({ outcome: "uninstalled", settingsProblem: null });
+		expect(made.runs).toEqual([{ command: [made.uninstaller, "--quiet", "--delete-data"], options: { detached: true } }]);
+		expect(made.forgotten).toEqual([]);
+		// Should the app outlive the uninstaller, it quits as on Linux.
+		await Bun.sleep(20);
+		expect(made.quits).toHaveLength(1);
+	});
+
+	test("asked to forget the settings too, it runs nothing, since it could not", async () => {
+		const made = install();
+		expect(await createUninstaller(made.dependencies).uninstall({ forgetSettings: true })).toEqual({
+			outcome: "failed",
+			message: `The app cannot forget its settings here, so nothing was removed. Uninstall it, then delete ${made.settingsFolder} yourself.`,
+		});
+		expect(made.runs).toEqual([]);
+		expect(made.forgotten).toEqual([]);
+		expect(existsSync(join(made.settingsFolder, "settings.json"))).toBe(true);
+		await Bun.sleep(20);
+		expect(made.quits).toEqual([]);
+	});
+
+	test("a failure the uninstaller found before it stopped the app is reported", async () => {
+		const made = install();
+		made.endWith({ exitCode: 1, output: "error: WindowsCommandFailed" });
+		expect(await createUninstaller(made.dependencies).uninstall({ forgetSettings: false })).toEqual({
+			outcome: "failed",
+			message: "The uninstaller ended with exit code 1: error: WindowsCommandFailed",
+		});
+		await Bun.sleep(20);
+		expect(made.quits).toEqual([]);
+	});
+});
+
+describe("running the uninstaller", () => {
+	const script = "console.log('removed'); console.error('a warning'); process.exit(3)";
+
+	test("detached or not, what it printed and its exit code come back", async () => {
+		for (const detached of [false, true]) {
+			expect(await runUninstaller([process.execPath, "-e", script], { detached })).toEqual({ exitCode: 3, output: "removed\na warning" });
+		}
 	});
 });
 
