@@ -4,14 +4,14 @@ import { type EditorCommand, editorCommand, editorStartedResult, editorTarget, o
 import type { OpenInEditorRequest, OpenInEditorResult } from "../shared/model";
 import type { Preferences } from "../shared/preferences";
 import type { OpenTerminalRequest, OpenTerminalResult } from "../shared/terminal";
-import { findExecutable } from "./find-executable";
+import { findExecutable, launcherFiles, whichExecutable } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { signalName } from "./signal-name";
 import { searchPath } from "./timber";
 import { type AgentLaunch, launchOfEditor } from "../shared/agent-launch";
 import { type ExecutableWords, isWindowsBatch } from "../shared/executable-lookup";
 import { messageOf } from "../shared/error-message";
-import { editorBehindLauncher, editorEnvironmentBehindLauncher } from "../shared/windows-editor-launcher";
+import { editorEnvironmentBehindLauncher, programBehindLauncher } from "../shared/windows-launcher";
 
 /**
  * How long to wait after starting an editor to hear whether it stopped right
@@ -93,20 +93,20 @@ export function earlyExitResult(exit: { code: number | null; signal: string | nu
 	return { outcome: "opened", command };
 }
 
-/** What a detached editor starts as: the executable that runs, the command that shows it, and its environment. */
-type DetachedStart = { ok: true; path: string; command: string; env: Record<string, string | undefined> } | { ok: false; result: OpenInEditorResult };
+/** What a detached editor starts as: the words up to and with the program that runs, the command that shows it, and its environment. */
+type DetachedStart = { ok: true; head: string[]; command: string; env: Record<string, string | undefined> } | { ok: false; result: OpenInEditorResult };
 
 /**
  * The executable found for the editor, as it starts: on Windows a batch file
- * is refused, unless it is the launcher of an editor in a known layout, and
- * then that editor's own executable runs in its place, without the variables
- * the launcher sets for its script. The command names what runs.
+ * is refused, unless it is a launcher of a known layout (an editor's, or
+ * npm's), and then the program behind it runs in its place, without the
+ * variables the launcher sets for its script. The command names what runs.
  */
 function detachedStart(platform: NodeJS.Platform, found: { path: string; executable: string }, args: readonly string[], environment: Record<string, string | undefined>): DetachedStart {
 	// The command names the executable that was found, which may be another name of the one in the setting.
 	const command = describeCommandLine([found.executable, ...args]);
-	if (platform !== "win32" || !isWindowsBatch(found.path)) return { ok: true, path: found.path, command, env: environment };
-	const behind = editorBehindLauncher(found.path, isFile);
+	if (platform !== "win32" || !isWindowsBatch(found.path)) return { ok: true, head: [found.path], command, env: environment };
+	const behind = programBehindLauncher(found.path, { ...launcherFiles, which: name => whichExecutable(name, searchPath(environment)) });
 	if (behind === null) {
 		return {
 			ok: false,
@@ -117,7 +117,8 @@ function detachedStart(platform: NodeJS.Platform, found: { path: string; executa
 			},
 		};
 	}
-	return { ok: true, path: behind, command: describeCommandLine([behind, ...args]), env: editorEnvironmentBehindLauncher(environment) };
+	if (!behind.ok) return { ok: false, result: { outcome: "failed", command, message: `${behind.message} No editor was started.` } };
+	return { ok: true, head: behind.head, command: describeCommandLine([...behind.head, ...args]), env: editorEnvironmentBehindLauncher(environment, behind.unset) };
 }
 
 /**
@@ -191,11 +192,11 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 		}
 		const start = detachedStart(platform, lookup, built.arguments, environment);
 		if (!start.ok) return start.result;
-		const { path: resolved, command, env } = start;
+		const { head, command, env } = start;
 
 		let child: Bun.Subprocess;
 		try {
-			child = Bun.spawn([resolved, ...built.arguments], {
+			child = Bun.spawn([...head, ...built.arguments], {
 				cwd: request.worktree,
 				env,
 				stdin: "ignore",
@@ -204,7 +205,7 @@ export function createEditorLauncher(dependencies: EditorDependencies): EditorLa
 				detached: true,
 			});
 		} catch (error) {
-			return { outcome: "failed", command, message: `Could not start ${resolved}: ${messageOf(error)}` };
+			return { outcome: "failed", command, message: `Could not start ${head[0]}: ${messageOf(error)}` };
 		}
 		// The app does not wait for the editor, so the editor never keeps it running.
 		child.unref();

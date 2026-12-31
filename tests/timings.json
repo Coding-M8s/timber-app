@@ -1043,7 +1043,7 @@
     "tests/window-recovery.test.ts": 6,
     "tests/window-reveal.test.ts": 37,
     "tests/window-state.test.ts": 5,
-    "tests/windows-editor-launcher.test.ts": 17,
+    "tests/windows-launcher.test.ts": 17,
     "tests/windows-path-spelling.test.ts": 22,
     "tests/windows-toasts.test.ts": 51,
     "tests/worker-groups.test.ts": 5,

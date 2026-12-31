@@ -6,7 +6,8 @@ import { createEditorLauncher } from "../src/bun/editor";
 import type { EditorSetting } from "../src/shared/editor";
 import type { Repository } from "../src/shared/model";
 import { defaultPreferences } from "../src/shared/preferences";
-import { editorBehindLauncher, editorEnvironmentBehindLauncher } from "../src/shared/windows-editor-launcher";
+import { type LauncherFiles, editorBehindLauncher, editorEnvironmentBehindLauncher, programBehindLauncher } from "../src/shared/windows-launcher";
+import { npmExecutable, npmScript } from "./support/npm-launchers";
 import { windows } from "./support/runtime";
 
 describe("the editor's own executable behind its Windows launcher", () => {
@@ -41,6 +42,75 @@ describe("the editor's own executable behind its Windows launcher", () => {
 		const environment = { Path: String.raw`C:\Windows`, ELECTRON_RUN_AS_NODE: "1", Vscode_Dev: "1", HOME: "x", OTHER: undefined };
 		expect(editorEnvironmentBehindLauncher(environment)).toEqual({ Path: String.raw`C:\Windows`, HOME: "x", OTHER: undefined });
 		expect(environment.ELECTRON_RUN_AS_NODE).toBe("1");
+	});
+});
+
+
+describe("the program behind an npm launcher", () => {
+	const npm = String.raw`C:\Users\me\AppData\Roaming\npm`;
+	const claudeExe = String.raw`node_modules\@anthropic-ai\claude-code\bin\claude.exe`;
+	const geminiJs = String.raw`node_modules\@google\gemini-cli\bundle\gemini.js`;
+	const nodeOnPath = String.raw`C:\Program Files\nodejs\node.exe`;
+	/** A computer with these files, these launchers' texts, and these programs on the PATH. */
+	const computer = (texts: Record<string, string>, files: string[], path: Record<string, string> = {}): LauncherFiles => ({
+		isFile: file => files.includes(file) || Object.hasOwn(texts, file),
+		readText: file => texts[file] ?? null,
+		which: name => path[name] ?? null,
+	});
+
+	test("Claude Code's launcher runs its executable, and nothing else", () => {
+		const files = computer({ [`${npm}\\claude.cmd`]: npmExecutable(claudeExe) }, [`${npm}\\${claudeExe}`]);
+		expect(programBehindLauncher(`${npm}\\claude.cmd`, files)).toEqual({ ok: true, head: [`${npm}\\${claudeExe}`], unset: [] });
+	});
+
+	test("Gemini CLI's launcher runs its script with the node.exe next to it, else the one on the PATH", () => {
+		const launcher = { [`${npm}\\gemini.cmd`]: npmScript(geminiJs) };
+		const script = `${npm}\\${geminiJs}`;
+		expect(programBehindLauncher(`${npm}\\gemini.cmd`, computer(launcher, [script, `${npm}\\node.exe`], { node: nodeOnPath }))).toEqual({ ok: true, head: [`${npm}\\node.exe`, script], unset: [] });
+		expect(programBehindLauncher(`${npm}\\gemini.cmd`, computer(launcher, [script], { node: nodeOnPath }))).toEqual({ ok: true, head: [nodeOnPath, script], unset: [] });
+	});
+
+	test("a script whose program is not node runs with that program, and a launcher of a local install leads out of its folder", () => {
+		const bin = String.raw`C:\work\app\node_modules\.bin`;
+		const files = computer({ [`${bin}\\tool.cmd`]: npmScript(String.raw`..\tool\cli.js`, "bun") }, [String.raw`C:\work\app\node_modules\tool\cli.js`], { bun: String.raw`C:\bun\bun.exe` });
+		expect(programBehindLauncher(`${bin}\\tool.cmd`, files)).toEqual({ ok: true, head: [String.raw`C:\bun\bun.exe`, String.raw`C:\work\app\node_modules\tool\cli.js`], unset: [] });
+	});
+
+	test("a known launcher whose program cannot run is refused with the reason", () => {
+		const script = `${npm}\\${geminiJs}`;
+		const launcher = { [`${npm}\\gemini.cmd`]: npmScript(geminiJs) };
+		expect(programBehindLauncher(`${npm}\\gemini.cmd`, computer(launcher, [script]))).toEqual({
+			ok: false, message: `${npm}\\gemini.cmd is npm's launcher of a script that runs with node, and there is no node.exe next to it or on the PATH. Install node, or use the program's own .exe.`,
+		});
+		expect(programBehindLauncher(`${npm}\\gemini.cmd`, computer(launcher, [script], { node: String.raw`C:\shims\node.cmd` }))).toEqual({
+			ok: false, message: String.raw`${npm}\gemini.cmd is npm's launcher of a script that runs with node, and C:\shims\node.cmd is a batch file, which the app does not start either. Put node.exe on the PATH, or use the program's own .exe.`,
+		});
+		expect(programBehindLauncher(`${npm}\\gemini.cmd`, computer(launcher, [], { node: nodeOnPath }))).toEqual({ ok: false, message: `${npm}\\gemini.cmd is npm's launcher of ${script}, which is not there. Install the package again.` });
+		expect(programBehindLauncher(`${npm}\\claude.cmd`, computer({ [`${npm}\\claude.cmd`]: npmExecutable(claudeExe) }, []))).toEqual({ ok: false, message: `${npm}\\claude.cmd is npm's launcher of ${npm}\\${claudeExe}, which is not there. Install the package again.` });
+	});
+
+	test("any other batch file is no known launcher: one written by hand, one changed, a variable in a word, or a target that is no executable", () => {
+		const unknown = (text: string | null) => programBehindLauncher(`${npm}\\agent.cmd`, computer(text === null ? {} : { [`${npm}\\agent.cmd`]: text }, [`${npm}\\${claudeExe}`, `${npm}\\${geminiJs}`, `${npm}\\node_modules\\x\\cli.js`], { node: nodeOnPath }));
+		for (const text of [
+			null,
+			"@echo off\r\nclaude %*\r\n",
+			npmExecutable(claudeExe).replace("SETLOCAL", "SETLOCAL\r\nSET FOO=1"),
+			npmExecutable(claudeExe).replace("   %*", "   --flag %*"),
+			`${npmExecutable(claudeExe)}del x\r\n`,
+			npmExecutable(String.raw`node_modules\%OTHER%\claude.exe`),
+			npmExecutable(String.raw`node_modules\x\cli.js`),
+			npmExecutable(String.raw`node_modules\x\a&b.exe`),
+			npmScript(geminiJs).replace('SET "_prog=node"', 'SET "_prog=bun"'),
+			npmScript(geminiJs).replace('"%_prog%"  ', '"%_prog%" --inspect '),
+			npmScript(geminiJs).replace("%*", "%* & calc"),
+			`${npmExecutable(claudeExe)}${" ".repeat(5000)}`,
+		]) expect(unknown(text)).toBeNull();
+	});
+
+	test("the editors' launchers are known by where they are, and their program loses the variables they set", () => {
+		const vscode = String.raw`C:\Programs\Microsoft VS Code`;
+		expect(programBehindLauncher(`${vscode}\\bin\\code.cmd`, computer({}, [`${vscode}\\Code.exe`]))).toEqual({ ok: true, head: [`${vscode}\\Code.exe`], unset: ["ELECTRON_RUN_AS_NODE", "VSCODE_DEV"] });
+		expect(editorEnvironmentBehindLauncher({ ELECTRON_RUN_AS_NODE: "1", KEEP: "x" }, [])).toEqual({ ELECTRON_RUN_AS_NODE: "1", KEEP: "x" });
 	});
 });
 

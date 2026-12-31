@@ -30,7 +30,7 @@ const WINDOWS_LAUNCHED: Readonly<Record<string, string>> = { code: "Code.exe", "
 
 /**
  * On Windows, what runs for a command whose name is VS Code's or Cursor's
- * launcher, in words, or null (see src/shared/windows-editor-launcher.ts).
+ * launcher, in words, or null (see src/shared/windows-launcher.ts).
  */
 export function describeWindowsLauncher(executable: string): string | null {
 	const name = (executable.split(/[\\/]/).pop() ?? executable).toLowerCase();

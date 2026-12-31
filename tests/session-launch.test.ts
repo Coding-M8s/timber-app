@@ -6,6 +6,7 @@ import { agentById } from "../src/shared/agent-registry";
 import { findExecutableOn, locateAgentOn } from "../src/shared/executable-lookup";
 import { type LaunchComputer, type LaunchPlace, type LaunchPlan, batchRefusal, commandProgramOf, conversationPick, launchSessionStart, lookupRefusal, savedPartsOf, sessionBaseOf, startPreviewOf } from "../src/shared/session-launch";
 import type { SavedTyped } from "../src/shared/saved-sessions";
+import { npmExecutable, npmScript } from "./support/npm-launchers";
 import { type OpenTerminalRequest, POWERSHELL_UTF8_SCRIPT } from "../src/shared/terminal";
 
 const id = "0b6a9f43-6d5f-4b0e-9b1c-2f9a6c1d3e4f";
@@ -43,7 +44,7 @@ const attempt = (argv: string[]) => ({ label: "a1", launch: { outcome: "ready" a
 
 describe("a Windows batch file is refused, on any system", () => {
 	const windows = computer({ windows: true }, { claude: "C:\\bin\\claude.cmd", tmux: "C:\\bin\\tmux.BAT", code: "C:\\bin\\code.cmd" });
-	const refused = (path: string, name: string, section: string) => `${path} is a batch file, which Windows runs through cmd.exe, so the app does not start ${name} with it. Use ${name}'s own .exe, as a full path if needed, in ${section}. Nothing was started.`;
+	const refused = (path: string, name: string, section: string) => `${path} is a batch file, which Windows runs through cmd.exe, so the app does not start ${name} with it. Only npm's launchers, and VS Code's and Cursor's, are read for the program they run, and this is none of them. Use ${name}'s own .exe, as a full path if needed, in ${section}. Nothing was started.`;
 
 	test("an agent and a multiplexer from Settings", () => {
 		expect(messageOfStart(plan({ agent: claude }), place(), windows)).toBe(refused("C:\\bin\\claude.cmd", "Claude", "Settings, Agents"));
@@ -68,6 +69,57 @@ describe("a Windows batch file is refused, on any system", () => {
 		expect(locateAgentOn(windows.which, true, claude, "")).toMatchObject({ state: "unusable" });
 		expect(locateAgentOn(windows.which, false, claude, "")).toEqual({ state: "found", path: "C:\\bin\\claude.cmd" });
 		expect(launched(plan({ agent: claude }), place(), computer({}, { claude: "/usr/bin/claude.cmd" })).start.kind).toBe("agent");
+	});
+});
+
+describe("on Windows, the program behind an npm launcher starts in its place (issue 1597)", () => {
+	const npm = "C:\\Users\\me\\AppData\\Roaming\\npm";
+	const claudeExe = `${npm}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+	const geminiJs = `${npm}\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js`;
+	const node = "C:\\Program Files\\nodejs\\node.exe";
+	const texts: Record<string, string> = {
+		[`${npm}\\claude.cmd`]: npmExecutable("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"),
+		[`${npm}\\gemini.cmd`]: npmScript("node_modules\\@google\\gemini-cli\\bundle\\gemini.js"),
+		[`${npm}\\other.cmd`]: "@echo off\r\nclaude %*\r\n",
+	};
+	const files = { isFile: (path: string) => [claudeExe, geminiJs].includes(path) || Object.hasOwn(texts, path), readText: (path: string) => texts[path] ?? null };
+	const found = { claude: `${npm}\\claude.cmd`, gemini: `${npm}\\gemini.cmd`, other: `${npm}\\other.cmd`, node };
+	const windows = computer({ windows: true, files }, found);
+
+	test("Claude Code's launcher runs its executable, which gets the app's words, and the session's shell is the launcher found", () => {
+		const { start } = launched(plan({ agent: claude }), place(), windows);
+		expect(start).toMatchObject({ kind: "agent", argv: [claudeExe, "--session-id", fresh], shell: `${npm}\\claude.cmd`, program: "claude", crewAt: 1 });
+		expect(start.command).toBe(describeCommandLine([claudeExe, "--session-id", fresh]));
+	});
+
+	test("Gemini CLI's launcher runs its script with node, and the app's words go after the script", () => {
+		const gemini: AgentSetting = { name: "Gemini", command: "gemini --yolo" };
+		const { start } = launched(plan({ agent: gemini }), place(), windows);
+		expect(start.argv.slice(0, 2)).toEqual([node, geminiJs]);
+		expect(start.argv.at(-1)).toBe("--yolo");
+		expect(start).toMatchObject({ kind: "agent", crewAt: 2, shell: `${npm}\\gemini.cmd` });
+	});
+
+	test("an arena attempt, a multiplexer, and a login run the program behind the launcher too", () => {
+		expect(launched(plan({ attempt: attempt(["claude", "-p", "x"]) }), place(), windows).start.argv.slice(0, 1)).toEqual([claudeExe]);
+		expect(launched(plan({ multiplexer: { name: "g", command: "gemini" } }), place(), windows).start.argv).toEqual([node, geminiJs]);
+		const signIn = { name: "Sign in to Claude", agent: claude, row: { executable: "claude", agent: agentById("claude"), own: true }, executable: "claude", arguments: ["auth", "login"] };
+		expect(launched(plan({ signIn }), place(), windows).start.argv).toEqual([claudeExe, "auth", "login"]);
+	});
+
+	test("any other batch file is still refused, and a known launcher whose program is gone says why", () => {
+		const other: AgentSetting = { name: "Other", command: "other" };
+		expect(messageOfStart(plan({ agent: other }), place(), windows)).toContain("Only npm's launchers, and VS Code's and Cursor's, are read for the program they run, and this is none of them.");
+		const gone = computer({ windows: true, files: { ...files, isFile: path => Object.hasOwn(texts, path) } }, found);
+		expect(messageOfStart(plan({ agent: claude }), place(), gone)).toBe(`${npm}\\claude.cmd is npm's launcher of ${claudeExe}, which is not there. Install the package again. Nothing was started.`);
+		// With no files to read, no launcher is known.
+		expect(messageOfStart(plan({ agent: claude }), place(), computer({ windows: true }, found))).toContain("this is none of them");
+	});
+
+	test("Settings finds the agent its session starts, and says why one cannot start", () => {
+		expect(locateAgentOn(windows.which, true, claude, "", files)).toEqual({ state: "found", path: `${npm}\\claude.cmd` });
+		expect(locateAgentOn(windows.which, true, { name: "Other", command: "other" }, "", files)).toMatchObject({ state: "unusable" });
+		expect(locateAgentOn(windows.which, true, claude, "", { ...files, isFile: path => Object.hasOwn(texts, path) })).toEqual({ state: "unusable", message: `${npm}\\claude.cmd is npm's launcher of ${claudeExe}, which is not there. Install the package again.` });
 	});
 });
 
@@ -233,7 +285,7 @@ describe("refusals of an executable", () => {
 
 	test("a batch file is named with the program's own .exe to use", () => {
 		const result = batchRefusal("C:\\bin\\claude.cmd", ["C:\\bin\\claude.cmd", "-p"], "Claude", "Settings, Agents");
-		expect(result).toEqual({ outcome: "failed", command: "'C:\\bin\\claude.cmd' -p", message: "C:\\bin\\claude.cmd is a batch file, which Windows runs through cmd.exe, so the app does not start Claude with it. Use Claude's own .exe, as a full path if needed, in Settings, Agents. Nothing was started." });
+		expect(result).toEqual({ outcome: "failed", command: "'C:\\bin\\claude.cmd' -p", message: "C:\\bin\\claude.cmd is a batch file, which Windows runs through cmd.exe, so the app does not start Claude with it. Only npm's launchers, and VS Code's and Cursor's, are read for the program they run, and this is none of them. Use Claude's own .exe, as a full path if needed, in Settings, Agents. Nothing was started." });
 	});
 });
 
