@@ -46,6 +46,14 @@ export interface StrayContainer extends ListedContainer {
 	folder: { path: string; exists: boolean } | null;
 }
 
+/** What only the desktop knows about the containers a phone lists (issue 1621). */
+export interface ContainersDesktop {
+	/** The names of the containers marked Expected in the window, which no action on all of them takes. */
+	expected: string[];
+	/** Whether the desktop runs Windows (see `whyNotUnlinked` in src/mainview/container-action-format.ts). */
+	windows: boolean;
+}
+
 export type ContainersResult =
 	| {
 		outcome: "read";
@@ -59,6 +67,8 @@ export type ContainersResult =
 		 * tells it from one, so no stray is sure to be one while this is not empty.
 		 */
 		unread: string[];
+		/** What a phone is told besides (issue 1621), which the window knows of itself. Absent for the window. */
+		desktop?: ContainersDesktop;
 	}
 	| { outcome: "unavailable"; problem: DockerProblem; message: string }
 	| { outcome: "not-listed"; message: string }

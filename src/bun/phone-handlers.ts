@@ -70,6 +70,10 @@ export interface PhoneRuleParts {
 	phone: { commitHistory: CommitHistory; textSearch: Pick<WorktreeTextSearch, "search"> };
 	botSwitch: { byPhone(repository: string, name: string, on: boolean, whyGone: WhyNot): ReturnType<Engine["setBotEnabled"]> };
 	windowPick: Pick<WindowPick, "pick">;
+	/** The containers of a repository (./containers.ts), and what only this desktop knows about them (issue 1621). */
+	readContainers(request: Parameters<Engine["readContainers"]>[0], by: "phone"): ReturnType<Engine["readContainers"]>;
+	expectedContainers(): Promise<readonly string[]>;
+	windows: boolean;
 	createPullRequest(request: Parameters<Engine["createPullRequest"]>[0], by: "phone"): ReturnType<Engine["createPullRequest"]>;
 	runSyncAction(request: Parameters<Engine["runSyncAction"]>[0], by: "phone"): ReturnType<Engine["runSyncAction"]>;
 	addRepositoryFolder(request: { folder: string }, whyNot?: WhyNot): ReturnType<Engine["addRepositoryFolder"]>;
@@ -243,6 +247,13 @@ function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRulePar
 		// Only for a repository in the list, so a phone saves nothing under a name of its own.
 		reviewSeen: async seen => {
 			if (await parts.repositories.includes(seen.repository)) parts.reviewSeen(seen);
+		},
+		// Issue 1621. Read with the window hidden too, and told what the window knows of itself: a phone must not take
+		// the containers marked Expected there, nor all of the unlinked ones of a Windows desktop. A new object, as the
+		// window may be answered with the same read.
+		readContainers: async request => {
+			const result = await parts.readContainers(request, "phone");
+			return result.outcome === "read" ? { ...result, desktop: { expected: [...await parts.expectedContainers()], windows: parts.windows } } : result;
 		},
 		createPullRequest: request => parts.createPullRequest(request, "phone"),
 		runSyncAction: request => parts.runSyncAction(request, "phone"),

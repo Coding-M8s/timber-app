@@ -173,7 +173,7 @@ describe("Settings, Phone", () => {
 		{ permission: "edit", label: "Let phones edit files", says: ["ignored files such as .env included, but not Git&#x27;s own files under .git."] },
 		{ permission: "repositories", label: "Allow adding and removing repositories from phones and computers", says: ["browse the names of folders in your home folder, hidden ones left out", "It can open terminals in a repository it adds, so turn this off unless you trust every paired phone and computer."] },
 		{ permission: "issues", label: "Allow making and changing issues from phones and computers", says: [] },
-		{ permission: "removal", label: "Allow Done and Discard from phones and computers", says: [] },
+		{ permission: "removal", label: "Allow Done, Discard, and removing containers from phones and computers", says: [] },
 	];
 
 	test("every permission has a switch, in one order", () => {

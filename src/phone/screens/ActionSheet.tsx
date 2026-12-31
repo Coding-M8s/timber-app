@@ -18,8 +18,8 @@ export interface ActionSheetProps {
 	notes: readonly string[];
 	/** The sheet's own fields, above the command. */
 	fields?: ReactNode;
-	/** The command as the desktop shows it, or each step of an action that runs more than one. */
-	command: string | readonly RunStep[];
+	/** The command as the desktop shows it, or each step of an action that runs more than one. Null while there is none to show. */
+	command: string | readonly RunStep[] | null;
 	/** What the command is called, when it is not "Runs on the desktop". */
 	commandLabel?: string | undefined;
 	/** Why Run is off, or null. */
@@ -90,8 +90,12 @@ function WhatRuns({ notes, fields, command, commandLabel, blocker }: Pick<Action
 		<>
 			{notes.map((note, index) => <p key={index} className="sheet-note">{note}</p>)}
 			{fields}
-			<div className="commit-label">{commandLabel}</div>
-			<SheetCommand command={command} />
+			{command !== null && (
+				<>
+					<div className="commit-label">{commandLabel}</div>
+					<SheetCommand command={command} />
+				</>
+			)}
 			{blocker !== null && <p className="commit-blocker" data-blocker="sheet">{blocker}</p>}
 		</>
 	);

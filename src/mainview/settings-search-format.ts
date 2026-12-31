@@ -180,7 +180,7 @@ export const SETTINGS_SEARCH_ITEMS: Readonly<Record<SettingsSection, readonly Se
 		{ label: PHONE_GROUPS.computers },
 		{ label: PHONE_GROUPS.reports, keywords: ["bug", "report a problem", "copy path"] },
 		...inGroup(PHONE_GROUPS.notifications, ["Notify phones when an agent needs you", "Notify phones when an agent finishes", "Notify phones when a terminal rings its bell"]),
-		...inGroup(PHONE_GROUPS.permissions, ["Let phones resolve merge conflicts", "Let phones edit files", "Allow adding and removing repositories from phones and computers", "Allow making and changing issues from phones and computers", "Allow Done and Discard from phones and computers"]),
+		...inGroup(PHONE_GROUPS.permissions, ["Let phones resolve merge conflicts", "Let phones edit files", "Allow adding and removing repositories from phones and computers", "Allow making and changing issues from phones and computers", "Allow Done, Discard, and removing containers from phones and computers"]),
 	],
 	notifications: [
 		{ label: "Status hooks" },

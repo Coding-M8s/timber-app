@@ -12,8 +12,10 @@ import { TAB_LABELS } from "../../mainview/shell";
 import { closeTerminalLabel } from "../../mainview/terminal-format";
 import { EditIcon } from "../../mainview/components/ChopIcons";
 import { useBackCloses } from "../use-back-closes";
+import { drawnRowsOf } from "../moves";
 import { type BotsState, useBots } from "../use-bots";
 import { type Chops, useChops } from "../use-chops";
+import { type ContainersState, useContainers } from "../use-containers";
 import { useCloseSession } from "../use-close-session";
 import { fileSteps } from "../../mainview/file-order";
 import type { RecentFilesView } from "../use-recent-files";
@@ -38,6 +40,7 @@ import { BotsPanel } from "./BotsPanel";
 import { BranchSheet, useBranchSheet } from "./BranchSheet";
 import { ChangesPanel } from "./ChangesPanel";
 import { ChopsPanel } from "./ChopsPanel";
+import { ContainersPanel } from "./ContainersPanel";
 import { CloseSheet } from "./CloseSheet";
 import { useRenameSheet } from "./RenameSheet";
 import { CommitHistory } from "./CommitHistory";
@@ -61,6 +64,8 @@ export interface WorktreeScreenProps {
 	openSession?: string | undefined;
 	repository: Repository;
 	worktree: Worktree;
+	/** What orders the Workspace list, whose order the Containers view's groups keep. Without it they are as Git lists them. */
+	list?: Parameters<typeof drawnRowsOf>[0] | undefined;
 	sessions: readonly TerminalSession[];
 	status: Status;
 	/** Goes up whenever the app reads the workspace again. The Changes list is read again with it. */
@@ -115,7 +120,7 @@ export interface WorktreeScreenProps {
  * with a note. More, at the end of the tabs, opens the other views of the desktop's side panel (issue 916).
  */
 export function WorktreeScreen(props: WorktreeScreenProps) {
-	const { engine, repository, worktree, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWorkflowStarted, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
+	const { engine, repository, worktree, list, sessions, status, reloadTick, appearance, device, onBack, onReload, onNewBranch, onRemoved, onWorkflowStarted, onNewWorktree, onOpenElsewhere, onSession, snoozed, pullRequests, recentFiles, drafts, removing = false } = props;
 	const { place, start } = useStart(props);
 	const { chosen, tab, reviewed, setTab } = useTab(props, start.tab);
 	const { shownSession, closedNote, open, fresh, started, opened, closeShown } = useShownSession(props, start.session, place);
@@ -139,7 +144,7 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 
 	const { reviewPanel, lineDiff } = useReviewViews(props, place, tab, shownSession, opened);
 	const over = screenOver({ lineDiff, engine, repository, worktree, status, reloadTick, appearance, device, drafts, onReload, shownSession, fresh, close: closeShown, changes, files, commit, onChanges, onBranch: branch.open, place, ...fileDiff });
-	const panels = () => tabPanels({ engine, repository, worktree, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true, reviewPanel });
+	const panels = () => tabPanels({ engine, repository, worktree, ordered: orderedRows(list, repository), removal: conflicts.permissions?.removal !== false, clipboard: device?.clipboard, sessions, closedNote, connected: status !== "not-connected", open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, ...lists, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place, drafts, woken: onSession, snoozed: snoozed === true, reviewPanel });
 	// The Branch sheet is drawn over whichever screen is shown, and stays when the session under it is closed on the desktop.
 	return (
 		<>
@@ -156,6 +161,13 @@ export function WorktreeScreen(props: WorktreeScreenProps) {
 			<ConflictSheetView conflicts={conflicts} />
 		</>
 	);
+}
+
+/** A repository's worktrees as the Workspace list draws them, its arenas' attempts after the rest. */
+function orderedRows(list: WorktreeScreenProps["list"], repository: Repository): readonly Worktree[] {
+	if (list === undefined) return repository.worktrees;
+	const { plain, arenas } = drawnRowsOf(list, repository);
+	return [...plain, ...arenas.flatMap(arena => arena.rows.map(row => row.worktree))];
 }
 
 /** The chosen tab, and the one shown: a branch whose review went, or a place left on one that has none now, shows Sessions. */
@@ -192,12 +204,13 @@ function ConflictSheetView({ conflicts }: { conflicts: ReturnType<typeof useConf
 	);
 }
 
-/** What the views without a tab list of the repository: its chops, its bots (issue 917), and its workflows. Each is read while its view shows. */
-function useRepositoryLists(engine: PhoneEngine, repository: string, tab: WorktreeTab, status: Status, reloadTick: number): { chops: Chops; bots: BotsState; workflows: Workflows } {
+/** What the views without a tab list of the repository: its chops, its bots (issue 917), its workflows, and its containers (issue 1621). Each is read while its view shows. */
+function useRepositoryLists(engine: PhoneEngine, repository: string, tab: WorktreeTab, status: Status, reloadTick: number): { chops: Chops; bots: BotsState; workflows: Workflows; containers: ContainersState } {
 	const chops = useChops(engine, repository, tab === "chops", reloadTick);
 	const bots = useBots({ engine, repository, shown: tab === "bots", status });
 	const workflows = useWorkflows(engine, repository, tab === "workflows", reloadTick);
-	return { chops, bots, workflows };
+	const containers = useContainers({ engine, repository, shown: tab === "containers", status });
+	return { chops, bots, workflows, containers };
 }
 
 /** The open file's own change, and the path of the file whose diff is open over it (issue 915), if any, which is forgotten with the file. */
@@ -252,6 +265,11 @@ function tabPanels(view: {
 	engine: PhoneEngine;
 	repository: Repository;
 	worktree: Worktree;
+	ordered: readonly Worktree[];
+	/** Whether this phone may remove containers. */
+	removal: boolean;
+	clipboard: TerminalDevice["clipboard"];
+	containers: ContainersState;
 	sessions: readonly TerminalSession[];
 	closedNote: boolean;
 	connected: boolean;
@@ -280,7 +298,7 @@ function tabPanels(view: {
 	drafts: FileDrafts;
 	reviewPanel: ReactNode;
 }): Record<WorktreeTab, ReactNode> {
-	const { engine, repository, worktree, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed, reviewPanel } = view;
+	const { engine, repository, worktree, ordered, removal, clipboard, containers, sessions, closedNote, connected, open, changes, conflicts, files, icons, commit, started, opened, onReload, pullRequests, pull, chops, bots, workflows, onWorkflowStarted, onNewWorktree, onOpenElsewhere, place: kept, drafts, woken, snoozed, reviewPanel } = view;
 	const place = { repository: repository.path, worktree: worktree.path };
 	const conflictActions = {
 		allowed: conflicts.allowed,
@@ -301,6 +319,7 @@ function tabPanels(view: {
 		chops: <ChopsPanel engine={engine} repository={repository} worktree={worktree} sessions={sessions} chops={chops} onSession={opened} />,
 		bots: <BotsPanel bots={bots} sessions={sessions.filter(session => repository.worktrees.some(each => each.id === session.worktree))} onOpenSession={session => session.worktree === worktree.id ? open(session.id) : onOpenElsewhere(session)} />,
 		workflows: <WorkflowsPanel engine={engine} repository={repository} worktree={worktree} workflows={workflows} onSession={opened} onWorkflowStarted={onWorkflowStarted} onNewWorktree={onNewWorktree} />,
+		containers: <ContainersPanel key={repository.path} engine={engine} repository={repository.path} worktrees={ordered} containers={containers} removal={removal} clipboard={clipboard} />,
 		"pull-request": <PullRequestPanel worktree={worktree} list={pullRequests} pull={pull} />,
 		review: reviewPanel,
 	};

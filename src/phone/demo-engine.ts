@@ -69,7 +69,17 @@ export async function createDemoEngine(answers: () => boolean = () => false): Pr
 	const removing: Pick<Engine, "removeRepository"> = {
 		removeRepository: path => removeWithSessions({ removeRepository, listTerminals, closeTerminal }, path),
 	};
-	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoRemovals(engine), demoAttempts(), { pickArena: demoPick(engine) });
+	return Object.assign(engine, removing, bots, demoTerminals({ readTerminal: demoQuestion({ readTerminal, printInto: engine.printInto }, asking, answers), terminalSize, see }), demoPush(), demoUploads(), demoReporting(), demoFileEditing(engine), await demoDictation(engine), demoLive(engine), demoRemovals(engine), demoAttempts(), demoContainers(engine), { pickArena: demoPick(engine) });
+}
+
+/** The mock's own containers, with what a desktop tells a phone besides (issue 1621): the demo marks none Expected. */
+function demoContainers({ readContainers }: Pick<Engine, "readContainers">): Pick<Engine, "readContainers"> {
+	return {
+		readContainers: async request => {
+			const result = await readContainers(request);
+			return result.outcome === "read" ? { ...result, desktop: { expected: [], windows: false } } : result;
+		},
+	};
 }
 
 /** A conversation the demo's desktop no longer has. */

@@ -329,7 +329,7 @@ describe("choosing the address and the handlers", () => {
 
 	test("the Changes reads and the terminal reads write nothing; typing, staging, committing, Pull and Push, the Actions, and a bot's switch write, and resizing is not allowed", () => {
 		for (const name of ["readCommitHistory", "readCommitFiles", "readCommitFileDiff"] as const) expect(PHONE_METHODS[name]).toMatchObject({ kind: "engine", writes: false });
-		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeCrewMerge", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "renameTerminal", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
+		expect(Object.entries(PHONE_METHODS).filter(([, entry]) => entry.writes).map(([name]) => name).sort()).toEqual(["actOnContainers", "addRepositoryFolder", "answerCrewQuestion", "answerTerminal", "applyDone", "changeCrewMerge", "changeDispatchQueue", "changeFollowUp", "clipPart", "closeTerminal", "commitStaged", "createIssue", "createPullRequest", "decideCrewPlan", "decideCrewTask", "decideReview", "discardFiles", "dismissRemovals", "dispatchIssues", "dropClip", "dropUpload", "fetchNow", "fileSavePart", "finishClip", "finishFileSave", "finishOperation", "moveRepositoryGroup", "newAppCode", "newWorktree", "openTerminal", "openWorktree", "pauseCrew", "pickArena", "placeRepository", "planWithOrchestrator", "previewDone", "rebaseWorktree", "refreshPlanLimits", "removeRepository", "renameTerminal", "reorderRepositories", "reorderWorktrees", "resolveConflict", "reviewSeen", "runChop", "runSyncAction", "seeTerminal", "sendProblemReport", "sendReviewDecisions", "sendUploads", "setBotEnabled", "setHeaderColor", "setPush", "setWorktreeTag", "stageFiles", "startClip", "startFileSave", "startRemovals", "startUpload", "syncReview", "unstageFiles", "updateIssue", "uploadPart", "useUsageReset", "wakeSession", "writeTerminal"]);
 		expect(Object.hasOwn(PHONE_METHODS, "resizeTerminal")).toBe(false);
 	});
 
@@ -655,6 +655,16 @@ describe("the encrypted session", () => {
 	test("a handler that fails answers its message", async () => {
 		const { client } = await paired({ handlers: { ...handlers, listTerminals: async () => { throw new Error("broken"); } } });
 		expect(await client.ask("listTerminals")).toMatchObject({ error: "broken" });
+	});
+
+	test("a phone without the removal permission stops a container and cannot remove one (issue 1621)", async () => {
+		const asked: string[] = [];
+		const { client, started } = await paired({ handlers: { ...handlers, actOnContainers: async request => (asked.push(request.action), { outcome: "ran" as const, done: [...request.ids], message: null }) } });
+		started.pairing.setPermission("removal", false);
+		const request = { repository: "/work/sample", ids: ["0123456789ab"] };
+		expect(await client.ask("actOnContainers", { ...request, action: "remove" })).toMatchObject({ error: PERMISSION_REFUSED.removal });
+		expect(await client.ask("actOnContainers", { ...request, action: "stop" })).toMatchObject({ result: { outcome: "ran" } });
+		expect(asked).toEqual(["stop"]);
 	});
 
 	test("reads asked at once share one call", async () => {

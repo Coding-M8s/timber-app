@@ -2008,8 +2008,9 @@ export interface Engine extends EngineEventSubscriptions {
 	 * Every Docker container of a repository's worktrees, running or not, and
 	 * the machine's stray ones, which are in no worktree of any repository in
 	 * the list (see ./containers.ts), or why Docker could not be asked.
-	 * Read-only, and never a container's environment. Nothing is read while the
-	 * window is hidden (`attend`), and a repository at most once in
+	 * Read-only, and never a container's environment. Nothing is read for the
+	 * window while it is hidden (`attend`); a phone's read is (issue 1621), and
+	 * has `desktop` besides. A repository is read at most once in
 	 * `PORTS_GAP_MILLISECONDS`: a request sooner gets the last answer.
 	 */
 	readContainers(request: ContainersRequest): Promise<ContainersResult>;

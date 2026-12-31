@@ -83,7 +83,7 @@ function recordingParts(): { parts: EngineCoreParts; calls: Call[] } {
 	};
 	const part = (name: string) => new Proxy({}, { get: (_target, member) => member === "then" ? undefined : call(`${name}.${String(member)}`) });
 	const names = ["repositories", "shown", "preferences", "fileChanges", "terminals", "commitHistory", "textSearch", "repositoryFacts", "botOverviews", "botSwitch", "sidebarTags", "worktrees", "files", "find", "folders", "fileList", "arenas", "dispatches", "windowPick", "wakes", "done", "reads", "sessionLayout", "events", "alerts", "phoneAlerts", "phoneBells", "watching", "worktreeEdits", "speech", "crew", "crewPlans", "followUps", "planLimits", "usage", "reviews", "chops"] as const;
-	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen"] as const;
+	const calls1 = ["readBranches", "createPullRequest", "runSyncAction", "listArenas", "addRepositoryFolder", "removeRepository", "unsavedOnDesktop", "unsavedWorktrees", "seeSession", "afterPreferencesSaved", "changed", "readLimitsAgain", "reviewSeen", "readContainers", "actOnContainers", "expectedContainers"] as const;
 	const parts = fakeEngineParts({
 		...Object.fromEntries(names.map(name => [name, part(name)])),
 		...Object.fromEntries(calls1.map(name => [name, call(name)])),
@@ -124,6 +124,7 @@ const CASES: { [Method in PhoneEngineMethod]: Parameters<Engine[Method]> } = {
 	listWorkflows: [REPOSITORY], listArenas: [REPOSITORY], inspectArena: [request({ arena: "demo" })], listSleepingAgents: [],
 	listSleepingSessions: [request()], listSleepingWorktrees: [], wakeSession: [request({ index: 0, key: "k" })],
 	pickArena: [request({ arena: "demo", winner: "codex-1", takeName: false })], readBotOverview: [REPOSITORY], setBotEnabled: [REPOSITORY, "bug-fixer", true],
+	readContainers: [request()], actOnContainers: [request({ action: "stop", ids: ["0123456789ab"] })],
 	listChops: [request()], readChopOptions: [REPOSITORY], runChop: [request({ chop: "Test" })], speechStatus: [],
 	useUsageReset: [request({ name: "Claude", attempt: "a" })],
 	refreshPlanLimits: [request({ name: "Claude" })],
@@ -139,11 +140,11 @@ const ASKS_WHY_NOT = new Set(["reviews.decide", "reviews.sync", "done.apply", "f
 /**
  * What differs on purpose between a phone's call and the window's (see src/bun/phone-handlers.ts), as a rewrite of
  * the phone's recorded calls into the window's: the phones' own history and search instances, who a pull request or
- * a Pull tells did it, the bot switch, and the window's pick a phone's runs through.
+ * a Pull tells did it, who reads the containers, the bot switch, and the window's pick a phone's runs through.
  */
 function asWindowWould([part, args]: Call): Call {
 	if (part.startsWith("phone.")) return [part.slice("phone.".length), args];
-	if (part === "createPullRequest" || part === "runSyncAction") return [part, args.map((arg): unknown => arg === "phone" ? "window" : arg)];
+	if (part === "createPullRequest" || part === "runSyncAction" || part === "readContainers") return [part, args.map((arg): unknown => arg === "phone" ? "window" : arg)];
 	if (part === "botSwitch.byPhone") return ["botSwitch.byWindow", args.slice(0, -1)];
 	if (part === "windowPick.pick") return ["windowPick.whyNot", args.slice(0, 1)];
 	// A phone's write asks `whyNot` right before it runs; the window's asks nothing.

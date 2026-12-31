@@ -9,7 +9,7 @@ export type PhoneTrigger = typeof PHONE_TRIGGERS[number];
  * What a paired phone may do only once Settings, Phone allows it: resolve merge conflicts, with Continue and Abort
  * (issue 817), edit and save files (issue 823), browse the home folder's folders to add and remove repositories
  * (issue 914), make issues, comment on them, and assign them (issue 1166),
- * and run Done on a worktree and Discard on changed files (issue 458).
+ * and run Done on a worktree and Discard on changed files (issue 458), and remove stopped containers (issue 1621).
  */
 export const PHONE_PERMISSIONS = ["conflicts", "edit", "repositories", "issues", "removal"] as const;
 export type PhonePermission = typeof PHONE_PERMISSIONS[number];
@@ -23,7 +23,7 @@ export const PERMISSION_REFUSED: Record<PhonePermission, string> = {
 	edit: "Editing files from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
 	repositories: "Adding and removing repositories from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
 	issues: "Making issues, commenting on them, and assigning them from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
-	removal: "Running Done and Discard from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
+	removal: "Running Done and Discard, and removing containers, from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
 };
 
 /** What the desktop says about its phone bridge, for Settings, Phone. */

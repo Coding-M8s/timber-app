@@ -164,6 +164,13 @@ describe("what a read does", () => {
 		expect(await containers.read({ repository: shop })).not.toBe(first);
 		expect(docker.calls().length).toBe(4);
 	});
+
+	test("a phone's read is answered while the window is hidden (issue 1621)", async () => {
+		const docker = standInDocker("docker-phone", [record("web", linked)]);
+		const containers = reader(docker.path, { visible: () => false });
+		expect((await containers.read({ repository: shop }, "phone")).outcome).toBe("read");
+		expect(await containers.read({ repository: shop })).toEqual({ outcome: "hidden" });
+	});
 });
 
 describe("acting on containers", () => {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { type ContainerRow, type ContainersPanelModel, chooseFromContainerMenu, containerMenu, containersPanelModel, describeSince, describeState, unexpectedCount } from "../src/mainview/containers-format";
+import { type ContainerRow, type ContainersPanelModel, chooseFromContainerMenu, containerMenu, containersPanelModel, describeSince, describeState } from "../src/mainview/containers-format";
+import { unexpectedCount } from "../src/mainview/containers-count";
 import { openRowMenu } from "../src/mainview/worktree-menu-format";
 import { chooseContainers, describeActionTitle, namedInWords, quickEntry, unlinkedMenu, worktreeMenu } from "../src/mainview/container-action-format";
 import { ContainerActionView, targetWorktree } from "../src/mainview/components/ContainerActionDialog";
@@ -188,6 +189,21 @@ describe("the view", () => {
 		expect(readLayout(JSON.parse(JSON.stringify(store.getState().layout))).expectedContainers).toEqual(["fix-old-login-database-1"]);
 		store.setContainerExpected("fix-old-login-database-1", false);
 		expect(railCount(store.getState(), "containers")).toBe(1);
+	});
+
+	test("a mark and its Undo are saved as they are made, as a phone reads them from the saved layout (issue 1621)", async () => {
+		const engine = createMockEngine();
+		const saved: string[][] = [];
+		const saveLayout = engine.saveLayout;
+		engine.saveLayout = async layout => {
+			saved.push([...layout.expectedContainers]);
+			return saveLayout(layout);
+		};
+		const { store } = await shown(engine);
+		store.setContainerExpected("fix-old-login-database-1", true);
+		store.setContainerExpected("fix-old-login-database-1", false);
+		await Bun.sleep(0);
+		expect(saved.slice(-2)).toEqual([["fix-old-login-database-1"], []]);
 	});
 
 	test("Docker that cannot be read is one quiet line, never a dialog or an alert, and counts no strays", async () => {

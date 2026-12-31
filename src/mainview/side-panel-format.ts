@@ -2,7 +2,7 @@ import { MAX_CHOPS_WIDTH, MIN_CHOPS_WIDTH, type SidePanelView } from "../shared/
 import type { SidePanelSide, SidebarSide } from "../shared/preferences";
 import { type Chord, type ChordKeys, type KeyedShortcutId, describeChord, matchesChord, shortcutChord } from "../shared/shortcuts";
 import { menuIndexAfterKey } from "./agent-format";
-import { unexpectedCount } from "./containers-format";
+import { unexpectedCount } from "./containers-count";
 import { describeNoteCount } from "./review-format";
 import { type AppState, canToggleSidePanel, selectedWorktree } from "./store/state";
 

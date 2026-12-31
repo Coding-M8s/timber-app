@@ -18,7 +18,8 @@ export interface ContainersDependencies extends DockerOptions {
 }
 
 export interface Containers {
-	read(request: ContainersRequest): Promise<ContainersResult>;
+	/** `by` is who asks: a phone (issue 1621) is answered while the window is hidden too. */
+	read(request: ContainersRequest, by?: "window" | "phone"): Promise<ContainersResult>;
 	act(request: ContainersActionRequest): Promise<ContainersActionResult>;
 }
 
@@ -30,7 +31,8 @@ export interface Containers {
  *   the app's list, so each read asks Git for the worktrees of all of them.
  *   One that Git cannot list is named in `unread`.
  * - A read changes nothing: see ./docker.ts, and `git worktree list`.
- * - Nothing is read while the window is hidden, and the same repository at
+ * - Nothing is read for the window while it is hidden (a phone's read is, as
+ *   the person is away from the desktop then), and the same repository at
  *   most once in `PORTS_GAP_MILLISECONDS`, as the ports of a worktree are.
  * - An action (issue 1620) takes only ids the repository's last read listed,
  *   so nothing else on the machine can be named, and the read after it is new.
@@ -61,8 +63,8 @@ export function createContainers({ repositories, listWorktrees, attention, chang
 	}
 
 	return {
-		read({ repository }) {
-			if (!attention().visible) return Promise.resolve({ outcome: "hidden" });
+		read({ repository }, by = "window") {
+			if (by === "window" && !attention().visible) return Promise.resolve({ outcome: "hidden" });
 			return spaced.read(repository, () => readNow(repository));
 		},
 		async act({ repository, action, ids }) {

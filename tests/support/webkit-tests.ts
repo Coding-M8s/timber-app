@@ -138,6 +138,7 @@ export const NOT_ON_WEBKIT_YET: Record<string, string> = {
 	"tests/phone-attachments-browser.test.ts": PHONE,
 	"tests/phone-badge-browser.test.ts": PHONE,
 	"tests/phone-bots-browser.test.ts": PHONE,
+	"tests/phone-containers-browser.test.ts": PHONE,
 	"tests/phone-changes-browser.test.ts": PHONE,
 	"tests/phone-chops-browser.test.ts": PHONE,
 	"tests/phone-clean-up-browser.test.ts": PHONE,
