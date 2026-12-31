@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import { startBunTerminal } from "../src/bun/pseudo-terminal";
+import { processTree, windowsProcesses } from "../src/bun/windows-processes";
 import type { Repository } from "../src/shared/model";
 import { PROBE_ANSWER } from "../src/shared/program-status";
 import type { TerminalChange, TerminalOutput } from "../src/shared/terminal";
@@ -31,16 +32,18 @@ function alive(pid: number): boolean {
 }
 
 /**
- * Every process's parent and program, read once with Windows PowerShell, which takes about
- * a second. `childrenOf` then lists the processes of `program` whose parent is `pid`.
+ * Every process's parent and program, read once in this process with the
+ * system's own calls, which takes milliseconds. It was read with Windows
+ * PowerShell, which took a second idle and several on a busy runner, and
+ * ran the close test past its time limit (issue 1710). `childrenOf` then
+ * lists the processes of `program` whose parent is `pid`.
  */
-async function processTable(): Promise<{ childrenOf(pid: number, program: string): number[] }> {
-	const powershell = join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe");
-	const run = Bun.spawn([powershell, "-NoLogo", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"], { stdout: "pipe", stderr: "ignore" });
-	const text = await new Response(run.stdout).text();
-	await run.exited;
-	const rows = text.split(/\r?\n/).map(line => /^(\d+) (\d+) (.+)$/.exec(line.trim())).filter(row => row !== null);
-	return { childrenOf: (pid, program) => rows.filter(row => Number(row[2]) === pid && row[3]!.toLowerCase() === program).map(row => Number(row[1])) };
+function processTable(): { childrenOf(pid: number, program: string): number[] } {
+	const rows = windowsProcesses()?.list();
+	if (!rows) throw new Error("The processes of Windows could not be listed.");
+	// As processTree reads them: a process that started before the one whose id it names as parent is not its child,
+	// since Windows gives an ended process's id to a later one.
+	return { childrenOf: (pid, program) => processTree(rows, pid).filter(row => row.parent === pid && row.name.toLowerCase() === program).map(row => row.pid) };
 }
 
 describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
@@ -158,14 +161,15 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 			const session = await opened();
 			await seen(session.id, ">");
 			sessions.write(session.id, "ping -n 600 127.0.0.1\r");
-			await seen(session.id, "127.0.0.1");
+			// The echo of the typed line shows 127.0.0.1 before the ping starts. Its own first lines show it twice more, once
+			// it runs and is attached to the console: a ping closed while it starts may never hear of it (issue 1710).
+			await seen(session.id, /127\.0\.0\.1[^]*127\.0\.0\.1[^]*127\.0\.0\.1/);
 			// The shell is the test process's cmd.exe that runs the ping, each found by its program: other test files run in
-			// the same process, and what they started, or the PowerShell that reads this table, may have children too.
-			// The echo of the typed line shows 127.0.0.1 before the ping starts, so read the table until it has.
+			// the same process, and what they started may have children too.
 			let shells: number[] = [];
 			let children: number[] = [];
-			await until(async () => {
-				const table = await processTable();
+			await until(() => {
+				const table = processTable();
 				shells = table.childrenOf(process.pid, "cmd.exe").filter(pid => table.childrenOf(pid, "ping.exe").length > 0);
 				children = shells.length === 1 ? table.childrenOf(shells[0]!, "ping.exe") : [];
 				return shells.length === 1;
@@ -178,7 +182,6 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 
 			expect(await until(() => [...shells, ...children].every(pid => !alive(pid)), 8000)).toBe(true);
 			expect(sessions.list()).toEqual([]);
-			// Each read of the process table starts PowerShell, which takes about a second, more on a cold runner.
 		}, 30_000);
 	}
 
