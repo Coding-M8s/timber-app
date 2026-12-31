@@ -80,9 +80,8 @@ the app does), types into it, and reads with this change's code.
 
 ## Not tried
 
-- The built app: typing `claude` and `codex` into a Terminal chip and
-  seeing the mark, and quitting and opening it again. The parts above are
-  the ones the app runs, but not run through its window.
+- The built app: quitting and opening it again with a typed agent in a
+  Terminal chip. The marks were later seen in the app (below).
 - Other shells (PowerShell 7, cmd.exe, Git Bash), an agent run through a
   `.ps1` or `.cmd` script, other agents of the registry, Windows on Arm,
   and a 32-bit agent.
@@ -97,3 +96,14 @@ the app does), types into it, and reads with this change's code.
 - `bun run typecheck`: no errors.
 - `bun run check:fallow:quick`: no issues.
 - `bunx --no-install fallow audit --base origin/main`: no introduced issues in 15 changed files.
+
+## In the built app (2026-12-31)
+
+Tried by the person on Windows 11 with a canary build that has this change
+(pull request 1687):
+
+- In a Terminal chip's PowerShell, typing `claude` showed Claude Code's mark
+  on the chip, and the mark went away when Claude Code exited.
+- The same with `codex`: Codex's mark showed, and went away on exit.
+- Not tried in the app: quitting and opening it again with a typed agent, to
+  see the chip come back in its conversation.
