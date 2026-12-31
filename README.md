@@ -79,8 +79,9 @@ Orchestration, where one agent plans work and hands it to others, is off until
 you turn it on in Settings.
 
 **Not on Windows yet:** sessions that outlive the app, and the hooks some
-agents need to report their status. An agent must be its own `.exe`, not a
-`.cmd` launcher.
+agents need to report their status. An agent must be its own `.exe`, or
+installed by npm, whose `.cmd` launcher the app reads for the program to
+run; any other `.cmd` launcher is refused.
 
 ## Updates and privacy
 

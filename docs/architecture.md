@@ -8770,7 +8770,10 @@ Open always pass `--no-editor` to Timber (see
   started in their place, with the same arguments and without
   ELECTRON_RUN_AS_NODE and VSCODE_DEV, and it opens the folder or file
   itself (`programBehindLauncher` in `src/shared/windows-launcher.ts`,
-  which knows npm's launchers too, as agents' sessions do).
+  which knows npm's launchers too, as agents' sessions do). Only "Open in
+  editor" and a terminal editor's session read the editors' layouts: an
+  agent or multiplexer whose command is `code.cmd` is refused, since what
+  else the launcher runs, such as `code tunnel`, is its script.
   The answer shows that executable's full path, which is what ran; the
   tooltip shows the command as set, as it does for `zeditor`, and on
   Windows Settings, Editor says beside its preview what runs in place of
@@ -12868,8 +12871,9 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     launcher whose program is gone is refused with that reason, and any
     other `.cmd` or `.bat` file, such as pnpm's and Yarn's launchers or one
     written by hand, is refused with a message that says only npm's,
-    VS Code's, and Cursor's launchers are read. Settings, Agents finds an
-    agent the same way (`locateAgentOn`). Claude Code's and Codex's own
+    VS Code's, and Cursor's launchers are read. A row whose command names
+    the launcher itself, such as `claude.cmd`, is that agent. Settings,
+    Agents finds an agent the same way (`locateAgentOn`). Claude Code's and Codex's own
     installers put a `.exe` on the PATH.
   - *The status probe's answer* goes in as win32-input-mode key events,
     which both ConPTYs read (see "Agent status").

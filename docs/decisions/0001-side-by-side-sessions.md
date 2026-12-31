@@ -112,7 +112,8 @@ and resize only inside it, never into the sidebar or other tabs.
 - **Starting and finding it**, as for an agent: the command from the saved
   preferences only, the executable found on the PATH or as a full path, a
   missing one starting nothing and saying why in the pane, and on Windows a
-  `.cmd` or `.bat` refused. A multiplexer cannot start together with an
+  `.cmd` or `.bat` refused, unless it is npm's launcher, whose program runs
+  in its place (issue 1597). A multiplexer cannot start together with an
   agent, a workflow, an arena attempt, an editor, a chop, or a Timber
   command.
 - **The chip** has its own kind (`multiplexer`) and mark. Its status is what

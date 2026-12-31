@@ -152,14 +152,22 @@ function npmBehindLauncher(path: string, files: LauncherFiles): BehindLauncher |
 }
 
 /**
- * What runs in place of the Windows launcher at `path`, a full path: the
- * words that take its place, with the launcher's arguments after them, and
- * the variables its program must not get. A launcher that is known but
- * cannot run, as one whose program is gone, is refused with the reason.
- * Null for any other file, which is not run.
+ * The layouts of launcher there are. An editor's is right only for opening
+ * a folder or a file: what else its launcher runs, such as `code tunnel`,
+ * is its script, which the executable alone does not run.
  */
-export function programBehindLauncher(path: string, files: LauncherFiles): BehindLauncher | null {
-	const editor = editorBehindLauncher(path, files.isFile);
+export type LauncherLayout = "editor" | "npm";
+
+/**
+ * What runs in place of the Windows launcher at `path`, a full path, among
+ * the `layouts` asked for: the words that take its place, with the
+ * launcher's arguments after them, and the variables its program must not
+ * get. A launcher that is known but cannot run, as one whose program is
+ * gone, is refused with the reason. Null for any other file, which is not
+ * run.
+ */
+export function programBehindLauncher(path: string, files: LauncherFiles, layouts: readonly LauncherLayout[] = ["editor", "npm"]): BehindLauncher | null {
+	const editor = layouts.includes("editor") ? editorBehindLauncher(path, files.isFile) : null;
 	if (editor !== null) return { ok: true, head: [editor], unset: EDITOR_LAUNCHER_VARIABLES };
-	return npmBehindLauncher(path, files);
+	return layouts.includes("npm") ? npmBehindLauncher(path, files) : null;
 }

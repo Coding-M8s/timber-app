@@ -170,7 +170,8 @@ take as options:
   (`asWin32KeyEvents(PROBE_ANSWER)`).
 - No SIGHUP on Windows; closing the pseudo console hangs up (`hangUp`).
 - A `.cmd` or `.bat` agent, or a Timber batch file for a rebase note, is
-  refused on Windows. Since issue 1286 this is in
+  refused on Windows, except npm's launcher of an agent, whose program runs
+  in its place (issue 1597). Since issue 1286 this is in
   `src/shared/session-launch.ts`, which takes `windows` as an option.
 - `PATH` or `Path`.
 

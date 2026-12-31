@@ -23,9 +23,11 @@ installed app.
   Executable picks another. See
   [the bundled Timber](architecture.md#the-bundled-timber).
 - **WebView2**, which draws the window. Windows 11 already has it.
-- **Agents as `.exe` files.** A coding agent must be its own executable,
-  such as `claude.exe`, not a `.cmd` or `.bat` launcher; the app refuses
-  those (see [agent sessions](architecture.md#agent-sessions)).
+- **Agents as `.exe` files, or installed by npm.** A coding agent must be
+  its own executable, such as `claude.exe`, or installed with `npm install -g`:
+  for npm's `.cmd` launcher the app runs the program behind it, never
+  cmd.exe. Any other `.cmd` or `.bat` launcher is refused (see
+  [agent sessions](architecture.md#agent-sessions)).
 
 ## From a release
 
@@ -132,7 +134,8 @@ Remove in Settings, Agents (see [status hooks](architecture.md#status-hooks)).
 - **Git is not found.** Install Git for Windows, then quit and start the app
   again, for the same reason.
 - **An agent will not start.** Point the agent at its `.exe`, not a `.cmd`
-  launcher.
+  launcher, unless npm installed it. The message says why the launcher was
+  refused.
 - **Agents or terminals look wrong.** Every session inherits the app's
   environment. An app started from a terminal that set `NO_COLOR=1`, for
   one, shows agents without color; start it from the Start menu instead.
