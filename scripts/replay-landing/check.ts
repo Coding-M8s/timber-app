@@ -31,7 +31,12 @@ export const MOST_TESTS = 50;
 const failed = (said: string): Verdict => ({ result: "failed", said });
 const unknown = (said: string): Verdict => ({ result: "unknown", said });
 
-/** What fails twice with the merged files, and does not without them. */
+/**
+ * What fails twice with the merged files, does not without them, and fails once
+ * more with them afterwards: a test that fails now and then, as one in a browser
+ * does on a busy computer, would else be blamed on the merge when its one run on
+ * the landed commit happens to pass.
+ */
 async function blamed(checker: Checker, commit: string, files: Written[], test: string): Promise<boolean> {
 	const first = await checker.run(test);
 	if (first.length === 0) return false;
@@ -41,7 +46,10 @@ async function blamed(checker: Checker, commit: string, files: Written[], test: 
 	await checker.load(commit, []);
 	const landed = await checker.run(test);
 	await checker.load(commit, files);
-	return both.some(name => !landed.includes(name));
+	const only = both.filter(name => !landed.includes(name));
+	if (only.length === 0) return false;
+	const after = await checker.run(test);
+	return only.some(name => after.includes(name));
 }
 
 async function typed(checker: Checker, commit: string, files: Written[]): Promise<Verdict | null> {
@@ -76,11 +84,17 @@ function written(score: CaseScore): Written[] {
 	return score.files.flatMap(file => file.answer.ok ? [{ path: file.path, text: file.answer.text }] : []);
 }
 
+/** The first line of what was thrown, short enough for a report. */
+function whyOf(error: unknown): string {
+	const said = (error instanceof Error ? error.message : String(error)).trim().split("\n")[0]!.trim();
+	return said.length > 300 ? `${said.slice(0, 300)}...` : said || "no reason was given";
+}
+
 export async function checkCase(checker: Checker, score: CaseScore, answer: CaseAnswer): Promise<CaseScore> {
 	try {
 		return judged(score, await verdict(checker, answer.commit, written(score)));
-	} catch {
-		return judged(score, unknown("the checks could not run"));
+	} catch (error) {
+		return judged(score, unknown(`the checks could not run: ${whyOf(error)}`));
 	}
 }
 

@@ -216,12 +216,30 @@ describe("what the TypeScript grammar lacks", () => {
 		["a predicate in a function type", "const or = <T,>(check: (value: unknown) => value is T) => (value: unknown): value is T | null => check(value);\n"],
 		["a generic arrow in TSX beside another gap", "const keep = <E,>(map: Map<string, E>) => map;\nlet give!: () => void;\n"],
 		["many gaps", "const a = (v: unknown): v is A => true;\nconst b = (v: unknown): v is B => true;\nexport { type C } from \"./c\";\n"],
+		["a decorated class that is exported", "@Injectable()\n@Scope({ a: [1, (2)] })\nexport default abstract class A extends B<C> {\n\t@Input() a = 1;\n}\n"],
+		["a member of a tuple that may be missing", "function f(...args: [A, Map<string, B>?, C[]?]): void {}\n"],
+		["the type of what a catch takes", "try {\n\ta();\n} catch (error: unknown) {\n\tb(error);\n}\n"],
+		["the type parameters of an async arrow", "const f = async <T extends Record<string, unknown>, R>(a: T): Promise<R> => g(a);\n"],
+		["a value given another type where it is assigned to", "(this.pipes as null) = null;\n"],
+		["the type parameters of a call signature", "export interface I {\n\t<T>(options: O<T>): V<T>;\n\tname: string;\n}\n"],
+		["a module declared by its path", "declare module '@scope/name' {\n\texport interface A { a: 1 }\n}\n"],
+		["an export of all types", "export type * from \"./c\";\n"],
+		["a class without a name that implements", "const C = class implements M {\n\ta = 1;\n};\n"],
+		["what an import is to be read as", "import data from \"./a.json\" with { type: \"json\" };\n"],
 	])("reads %s", (_name, text) => reads(text));
+
+	test("keeps a decorated class under its name, with its decorators in it", () => {
+		const text = "const a = 1;\n\n@Injectable()\nexport class A {\n\tb = 2;\n}\n";
+		const list = unitOf("a.ts", text).parts.find(part => typeof part !== "string")!;
+		expect(typeof list !== "string" && list.entries.map(entry => [entry.key, printUnit(entry.unit).split("\n")[0]])).toEqual([["value a", "const a = 1;"], ["value A", "@Injectable()"]]);
+	});
 
 	test.each([
 		["a missing brace", "interface A {\n\ta: string;\nexport const b = (v: unknown): v is A => true;\n"],
 		["a statement left open", "test(\"a\", () => {});\n});\n\texpect(1).toBe(1);\n\t});\n"],
 		["a broken line beside a gap", "const is = (v: unknown): v is string => true;\nconst = ;\n"],
+		["a decorator on what is no class", "@Injectable()\nexport const a = 1;\n"],
+		["a question mark that ends no tuple member", "const a = [b ?, c];\n"],
 	])("still cannot read %s", (_name, text) => {
 		expect(outlineOf("a.tsx", text)).toMatchObject({ ok: false });
 	});

@@ -75,6 +75,15 @@ describe("checkMerge", () => {
 		expect(check(comment("one", "three"), comment("uno", "three"), comment("one", "tres"), comment("uno", "tres"))).toBeNull();
 	});
 
+	test("accounts for a sign by what each side took out and put in", () => {
+		const half = "function half(n) {\n\t// n / 2 is half\n\treturn n / 2;\n}\n";
+		const [base, ours, theirs] = [A + half + B, `// a / b, see docs/x\n${A}${B}`, A + B + C];
+		// Both removed the function, and ours wrote slashes elsewhere: fewer of them than either side has alone.
+		expect(check(base, ours, theirs, `// a / b, see docs/x\n${A}${B}${C}`)).toBeNull();
+		expect(check(base, ours, theirs, `// a / b, see docs/x\n${A}${half}${B}${C}`)).toContain("double");
+		expect(check(base, ours, theirs, A + B + C)).toContain("lose");
+	});
+
 	test("counts the words of Markdown", () => {
 		const base = "# T\n\nOne.\n";
 		expect(check(base, `${base}\nTwo.\n`, base, `${base}\nTwo.\n`, "a.md")).toBeNull();

@@ -45,6 +45,8 @@ export function statementId(source: Source, node: SyntaxNode): StatementId {
 		case "ExportDeclaration": return exportId(source, node);
 		case "AmbientDeclaration": return node.lastChild ? statementId(source, node.lastChild) : OTHER;
 		// A block has one way out of its own, so it is the same one however it was rewritten.
+		// What a file adds to the global scope: one block of it is the same one however it was rewritten.
+		case "GlobalDeclaration": return { key: "declare global", kind: "Value", independent: true };
 		case "ReturnStatement": return { key: "return", kind: "Statement", label: textOf(source, node).split("\n")[0]!.slice(0, 40) };
 		case "ExpressionStatement": return testId(source, node.firstChild) ?? OTHER;
 		default: return declarationId(source, node) ?? OTHER;

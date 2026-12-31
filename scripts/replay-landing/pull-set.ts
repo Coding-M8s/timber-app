@@ -17,7 +17,7 @@ interface Push {
 }
 
 /** A push that rebased onto a newer main: `base` the old base, `ours` the new one, `theirs` the head before. */
-interface Rebase extends Sides {
+export interface Rebase extends Sides {
 	push: Push;
 }
 
@@ -92,7 +92,7 @@ async function fileCase(objects: Objects, rebase: Rebase, tree: string, file: Co
 }
 
 /** The files of a conflicted push, or why it makes no case. */
-async function caseFiles(clone: string, objects: Objects, rebase: Rebase, merge: Merge): Promise<Versions[] | string> {
+export async function caseFiles(clone: string, objects: Objects, rebase: Rebase, merge: Merge): Promise<Versions[] | string> {
 	const conflicted = conflictedOf(merge);
 	const paths = new Set(conflicted.map(file => file.path));
 	const differ = (await git(clone, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", merge.tree, rebase.push.after])).split("\0").filter(Boolean);
@@ -107,7 +107,7 @@ async function caseFiles(clone: string, objects: Objects, rebase: Rebase, merge:
 }
 
 /** `seen` holds a hash of each case's files, not the files. */
-function addCase(cases: CaseWriter, seen: Set<string>, rebase: Rebase, files: Versions[], left: Tally): void {
+export function addCase(cases: CaseWriter, seen: Set<string>, rebase: Rebase, files: Versions[], left: Tally): void {
 	const same = new Bun.CryptoHasher("sha256").update(JSON.stringify(files)).digest("hex");
 	if (seen.has(same)) return count(left, "same as another push");
 	seen.add(same);

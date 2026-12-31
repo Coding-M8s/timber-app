@@ -28,6 +28,9 @@ function mapArguments(): string[] {
 	return existsSync(map) ? ["--map", map] : [];
 }
 
+/** The last line a command said, which is where it says why it failed. */
+export const lastLine = (said: string): string => said.trim().split("\n").at(-1)!.trim() || "it said nothing";
+
 /** A checkout in `dir`, which is made anew, of the clone at `clone`. */
 export function checkoutChecker(clone: string, dir: string): Checker {
 	rmSync(dir, { recursive: true, force: true });
@@ -37,7 +40,7 @@ export function checkoutChecker(clone: string, dir: string): Checker {
 	const inCheckout = (command: string[]) => capture(command, { cwd: dir, env: checkout.env, limitMs: LIMIT_MS });
 	const chooser = async (commit: string, what: "--list" | "--paths") => {
 		const ran = await inCheckout([process.execPath, join(TOOL_ROOT, "scripts/test-change.ts"), what, "--as-recorded", "--base", commit, ...map]);
-		if (ran.code !== 0) throw new Error("The choice of tests failed");
+		if (ran.code !== 0) throw new Error(`the choice of tests ${ran.timedOut ? "ran out of time" : `ended with ${ran.code}`}: ${lastLine(ran.stderr)}`);
 		return ran.stdout;
 	};
 	return {
