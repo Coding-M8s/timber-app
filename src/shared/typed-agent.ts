@@ -31,7 +31,7 @@ export interface ForegroundProcess {
 	environment: Readonly<Record<string, string>> | null;
 	/** When it started, in milliseconds since the epoch, or null when not known. */
 	startedAt: number | null;
-	/** When it started as the system counts it (clock ticks after boot, as text), or null. */
+	/** When it started as the system counts it, as text: clock ticks after boot on Linux, the creation FILETIME on Windows. Null when not known. */
 	startTicks: string | null;
 }
 

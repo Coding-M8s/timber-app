@@ -15,8 +15,9 @@ import type { ForegroundProcess } from "../shared/typed-agent";
  * reads only the shells' own stat files while nothing changed in front of
  * them.
  * Of a program's environment only the variables asked for are kept. Where
- * /proc cannot be read, such as on macOS and Windows, nothing is found, and
- * a Terminal chip comes back as a shell, as it did before.
+ * /proc cannot be read, such as on macOS, nothing is found, and a Terminal
+ * chip comes back as a shell, as it did before. Windows reads the shell's
+ * process tree instead (see ./windows-foreground.ts).
  */
 
 /** The fields of /proc/<pid>/stat after the program's name, which may hold spaces and parentheses itself. */
@@ -42,14 +43,20 @@ export function bootTimeOf(text: string): number | null {
 	return match === null ? null : Number(match[1]);
 }
 
-/** Only the named variables of the text of /proc/<pid>/environ. */
-export function pickEnvironment(text: string, names: ReadonlySet<string>): Record<string, string> {
+/**
+ * Only the named variables of an environment whose entries end in NUL: the
+ * text of /proc/<pid>/environ, or a Windows environment block. With
+ * `ignoreCase`, as Windows reads names, a variable is kept under the name
+ * asked for whatever its case.
+ */
+export function pickEnvironment(text: string, names: ReadonlySet<string>, ignoreCase = false): Record<string, string> {
 	const picked: Record<string, string> = Object.create(null);
+	const asked = new Map([...names].map(name => [ignoreCase ? name.toUpperCase() : name, name]));
 	for (const entry of text.split("\0")) {
 		const equals = entry.indexOf("=");
 		if (equals <= 0) continue;
-		const name = entry.slice(0, equals);
-		if (names.has(name)) picked[name] = entry.slice(equals + 1);
+		const name = asked.get(ignoreCase ? entry.slice(0, equals).toUpperCase() : entry.slice(0, equals));
+		if (name !== undefined) picked[name] = entry.slice(equals + 1);
 	}
 	return picked;
 }

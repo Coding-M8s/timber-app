@@ -469,7 +469,7 @@ export function findGrokConversation(options: ConversationSearch): string | null
 /** A running agent's process, as the per-process lookups need it. */
 export interface ConversationProcess {
 	pid: number;
-	/** When it started, as /proc counts it (clock ticks after boot, as text). */
+	/** When it started, as text: as /proc counts it (clock ticks after boot), or its creation FILETIME on Windows, as Claude Code writes either. */
 	startTicks: string;
 	cwd: string;
 }
@@ -484,7 +484,7 @@ const PROCESS_FILE_LIMIT = 64 * 1024;
  * file names the same pid, kind `interactive`, the same start (`procStart`,
  * so a file left by a crash for a pid used again does not count), the same
  * working folder, and a UUID. Verified with Claude Code 2.1.332 and
- * 2.1.346; any other shape is no answer.
+ * 2.1.346 on Linux, and 2.1.358 on Windows; any other shape is no answer.
  */
 export function claudeConversationOfProcess(process: ConversationProcess, configFolder: string): string | null {
 	if (!Number.isInteger(process.pid) || process.pid <= 0) return null;

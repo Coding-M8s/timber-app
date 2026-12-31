@@ -15,7 +15,9 @@ import { type ForegroundProcess, typedAgent } from "../shared/typed-agent";
  *
  * Each check gets the foreground from `foreground`, which the app gives as
  * `createForegroundWatch` (see ./foreground.ts): it reads only the shells'
- * own stat files while nothing changed in front of them. It decides with
+ * own stat files while nothing changed in front of them. On Windows it is
+ * `createWindowsForegroundWatch` (see ./windows-foreground.ts), one snapshot
+ * of the processes a check. It decides with
  * `typedAgent` and tells only what changed since the last check. Nothing
  * names an agent here.
  */

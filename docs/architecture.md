@@ -12630,6 +12630,22 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       environment only the agents' folder variables, `XDG_CONFIG_HOME`, and
       `HOME` (`readForeground` in `src/bun/foreground.ts`, one pass over
       `/proc` for all chips). A shell at its prompt has nothing in front.
+      Windows has no foreground group: there the programs in front of a
+      shell are every process it started, in any number of steps, console
+      hosts left out (`readWindowsForeground` in
+      `src/bun/windows-foreground.ts`, issue 1592). They are read in the
+      app's own process through the system's calls, never by starting a
+      program (`src/bun/windows-processes.ts`): one Toolhelp snapshot lists
+      every process and its parent, and each process of a shell's tree is
+      opened for reading only, for the file it runs, its start (its
+      creation time, the same number Claude Code writes as `procStart`
+      there), its command line, split as Windows splits one, and its folder
+      and environment from its process parameters (64-bit processes only).
+      Windows keeps a parent's id after the parent ended and hands it out
+      again, so a process counts as a shell's child only when it did not
+      start before the shell. An environment variable is matched in any
+      case there, as Windows reads names. A shell that started nothing is
+      at its prompt.
       `typedAgent` (`src/shared/typed-agent.ts`, pure, so the window can use
       it too, #512) matches each program by the name it was started as, the
       file it runs, and the script it runs under an interpreter (`sh`,
@@ -12730,14 +12746,19 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
       for a quiet shell that can be the safety check. An agent typed at the
       prompt is marked within about a second, by the check its first output
       brings, and cleared within about 2 s of its end, as is a wrapper that
-      ends with its agent. The read at quit is not cached. The chip's
+      ends with its agent. On Windows each check takes one snapshot of the
+      processes, about 4 to 10 ms with some 350 processes, and opens only a
+      process it has not read before (`createWindowsForegroundWatch`): a
+      process keeps what it runs and its command line while it runs, as
+      Windows has no exec, so a new program is seen at the next check
+      whatever it started under. The read at quit is not cached. The chip's
       `TerminalSession.typed` (`program` and the name it
       was typed as) is then set, and left out again when the agent exits or
       when the shell ends. The window
       shows the agent's mark and says its name; it never reads the foreground.
-    - *Platforms.* The foreground is read on Linux only. On macOS and
-      Windows nothing is found, and a Terminal chip comes back as a fresh
-      shell, as before.
+    - *Platforms.* The foreground is read on Linux and Windows. On macOS
+      nothing is found, and a Terminal chip comes back as a fresh shell, as
+      before.
   - *What is carried.* The main process keeps, in memory, what came of each
     saved session in this run, from the `restore` tag and the outcome of
     its `openTerminal` (`SavedCarry` in `src/shared/saved-sessions.ts`).
@@ -15411,7 +15432,8 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   Code's `<config>/sessions/<pid>.json` for that process alone (at
   most 64 KiB, opened by that exact name, the folder never listed, since
   other files beside it hold keys), keeping only `sessionId` once `pid`,
-  `kind` (`interactive`), `procStart` (the start in `/proc/<pid>/stat`, so
+  `kind` (`interactive`), `procStart` (the start in `/proc/<pid>/stat`, on
+  Windows the process's creation time as a FILETIME, so
   a file a crash left for a reused pid does not count), and `cwd` match.
   That file is Claude Code's own and undocumented: verified with Claude
   Code 2.1.332 and 2.1.346, and any other shape is no answer, so a typed
