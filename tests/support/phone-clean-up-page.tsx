@@ -80,7 +80,7 @@ Object.assign(window, {
 		done: (branch: string) => showDone(branch),
 		/** Say what a removal of Done left of a review. */
 		note: (text: string) => sayNote(text),
-		/** Turn "Allow Done and Discard from phones" on or off. */
+		/** Turn "Allow Done and Discard from phones and computers" on or off. */
 		allow(value: boolean) {
 			allowed = value;
 			for (const listener of permissionListeners) listener(permissions());

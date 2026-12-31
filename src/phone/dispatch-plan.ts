@@ -37,7 +37,7 @@ export interface PhoneDispatchReads {
 }
 
 /** Said when the request would not fit in one message to the desktop, which would close the connection. */
-export const DISPATCH_TOO_LARGE = "This dispatch is too large to send from a phone. Tick fewer issues, or dispatch them at the desktop.";
+export const DISPATCH_TOO_LARGE = "This dispatch is too large to send from this device. Tick fewer issues, or dispatch them at the desktop.";
 
 /** Why this request cannot be sent, or null: a message over the bridge's limit closes the connection instead of being answered. */
 export const whyTooLarge = (request: DispatchRequest): string | null => fitsOneMessage(request) ? null : DISPATCH_TOO_LARGE;

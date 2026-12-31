@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, askStep, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
+	NO_OFFER_REASON, TAKEN_OVER_REASON, hasHeader, answersWithin, askStep, comeBackStep, endsSetupWaits, findWorktree, forgetReload, openedAway, openedEffectPlan, openedEffectStep, openedSessionStep, settledRead, shownWorktree, socketHeld, keptProblem, linkStep, pairingRecord, probeOutcome, reloadsOnce, settleStep, workspaceProblem,
 } from "../src/phone/app-parts";
 import nacl from "tweetnacl";
 import { publicOffer } from "../src/shared/phone/offer";
@@ -154,6 +154,23 @@ describe("what a press of Connect asks with", () => {
 		expect(comeBackStep({}, "lost", true)).toBe("stay");
 		expect(openedAway(false, "check")).toBe(true);
 		expect(hasHeader("check")).toBe(false);
+	});
+});
+
+describe("what a pairing keeps while it is under way (issue 1647)", () => {
+	const offered = { origin: "http://10.0.0.2:7420", offer: { publicKey: nacl.box.keyPair().publicKey, desktopName: "desk", deviceId: "dev", token: "tok" } };
+
+	test("another try of the same offer keeps its keys and takes the name typed now", () => {
+		const first = pairingRecord(null, offered, "Laptop");
+		const again = pairingRecord(first, offered, "Work laptop");
+		expect(again).toEqual({ ...first, name: "Work laptop" });
+	});
+
+	test("another offer gets its own keys, and a phone keeps no name", () => {
+		const first = pairingRecord(null, offered);
+		expect(first).not.toHaveProperty("name");
+		const other = pairingRecord(first, { ...offered, offer: { ...offered.offer, deviceId: "other" } });
+		expect(other.phoneSecretKey).not.toBe(first.phoneSecretKey);
 	});
 });
 

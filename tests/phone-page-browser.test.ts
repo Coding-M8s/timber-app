@@ -165,7 +165,7 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		expect(bridge.revoke(id!)).toBe(true);
 		await onScreen("welcome");
 		expect(await reasonShown()).toBe(REMOVED_REASON);
-		expect(REMOVED_REASON).toBe("This phone was removed on the desktop.");
+		expect(REMOVED_REASON).toBe("This device was removed on the desktop.");
 		expect(await savedDesktop()).toBeNull();
 		expect(pairing.list()).toEqual([]);
 	});
@@ -211,6 +211,22 @@ describe.skipIf(browserPath === null)("the phone page", () => {
 		await phone!.tap(".button-main");
 		await onScreen("workspace");
 		await phone!.until(`document.querySelector(".empty")?.textContent === "No repositories"`, "the empty workspace showed");
+	});
+
+	test("a computer's link asks the computer's name, and pairs it as a computer (issue 1647)", async () => {
+		const { bridge, pairing } = startBridge({ handlers: EMPTY });
+		usePhone(await openPhonePage(bridge.newOffer("computer").link));
+		await onScreen("confirm");
+		const name = `document.querySelector("#device-name")`;
+		// The stand-in browser says it is an iPhone, which no computer is.
+		expect(await phone!.evaluate(`${name}.value`)).toBe("Computer");
+		await phone!.evaluate(`${name}.select()`);
+		await phone!.type("  Work laptop ");
+		await phone!.tap(".button-main");
+		await onScreen("workspace");
+		expect(pairing.list()).toMatchObject([{ name: "Work laptop", kind: "computer" }]);
+		pairing.revoke(pairing.list()[0]!.id);
+		expect(pairing.list()).toEqual([]);
 	});
 
 	test("a repository that failed to list shows its reason in its place", async () => {

@@ -28,7 +28,7 @@ export const PLAN_REVIEW_TEXT = {
 	changed: "The plan changed. This is the new one.",
 	gone: "This plan was decided, or is gone.",
 	issuesOff: "This plan creates issues. Allow that in Settings, Phone, at the desktop, or pick another issue choice.",
-	tooLarge: "This plan is too large to send from a phone. Approve it at the desktop.",
+	tooLarge: "This plan is too large to send from this device. Approve it at the desktop.",
 	reading: "Reading from the desktop.",
 	raced: "A race's agents are changed at the desktop.",
 } as const;

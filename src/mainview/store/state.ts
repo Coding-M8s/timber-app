@@ -1,4 +1,5 @@
 import type { SearchFilesAnswer } from "../search-files-format";
+import type { DeviceKind } from "../../shared/phone/settings";
 import type { ListedFrom } from "../file-order";
 import type { Landing } from "../../shared/landing";
 import type { LandingPlace } from "./landing-reads";
@@ -600,7 +601,7 @@ export type DialogRequest =
 	 */
 	| { kind: "settings"; section?: SettingsSection; repository?: string; group?: SettingsFocusGroup; workflow?: string; back?: RebaseWorktreeRequest }
 	/** Connect a phone (issue 1224). `back` returns to Settings, Phone when it closes. */
-	| { kind: "connect-phone"; back?: "settings" }
+	| { kind: "connect-phone"; device?: DeviceKind; back?: "settings" }
 	/** The command palette: every worktree and action, searched by typing. */
 	| { kind: "palette" }
 	/**

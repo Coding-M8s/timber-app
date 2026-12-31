@@ -12,11 +12,11 @@ import type { Connection, SocketEngine } from "./socket-engine";
 
 /** What the page says when the same phone paired again in another tab. */
 export const TAKEN_OVER_REASON = "Timber is open in another tab on this phone. Come back to this tab to take over again.";
-export const USED_REASON = "This phone was not allowed, or the code was used or is too old. On the computer, press Connect a phone, then scan the code or press Connect here.";
+export const USED_REASON = "This device was not allowed, or the code or link was used or is too old. On the desktop, press Connect a phone, then scan the code or press Connect here. For a computer, press Connect a computer and open its link.";
 /** What the page says when the desktop refused to allow this phone, or nobody answered (issue 1224). */
-export const NOT_ALLOWED_REASON = "The computer did not allow this phone. On the computer, press Connect a phone and keep it open, then press Connect again or scan its code.";
-export const REMOVED_REASON = "This phone was removed on the desktop.";
-export const UNKNOWN_REASON = "This desktop no longer knows this phone. On the computer, press Connect a phone and scan its code again.";
+export const NOT_ALLOWED_REASON = "The computer did not allow this device. On the computer, press Connect a phone and keep it open, then press Connect again or scan its code.";
+export const REMOVED_REASON = "This device was removed on the desktop.";
+export const UNKNOWN_REASON = "This desktop no longer knows this device. On the desktop, press Connect a phone and scan its code again, or Connect a computer and open its link.";
 export const STALE_REASON = "This page is older than Timber on your desktop. Close this tab and open the link again.";
 export const BUSY_REASON = "Timber is busy with other connections. Try again in a moment.";
 
@@ -24,7 +24,7 @@ export const BUSY_REASON = "Timber is busy with other connections. Try again in 
 export function unreachableReason(origin: string): string {
 	const { host, protocol } = new URL(origin);
 	const where = protocol === "https:" ? "has Tailscale on" : "is on the same Wi-Fi";
-	return `Could not reach Timber at ${host}. Check that Let phones connect is on in Settings, Phone and that this phone ${where}.`;
+	return `Could not reach Timber at ${host}. Check that Let phones connect is on in Settings, Phone and that this device ${where}.`;
 }
 
 /** What the page says for a connection that did not open and proves nothing about the pairing. */
@@ -78,6 +78,15 @@ export function forgetReload(storage: () => Pick<Storage, "removeItem">): void {
 	} catch {
 		// Nothing to forget.
 	}
+}
+
+/**
+ * The desktop an offer pairs, as kept while pairing. Another try of the same offer keeps the keys of the one before,
+ * which the desktop may have taken with the code, and takes the computer's `name` as it is typed now.
+ */
+export function pairingRecord(kept: SavedDesktop | null, { origin, offer }: { origin: string; offer: OfferData }, name?: string): SavedDesktop {
+	const record = kept !== null && kept.deviceId === offer.deviceId && kept.origin === origin ? kept : newSavedDesktop(origin, offer);
+	return name === undefined ? record : { ...record, name };
 }
 
 /** The workspace with `reason` as its problem while it has no list yet; a list already shown keeps its problem. */
@@ -174,7 +183,7 @@ export function linkStep(text: string, origin: string): { elsewhere: string } | 
 }
 
 /** What the page says when the desktop takes no phones now, or answers what this page cannot read. */
-export const NO_OFFER_REASON = "The computer is not connecting a phone now. On the computer, press Connect a phone and keep it open, then press Connect again.";
+export const NO_OFFER_REASON = "The computer is not connecting a phone now. On the computer, press Connect a phone and keep it open, then press Connect again. A computer pairs with the link under Connect a computer instead.";
 
 /**
  * The pairing a press of Connect asks with, from what the desktop's OFFER_PATH

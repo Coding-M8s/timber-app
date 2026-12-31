@@ -7,6 +7,8 @@ export const PHONE_GROUPS = {
 	connection: "Connection",
 	pair: "Connect a phone",
 	paired: "Paired phones",
+	computer: "Connect a computer",
+	computers: "Paired computers",
 	reports: "Problem reports",
 	notifications: "Phone notifications",
 	permissions: "What phones may do",
@@ -82,17 +84,31 @@ export interface PhoneFix {
 	commands?: readonly string[];
 }
 
+/** The firewall's fix, which a phone and a computer share. */
+const FIREWALL_FIX: PhoneFix = {
+	problem: "Still nothing on the same Wi-Fi",
+	fix: "A firewall on this computer may block TCP port 7420. On Linux, run one of these for the firewall you use. On macOS or Windows, let Timber accept connections when asked.",
+	commands: ["sudo ufw allow 7420/tcp", "sudo firewall-cmd --add-port=7420/tcp"],
+};
+
 /** What to fix, for each way connecting goes wrong. */
 export const PHONE_FIXES: readonly PhoneFix[] = [
 	{ problem: "The phone cannot open the page", fix: "Put the phone on the same Wi-Fi as this computer. A guest network, mobile data, or a VPN on the phone keeps them apart." },
-	{
-		problem: "Still nothing on the same Wi-Fi",
-		fix: "A firewall on this computer may block TCP port 7420. On Linux, run one of these for the firewall you use. On macOS or Windows, let Timber accept connections when asked.",
-		commands: ["sudo ufw allow 7420/tcp", "sudo firewall-cmd --add-port=7420/tcp"],
-	},
+	FIREWALL_FIX,
 	{ problem: "The phone says the code is wrong, used, or too old", fix: "A code works once, for 10 minutes. Press New code and scan again." },
 	{ problem: "An https:// address does not open", fix: "Tailscale is off on the phone. Turn it on, or scan the Wi-Fi code at the top." },
 	{ problem: "Allow does not show here", fix: "Keep this window open, and tap Connect on the phone again. After many tries, press New code." },
+];
+
+/** What a paired computer may do, said before its link is sent anywhere. */
+export const COMPUTER_ACCESS = "A paired computer can use your terminals, and may do whatever phones may do (What phones may do, in Settings, Phone). If you lose it, revoke it in Settings, Phone.";
+
+/** What to fix when a computer does not connect. */
+export const COMPUTER_FIXES: readonly PhoneFix[] = [
+	{ problem: "The other computer cannot open the link", fix: "Put it on the same Wi-Fi as this computer. A guest network or a VPN keeps them apart." },
+	FIREWALL_FIX,
+	{ problem: "An https:// link does not open", fix: "Tailscale is off on the other computer. Turn it on, or use the Wi-Fi link." },
+	{ problem: "The other computer says the link is wrong, used, or too old", fix: "A link works once, for 10 minutes. Press New link and copy it again." },
 ];
 
 export interface AwayStep {

@@ -19,7 +19,7 @@ import {
 import {
 	type Channel, type HelloFrame, type HelloInner, b64, createChannel, fromB64, makeRefusal, makeWelcome, openHello, readHelloFrame,
 } from "../shared/phone/secure-channel";
-import { PERMISSION_REFUSED, type PhoneAsks, type PhoneBridgeStatus, type PhoneOffer, type PhonePermission } from "../shared/phone/settings";
+import { PERMISSION_REFUSED, type DeviceKind, type PhoneAsks, type PhoneBridgeStatus, type PhoneOffer, type PhonePermission } from "../shared/phone/settings";
 import { type Clock, realClock } from "../shared/clock";
 import { FILE_ICONS_PATH } from "../shared/file-icons-path";
 import type { PhoneSaveResult } from "../shared/phone/file-saves";
@@ -215,8 +215,11 @@ export interface PhoneBridge {
 	 * http one. A start that fails says why and leaves the http listener alone.
 	 */
 	secure(options: SecureOptions | null): { ok: true } | { ok: false; problem: string };
-	/** The pairing link and when it stops working. Makes a new offer, voids the one before, and lets phones ask. Throws when nothing listens. */
-	newOffer(): PhoneOffer;
+	/**
+	 * The pairing link and when it stops working. Makes a new offer, voids the one before, and lets phones ask. One for
+	 * a computer lets nothing ask: a computer pairs by its link only (issue 1647). Throws when nothing listens.
+	 */
+	newOffer(device?: DeviceKind): PhoneOffer;
 	/** Void the offer and stop taking asks: the Connect a phone dialog closed. */
 	endOffer(): void;
 	/** Allow or refuse a phone that asks. Throws when that ask is gone or the pairing could not be saved. */
@@ -403,14 +406,13 @@ const OTHER_KEY = "its key is not the one it paired with, as after the phone los
 
 const MAX_NAME = 40;
 
-/** A phone's own name for itself: no control characters, at most 40 characters, "Phone" when nothing is left. */
+/** A device's own name for itself: no control characters, at most 40 characters. Empty when nothing is left, which pairing names by its kind. */
 function cleanName(name: string): string {
 	const printable = [...name].filter(character => {
 		const code = character.codePointAt(0)!;
 		return code > 0x1f && (code < 0x7f || code > 0x9f);
 	});
-	const cleaned = printable.join("").trim().slice(0, MAX_NAME).trim();
-	return cleaned === "" ? "Phone" : cleaned;
+	return printable.join("").trim().slice(0, MAX_NAME).trim();
 }
 
 /** A terminal one phone follows: the last part sent, whether it fell behind, and the size it was last told. */
@@ -920,7 +922,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** Tell a phone that asked that it was not allowed, and let it go. */
 	function refuseAsk(socket: Socket): void {
 		sendSealed(socket, { t: "refused" });
-		socket.close(PHONE_CLOSE.refused, "This phone was not allowed.");
+		socket.close(PHONE_CLOSE.refused, "This device was not allowed.");
 	}
 
 	/** The person's answer. Nothing is saved for a phone before it. */
@@ -1006,7 +1008,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 	/** A request the bridge may answer, with its params taken, or why it may not. */
 	function admitted(request: PhoneRequest): { method: Exclude<PhoneMethod, "hello">; params: unknown } | { error: string } {
 		const method = request.method;
-		if (!isPhoneMethod(method) || method === "hello") return { error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` };
+		if (!isPhoneMethod(method) || method === "hello") return { error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a paired device.` };
 		const entry = PHONE_METHODS[method];
 		// Asked at each request, so turning it off stops a phone that is connected (issue 817).
 		const refused = permissionRefusal(entry);
@@ -1179,12 +1181,13 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 			log(`Phone bridge on over https at ${secureOptions.host}:${secureServer.port}.`);
 			return { ok: true };
 		},
-		newOffer() {
+		newOffer(device) {
 			if (host === null && secureServer === null) throw new Error("The phone bridge has no address to offer yet.");
-			const made = pairing.newOffer();
+			const made = pairing.newOffer(device);
 			const wifiLink = host === null ? null : offerLink("http", host, boundPort, made);
 			const link = secureServer === null ? wifiLink! : offerLink("https", secureName, secureServer.port ?? boundPort, made);
-			door.open();
+			if (device === "computer") door.close();
+			else door.open();
 			return { link, wifiLink, expiresAt: made.expiresAt };
 		},
 		endOffer() {
@@ -1239,7 +1242,7 @@ export function startPhoneBridge(options: PhoneBridgeOptions): PhoneBridge {
 				stopCatching(socket);
 				settleAsks(socket);
 				sendSealed(socket, { t: "revoked" });
-				socket.close(PHONE_CLOSE.revoked, "This phone was removed.");
+				socket.close(PHONE_CLOSE.revoked, "This device was removed.");
 			}
 			changed();
 			return true;

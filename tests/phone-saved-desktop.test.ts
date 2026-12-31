@@ -19,6 +19,12 @@ describe("the saved desktop", () => {
 		expect(parseSavedDesktop(JSON.stringify({ ...saved, asked: "yes" }))).toEqual(saved);
 	});
 
+	test("keeps a computer's name, and drops one that is not text (issue 1647)", () => {
+		const saved = newSavedDesktop("http://a:1", offer);
+		expect(parseSavedDesktop(serializeSavedDesktop({ ...saved, name: "Work laptop" }))?.name).toBe("Work laptop");
+		expect(parseSavedDesktop(JSON.stringify({ ...saved, name: 3 }))).toEqual(saved);
+	});
+
 	test("each pairing makes its own phone key", () => {
 		expect(newSavedDesktop("http://a:1", offer).phoneSecretKey).not.toBe(newSavedDesktop("http://a:1", offer).phoneSecretKey);
 	});

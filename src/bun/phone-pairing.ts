@@ -9,7 +9,7 @@ import { type AppCode, type OfferData, isDeviceId, isDeviceToken } from "../shar
 import { readJson } from "../shared/phone/protocol";
 import { type PushSubscriptionData, readPushSubscription } from "../shared/phone/push";
 import { b64, b64url, fromB64, fromB64url } from "../shared/phone/secure-channel";
-import { PHONE_PERMISSIONS, type PairedPhone, type PhonePermission, type PhonePermissions, type PhoneTrigger } from "../shared/phone/settings";
+import { PHONE_PERMISSIONS, type DeviceKind, type PairedPhone, type PhonePermission, type PhonePermissions, type PhoneTrigger } from "../shared/phone/settings";
 import { type SecretFile, type SecretKeeper, type SecretSlot, createSecretKeeper } from "./secret-store";
 import { type VapidKeys, makeVapidKeys, scalar32, validVapidKeys } from "./web-push";
 
@@ -48,6 +48,8 @@ interface StoredDevice {
 	push?: PushSubscriptionData | null;
 	/** The paired phone whose handover code made this one, a home-screen app (issue 860), by its id and its name then. Absent for a phone paired by the desktop's offer, and in a file from before it. */
 	from?: DeviceOrigin;
+	/** A computer, paired by a link made for one (issue 1647). Absent for a phone, and in a file from before it. */
+	kind?: "computer";
 }
 
 /** Which paired phone a home-screen app was added from (issue 860). */
@@ -124,8 +126,8 @@ export interface PhonePairing {
 	fingerprint(): string;
 	/** What phones call this computer. */
 	readonly desktopName: string;
-	/** Make an offer, voiding the one before. */
-	newOffer(): PendingOffer;
+	/** Make an offer, voiding the one before. What uses one made for a computer is saved as a computer. */
+	newOffer(device?: DeviceKind): PendingOffer;
 	/** Void the offer on offer. */
 	endOffer(): void;
 	/** A handover code for the home-screen app of this paired phone, or null when it is not paired. */
@@ -223,7 +225,9 @@ function storedDevice(each: unknown): StoredDevice | null {
 	if (lastSeen !== null && typeof lastSeen !== "number") return null;
 	const push = storedPush((each as Record<string, unknown>).push);
 	if (push === undefined) return null;
-	return push === null ? { id, name, phoneKey, tokenHash, pairedAt, lastSeen } : { id, name, phoneKey, tokenHash, pairedAt, lastSeen, push };
+	const device: StoredDevice = push === null ? { id, name, phoneKey, tokenHash, pairedAt, lastSeen } : { id, name, phoneKey, tokenHash, pairedAt, lastSeen, push };
+	// Any other value reads as a phone: one odd row must not make the whole file unreadable.
+	return (each as Record<string, unknown>).kind === "computer" ? { ...device, kind: "computer" } : device;
 }
 
 /** A stored device, with the phone it was added from when it has one. Null when either is malformed. */
@@ -475,13 +479,14 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 		publicKey: () => keys().publicKey,
 		secretKey: () => keys().secretKey,
 		fingerprint: () => fingerprint(keys().publicKey),
-		newOffer() {
+		newOffer(device) {
 			offer = {
 				publicKey: keys().publicKey,
 				deviceId: b64url(nacl.randomBytes(12)),
 				token: b64url(nacl.randomBytes(32)),
 				desktopName,
 				expiresAt: now() + OFFER_LIFE_MS,
+				...(device === "computer" && { device }),
 			};
 			return offer;
 		},
@@ -517,7 +522,9 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			if (spend === null) return null;
 			// The token matched, so a handover for this id is the code it used: the app keeps which phone added it.
 			const handover = usableHandover(deviceId);
-			const made = newDevice(deviceId, phoneKey, name, token);
+			// A handover's app is always a phone, since only an iPhone or iPad makes one.
+			const computer = handover === null && usableOffer(deviceId)?.device === "computer";
+			const made: StoredDevice = { ...newDevice(deviceId, phoneKey, name || (computer ? "Computer" : "Phone"), token), ...(computer && { kind: "computer" as const }) };
 			// The code is spent only once the device is saved, so a failed write leaves the code to try again.
 			const device = addDevice(handover === null ? made : { ...made, from: { id: handover.from, name: handover.fromName } });
 			spend();
@@ -541,7 +548,7 @@ export function createPhonePairing(options: PhonePairingOptions): PhonePairing {
 			return true;
 		},
 		// Only an app added from another phone says so, so the rows of the others stay as they were.
-		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, lastSeen: stored.lastSeen, push: stored.push != null, ...(stored.from === undefined ? {} : { addedFrom: stored.from.name }) })),
+		list: () => data.devices.map(stored => ({ id: stored.id, name: stored.name, kind: stored.kind ?? "phone", lastSeen: stored.lastSeen, push: stored.push != null, ...(stored.from === undefined ? {} : { addedFrom: stored.from.name }) })),
 		notify: () => data.notify === true,
 		setNotify(notify) {
 			if (data.notify === notify) return;

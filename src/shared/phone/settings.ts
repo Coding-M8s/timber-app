@@ -1,3 +1,6 @@
+/** What paired: a phone, or a computer that paired by a link made for one (issue 1647). */
+export type DeviceKind = "phone" | "computer";
+
 /** The moments a phone can be pushed for (issue 825): an agent needs the person, an agent finished, or a terminal rang its bell. */
 export const PHONE_TRIGGERS = ["needs-you", "done", "bell"] as const;
 export type PhoneTrigger = typeof PHONE_TRIGGERS[number];
@@ -16,11 +19,11 @@ export type PhonePermissions = Record<PhonePermission, boolean>;
 
 /** Why a call that needs a permission is refused while it is off, which the page shows too. */
 export const PERMISSION_REFUSED: Record<PhonePermission, string> = {
-	conflicts: "Resolving merge conflicts from phones is off. Turn it on in Settings, Phone, on the desktop.",
-	edit: "Editing files from phones is off. Turn it on in Settings, Phone, on the desktop.",
-	repositories: "Adding and removing repositories from phones is off. Turn it on in Settings, Phone, on the desktop.",
-	issues: "Making issues, commenting on them, and assigning them from phones is off. Turn it on in Settings, Phone, on the desktop.",
-	removal: "Running Done and Discard from phones is off. Turn it on in Settings, Phone, on the desktop.",
+	conflicts: "Resolving merge conflicts from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
+	edit: "Editing files from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
+	repositories: "Adding and removing repositories from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
+	issues: "Making issues, commenting on them, and assigning them from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
+	removal: "Running Done and Discard from phones and computers is off. Turn it on in Settings, Phone, on the desktop.",
 };
 
 /** What the desktop says about its phone bridge, for Settings, Phone. */
@@ -84,10 +87,11 @@ export interface PhoneAway {
 	phoneOnline: boolean;
 }
 
-/** A phone that paired with this desktop. */
+/** A phone or a computer that paired with this desktop. */
 export interface PairedPhone {
 	id: string;
 	name: string;
+	kind: DeviceKind;
 	connected: boolean;
 	/** Milliseconds since the epoch, null when it never connected again. */
 	lastSeen: number | null;

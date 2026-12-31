@@ -1665,10 +1665,10 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			setPhoneNotify: async ([{ trigger, enabled }]) => setPhoneNotifyNow(trigger, enabled),
 			setPhonePermission: async ([{ permission, enabled }]) => setPhonePermissionNow(permission, enabled),
 			testPhoneNotify: ([{ id }]) => phonePush.test(id),
-			newPhoneOffer: async () => {
+			newPhoneOffer: async ([request]) => {
 				const phoneBridge = phoneSwitch.bridge();
 				if (phoneBridge === null) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
-				return phoneBridge.newOffer();
+				return phoneBridge.newOffer(request?.device);
 			},
 			endPhoneOffer: async () => phoneSwitch.bridge()?.endOffer(),
 			answerPhoneAsk: async ([{ id, allow }]) => {

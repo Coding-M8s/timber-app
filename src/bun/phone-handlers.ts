@@ -166,7 +166,7 @@ async function listedStamp(parts: Pick<PhoneRuleParts, "files" | "find">, reques
 }
 
 /** Why a phone's call about an issue was refused: no list answered to a phone holds it. */
-export const NOT_LISTED_ISSUE = "This issue is not in a list read on a phone, or is of another repository. Refresh the issues and try again.";
+export const NOT_LISTED_ISSUE = "This issue is not in a list read on this device, or is of another repository. Refresh the issues and try again.";
 
 /** The rules that are a phone's alone, over the window's requests. Each method left out is the window's own. */
 function phoneRules(shared: Pick<Engine, PhoneEngineMethod>, parts: PhoneRuleParts, reviewSend: Pick<ReviewSend, "send">): Partial<PhoneCore> {

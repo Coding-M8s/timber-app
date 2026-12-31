@@ -46,6 +46,20 @@ describe("the mock engine's phone bridge", () => {
 		expect(await engine.checkPhoneAway()).toMatchObject({ installed: true, certificates: false });
 	});
 
+	test("a computer's link says it is one, lets nothing ask, and lists what pairs with it as a computer (issue 1647)", async () => {
+		const engine = createMockEngine();
+		let told: PhoneAsks = { asks: [], spent: false };
+		engine.onPhoneAsksChanged(next => (told = next));
+		await engine.setPhoneBridge({ enabled: true });
+		const read = readOffer((await engine.newPhoneOffer({ device: "computer" })).link);
+		expect(read.ok && read.offer.device).toBe("computer");
+		engine.askMockPhone("Phone", "004815");
+		expect(told.asks).toEqual([]);
+		engine.pairMockPhone("Work laptop", "computer");
+		engine.pairMockPhone("iPhone");
+		expect((await engine.listPhones()).map(each => [each.name, each.kind])).toEqual([["Work laptop", "computer"], ["iPhone", "phone"]]);
+	});
+
 	test("a problem switching on is told in the status", async () => {
 		const engine = createMockEngine();
 		engine.failPhoneBridge("Port 7420 is in use by another program.");

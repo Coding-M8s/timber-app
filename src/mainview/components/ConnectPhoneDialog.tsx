@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatCheck } from "../../shared/phone/check";
-import type { PairedPhone, PhoneAsk, PhoneAsks, PhoneAway, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
-import { PHONE_FIXES, PHONE_STEPS, type PhoneKind, WIFI_LIMIT, awaySteps, qrPath } from "../phone-settings-format";
+import type { DeviceKind, PairedPhone, PhoneAsk, PhoneAsks, PhoneAway, PhoneBridgeStatus, PhoneOffer } from "../../shared/phone/settings";
+import { COMPUTER_ACCESS, COMPUTER_FIXES, PHONE_FIXES, PHONE_STEPS, type PhoneFix, type PhoneKind, WIFI_LIMIT, awaySteps, qrPath } from "../phone-settings-format";
 import { useStore } from "../store/react";
 import type { DialogRequest } from "../store/state";
 import { useDialogDismiss, useShownModal } from "./dialog-dismiss";
@@ -14,6 +14,9 @@ import { UnlockKeysFor } from "./settings/UnlockKeys";
  * phone, and asks "Allow this phone?" for one that cannot scan. A phone may
  * ask only while this dialog is open. Using it away from home, through
  * Tailscale, is a separate step the person opens.
+ *
+ * The same dialog connects a computer (issue 1647): a link to copy in place of
+ * the code and the steps, and nothing asks to be allowed.
  */
 
 /** How long Allow cannot be pressed after its row shows or moves, so it is never pressed for the row that was there before. */
@@ -146,13 +149,36 @@ function Command({ command, onCopy }: { command: string; onCopy: (text: string) 
 	);
 }
 
+/** The link a second computer opens, on the Wi-Fi and, where there is one, through Tailscale. */
+function ConnectLink({ status, offer, copied, onCopyLink, onNewCode }: ConnectCodeProps & { copied: boolean | null }) {
+	const link = offer === null ? null : offer.wifiLink ?? offer.link;
+	const away = offer === null || offer.link === link ? null : offer.link;
+	// With no Wi-Fi address, the one link there is goes through Tailscale.
+	const where = offer !== null && offer.wifiLink === null ? "with Tailscale on and signed in to your account" : "on the same Wi-Fi as this one";
+	return (
+		<section className="connect-computer">
+			<p>{`Copy the link and open it in a browser on the other computer, ${where}. It works once, for 10 minutes: send it only to a computer of your own.`}</p>
+			{status.fingerprint !== null && <p>This computer's key: <span className="mono">{status.fingerprint}</span></p>}
+			<p>{COMPUTER_ACCESS}</p>
+			<div className="button-row">
+				<button type="button" className="button primary" disabled={link === null} onClick={() => link !== null && onCopyLink(link)}>Copy link</button>
+				{away !== null && <button type="button" className="button quiet" onClick={() => onCopyLink(away)}>Copy Tailscale link</button>}
+				<button type="button" className="button quiet" onClick={onNewCode}>New link</button>
+			</div>
+			{copied !== null && <p role="status">{copied ? "Link copied." : "The link was not copied. Try again."}</p>}
+			{away !== null && <p className="field-hint">The Tailscale link needs Tailscale on the other computer, and works away from home too.</p>}
+			<p className="field-hint">The link changes when it runs out or the address changes. Copy it again then.</p>
+		</section>
+	);
+}
+
 /** What to fix when something is wrong. */
-function Fixes({ onCopy }: { onCopy: (text: string) => void }) {
+function Fixes({ fixes, onCopy }: { fixes: readonly PhoneFix[]; onCopy: (text: string) => void }) {
 	return (
 		<details className="connect-more">
 			<summary>Not working?</summary>
 			<dl>
-				{PHONE_FIXES.map(each => (
+				{fixes.map(each => (
 					<div key={each.problem}>
 						<dt>{each.problem}</dt>
 						<dd>
@@ -215,8 +241,12 @@ function Away({ status, offer, away, checking, onCheck, onCopy }: AwayProps) {
 }
 
 export interface ConnectPhoneViewProps extends Pick<ConnectCodeProps, "status" | "offer">, Pick<AwayProps, "away" | "checking"> {
+	/** What is being connected. */
+	device: DeviceKind;
+	/** Whether the computer's link was copied, or null before a copy. */
+	copied: boolean | null;
 	asks: PhoneAsks;
-	/** The phones that paired since the dialog opened. */
+	/** What paired since the dialog opened, of the kind being connected. */
 	connected: readonly PairedPhone[];
 	kind: PhoneKind | null;
 	/** What went wrong with the last action, or null. */
@@ -226,6 +256,7 @@ export interface ConnectPhoneViewProps extends Pick<ConnectCodeProps, "status" |
 	onKind: (kind: PhoneKind) => void;
 	onAnswer: (id: string, allow: boolean) => void;
 	onCopy: (text: string) => void;
+	onCopyLink: (link: string) => void;
 	onNewCode: () => void;
 	onCheckAway: () => void;
 	onClose: () => void;
@@ -240,8 +271,22 @@ function useBroughtIntoView(newest: string | undefined, problem: string | null) 
 	return place;
 }
 
+/** How a phone connects: the code, that phone's steps, what to fix, and the way from away from home. */
+function PhoneWay({ status, offer, kind, away, checking, onKind, onCopy, onCopyLink, onNewCode, onCheckAway }: Omit<ConnectPhoneViewProps, "device" | "copied" | "asks" | "connected" | "problem" | "unlock" | "onAnswer" | "onClose">) {
+	return (
+		<>
+			<ConnectCode status={status} offer={offer} onCopyLink={onCopyLink} onNewCode={onNewCode} />
+			<Steps kind={kind} onKind={onKind} />
+			<p className="field-hint">{WIFI_LIMIT}</p>
+			<Fixes fixes={PHONE_FIXES} onCopy={onCopy} />
+			<Away status={status} offer={offer} away={away} checking={checking} onCheck={onCheckAway} onCopy={onCopy} />
+		</>
+	);
+}
+
 /** What the dialog holds between its title and its foot. */
-function ConnectBody({ status, offer, asks, connected, kind, away, checking, problem, unlock = null, onKind, onAnswer, onCopy, onNewCode, onCheckAway }: Omit<ConnectPhoneViewProps, "onClose">) {
+function ConnectBody(props: Omit<ConnectPhoneViewProps, "onClose">) {
+	const { device, copied, status, offer, asks, connected, problem, unlock = null, onAnswer, onCopy, onCopyLink, onNewCode } = props;
 	const top = useBroughtIntoView(asks.asks.at(-1)?.id, problem);
 	return (
 		<div className="connect-body">
@@ -252,17 +297,14 @@ function ConnectBody({ status, offer, asks, connected, kind, away, checking, pro
 				<Asks asks={asks} onAnswer={onAnswer} />
 			</div>
 			{connected.map(phone => <p key={phone.id} className="connect-done" role="status">{`${phone.name} is connected.`}</p>)}
-			{status.running
-				? (
-					<>
-						<ConnectCode status={status} offer={offer} onCopyLink={onCopy} onNewCode={onNewCode} />
-						<Steps kind={kind} onKind={onKind} />
-						<p className="field-hint">{WIFI_LIMIT}</p>
-						<Fixes onCopy={onCopy} />
-						<Away status={status} offer={offer} away={away} checking={checking} onCheck={onCheckAway} onCopy={onCopy} />
-					</>
-				)
-				: status.problem === null && <p role="status">Turning the phone connection on…</p>}
+			{!status.running && status.problem === null && <p role="status">Turning the phone connection on…</p>}
+			{status.running && device === "phone" && <PhoneWay {...props} />}
+			{status.running && device === "computer" && (
+				<>
+					<ConnectLink status={status} offer={offer} copied={copied} onCopyLink={onCopyLink} onNewCode={onNewCode} />
+					<Fixes fixes={COMPUTER_FIXES} onCopy={onCopy} />
+				</>
+			)}
 		</div>
 	);
 }
@@ -279,11 +321,11 @@ export function ConnectPhoneView({ onClose, ...body }: ConnectPhoneViewProps) {
 		<dialog ref={dialog} className="dialog connect-phone-dialog" aria-labelledby={titleId} {...dismiss}>
 			<div className="dialog-form">
 				<header className="dialog-head">
-					<h2 id={titleId} className="dialog-title">Connect a phone</h2>
+					<h2 id={titleId} className="dialog-title">{`Connect a ${body.device}`}</h2>
 				</header>
 				<ConnectBody {...body} />
 				<footer className="dialog-foot">
-					<p className="dialog-note">Keep this open until the phone is connected. "Let phones connect" stays on after you close it.</p>
+					<p className="dialog-note">{`Keep this open until the ${body.device} is connected. "Let phones connect" stays on after you close it.`}</p>
 					<div className="dialog-buttons">
 						<button type="button" className="button quiet" onClick={onClose}>Close</button>
 					</div>
@@ -295,8 +337,8 @@ export function ConnectPhoneView({ onClose, ...body }: ConnectPhoneViewProps) {
 
 type Report = (problem: string | null) => void;
 
-/** The bridge's status, turned on if it was off, and the phones that paired since the dialog opened. */
-function useBridge(report: Report) {
+/** The bridge's status, turned on if it was off, and what of this kind paired since the dialog opened. */
+function useBridge(device: DeviceKind, report: Report) {
 	const store = useStore();
 	const [status, setStatus] = useState(NO_STATUS);
 	const [connected, setConnected] = useState<PairedPhone[]>([]);
@@ -305,7 +347,8 @@ function useBridge(report: Report) {
 		let shown = true;
 		let before: Set<string> | null = null;
 		const stopPhones = store.onPhonesChanged(next => {
-			if (before !== null) setConnected(next.filter(phone => !before!.has(phone.id)));
+			// Of this kind only: a home-screen app may pair while a computer is being connected, and must not void its link.
+			if (before !== null) setConnected(next.filter(phone => phone.kind === device && !before!.has(phone.id)));
 		});
 		const stopStatus = store.onPhoneStatusChanged(next => setStatus(next));
 		void (async () => {
@@ -319,7 +362,7 @@ function useBridge(report: Report) {
 			stopPhones();
 			stopStatus();
 		};
-	}, [store, report]);
+	}, [store, device, report]);
 
 	return { status, connected };
 }
@@ -329,19 +372,19 @@ function useBridge(report: Report) {
  * new one when it runs out, when a phone pairs, and when the address changes
  * between http and https. Closing the dialog ends it, and phones can ask no more.
  */
-function useCode(status: PhoneBridgeStatus, paired: number, report: Report) {
+function useCode(device: DeviceKind, status: PhoneBridgeStatus, paired: number, report: Report) {
 	const store = useStore();
 	const [offer, setOffer] = useState<PhoneOffer | null>(null);
 	const alive = useRef(true);
 
 	const newCode = useCallback(async () => {
 		try {
-			const next = await store.newPhoneOffer();
+			const next = await store.newPhoneOffer({ device });
 			if (alive.current) setOffer(next);
 		} catch (error) {
 			if (alive.current) report(`Could not make a pairing code: ${messageOf(error)}`);
 		}
-	}, [store, report]);
+	}, [store, device, report]);
 
 	useEffect(() => {
 		alive.current = true;
@@ -403,18 +446,40 @@ function useAway(report: Report) {
 	return { away, checking, check };
 }
 
-/** Connect a phone. Opened from Settings, Phone, it goes back there when closed. */
+/** Whether the last copy of a link worked, forgotten when the link changes. */
+function useCopyLink(offer: PhoneOffer | null) {
+	const store = useStore();
+	const [copied, setCopied] = useState<boolean | null>(null);
+	const current = useRef(offer);
+	useEffect(() => {
+		current.current = offer;
+		setCopied(null);
+	}, [offer]);
+	const copyLink = useCallback((link: string) => {
+		const asked = current.current;
+		setCopied(null);
+		// A copy that ends after the link changed says nothing: what it copied no longer works.
+		void store.copyText(link).then(done => void (current.current === asked && setCopied(done)));
+	}, [store]);
+	return { copied, copyLink };
+}
+
+/** Connect a phone or a computer. Opened from Settings, Phone, it goes back there when closed. */
 export function ConnectPhoneDialog({ request }: { request: Extract<DialogRequest, { kind: "connect-phone" }> }) {
 	const store = useStore();
 	const [problem, setProblem] = useState<string | null>(null);
 	const [kind, setKind] = useState<PhoneKind | null>(null);
+	const device = request.device ?? "phone";
 	const { asks, answer } = useAsks(setProblem);
-	const { status, connected } = useBridge(setProblem);
-	const { offer, renew } = useCode(status, connected.length, setProblem);
+	const { status, connected } = useBridge(device, setProblem);
+	const { offer, renew } = useCode(device, status, connected.length, setProblem);
 	const { away, checking, check } = useAway(setProblem);
+	const { copied, copyLink } = useCopyLink(offer);
 
 	return (
 		<ConnectPhoneView
+			device={device}
+			copied={copied}
 			status={status}
 			offer={offer}
 			asks={asks}
@@ -427,6 +492,7 @@ export function ConnectPhoneDialog({ request }: { request: Extract<DialogRequest
 			onKind={setKind}
 			onAnswer={answer}
 			onCopy={text => void store.copyText(text)}
+			onCopyLink={copyLink}
 			onNewCode={() => void renew()}
 			onCheckAway={check}
 			onClose={() => (request.back === "settings" ? store.openDialog({ kind: "settings", section: "phone" }) : store.closeDialog())}

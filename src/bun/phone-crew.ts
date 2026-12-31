@@ -37,7 +37,7 @@ export interface PhoneCrewParts {
 }
 
 /** Why a phone's plan was refused: no list answered to a phone holds every one of its issues. */
-export const NOT_LISTED_TO_PLAN = "One of these issues is not in a list read on a phone, or is of another repository. Open Plan again to read the issues. Nothing was sent.";
+export const NOT_LISTED_TO_PLAN = "One of these issues is not in a list read on this device, or is of another repository. Open Plan again to read the issues. Nothing was sent.";
 /** Why a phone's start was refused: the desktop would now start something else. */
 export const ORCHESTRATOR_CHANGED = "What the orchestrator starts changed at the desktop. Read the command again. Nothing was started.";
 export const ORCHESTRATOR_SLEEPS = "The orchestrator is asleep. Wake it first. Nothing was started.";
@@ -71,7 +71,7 @@ function startShown(start: OpenTerminalRequest, plan: Orchestrated["plan"], show
 
 async function orchestratorFromPhone(shared: Shared, parts: PhoneCrewParts, start: OpenTerminalRequest, { plan, shown }: Orchestrated): Promise<Start> {
 	if (!await shared.readShowOrchestration()) return { why: ORCHESTRATION_OFF };
-	if (plan === undefined || shown === undefined || start.worktree !== start.repository) return { why: "A phone starts the orchestrator in the main checkout, with a plan. Nothing was started." };
+	if (plan === undefined || shown === undefined || start.worktree !== start.repository) return { why: "A paired device starts the orchestrator in the main checkout, with a plan. Nothing was started." };
 	const why = await whyNotIssues(parts, start.repository, plan.issues);
 	return why === null ? startShown(start, plan, shown, await shared.readOrchestrator(start.repository)) : { why };
 }

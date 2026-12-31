@@ -219,6 +219,15 @@ describe.skipIf(browserPath === null || process.platform === "win32")("dialogs f
 		expect(await layout()).toMatchObject({ headerInside: true, buttonsInside: true, page: 420 });
 	}, 30_000);
 
+	test("Connect a computer, too tall for a short window, keeps its title over it (issue 1647)", async () => {
+		await page.resize(1280, 405);
+		await page.evaluate(`${STORE}.openDialog({ kind: "connect-phone", device: "computer" })`);
+		await shown(".connect-computer");
+		expect((await layout()).scrolls).toEqual(["dialog"]);
+		await page.evaluate(`${DIALOG}.scrollTop = ${DIALOG}.scrollHeight`);
+		expect(await layout()).toMatchObject({ headerInside: true, buttonsInside: true, page: 405 });
+	}, 30_000);
+
 	test("a paused rebase's many files scroll by themselves, in what the ways on leave", async () => {
 		await page.evaluate(`(() => {
 			const store = ${STORE};

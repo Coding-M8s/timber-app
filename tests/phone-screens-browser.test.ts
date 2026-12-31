@@ -138,7 +138,7 @@ describe.skipIf(browserPath === null)("the phone page's screens", () => {
 			"Your worktrees and agents, on your phone",
 			"Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.",
 			BROWSER_EMPTY_NOTE,
-			"On your computer, press Connect a phone. Then scan its code with this phone's camera, or press Connect here.",
+			"On your computer, press Connect a phone. Then scan its code with this phone's camera, or press Connect here. On a second computer, paste the link from Connect a computer.",
 			"Connect",
 			"Or paste a link from the computer",
 			"Open link",

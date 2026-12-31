@@ -491,6 +491,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   file and the other worker, until one of them no longer changes it or its pull
   request is merged. It only warns. src/shared/file-overlaps.ts.
   Not a conflict, which Git has already stopped on.
+- **Paired computer.** A second computer paired by the link of Connect a
+  computer (issue 1647), listed apart from phones. It uses the phone page in a
+  browser, and what is said of a paired phone holds for it, phone permissions
+  included. `DeviceKind` in src/shared/phone/settings.ts.
 - **Phone permission.** Something a paired phone may do only once Settings,
   Phone allows it, off at the start, such as resolving merge conflicts,
   editing files (`edit`, issue 823), adding and removing repositories

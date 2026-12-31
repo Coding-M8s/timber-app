@@ -44,6 +44,13 @@ export function phoneName(userAgent: string, { apple, ownApp }: { apple: boolean
 	return /Android/i.test(userAgent) ? "Android phone" : "Phone";
 }
 
+/** The name a computer's Name field starts with (issue 1647), from its user agent: a browser cannot read the computer's own. */
+export function computerName(userAgent: string): string {
+	if (/Windows/i.test(userAgent)) return "Windows computer";
+	if (/Macintosh/i.test(userAgent)) return "Mac";
+	return /Linux/i.test(userAgent) && !/Android/i.test(userAgent) ? "Linux computer" : "Computer";
+}
+
 /**
  * A session's status as the desktop shows it: the status that counts for
  * alerts (`alertStatus`, so a child that needs you counts), or null for a

@@ -65,8 +65,8 @@ describe("the Done plan", () => {
 		const engine = { previewDone: async (request: unknown) => { asked.push(request); return { outcome: "failed", failure: { command: null, diagnostic: "Refused.", output: { text: "More.", truncated: false } } }; } } as unknown as PhoneEngine;
 		expect(await runPreview(engine, "/r", "/r/w", { keepBranch: true, keepIgnored: false, deleteReview: false })).toEqual({ outcome: "failed", problem: "Refused.\nMore." });
 		expect(asked).toEqual([{ repository: "/r", path: "/r/w", options: { keepBranch: true, keepIgnored: false, base: null, review: "keep" } }]);
-		const rejecting = { previewDone: () => Promise.reject(new Error("Done and Discard from phones are off.")) } as unknown as PhoneEngine;
-		expect(await runPreview(rejecting, "/r", "/r/w", NO_DONE_CHOICES)).toEqual({ outcome: "failed", problem: "Done and Discard from phones are off." });
+		const rejecting = { previewDone: () => Promise.reject(new Error("Done and Discard from phones and computers are off.")) } as unknown as PhoneEngine;
+		expect(await runPreview(rejecting, "/r", "/r/w", NO_DONE_CHOICES)).toEqual({ outcome: "failed", problem: "Done and Discard from phones and computers are off." });
 	});
 
 	test("an apply names the preview, and a failure, a refusal, or a rejection is a stop with its reason", async () => {
@@ -313,8 +313,8 @@ describe("the Discard plan", () => {
 		expect(sent).toEqual([request]);
 		expect(await runDiscard(answer({ outcome: "refused", message: "The command is now another." }), request)).toEqual({ outcome: "stopped", problem: "The command is now another." });
 		expect(await runDiscard(answer({ outcome: "failed", command: "git restore", message: "Git said no." }), request)).toEqual({ outcome: "stopped", problem: "Git said no." });
-		const rejecting = { discardFiles: () => Promise.reject(new Error("Done and Discard from phones are off.")) } as unknown as PhoneEngine;
-		expect(await runDiscard(rejecting, request)).toEqual({ outcome: "stopped", problem: "Done and Discard from phones are off." });
+		const rejecting = { discardFiles: () => Promise.reject(new Error("Done and Discard from phones and computers are off.")) } as unknown as PhoneEngine;
+		expect(await runDiscard(rejecting, request)).toEqual({ outcome: "stopped", problem: "Done and Discard from phones and computers are off." });
 	});
 });
 

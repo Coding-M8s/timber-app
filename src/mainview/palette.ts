@@ -542,6 +542,7 @@ function appEntries(state: AppState, mac: boolean): PaletteEntry[] {
 		hideSnoozedEntry(state, mac),
 		actionEntry(inApp("settings"), "settings", "Settings", "Opens Settings.", null, { kind: "dialog", request: { kind: "settings" } }, ["preferences", "options"], "", shortcutKeys(state.preferences.shortcuts, "settings", mac)),
 		actionEntry(inApp("settings"), "connect-phone", "Connect a phone", "Shows a code to scan and the steps for an iPhone or an Android phone.", null, { kind: "dialog", request: { kind: "connect-phone" } }, ["pair", "iphone", "android", "qr", "mobile"]),
+		actionEntry(inApp("settings"), "connect-computer", "Connect a computer", "Shows a link to open on another computer.", null, { kind: "dialog", request: { kind: "connect-phone", device: "computer" } }, ["pair", "laptop", "desktop", "link"]),
 		actionEntry(inApp("add-repository"), "add-repository", "Add repository", "Adds a Git repository's folder to the list.", isRunning(state, "add-repository") ? ADDING_REPOSITORY : null,
 			{ kind: "add-repository" }, ["folder", "project"]),
 		actionEntry(inApp("search"), "open-review-link", OPEN_REVIEW_LINK_LABEL, "Opens a review link a teammate shared on its worktree's Review tab, after showing where it leads.", null,

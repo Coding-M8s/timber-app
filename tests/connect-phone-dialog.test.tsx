@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConnectPhoneView, type ConnectPhoneViewProps } from "../src/mainview/components/ConnectPhoneDialog";
-import { PHONE_FIXES, PHONE_STEPS, awaySteps } from "../src/mainview/phone-settings-format";
+import { COMPUTER_FIXES, PHONE_FIXES, PHONE_STEPS, awaySteps } from "../src/mainview/phone-settings-format";
 
 /* Connect a phone (issue 1224): what the dialog says in each state. What it does is tests/connect-phone-browser.test.ts's. */
 
@@ -13,7 +13,7 @@ const AWAY = { installed: true, signedIn: false, certificates: false, phoneOnlin
 
 const noop = () => {};
 const view = (more: Partial<ConnectPhoneViewProps> = {}) => renderToStaticMarkup(
-	<ConnectPhoneView status={ON} offer={OFFER} asks={{ asks: [], spent: false }} connected={[]} kind={null} away={null} checking={false} problem={null}
+	<ConnectPhoneView device="phone" copied={null} onCopyLink={noop} status={ON} offer={OFFER} asks={{ asks: [], spent: false }} connected={[]} kind={null} away={null} checking={false} problem={null}
 		onKind={noop} onAnswer={noop} onCopy={noop} onNewCode={noop} onCheckAway={noop} onClose={noop} {...more} />,
 );
 /** The text a person reads, with the marks React leaves taken out. */
@@ -64,7 +64,7 @@ describe("Connect a phone", () => {
 	});
 
 	test("says a phone is connected, the bridge's problem, and that it is turning on", () => {
-		expect(text(view({ connected: [{ id: "a", name: "iPhone", connected: true, lastSeen: 0, push: false, addedFrom: null }] }))).toContain("iPhone is connected.");
+		expect(text(view({ connected: [{ id: "a", name: "iPhone", kind: "phone", connected: true, lastSeen: 0, push: false, addedFrom: null }] }))).toContain("iPhone is connected.");
 		const problem = "Port 7420 is in use by another program.";
 		const broken = view({ status: { ...OFF, enabled: true, problem }, offer: null, problem });
 		expect(text(broken).split(problem)).toHaveLength(2);
@@ -93,5 +93,49 @@ describe("Connect a phone", () => {
 
 	test("no em dash in the dialog", () => {
 		expect(view({ kind: "iphone", away: AWAY }) + view({ kind: "android" })).not.toContain(String.fromCharCode(0x2014));
+	});
+});
+
+describe("Connect a computer (issue 1647)", () => {
+	const computer = (more: Partial<ConnectPhoneViewProps> = {}) => view({ device: "computer", ...more });
+
+	test("shows a link to copy and the key, with no code, steps, or ask", () => {
+		const markup = computer();
+		expect(text(markup)).toContain("Connect a computer");
+		expect(text(markup)).toContain("open it in a browser on the other computer");
+		expect(text(markup)).toContain("send it only to a computer of your own");
+		expect(text(markup)).toContain("7K3Q · M9XD · 2RT8");
+		expect(markup).toContain('<button type="button" class="button primary">Copy link</button>');
+		expect(text(markup)).toContain("Keep this open until the computer is connected.");
+		expect(markup).not.toContain("<svg");
+		expect(markup).not.toContain("iPhone or Android?");
+		expect(markup).not.toContain("Use it away from home");
+		expect(markup).not.toContain("Copy Tailscale link");
+	});
+
+	test("says a paired computer can use terminals, shares the phone permissions, and is revoked if lost", () => {
+		expect(text(computer())).toContain("A paired computer can use your terminals, and may do whatever phones may do (What phones may do, in Settings, Phone). If you lose it, revoke it in Settings, Phone.");
+	});
+
+	test("offers the Tailscale link beside the Wi-Fi one when there is one", () => {
+		expect(computer({ offer: { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" } })).toContain("Copy Tailscale link");
+		expect(computer({ offer: { ...OFFER, wifiLink: null } })).not.toContain("Copy Tailscale link");
+	});
+
+	test("says which network each link needs", () => {
+		expect(text(computer())).toContain("on the same Wi-Fi as this one");
+		expect(text(computer())).not.toContain("needs Tailscale");
+		expect(text(computer({ offer: { ...OFFER, link: "https://desk.tail1234.ts.net:7420/#offer" } }))).toContain("The Tailscale link needs Tailscale on the other computer");
+		const only = text(computer({ offer: { ...OFFER, wifiLink: null } }));
+		expect(only).toContain("with Tailscale on and signed in to your account");
+		expect(only).not.toContain("on the same Wi-Fi as this one");
+	});
+
+	test("says whether the link was copied, and what to fix", () => {
+		expect(computer()).not.toContain('role="status"');
+		expect(text(computer({ copied: true }))).toContain("Link copied.");
+		expect(text(computer({ copied: false }))).toContain("The link was not copied. Try again.");
+		for (const each of COMPUTER_FIXES) expect(text(computer())).toContain(each.problem);
+		expect(computer()).toContain('aria-label="Copy sudo ufw allow 7420/tcp"');
 	});
 });

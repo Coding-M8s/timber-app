@@ -26,6 +26,8 @@ const projectRoot = resolve(import.meta.dirname, "..");
  */
 const FIELDS = {
 	welcome: ["pairing-link"],
+	// Confirm has a field only for a computer's link (issue 1647).
+	confirm: ["device-name"],
 	newBranch: ["start-from"],
 	existingBranch: ["branch-filter"],
 	// The Files tab's search and the Workspace list's search of sessions (issue 1493) are one component.
@@ -388,6 +390,16 @@ test.skipIf(browserPath === null)("the box on a card that asks is 16px (issue 12
 	await screen("orchestration");
 	await page.until(`document.querySelector(".card-crew textarea")`, "the question showed");
 	await expectFields(FIELDS.crewQuestion);
+});
+
+test.skipIf(browserPath === null)("Confirm's name field for a computer is 16px (issue 1647)", async () => {
+	bridge = startPhoneBridge({
+		host: "127.0.0.1", port: 0, pageFolder, log: () => {}, handlers,
+		pairing: createPhonePairing({ file: join(root, "store", "computer.json"), desktopName: "Test desktop" }),
+	});
+	phone = await openPhonePage(bridge.newOffer("computer").link);
+	await screen("confirm");
+	await expectFields(FIELDS.confirm);
 });
 
 test.skipIf(browserPath === null)("Dispatch's choosers are 16px (issue 1094)", async () => {

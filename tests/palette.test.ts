@@ -157,7 +157,7 @@ describe("palette entries", () => {
 		expect(labels).toEqual([
 			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Search in files", "Open in editor", "Set tag...", "Done", "Stop containers", "Start containers", "Remove stopped strays", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
 			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Show workflows", "Show containers", "Move side panel to the left",
-			"Hide snoozed worktrees", "Settings", "Connect a phone", "Add repository", "Open review link…",
+			"Hide snoozed worktrees", "Settings", "Connect a phone", "Connect a computer", "Add repository", "Open review link…",
 		]);
 	});
 

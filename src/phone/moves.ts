@@ -56,7 +56,7 @@ export const LIST_CHANGED = "The list changed on the desktop, so nothing was mov
 export const ATTEMPT_FIXED = "An arena's attempts stay under their arena and do not move.";
 
 /** Said when an order is too long for a phone to send. */
-export const ORDER_TOO_LONG = "This list is too long to move from the phone. Move it on the desktop.";
+export const ORDER_TOO_LONG = "This list is too long to move from this device. Move it on the desktop.";
 
 const GROUP_FOLD_PREFIX = "group:";
 
