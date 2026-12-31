@@ -6,9 +6,9 @@
   conversation. Quit the app with them running, open it again, and Start
   each sleeping chip. Keep a winner whose agent is still open, with "take
   the arena's name", and see its chip start again in the new folder. Then
-  the same with the other agents of the registry, a workflow command that
-  is a program starting the agent as its child, and the `Bun.Terminal`
-  fallback where node-pty cannot load. What was tried without the window is
+  the same with the other agents of the registry, and the `Bun.Terminal`
+  fallback where node-pty cannot load. A workflow command that starts its
+  agent as its child is not read on Windows; it has its own issue. What was tried without the window is
   in [the record](../verification/1593-windows-own-agents.md).
 - **Start at:** `src/bun/session-layout.ts` (`typedAgents`, `movedTo`),
   `src/bun/windows-foreground.ts`
