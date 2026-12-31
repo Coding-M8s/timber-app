@@ -63,7 +63,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the works
 		const entries = await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`);
 		// The folder's entries (issue 336) sit between Pull and Done; ./folder-actions-browser.test.ts tries them.
 		expect(entries[0]).toBe("Pull…");
-		expect(entries.slice(1, 4)).toEqual(["Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here"]);
+		expect(entries.slice(1, 5)).toEqual(["Merge in base\u2026", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here"]);
 		expect(entries.at(-1)).toBe("Done…");
 		await page.press("End");
 		await page.until(`${FOCUSED_TEXT} === "Done…"`, "Done had the keyboard");

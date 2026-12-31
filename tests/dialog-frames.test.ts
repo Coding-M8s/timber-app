@@ -178,7 +178,7 @@ describe("every kind", () => {
 		const root = join(import.meta.dir, "../src/mainview/components");
 		const source = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".tsx")).map(file => readFileSync(join(root, file), "utf8")).join("\n");
 		// Passed to the shared hook, to a dialog's frame, or New worktree's own by default.
-		const used = [...source.matchAll(/\{ kind: "([a-z-]+)", dialog\b|<(?:OperationDialog|CleanUpFrame|WorktreeDialogFrame)\s+kind="([a-z-]+)"|\{ kind = "([a-z-]+)"/g)].map(match => match[1] ?? match[2] ?? match[3]);
+		const used = [...source.matchAll(/\{ kind: "([a-z-]+)", dialog\b|<(?:OperationDialog|CleanUpFrame|WorktreeDialogFrame|ConflictsDialog)\s+kind="([a-z-]+)"|\{ kind = "([a-z-]+)"/g)].map(match => match[1] ?? match[2] ?? match[3]);
 		expect(used.sort()).toEqual([...DIALOG_KINDS].sort());
 	});
 });

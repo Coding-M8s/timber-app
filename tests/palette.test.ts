@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { RECORDING_OFF } from "../src/shared/terminal-recording";
-import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
+import { MERGE_TIMBER_VERSION } from "../src/shared/timber-merge";
 import { BEING_REMOVED_REASON, DONE_PRIMARY_NOTE } from "../src/mainview/done-format";
-import {
-	ADDING_REPOSITORY, FETCHING_NOW, FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, OTHER_REPOSITORIES, REDRAW_TERMINAL_LABEL, SHOWN_SESSION_ENDED, STARTING_SESSION, describeHighlighted, describeScopeChip, describeUnavailable,
-	isPaletteShortcut, matchEntries, paletteEntries, paletteHint, paletteScope, paletteView, pointerMoved, rowAfterKey, rowTarget,
-} from "../src/mainview/palette";
+import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/folder-actions-format";
+import { ADDING_REPOSITORY, FETCHING_NOW, NO_WORKTREE_SELECTED, OTHER_REPOSITORIES, REDRAW_TERMINAL_LABEL, SHOWN_SESSION_ENDED, STARTING_SESSION, describeHighlighted, describeScopeChip, describeUnavailable, isPaletteShortcut, matchEntries, paletteEntries, paletteHint, paletteScope, paletteView, pointerMoved, rowAfterKey, rowTarget } from "../src/mainview/palette";
 import { REBASE_FOLDER_MISSING } from "../src/mainview/rebase-format";
 import { type AppState, initialState } from "../src/mainview/store/state";
 import { onScreen, sessionShown } from "../src/mainview/on-screen";
@@ -18,8 +17,11 @@ const TIMBER = "/work/timber";
 const FEATURE_ID = sampleRepositories[0]!.worktrees[1]!.id;
 const MISSING_ID = sampleRepositories[1]!.worktrees[2]!.id;
 
+/** The sample data with a Timber that can merge, so Merge in is one of the actions that can run. */
+const currentEngine = () => createMockEngine(undefined, { ...sampleTimberStatuses.ready, version: MERGE_TIMBER_VERSION });
+
 async function sampleState(): Promise<{ state: AppState; store: ReturnType<typeof createAppStore> }> {
-	const store = createAppStore(createMockEngine());
+	const store = createAppStore(currentEngine());
 	store.start();
 	await settle();
 	return { state: store.getState(), store };
@@ -155,7 +157,7 @@ describe("palette entries", () => {
 		expect(feature.action).toEqual({ kind: "select", worktree: FEATURE_ID });
 		const labels = entries.filter(entry => entry.kind === "action").map(entry => entry.label);
 		expect(labels).toEqual([
-			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Quick open a file", "Search in files", "Open in editor", "Set tag...", "Done", "Stop containers", "Start containers", "Remove stopped strays", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
+			"Open terminal", "Start Claude Code", "Start Codex", "Pull", "Merge in base", "Quick open a file", "Search in files", "Open in editor", "Set tag...", "Done", "Stop containers", "Start containers", "Remove stopped strays", "New worktree", "Open existing branch", "New arena (Beta)", "Fetch now", "Set up Timber",
 			"Clean up merged", "Clean up merged", "Show next session that needs you or is done", "Show next working agent", "Show chops", "Run a chop", "Show files", "Show changes", "Show bots", "Show workflows", "Show containers", "Move side panel to the left",
 			"Hide snoozed worktrees", "Settings", "Connect a phone", "Connect a computer", "Add repository", "Open review link…",
 		]);

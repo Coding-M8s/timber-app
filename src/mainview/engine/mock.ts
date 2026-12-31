@@ -60,6 +60,7 @@ import {
 import type { PullRequestEntry } from "../../shared/pull-requests";
 import type { FetchFailureKind, FetchResult, ForcePushSeen, RepositoryFetch } from "../../shared/git-fetch";
 import type { ReviewSeen } from "../../shared/review-rounds";
+import { type MergeResult, whyNoMerge } from "../../shared/timber-merge";
 import type { RebaseResult } from "../../shared/timber-rebase";
 import type { SetBaseResult } from "../../shared/timber-base";
 import { readTimberResult } from "../../shared/timber-result";
@@ -69,7 +70,7 @@ import { REQUIRED_TIMBER_VERSION } from "../../shared/timber-version";
 import { type TimberChoice, sameTimberChoice } from "../../shared/timber-choice";
 import { TIMBER_PIN } from "../../shared/timber-pin";
 import { type CommandEnding, actOutNew, actOutOpen, isCommandEnding } from "./mock-commands";
-import { type RebaseEnding, actOutRebase, isRebaseEnding } from "./mock-rebase";
+import { type MergeEnding, type RebaseEnding, actOutMerge, actOutRebase, isMergeEnding, isRebaseEnding } from "./mock-rebase";
 import { mayFallBackToUpstream } from "../../shared/fallback-base";
 import { type SyncEnding, actOutSyncAction, actionsOfEnding, isSyncEnding, keptBackup, readMockAlign, readMockForcePush, withForcePushable, withSampleTarget } from "./mock-sync";
 import { type SyncActionKind, type SyncActionRequest, isSyncActionKind, syncNotRun } from "../../shared/sync-actions";
@@ -651,6 +652,8 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	 * whatever the ending. See ./mock-rebase.ts for what each one acts out.
 	 */
 	endRebaseResults(ending: RebaseEnding): void;
+	/** Decide how `timber merge --result-file` ends from now on (`mergeEndings` in ./mock-rebase.ts). "merged" is the start. */
+	endMergeResults(ending: MergeEnding): void;
 	/**
 	 * Decide how a sync action ends from now on. For Pull: "pulled" (the
 	 * start), "fetch-failed", "diverged", or "local-changes"; a branch that is
@@ -1607,6 +1610,27 @@ export function createMockEngine(
 		}
 		operations.delete(path);
 	};
+	/** As Git leaves a merge that stopped: in progress, with its files in conflict, or none when a hook rejected the commit. */
+	const leaveMerge = (worktree: Worktree, conflicts: readonly string[]) => {
+		const conflict = { ours: true, theirs: true, submodule: false };
+		fileChangeLists.set(worktree.path, conflicts.map(path => ({
+			change: { area: "conflicted", kind: "conflicted", path, previousPath: null, added: null, removed: null, version: "", conflict },
+			patch: "",
+		})));
+		operations.set(worktree.path, "merge");
+	};
+	/** A merge that went through: level with the base, and ahead of the upstream by what it brought in, with its own commit unless the branch only moved forward. */
+	const mergedIn = (repositoryPath: string, { branch, baseCounts }: Worktree) => {
+		if (branch === null) return;
+		const behind = baseCounts?.kind === "counted" ? baseCounts.behind : 0;
+		const own = baseCounts?.kind === "counted" ? baseCounts.ahead : 0;
+		const added = behind === 0 ? 0 : own === 0 ? behind : behind + 1;
+		changeWorktree(repositoryPath, branch, worktree => ({
+			...worktree,
+			baseCounts: baseCounts?.kind === "counted" ? { kind: "counted", ahead: own === 0 || behind === 0 ? own : own + 1, behind: 0 } : worktree.baseCounts,
+			sync: worktree.sync?.kind === "tracking" ? { ...worktree.sync, ahead: worktree.sync.ahead + added } : worktree.sync,
+		}));
+	};
 	const mockGenerate = createMockGenerate();
 	let commitFailure: string | null = null;
 	let commitDelay = 0;
@@ -1749,6 +1773,7 @@ export function createMockEngine(
 	};
 	let ending: CommandEnding = "succeeds";
 	let rebaseEnding: RebaseEnding = "rebased";
+	let mergeEnding: MergeEnding = "merged";
 	/**
 	 * As the main process does before a Timber command on one worktree: after
 	 * the pretend command's delay, a repository from the list, a worktree it
@@ -2415,6 +2440,19 @@ export function createMockEngine(
 			else if (result.outcome === "rebased" || result.outcome === "up-to-date") pausedRebases.delete(worktree.path);
 			return structuredClone(result);
 		},
+		async mergeInBase(request) {
+			const refuse = (diagnostic: string): MergeResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
+			const ready = await readyWorktree(request);
+			if (!ready.ok) return refuse(ready.diagnostic);
+			const unsupported = whyNoMerge(currentTimber());
+			if (unsupported !== null) return refuse(`${unsupported} Nothing was run.`);
+			const { repository, worktree } = ready;
+			const result = actOutMerge(repository, worktree, request, mergeEnding, operations.get(worktree.path) ?? null);
+			if (result.outcome === "merged") mergedIn(repository.path, worktree);
+			else if (result.outcome === "conflicts") leaveMerge(worktree, result.conflicts);
+			else if (result.outcome === "failed" && mergeEnding === "hook") leaveMerge(worktree, []);
+			return structuredClone(result);
+		},
 		async runSyncAction(request) {
 			syncRequests.push(structuredClone(request));
 			if (!isSyncActionKind(request.action)) return syncNotRun("pull", "The request names no sync action this app knows.");
@@ -2585,6 +2623,10 @@ export function createMockEngine(
 			// Called from the browser console too, where nothing checks the word.
 			if (!isRebaseEnding(next)) throw new Error(`Unknown ending: ${String(next)}`);
 			rebaseEnding = next;
+		},
+		endMergeResults(next) {
+			if (!isMergeEnding(next)) throw new Error(`Unknown ending: ${String(next)}`);
+			mergeEnding = next;
 		},
 		setBranches(path, branches) {
 			branchLists.set(path, branches);

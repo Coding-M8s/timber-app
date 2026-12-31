@@ -24,6 +24,7 @@ import type { CommentsRead } from "../review-comments-format";
 import type { ReportDecision, ReviewDocument, ReviewRecord } from "../../shared/review-artifact";
 import type { SessionsSlept } from "../../shared/sleep";
 import type { TimberConfigScope } from "../../shared/timber-config";
+import type { BaseEntry } from "../../shared/rebase-command";
 import type { RebaseResult } from "../../shared/timber-rebase";
 import type { IndexAction } from "../../shared/index-writes";
 import type { GitOperation } from "../../shared/commit-staged";
@@ -577,6 +578,7 @@ export type DialogRequest =
 	| { kind: "done-worktree"; repository: string; worktree: string }
 	/** Rebase a worktree with Timber, in a new session. Named as for Done. */
 	| RebaseWorktreeRequest
+	| MergeWorktreeRequest
 	/**
 	 * Run a sync action such as Pull in a worktree, after showing its Git
 	 * commands. Named as for Done. `ended` is set when a pull ran without the
@@ -782,6 +784,14 @@ export interface RebaseWorktreeRequest {
 	paused?: { conflicts: Extract<RebaseResult, { outcome: "conflicts" }>; label: string; note: string };
 	/** A full ref the Onto field starts as, in place of the saved base (issue 1241). */
 	onto?: string;
+}
+
+/** Merge a worktree's base into its branch (issue 1629). `entry` is what the base field starts as, in place of the saved base, as the Rebase dialog's hint gives its Onto. */
+export interface MergeWorktreeRequest {
+	kind: "merge-worktree";
+	repository: string;
+	worktree: string;
+	entry?: BaseEntry;
 }
 
 /** The dialog a closed one gives back, such as the paused Rebase dialog after Send to agent's Cancel or the Settings its link opened. */
@@ -1509,6 +1519,11 @@ export const initialState: AppState = {
 	agentParents: {},
 	pullRequestForms: {},
 };
+
+/** What is known of the Timber in use, or null while it is still looked for. */
+export function knownTimberStatus(state: Pick<AppState, "timber">): TimberStatus | null {
+	return state.timber?.known === true ? state.timber.status : null;
+}
 
 /** Nothing that depends on Timber is offered until a usable one is found. */
 export function timberReady(state: Pick<AppState, "timber">): boolean {

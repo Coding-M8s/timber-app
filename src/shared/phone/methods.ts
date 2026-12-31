@@ -7,7 +7,7 @@ import type { TerminalOutput } from "../terminal";
 import { readChangesParams, readDiffParams, readFileImageParams, readIssueDetailsParams, readWorktreeRequestParams } from "./changes-params";
 import { readCommitFileDiffParams, readCommitFilesParams, readCommitHistoryParams, readCommitImageParams } from "./history-params";
 import { readFileListParams, readFileParams, readFolderParams, readTextSearchParams } from "./files-params";
-import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readRebaseParams, readRenameTerminalParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
+import { readHeadSubjectParams, readHeaderColorParams, readIssueListParams, readIssueSearchParams, readMoveSupportParams, readNewWorktreeParams, readOpenTerminalParams, readOpenWorktreeParams, readPullRequestParams, readMergeParams, readRebaseParams, readRenameTerminalParams, readRepositoryParam, readWorktreeTagParams } from "./action-params";
 import { readAnswerTerminalParams } from "./answer-params";
 import { readInspectArenaParams, readPickArenaParams } from "./arena-params";
 import { readChopsParams, readRunChopParams } from "./chop-params";
@@ -43,7 +43,9 @@ import { readCommitParams, readFinishParams, readIndexWriteParams, readResolvePa
  * Writes came with issue 450 (typing) and issue 454 (stage, commit, pull,
  * push); issue 455 adds the Actions: a new worktree and its tag, a shell, an
  * agent or setup in a terminal, a rebase, and a pull request; issue 1621
- * the Containers view's read and its actions.
+ * the Containers view's read and its actions. Issue 1629 adds merging a
+ * worktree's base into it, and the desktop's Timber version, which says
+ * whether it can.
  *
  * `kind` says who answers: "engine" for a call the main process's own handler
  * answers, as the window's does (the handlers table, see
@@ -483,6 +485,9 @@ export const PHONE_METHODS = {
 	listSleepingWorktrees: { kind: "engine", writes: false, wait: "answer", params: none },
 	wakeSession: { kind: "engine", writes: true, wait: "write", waitMs: 60_000, asksAgain: "paired", params: (params: unknown) => checked(readWakeSessionParams, params) },
 	rebaseWorktree: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readRebaseParams, params) },
+	// Issue 1629: Merge in the base, which takes what rebaseWorktree takes, and where Timber is, to say when it needs a newer one.
+	mergeInBase: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readMergeParams, params) },
+	timberStatus: { kind: "engine", writes: false, wait: "answer", params: none },
 	createPullRequest: { kind: "engine", writes: true, wait: "write", params: (params: unknown) => checked(readPullRequestParams, params) },
 	// Issue 458: Done (a preview, then the removal it described) and Discard.
 	// A preview waits 60 seconds, as the window's does (the main process stops a stuck one after 30). An apply runs scripts before deletion, so it waits as long as a Pull.

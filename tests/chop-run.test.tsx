@@ -6,7 +6,8 @@ import { CHOPS_NOT_READ, NO_CHOPS_FOR_SESSION, SESSION_ENDED_FOR_CHOP, chopEntri
 import { ApproveChopView } from "../src/mainview/components/ApproveChopDialog";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
-import { FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, STARTING_SESSION, matchEntries, paletteEntries } from "../src/mainview/palette";
+import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/folder-actions-format";
+import { NO_WORKTREE_SELECTED, STARTING_SESSION, matchEntries, paletteEntries } from "../src/mainview/palette";
 import { runPaletteEntry } from "../src/mainview/palette-run";
 import { createAppStore } from "../src/mainview/store/store";
 import { describeRunChopRow, runChopModel } from "../src/mainview/run-chop-format";

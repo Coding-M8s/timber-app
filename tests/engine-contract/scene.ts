@@ -49,7 +49,16 @@ export const LANDING_LIST = { path: "list.ts", base: listOf("a"), ours: listOf("
 /** What main has beside the scene's own file, so that a check is suggested: `bun run test`. */
 const LANDING_MAIN = { [LANDING_LIST.path]: LANDING_LIST.base, "package.json": '{ "scripts": { "test": "bun test" } }\n', "bun.lock": "" };
 
+/**
+ * A scene for Merge in: both worktrees are clean, `main` has a commit that `feat/x` lacks, and `feat/x` is published
+ * as `origin/feat/x`. `merge` gives `feat/x` a commit of its own, so the merge needs a merge commit; `forward` gives it
+ * none; `conflict` has it write the same file as main's commit does.
+ */
+export type Updating = "merge" | "forward" | "conflict";
+
 export interface Scene {
+	/** Set for a scene to merge `main` into `feat/x` (see `Updating`). */
+	updating: Updating | null;
 	/** Whether the branches of `LANDING` are there, and the repository says who commits. */
 	landing: boolean;
 	/** Whether the linked worktree is in the merge `MERGING` describes, in place of its modified and untracked files. */
@@ -71,7 +80,7 @@ export interface Scene {
 }
 
 /** Make the scene in a new temporary folder. Each suite makes its own, so a write in one never reaches another. */
-export function makeScene({ merging = false, overlapping = false, landing = false, remote = false } = {}): Scene {
+export function makeScene({ merging = false, overlapping = false, landing = false, remote = false, updating = null as Updating | null } = {}): Scene {
 	// Git reports real paths, so resolve the temporary folder once (it is a link on macOS).
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "timber-app-contract-")));
 	const primary = makeRepository(root, SCENE.name);
@@ -79,6 +88,7 @@ export function makeScene({ merging = false, overlapping = false, landing = fals
 	git(primary, "worktree", "add", "-b", "feat/x", linked);
 	git(primary, "branch", "spare");
 	if (merging) startMerge(primary, linked);
+	else if (updating !== null) moveMainOn(primary, linked, updating);
 	else {
 		writeFileSync(join(linked, "tracked.txt"), "two\n");
 		writeFileSync(join(linked, "new.txt"), "new\n");
@@ -89,7 +99,7 @@ export function makeScene({ merging = false, overlapping = false, landing = fals
 	const unlisted = makeRepository(root, "unlisted");
 	const app = join(root, "app");
 	mkdirSync(app);
-	return { landing, merging, overlapping, remote, root, primary, linked, app, unlisted };
+	return { updating, landing, merging, overlapping, remote, root, primary, linked, app, unlisted };
 }
 
 /** The remote of a scene with `remote`: nothing is ever fetched from it. `main` follows its branch of that name; no branch follows `topic`. */
@@ -143,6 +153,22 @@ function startMerge(primary: string, linked: string): void {
 		return;
 	}
 	throw new Error("The merge did not stop on a conflict.");
+}
+
+/** Commit on `main` and, unless `forward`, on `feat/x`, and publish `feat/x` as it then is. */
+function moveMainOn(primary: string, linked: string, updating: Updating): void {
+	setIdentity(primary);
+	const commit = (checkout: string, file: string, text: string) => {
+		writeFileSync(join(checkout, file), text);
+		git(checkout, "add", file);
+		git(checkout, "commit", "--quiet", "-m", `Write ${file}`);
+	};
+	commit(primary, "tracked.txt", "main\n");
+	if (updating !== "forward") commit(linked, updating === "conflict" ? "tracked.txt" : "feat.txt", "feat\n");
+	git(primary, "remote", "add", REMOTE.name, REMOTE.url);
+	git(primary, "update-ref", `refs/remotes/${REMOTE.name}/feat/x`, "refs/heads/feat/x");
+	git(primary, "config", "branch.feat/x.remote", REMOTE.name);
+	git(primary, "config", "branch.feat/x.merge", "refs/heads/feat/x");
 }
 
 export function removeScene(scene: Scene): void {

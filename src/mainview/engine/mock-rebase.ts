@@ -1,5 +1,6 @@
 import { isCommitHash } from "../../shared/file-changes";
 import type { Repository, Worktree } from "../../shared/model";
+import { type MergeRequest, type MergeResult, mergeResultArguments, readMergeResult } from "../../shared/timber-merge";
 import { type RebaseRequest, type RebaseResult, readRebaseResult, rebaseResultArguments } from "../../shared/timber-rebase";
 import { hasLocalChanges } from "../rebase-format";
 import { worktreeRecord } from "./mock-pr";
@@ -45,20 +46,19 @@ export function rebaseBaseOf(requested: string | null): string {
 	return requested.includes("/") ? `refs/remotes/${requested}` : `refs/remotes/origin/${requested}`;
 }
 
-/** The result of a rebase that ran: the record Timber writes, read as the main process reads it. */
-function writtenRebase(
-	repository: Repository, worktree: Worktree, shown: string,
-	rebase: Record<string, unknown>, outcome: "succeeded" | "failed", diagnostic: string | null, printed: string,
-): RebaseResult {
+/** The run of a rebase or a merge that ran: the record Timber writes, for it to be read as the main process reads it. */
+function writtenRun(
+	command: "rebase" | "merge", repository: Repository, worktree: Worktree, shown: string,
+	fields: Record<string, unknown>, outcome: "succeeded" | "failed", diagnostic: string | null, printed: string,
+): TimberRun {
 	const exitCode = outcome === "failed" ? 1 : 0;
 	const text = JSON.stringify({
-		schemaVersion: 1, command: "rebase", outcome, exitCode, materialized: false, diagnostic,
+		schemaVersion: 1, command, outcome, exitCode, materialized: false, diagnostic,
 		repository: { commonGitDir: `${repository.path}/.git`, primaryWorktreeRoot: repository.path, currentWorktreeRoot: repository.path },
 		worktree: worktreeRecord(worktree),
-		rebase,
+		[command]: fields,
 	});
-	const run: TimberRun = { command: shown, result: readTimberResult("rebase", text, exitCode), output: { text: printed, truncated: false } };
-	return readRebaseResult(run, worktree.path);
+	return { command: shown, result: readTimberResult(command, text, exitCode), output: { text: printed, truncated: false } };
 }
 
 /**
@@ -75,7 +75,7 @@ export function actOutRebase(repository: Repository, worktree: Worktree, request
 	const baseFields = { base, baseCommit: BASE_COMMIT, originalTip: TIP, conflicts: [] as string[], baseSaved: true };
 
 	const written = (rebase: Record<string, unknown>, outcome: "succeeded" | "failed", diagnostic: string | null, printed: string): RebaseResult =>
-		writtenRebase(repository, worktree, shown, rebase, outcome, diagnostic, printed);
+		readRebaseResult(writtenRun("rebase", repository, worktree, shown, rebase, outcome, diagnostic, printed), worktree.path);
 	const refused = (diagnostic: string) =>
 		written({ result: "refused", base: null, baseCommit: null, originalTip: null, conflicts: [], baseSaved: false }, "failed", diagnostic, `error: ${diagnostic}\n`);
 
@@ -100,5 +100,67 @@ export function actOutRebase(repository: Repository, worktree: Worktree, request
 			const diagnostic = "Git rebase failed or was interrupted; inspect the worktree with Git before retrying.";
 			return written({ result: "failed", ...baseFields, baseSaved: false }, "failed", diagnostic, "error: Git rebase failed (hook rejection or another non-conflict error).\n");
 		}
+	}
+}
+
+/** How the acted merges end. */
+export const mergeEndings = {
+	"merged": "Timber merges the base in, or moves a branch with no commit of its own forward",
+	"up-to-date": "The branch already contains its base",
+	"conflicts": "Git stops on conflicts, and the merge is left paused",
+	"hook": "A hook rejects the merge commit, and the merge is left in progress",
+	"refused": "Timber refuses before it starts",
+	"failed": "Git fails before the merge is in progress",
+	"no-result": "Timber exits with 1 but leaves no result",
+} as const;
+
+export type MergeEnding = keyof typeof mergeEndings;
+
+export const isMergeEnding = (value: unknown): value is MergeEnding => typeof value === "string" && Object.hasOwn(mergeEndings, value);
+
+/** Whether the pretend branch has no commit its base lacks, so a merge only moves it forward. */
+export const movesForward = (worktree: Pick<Worktree, "baseCounts">): boolean => worktree.baseCounts?.kind === "counted" && worktree.baseCounts.ahead === 0 && worktree.baseCounts.behind > 0;
+
+/**
+ * Act out one `timber merge`, as `actOutRebase` acts out a rebase. A worktree
+ * with modified or untracked files is refused whatever the ending, as is one
+ * with an operation in progress (`busy`).
+ */
+export function actOutMerge(repository: Repository, worktree: Worktree, request: MergeRequest, ending: MergeEnding, busy: string | null): MergeResult {
+	const shown = describeTimberCommand(mergeResultArguments(request, RESULT_FILE_PLACEHOLDER));
+	const base = rebaseBaseOf(request.onto);
+	const baseFields = { base, baseCommit: BASE_COMMIT, originalTip: TIP, conflicts: [] as string[], baseSaved: true };
+	const written = (merge: Record<string, unknown>, outcome: "succeeded" | "failed", diagnostic: string | null, printed: string): MergeResult =>
+		readMergeResult(writtenRun("merge", repository, worktree, shown, merge, outcome, diagnostic, printed), worktree.path);
+	const refused = (diagnostic: string) =>
+		written({ result: "refused", base: null, baseCommit: null, originalTip: null, conflicts: [], baseSaved: false }, "failed", diagnostic, `error: ${diagnostic}\n`);
+	const failed = (diagnostic: string, printed: string) => written({ result: "failed", ...baseFields, baseSaved: false }, "failed", diagnostic, printed);
+
+	if (ending === "no-result") {
+		return readMergeResult({ command: shown, result: readTimberResult("merge", null, 1), output: { text: "error: something went wrong\n", truncated: false } }, worktree.path);
+	}
+	if (busy !== null) return refused(`An existing ${busy} operation is in progress at ${worktree.path}; finish or abort it explicitly before retrying.`);
+	if (hasLocalChanges(worktree)) return refused("Merge requires a clean index/worktree with no staged, unstaged, unmerged or untracked files; preserve them first.");
+	const named = worktree.branch ?? worktree.path;
+	// A branch that already has its base's commits is up to date, as Timber would find.
+	const nothingToMerge = worktree.baseCounts?.kind === "counted" && worktree.baseCounts.behind === 0;
+	switch (ending === "merged" && nothingToMerge ? "up-to-date" : ending) {
+		case "merged": {
+			const result = written({ result: "merged", ...baseFields }, "succeeded", null, `Merge completed.\n`);
+			return result.outcome === "merged" ? { ...result, fastForward: movesForward(worktree) } : result;
+		}
+		case "up-to-date":
+			return written({ result: "up-to-date", ...baseFields }, "succeeded", null, `${named} is already up to date with ${base}\n`);
+		case "conflicts": {
+			const diagnostic = "Merge paused with conflicts; resolve and stage them, then continue or abort with Git in the worktree.";
+			const printed = `error: Merge paused with conflicts. Workspace retained at ${worktree.path}; branch ${worktree.branch ?? ""}, base ${base}.\n${MOCK_CONFLICTS.map(path => `  "${path}"`).join("\n")}\n`;
+			return written({ result: "conflicts", ...baseFields, conflicts: MOCK_CONFLICTS }, "failed", diagnostic, printed);
+		}
+		case "hook":
+			return failed("Git merge failed or was interrupted and left the merge in progress; inspect the worktree with Git before retrying.", "error: the commit-msg hook rejected the merge commit.\n");
+		case "failed":
+			return failed("Git merge failed or was interrupted; inspect the worktree with Git before retrying.", "error: Git merge failed.\n");
+		case "refused":
+			return refused(`Base ${base} is missing or ambiguous. Select an exact branch.`);
 	}
 }

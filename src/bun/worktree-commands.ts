@@ -1,9 +1,10 @@
 import type { NewWorktreeRequest, OpenWorktreeRequest, TimberStatus, WorktreeCommandResult } from "../shared/model";
-import type { ResultCommand } from "../shared/timber-result";
+import type { ResultCommand, TimberRun } from "../shared/timber-result";
+import { type MergeRequest, type MergeResult, mergeResultArguments, readMergeResult, whyNoMerge } from "../shared/timber-merge";
 import { type RebaseRequest, type RebaseResult, readRebaseResult, rebaseResultArguments } from "../shared/timber-rebase";
 import { type SetBaseRequest, type SetBaseResult, readSetBaseResult, setBaseResultArguments } from "../shared/timber-base";
 import { type CreatePullRequestRequest, type CreatePullRequestResult, type HeadSubjectRequest, prResultArguments, readPrResult } from "../shared/timber-pr";
-import { readHeadSubject } from "./git-engine";
+import { readHeadCommit, readHeadSubject } from "./git-engine";
 import { isWorkflowName } from "../shared/workflows";
 import { isIssueLinkSelector } from "../shared/issue-trackers";
 import { newWorktreeArguments, openWorktreeArguments, worktreeCommandResult } from "../shared/worktree-commands";
@@ -25,10 +26,12 @@ export interface WorktreeCommandsOptions {
 	temporaryRoot?: string;
 	/** The turns shared with other commands that change a repository, such as restoring a backup. Its own by default. */
 	turns?: RepositoryTurns;
+	/** The commit a worktree's HEAD is at, read after a merge. Git's by default. */
+	readHead?: (worktree: string) => Promise<string | null>;
 }
 
 /**
- * Creating, opening, and rebasing worktrees, saving a worktree's base, and
+ * Creating, opening, and rebasing worktrees, merging a base into one, saving a worktree's base, and
  * opening a pull request for one. All go through Timber, which owns every
  * rule about what may be created where and what may be pushed: nothing here
  * checks a name, a base, a title, or a folder. Each call runs Timber once and
@@ -45,6 +48,12 @@ export interface WorktreeCommands {
 	 * conflicts is left as Git left it: no Git command runs here.
 	 */
 	rebase(request: RebaseRequest): Promise<RebaseResult>;
+	/**
+	 * Run `timber merge --result-file` as `rebase` runs Timber, once the Timber
+	 * found has `merge`. After a merge, the worktree's HEAD says whether the
+	 * branch only moved forward. Conflicts are left as Git left them.
+	 */
+	merge(request: MergeRequest): Promise<MergeResult>;
 	/**
 	 * Run `timber base --set --result-file` for a worktree Timber lists, in the
 	 * same turn as the other commands of its repository. Timber checks the base
@@ -72,7 +81,7 @@ function notRun(diagnostic: string): WorktreeCommandResult {
  * logged here, and neither is the result.
  */
 export function createWorktreeCommands(options: WorktreeCommandsOptions): WorktreeCommands {
-	const { timber, isListed, findRepository, environment, temporaryRoot } = options;
+	const { timber, isListed, findRepository, environment, temporaryRoot, readHead = readHeadCommit } = options;
 
 	// Commands in one repository run one after another, so two of them never work on its worktrees at once.
 	const turns = options.turns ?? createRepositoryTurns();
@@ -109,35 +118,58 @@ export function createWorktreeCommands(options: WorktreeCommandsOptions): Worktr
 	const isOptionalBase = (base: unknown) => base === undefined || (typeof base === "string" && base !== "");
 	const incomplete = (command: ResultCommand) => Promise.resolve(notRun(`The request for timber ${command} is not complete.`));
 
-	/** A failure from before the rebase ran. Nothing was changed. */
-	const rebaseNotRun = (diagnostic: string): RebaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
+	/** A failure from before a rebase or a merge ran. Nothing was changed. */
+	const updateNotRun = (diagnostic: string) => ({ outcome: "failed" as const, ran: false, failure: { command: null, diagnostic, output: null } });
 
-	async function rebase(request: RebaseRequest): Promise<RebaseResult> {
+	/** `timber rebase` and `timber merge`: the same request, the same checks, and a record each reads in its own words. */
+	async function baseUpdate<Result>(command: "rebase" | "merge", request: RebaseRequest | MergeRequest, update: {
+		/** Why the Timber found cannot run it, or null. */
+		unsupported?(status: TimberStatus): string | null;
+		arguments(request: Pick<RebaseRequest, "worktree" | "onto">, resultFile: string): string[];
+		/** Read the record, still in the repository's turn. */
+		read(run: TimberRun, worktree: string): Result | Promise<Result>;
+	}): Promise<Result | ReturnType<typeof updateNotRun>> {
 		const { repository, worktree, onto } = (request ?? {}) as Partial<RebaseRequest>;
 		// Only text becomes an argument: the request comes over the bridge.
 		if (typeof repository !== "string" || typeof worktree !== "string" || (onto !== null && (typeof onto !== "string" || onto === ""))) {
-			return rebaseNotRun("The request for timber rebase is not complete. Nothing was run.");
+			return updateNotRun(`The request for timber ${command} is not complete. Nothing was run.`);
 		}
 		return inTurn(repository, async () => {
 			try {
 				const found = await findListedWorktree(findRepository, repository, worktree, "Nothing was run.");
-				if (!found.ok) return rebaseNotRun(found.message);
+				if (!found.ok) return updateNotRun(found.message);
 				const status = await timber();
-				if (status.state !== "ready") return rebaseNotRun(`${describeTimberStatus(status)}. Nothing was run.`);
+				if (status.state !== "ready") return updateNotRun(`${describeTimberStatus(status)}. Nothing was run.`);
+				const unsupported = update.unsupported?.(status) ?? null;
+				if (unsupported !== null) return updateNotRun(`${unsupported} Nothing was run.`);
 				const run = await runTimberWithResultFile({
 					executable: status.path,
-					command: "rebase",
-					arguments: resultFile => rebaseResultArguments({ worktree, onto }, resultFile),
+					command,
+					arguments: resultFile => update.arguments({ worktree, onto }, resultFile),
 					folder: repository,
 					...(environment ? { environment } : {}),
 					...(temporaryRoot === undefined ? {} : { temporaryRoot }),
 				});
-				return readRebaseResult(run, worktree);
+				return await update.read(run, worktree);
 			} catch (error) {
-				return rebaseNotRun(`Could not start timber rebase: ${messageOf(error)}. Nothing was run.`);
+				return updateNotRun(`Could not start timber ${command}: ${messageOf(error)}. Nothing was run.`);
 			}
 		});
 	}
+
+	const rebase = (request: RebaseRequest): Promise<RebaseResult> => baseUpdate("rebase", request, { arguments: rebaseResultArguments, read: readRebaseResult });
+
+	const merge = (request: MergeRequest): Promise<MergeResult> => baseUpdate("merge", request, {
+		unsupported: whyNoMerge,
+		arguments: mergeResultArguments,
+		async read(run, worktree) {
+			const result = readMergeResult(run, worktree);
+			if (result.outcome !== "merged") return result;
+			// Its own catch: a merge that happened is never reported as one that did not run.
+			const head = await readHead(worktree).catch(() => null);
+			return { ...result, fastForward: head !== null && head === result.baseCommit };
+		},
+	});
 
 	/** A failure from before `timber base` ran. Nothing was changed. */
 	const setBaseNotRun = (diagnostic: string): SetBaseResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
@@ -214,6 +246,7 @@ export function createWorktreeCommands(options: WorktreeCommandsOptions): Worktr
 
 	return {
 		rebase,
+		merge,
 		setBase,
 		pullRequest,
 		headSubject,

@@ -57,6 +57,8 @@ export const DIALOG_KINDS = [
 	"quit",
 	"rebase-conflicts",
 	"rebase-worktree",
+	"merge-worktree",
+	"merge-conflicts",
 	"remove-leftover",
 	"restore-backup",
 	"retired-hook",

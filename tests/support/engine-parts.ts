@@ -54,6 +54,7 @@ export function fakeEngineParts(overrides: PartsOverrides = {}): EngineCoreParts
 	const objects = Object.fromEntries(OBJECT_PARTS.map(name => [name, notGiven<object>(name, overrides[name] ?? {})])) as unknown as Pick<EngineCoreParts, ObjectPart>;
 	return {
 		readBranches: notGivenCall("readBranches"),
+		timber: notGivenCall("timber"),
 		reviewSeen: notGivenCall("reviewSeen"),
 		recordings: { save: notGivenCall("recordings.save") },
 		baseRefs: { read: notGivenCall("baseRefs.read"), fetchRemote: notGivenCall("baseRefs.fetchRemote"), sync: notGivenCall("baseRefs.sync"), undo: notGivenCall("baseRefs.undo") },

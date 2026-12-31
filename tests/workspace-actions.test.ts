@@ -8,7 +8,7 @@ import { sampleRepositories } from "../src/mainview/engine/mock";
 import { PULLING_REASON, pullInsteadOfRebase } from "../src/mainview/sync-action-format";
 import type { Worktree } from "../src/shared/model";
 import { COPY_PATH_LABEL, FOLDER_MISSING_FOR_FILE_MANAGER, FOLDER_MISSING_FOR_PATH, folderMenuEntries } from "../src/mainview/folder-actions-format";
-import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/palette";
+import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/folder-actions-format";
 import { windowFileManager } from "../src/mainview/platform";
 
 const TIMBER = "/work/timber";

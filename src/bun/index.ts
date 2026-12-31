@@ -1315,6 +1315,7 @@ const landings = createLandingParts({
 const wakes = createWakes(sessionLayout, terminals, listedFinders);
 const keyPlaces = createKeyPlaces(dirname(settingsFile), keyFiles);
 const engineParts: EngineCoreParts = {
+	timber: () => timber.current(),
 	wakes,
 	planLimits: shownLimits,
 	usage,
@@ -1543,7 +1544,6 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 			listRepositories: () => shownListings.shown(() => core.listRepositories()),
 			loadRepository: ([path]) => shownListings.shown(() => core.loadRepository(path)),
 			appInfo: () => ({ version: APP_VERSION, rendering: renderingAtStart }),
-			timberStatus: () => timber.current(),
 			recheckTimber: () => timber.refresh(),
 			addRepository: () => upkeep.add(),
 			createRepositoryGroup: ([name, repository, parent]) => repositories.createGroup(name, repository ?? undefined, parent ?? undefined),

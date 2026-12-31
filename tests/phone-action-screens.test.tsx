@@ -7,7 +7,11 @@ import { emptyGroups } from "../src/shared/repository-groups";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
 import type { ActionOutcome } from "../src/phone/action-plan";
 import { ActionOutcomeView, ActionSheet } from "../src/phone/screens/ActionSheet";
-import { PullRequestSheet, RebaseSheet, SetupSheet } from "../src/phone/screens/ActionSheets";
+import { PullRequestSheet, SetupSheet } from "../src/phone/screens/ActionSheets";
+import { MergeSheet, RebaseSheet } from "../src/phone/screens/BaseUpdateSheets";
+import { BUILT_ON_HINT } from "../src/mainview/merge-format";
+import { typedBase } from "../src/shared/rebase-command";
+import { MERGE_TIMBER_VERSION } from "../src/shared/timber-merge";
 import { ActionRows } from "../src/phone/screens/ActionRows";
 import { createFileDrafts, memoryDrafts } from "../src/phone/file-drafts";
 import { BranchSheet, useBranchSheet } from "../src/phone/screens/BranchSheet";
@@ -87,11 +91,11 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 	});
 
 	test("the Branch sheet is drawn only while open, with Rebase, New branch, Open pull request, Done and Cancel", () => {
-		const draw = (open: boolean, which: "branch" | "rebase" | "pull-request" | "done" = "branch") => {
+		const draw = (open: boolean, which: "branch" | "rebase" | "merge" | "pull-request" | "done" = "branch") => {
 			function Host() {
 				const branch = useBranchSheet();
 				if (open && branch.sheet === null) branch.choose(which);
-				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} sessions={[]} permissions={null} drafts={noDrafts} connected={true} pullRequests={undefined} onRemoved={ignore} />;
+				return <BranchSheet engine={engine} repository={repository} worktree={worktree} branch={branch} onSession={ignore} onNewBranch={ignore} onReload={ignore} onChanges={ignore} sessions={[]} permissions={null} drafts={noDrafts} connected={true} pullRequests={undefined} onRemoved={ignore} />;
 			}
 			return renderToStaticMarkup(<Host />);
 		};
@@ -100,12 +104,14 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 		expect(branch).toContain('data-sheet="branch"');
 		expect(branch).toContain('aria-label="Branch"');
 		expect(branch).toContain('data-action-row="rebase"');
+		expect(branch).toContain('data-action-row="merge"');
 		expect(branch).toContain('data-action-row="new-branch"');
 		expect(branch).toContain('data-action-row="pull-request"');
 		expect(branch).toContain('data-action-row="done"');
 		expect(branch).toContain('class="row action-row danger-row"');
 		expect(branch).toContain('data-action="cancel"');
 		expect(draw(true, "rebase")).toContain('data-sheet="rebase"');
+		expect(draw(true, "merge")).toContain('data-sheet="merge"');
 		expect(draw(true, "pull-request")).toContain('data-sheet="pull-request"');
 		expect(draw(true, "done")).toContain('data-sheet="done"');
 	});
@@ -113,7 +119,7 @@ describe("the start sheet (issue 950) and the Branch sheet (issue 807)", () => {
 
 describe("the sheets", () => {
 	test("Rebase shows its notes, Onto with the saved base in it, the command, and Run", () => {
-		const markup = renderToStaticMarkup(<RebaseSheet engine={engine} repository={repository} worktree={worktree} onChanged={ignore} onCancel={ignore} onShell={ignore} />);
+		const markup = renderToStaticMarkup(<RebaseSheet engine={engine} repository={repository} worktree={worktree} onChanged={ignore} onCancel={ignore} onShell={ignore} timber={null} onMergeInstead={ignore} />);
 		expect(markup).toContain('data-sheet="rebase"');
 		expect(markup).toContain("Rebasing rewrites this branch");
 		expect(markup).toContain("timber rebase --base origin/main ");
@@ -166,6 +172,34 @@ describe("the sheets", () => {
 		const refused = draw({ opening: false, problem: "No shell opened: no terminal." });
 		expect(refused).toContain('role="alert" data-problem="rebase"');
 		expect(refused).toContain("No shell opened: no terminal.");
+	});
+});
+
+describe("Merge in on the phone (issue 1629)", () => {
+	const newTimber = { state: "ready", source: "path", path: "/usr/local/bin/timber", version: MERGE_TIMBER_VERSION } as const;
+	const built = { ...repository, worktrees: [...repository.worktrees, { ...worktree, id: "child", path: "/work/child", branch: "child", base: { kind: "assigned", ref: `refs/heads/${worktree.branch}` } } as Worktree] };
+	const rebaseDrawn = (shown: typeof repository, timber: typeof newTimber | "unread" | null) => renderToStaticMarkup(<RebaseSheet engine={engine} repository={shown} worktree={worktree} timber={timber} onMergeInstead={ignore} onChanged={ignore} onCancel={ignore} onRunning={ignore} onShell={ignore} />);
+
+	test("the Rebase sheet hints at Merge in while another worktree is built on the branch and a merge can run", () => {
+		const hinted = rebaseDrawn(built, newTimber);
+		expect(hinted).toContain(BUILT_ON_HINT);
+		expect(hinted).toContain('data-action="merge-instead"');
+		for (const other of [rebaseDrawn(repository, newTimber), rebaseDrawn(built, null), rebaseDrawn(built, "unread"), rebaseDrawn(built, { ...newTimber, version: "0.5.10" as never })]) {
+			expect(other).not.toContain(BUILT_ON_HINT);
+		}
+	});
+
+	test("the Merge in sheet starts with what the hint gave it", () => {
+		const markup = renderToStaticMarkup(<MergeSheet engine={engine} repository={repository} worktree={worktree} timber={newTimber} entry={typedBase("release")} onChanges={ignore} onChanged={ignore} onCancel={ignore} onRunning={ignore} onShell={ignore} />);
+		expect(markup).toContain('data-sheet="merge"');
+		expect(markup).toContain('value="release"');
+		expect(markup).toContain("timber merge --base release ");
+	});
+
+	test("a merge stopped on conflicts draws Open Changes beside the shell button", () => {
+		const markup = renderToStaticMarkup(<ActionSheet name="merge" title="Merge" notes={[]} command="timber merge" blocker={null} outcome={outcome({ shell: true, changes: "Open Changes" })} running={false} onRun={ignore} onCancel={ignore} onShell={ignore} onChanges={ignore} />);
+		expect(markup).toContain('data-action="open-changes"');
+		expect(markup).toContain('data-action="open-shell"');
 	});
 });
 

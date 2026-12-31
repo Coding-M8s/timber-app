@@ -7,7 +7,8 @@ import {
 } from "../src/mainview/chops-panel-format";
 import { BEING_REMOVED_REASON } from "../src/mainview/done-format";
 import { worktreeLabel } from "../src/mainview/format";
-import { FOLDER_MISSING_FOR_SESSION, NO_WORKTREE_SELECTED, STARTING_SESSION, chopBlockedReason, isPaletteShortcut, paletteEntries } from "../src/mainview/palette";
+import { FOLDER_MISSING_FOR_SESSION } from "../src/mainview/folder-actions-format";
+import { NO_WORKTREE_SELECTED, STARTING_SESSION, chopBlockedReason, isPaletteShortcut, paletteEntries } from "../src/mainview/palette";
 import { runChopIn } from "../src/mainview/palette-run";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
 import { chopsWidthAfterDrag, chopsWidthAfterKey, SIDEBAR_KEY_STEP } from "../src/mainview/shell";

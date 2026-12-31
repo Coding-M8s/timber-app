@@ -29,6 +29,7 @@ import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
 import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { PortAddressDialog } from "./PortAddressDialog";
 import { OpenReviewLinkDialog } from "./OpenReviewLinkDialog";
+import { MergeDialog } from "./MergeDialog";
 import { RebaseDialog } from "./RebaseDialog";
 import { AdoptWorktreeDialog } from "./AdoptWorktreeDialog";
 import { RunSetupDialog } from "./RunSetupDialog";
@@ -140,7 +141,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "start-workflow", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "stash-files", "stash-action", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "start-workflow", "rebase-worktree", "merge-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "stash-files", "stash-action", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -166,6 +167,8 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 			return <StartWorkflowDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "rebase-worktree":
 			return <RebaseDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
+		case "merge-worktree":
+			return <MergeDialog key={`${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "sync-action":
 			return <SyncActionDialog key={`${dialog.action}\n${dialog.repository}\n${dialog.worktree}`} request={dialog} />;
 		case "generate-pull-request":

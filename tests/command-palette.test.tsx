@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
-import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
+import { createMockEngine, sampleRepositories, sampleTimberStatuses } from "../src/mainview/engine/mock";
+import { MERGE_TIMBER_VERSION } from "../src/shared/timber-merge";
 import { matchEntries, paletteEntries } from "../src/mainview/palette";
 import { keyboardToTerminal, runPaletteEntry } from "../src/mainview/palette-run";
 import { takeTerminalFocus } from "../src/mainview/terminal-focus";
@@ -13,8 +14,11 @@ const FEATURE_ID = sampleRepositories[0]!.worktrees[1]!.id;
 const API_MAIN_ID = sampleRepositories[1]!.worktrees[0]!.id;
 const size = () => ({ cols: 100, rows: 30 });
 
+/** The sample data with a Timber that can merge, so Merge in is one of the actions that can run. */
+const currentEngine = () => createMockEngine(undefined, { ...sampleTimberStatuses.ready, version: MERGE_TIMBER_VERSION });
+
 async function startedStore() {
-	const store = createAppStore(createMockEngine());
+	const store = createAppStore(currentEngine());
 	store.start();
 	await settle();
 	return store;

@@ -12,7 +12,7 @@ import { describeSync } from "../format";
 import { afterDelete, focusBranch, neighbourBranch } from "../deleted-branch-focus";
 import { focusLost } from "../sidebar-focus";
 import { useAppState, useStore } from "../store/react";
-import { type ShownFilesResult, writesWait } from "../store/state";
+import { type ShownFilesResult, knownTimberStatus, writesWait } from "../store/state";
 import type { AppStore } from "../store/store";
 import { WORKTREE_MENU_SHORTCUTS } from "../worktree-menu-format";
 import type { SectionHeadProps } from "./ChangesSectionMenu";
@@ -58,8 +58,8 @@ function useFocusAfterDelete(names: readonly string[], { repository, worktree }:
 /** A branch's menu (issue 1613): a click, a right-click, Shift+F10, or the menu key opens it. */
 function useBranchMenu(listed: readonly LocalBranch[], { repository, worktree }: FactsPlace) {
 	const store = useStore();
-	const { timber } = useAppState();
-	const items = branchMenuEntries(whyNoBranchDelete(timber?.known === true ? timber.status : null));
+	const state = useAppState();
+	const items = branchMenuEntries(whyNoBranchDelete(knownTimberStatus(state)));
 	return useRowMenu(name => !listed.some(branch => branch.name === name) ? null : {
 		label: describeBranchMenu(name),
 		items,

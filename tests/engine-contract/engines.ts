@@ -86,6 +86,7 @@ export type ContractEngine = Pick<Engine,
 	| "planLanding" | "readLanding" | "startLanding" | "changeLanding" | "approveLanding" | "readLandingMerge" | "suggestLandingCheck"
 	| "listPhoneReports" | "useUsageReset" | "refreshPlanLimits" | "runChop"
 	| "readReview" | "decideReview" | "syncReview" | "readReviewRound" | "readReviewShot" | "readReviewSend" | "sendReviewDecisions"
+	| "mergeInBase" | "timberStatus"
 	| "removeRepository" | "listSidebarTags" | "setWorktreeTag" | "fetchNow"
 	| "searchWorktreeText" | "replaceWorktreeText"
 >;
@@ -312,7 +313,7 @@ function mockWorktree(scene: Scene, { branch, primary, modified, untracked }: (t
 	const path = primary ? scene.primary : scene.linked;
 	return {
 		id: `contract:${path}`, path, canonicalPath: path, branch, head: null, primary, detached: false,
-		locked: false, prunable: false, pathExists: true, changes: scene.merging
+		locked: false, prunable: false, pathExists: true, changes: scene.updating !== null ? { kind: "known", modified: [], untracked: [] } : scene.merging
 			? { kind: "known", modified: primary ? [] : [MERGING.conflicted], untracked: [] }
 			: { kind: "known", modified: primary && scene.overlapping ? [OVERLAPPING] : [...modified], untracked: [...untracked] },
 		base: primary ? { kind: "unassigned" } : null, issue: null, sync: null, baseCounts: null,
@@ -392,6 +393,11 @@ export const mockEngine: EngineFactory = async scene => {
 		worktrees: SCENE.worktrees.map(worktree => mockWorktree(scene, worktree)),
 	};
 	if (scene.remote) repository.worktrees[0]!.sync = { kind: "tracking", upstream: `${REMOTE.name}/main`, ahead: 0, behind: 0 };
+	if (scene.updating !== null) {
+		const linked = repository.worktrees[1]!;
+		linked.sync = { kind: "tracking", upstream: `${REMOTE.name}/feat/x`, ahead: 0, behind: 0 };
+		linked.baseCounts = { kind: "counted", ahead: scene.updating === "forward" ? 0 : 1, behind: 1 };
+	}
 	const worktreeBranches = new Set<string>(SCENE.worktrees.map(worktree => worktree.branch));
 	const spare: BranchSuggestion[] = SCENE.branches.filter(branch => !worktreeBranches.has(branch)).map(selector => ({ selector, kind: "local" as const }));
 	const savedSessions = memorySessionStorage();
@@ -444,6 +450,7 @@ export const mockEngine: EngineFactory = async scene => {
 	if (connected.outcome !== "connected") throw new Error(`The mock's watch bot was not connected: ${connected.message}`);
 	// The mock finds every full path; the one that is not on disk is acted out as missing.
 	engine.missingExecutables([CONTRACT_AGENTS[1]!.command, CONTRACT_AGENTS[3]!.command]);
+	if (scene.updating === "conflict") engine.endMergeResults("conflicts");
 	const reviewChanges: unknown[] = [];
 	engine.onReviewChanged(change => void reviewChanges.push(change));
 	return {
@@ -763,6 +770,8 @@ function bunEngineBy(by: By): EngineFactory {
 		const parts = fakeEngineParts({
 			removals,
 			chops,
+			timber: async () => timber,
+			worktrees: createWorktreeCommands({ timber: async () => timber, isListed: path => repositories.includes(path), findRepository: path => repositories.find(path), environment }),
 			reads: { listChops: request => chops.list(request), fetchNow: repository => fetcher.fetchNow(repository) },
 			...sessionParts,
 			files: worktreeFiles,

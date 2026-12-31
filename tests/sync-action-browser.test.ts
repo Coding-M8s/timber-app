@@ -76,7 +76,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Pull in a
 		await page.evaluate(`document.querySelector('[data-worktree-path="/work/timber"] .row').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Pull", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Start workflow\u2026", "Snooze", "Done"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Pull", "Merge in base\u2026", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Start workflow\u2026", "Snooze", "Done"]);
 		// The keyboard starts on the first entry.
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("role") + " " + document.activeElement.textContent.trim()`)).toBe("menuitem Pull");
 		await page.press("Enter");
@@ -143,8 +143,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Push in a
 		await page.evaluate(`document.querySelector('[data-worktree-path="${AHEAD}"] .row').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Run setup", "Start workflow\u2026", "Snooze", "Done"]);
-		// Rebase comes first (issue 758); Push is next.
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Merge in origin/main\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Run setup", "Start workflow\u2026", "Snooze", "Done"]);
+		// Rebase comes first (issue 758), then Merge in (issue 1629), off but reachable; Push is next.
+		await page.press("ArrowDown");
 		await page.press("ArrowDown");
 		expect(await page.evaluate<string>(`document.activeElement.getAttribute("role") + " " + document.activeElement.textContent.trim()`)).toBe("menuitem Push");
 		await page.press("Enter");
@@ -158,7 +159,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Push in a
 		await page.evaluate(`document.querySelector('[data-worktree-path="${UNPUBLISHED}"] .row').focus()`);
 		await page.press("F10", "shift");
 		await page.until(`document.querySelector("[role=menu]") !== null`, "the menu opened");
-		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Run setup", "Start workflow\u2026", "Snooze", "Done"]);
+		expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[role=menuitem]")].map(item => item.textContent.trim())`)).toEqual(["Rebase\u2026", "Merge in main\u2026", "Push", "Copy path", expect.stringMatching(/^Show in (Files|Finder|Explorer)$/), "Open terminal here", "Pin", "Tag\u203a", "Run setup", "Start workflow\u2026", "Snooze", "Done"]);
+		await page.press("ArrowDown");
 		await page.press("ArrowDown");
 		await page.press("Enter");
 		await page.until(DIALOG_OPEN, "the dialog opened");
@@ -491,7 +493,8 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Skipping 
 		await shows("[role=menu]", "the menu opened");
 		/** Whether an element is drawn with all of its text inside its box. */
 		const whole = (element: string) => page.evaluate<boolean>(`(() => { const element = ${element}; return element.getBoundingClientRect().height > 0 && element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight; })()`);
-		const note = `document.querySelector("[role=menu] .worktree-menu-note")`;
+		// Push's note: Merge in above it says why it is off on the sample Timber.
+		const note = `[...document.querySelectorAll("[role=menu] .worktree-menu-note")].find(note => note.textContent.startsWith("Pushes"))`;
 		expect(await page.evaluate<string>(`${note}.textContent`)).toBe(`Pushes now, without asking first. Runs ${COMMAND}`);
 		expect(await whole(note)).toBe(true);
 		await page.press("Escape");
