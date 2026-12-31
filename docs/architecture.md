@@ -7925,8 +7925,11 @@ run from `src/bun/arenas.ts`.
   attempt's label. One that came back from a restart is a chip saved
   under its label, which it keeps as a name the person gave, so it keeps
   the label through a later Keep.
-  Finding it reads /proc, so on macOS and Windows an attempt's agent still
-  running in the winner keeps Keep from running until it is closed.
+  Finding it reads the agent's own process: /proc on Linux, and Windows'
+  process calls on Windows (`readWindowsForeground`, issue 1593), where an
+  arena attempt's agent is the session's own process, as the app starts it
+  in ConPTY. On macOS nothing is read, so an attempt's agent still running
+  in the winner keeps Keep from running until it is closed.
   Checked on 2026-12-04 by moving a folder and going back by id from the
   new one: Claude Code 2.1.336 (`-p --resume`), Codex CLI 0.173.0-alpha.4.1
   (`exec resume`), and Cursor CLI 2026.12.02-5c6ebdc (`-p --resume`) all
@@ -12922,8 +12925,12 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     (`CONVERSATION_SEARCH_MILLISECONDS`): Claude Code is found by its
     process at once, while a Codex attempt is searched for, so with many
     attempts some may run out of time and be left out. Finding them reads
-    /proc, so on macOS and Windows they stay awake and are not saved at
-    quit.
+    the agent's own process, through /proc on Linux and Windows' process
+    calls on Windows (issue 1593), so on macOS they stay awake and are not
+    saved at quit. On Windows the agent must be the session's own process:
+    a workflow command that is a script or another program that starts the
+    agent as its child is not read through, since Windows has no exec, so
+    it stays running with the workflow's reason.
   - *How.* `createSessionSleep` (`src/bun/session-sleep.ts`) takes one
     request at a time. The layout keeps each slept session in the carry
     (`SavedCarry.put`, `src/shared/saved-sessions.ts`) with `asleep`, at the
@@ -15643,7 +15650,9 @@ option that takes several values (Codex's `-i, --image <FILE>...`) and no
   `claude-personal` does with `CLAUDE_CONFIG_DIR` set to the row's Config
   folder) keeps the session's process, so it is followed too (issue 884).
 - **Known limits.** Following a new conversation needs Claude Code's file
-  for its process and `/proc`, so it works on Linux only. Where the row's
+  for its process and the process's start and folder, read from `/proc` on
+  Linux and through Windows' process calls on Windows (issue 1593), so it
+  does not work on macOS. Where the row's
   command is a script that runs Claude Code as its child, or sets another
   config folder than the row's, the file is not found and the new
   conversation is not followed. The move is read at quit, when the
