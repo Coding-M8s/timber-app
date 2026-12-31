@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/mainview/App";
 import { CLEAN_UP_PREVIEWS_AT_ONCE, LIST_OLDER_REASON, NO_MERGED_REASON, OVER_LIMIT_REASON, PULL_REQUESTS_UNREAD_REASON, REPOSITORY_UNAVAILABLE_REASON, cleanUpUnavailableReason, describeCleanUpButton, describeCleanUpCommands, describeCleanUpEnded, describeCleanUpSubmit, describeCleanUpSessionsTotal, describeReadySessions, describeReadyWarning, mergedCandidates, skipReason } from "../src/mainview/clean-up-format";
@@ -418,14 +418,23 @@ describe("removing the Ready worktrees", () => {
 		// An expired preview is refused by the engine before anything runs, for that row only.
 		const third = await startedStore();
 		third.engine.refuseRemovals(ROUNDING, null);
-		third.engine.expirePreviewsAfter(150);
 		const { session: late } = sessionFor(third.store);
 		late.start();
 		await settle();
 		const lateItems = readyRows(late.getState()).map(row => ({ worktree: row.worktree, preview: row.id, shown: row.preview }));
-		// The first removal is checked before its preview expires, and takes long enough for the others to expire.
-		third.engine.setDoneDelay(100);
-		await third.store.cleanUpMerged({ repository: STOREFRONT, items: lateItems });
+		// The first removal is checked before its preview expires; once it ended, the clock passes the previews' ten
+		// minutes, as if it took that long. A real wait for that raced a slow machine's clock (issue 1710).
+		const applyDone = third.engine.applyDone;
+		let removals = 0;
+		third.engine.applyDone = request => {
+			if (removals++ === 1) setSystemTime(new Date(Date.now() + 60 * 60_000));
+			return applyDone(request);
+		};
+		try {
+			await third.store.cleanUpMerged({ repository: STOREFRONT, items: lateItems });
+		} finally {
+			setSystemTime();
+		}
 		expect(listed(third.store, COUPONS)).toBeNull();
 		expect(third.store.getState().removals.map(removal => removal.worktree.path)).toEqual([CI_CACHE, ROUNDING]);
 		expect(third.store.getState().removals.every(removal => removal.status.kind === "failed" && removal.status.failure.diagnostic.includes("expired"))).toBe(true);
