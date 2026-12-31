@@ -41,7 +41,7 @@ read all 355 processes in 49 ms.
 ## Tests
 
 `bun run test tests/crew.test.ts tests/windows-crew-folder.test.ts tests/windows-crew-processes.test.ts`:
-31 pass, 62 skip, 0 fail, run again after the reader was made to yield. These ran on Windows:
+34 pass, 62 skip, 0 fail, after the reader was made to yield and its logic was put behind calls a test can stand in for. These ran on Windows:
 
 - The real `timber.exe crew ask`, run from its own folder with the question
   by a relative name: its question shows as waited for (found through the
@@ -61,11 +61,15 @@ read all 355 processes in 49 ms.
   made ready once; a parent that cannot be made private gives no folder and
   one warning; a kept session's folder is taken up after a restart, and a
   killed run's folder is removed.
+- The reader's logic with stand-in calls, which runs on every system: a
+  process's folder and environment read from its process parameters, only a
+  `crew ask` read further, and every process looked at in turns.
 
 The suites that need file modes or symbolic links skip on Windows, among
 them the new Linux cases of the cleanup at launch (a killed run's folder is
 removed with no kept sessions; kept, this run's, and lately touched folders
-stay; links, files, other names, and open folders stay). They run on CI.
+stay; links, files, other names, and open folders stay). CI ran them on
+Linux: all eight test shards of PR 1694 passed.
 
 Also: `bun run typecheck` passed. `bun run check:fallow:quick`: no issues.
 `bunx --no-install fallow audit --base origin/main`: 3 functions above
@@ -83,4 +87,3 @@ files on Windows, so the covering files were run instead.
   was set up. Only `icacls` was read.
 - A `crew ask` from Codex's Windows sandbox, which runs commands as the
   CodexSandbox users and so likely cannot open the folder.
-- The Linux test suites, which skip on Windows: CI runs them.
