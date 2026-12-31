@@ -46,7 +46,7 @@ const READ: TimberValues = {
 describe("a group of Timber's settings as data", () => {
 	test("the fields as read change nothing", () => {
 		const drafts = draftsOf(READ);
-		for (const group of ["editor", "agent", "git", "scripts", "tracking"] as const) {
+		for (const group of ["editor", "agent", "git", "scripts", "copied", "tracking"] as const) {
 			expect(valuesWith(group, drafts[group], READ)).toEqual(READ);
 			expect(groupChanged(group, drafts[group], READ)).toBe(false);
 		}
@@ -87,7 +87,7 @@ describe("a group of Timber's settings as data", () => {
 
 	test("keys a group does not draw inside a table it sets stay as read, and an untouched group has nothing to save", () => {
 		const drafts = draftsOf(HAND_SET);
-		for (const group of ["editor", "agent", "git", "scripts", "tracking"] as const) {
+		for (const group of ["editor", "agent", "git", "scripts", "copied", "tracking"] as const) {
 			expect(valuesWith(group, drafts[group], HAND_SET)).toEqual(HAND_SET);
 			expect(groupChanged(group, drafts[group], HAND_SET)).toBe(false);
 		}
@@ -185,11 +185,11 @@ describe("a group of Timber's settings as data", () => {
 	test("Timber's answer to a save becomes the group's outcome", () => {
 		const failure = { command: "timber config apply", diagnostic: "No.", output: null };
 		const credentials = { jira: "unchanged", linear: "unchanged", bitbucket: "unchanged" } as const;
-		expect(outcomeOfSave({ outcome: "saved", command: "timber config apply", revision: null, credentials })).toEqual({ state: "saved" });
-		expect(outcomeOfSave({ outcome: "invalid", invalidFields: ["editor.command is invalid"], failure })).toEqual({ state: "invalid", fields: ["editor.command is invalid"], failure });
-		expect(outcomeOfSave({ outcome: "conflict", failure })).toEqual({ state: "conflict", failure });
-		expect(outcomeOfSave({ outcome: "refused", failure })).toEqual({ state: "refused", failure });
-		expect(outcomeOfSave({ outcome: "failed", failure })).toEqual({ state: "failed", failure });
+		expect(outcomeOfSave({ outcome: "saved", command: "timber config apply", revision: null, credentials }, "machine")).toEqual({ state: "saved" });
+		expect(outcomeOfSave({ outcome: "invalid", invalidFields: ["editor.command is invalid"], failure }, "machine")).toEqual({ state: "invalid", fields: ["editor.command is invalid"], failure });
+		expect(outcomeOfSave({ outcome: "conflict", failure }, "machine")).toEqual({ state: "conflict", failure });
+		expect(outcomeOfSave({ outcome: "refused", failure }, "machine")).toEqual({ state: "refused", failure });
+		expect(outcomeOfSave({ outcome: "failed", failure }, "machine")).toEqual({ state: "failed", failure });
 	});
 
 	test("typing puts a past outcome away, but not field messages, a conflict, or a save still running", () => {

@@ -8,7 +8,8 @@ Every command below is shown by the app before it runs.
 ## Settings: optional, in one of two places
 
 Timber works with its built-in defaults. Settings only save choices: your
-editor, coding agent, starting branch, setup scripts, and issue tracker.
+editor, coding agent, starting branch, setup scripts, the ignored files to
+copy into new worktrees (such as `.env`), and issue tracker.
 Timber reads them from two files:
 
 - `.timber.toml` in the repository's primary checkout, for that repository.

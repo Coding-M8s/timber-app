@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, type SubmitEvent, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, type SubmitEvent, createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import {
 	type Integration, type TimberConfigScope, type TimberSettingsReadResult, type TimberSettingsRequest, type TimberSettingsSaveRequest,
 	type TimberSettingsSnapshot, type TimberValues, REPOSITORY_CONFIG_FILE, invalidFieldPath, shownApplyArguments, shownCheckArguments,
@@ -9,11 +9,11 @@ import { useAppState, useStore } from "../../store/react";
 import type { AppState, SettingsFocusGroup } from "../../store/state";
 import type { AppStore } from "../../store/store";
 import {
-	type CheckOutcome, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
+	type CheckOutcome, type CopiedDraft, type GitDraft, type GroupDrafts, type GroupOutcome, type LauncherDraft, type LauncherPreset, type Mode, type ScriptsDraft, type SettingsGroup, type TimberGroup,
 	type TrackingDraft, LAUNCHER_AGENT_PRESETS, LAUNCHER_COMMAND_HINT, EDITOR_PRESETS, IDLE_OUTCOME as IDLE, INTEGRATION_LABELS, SETTINGS_GROUP_TITLES, TRACKER_CHOICES, sameValue,
-	GIT_BLANK_HINT, GITHUB_LOGIN_HINT, JIRA_SITE_HINT, SCRIPTS_HINT, TIMBER_SCOPE_TEXT, WORKTREE_FOLDER_HINT,
+	COPIED_FILES_HINT, COPIED_HINT, COPIED_UNSET_LABEL, GIT_BLANK_HINT, GITHUB_LOGIN_HINT, JIRA_SITE_HINT, SCRIPTS_HINT, TIMBER_SCOPE_TEXT, WORKTREE_FOLDER_HINT,
 	credentialsToCheck, describeCheck, describeJiraLogin, describeLinearLogin, draftsOf, fieldMessage, groupChanged, groupMessages, inheritLabel,
-	jiraDefault, jiraTokenProblem, machineDefault, outcomeOfSave, placeholderFor, scopeGroups, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withJiraMode, withPreset,
+	jiraDefault, jiraTokenProblem, machineDefault, messagesAfterRemoval, outcomeOfSave, placeholderFor, scopeGroups, scopePlaceholder, trackerPlaceholder, typingPutsAway, valuesWith, withCopiedMode, withJiraMode, withPreset,
 	type JiraSprintSource,
 } from "../../timber-settings-format";
 import {
@@ -155,6 +155,30 @@ function FieldMessages({ id, messages, problem = null }: { id?: string; messages
 }
 
 /**
+ * Hears a row of a list being removed, by the list's path, so Timber's
+ * messages about the rows after it move down with them.
+ */
+export const RowRemovedContext = createContext<(path: string, index: number) => void>(() => {});
+
+/** What a save's outcome becomes once a row is removed: a refusal loses that row's message, and is put away with none left. */
+export function outcomeAfterRemoval(outcome: GroupOutcome, path: string, index: number): GroupOutcome {
+	if (outcome.state !== "invalid") return outcome;
+	const fields = messagesAfterRemoval(outcome.fields, path, index);
+	return fields.length === 0 ? IDLE : { ...outcome, fields };
+}
+
+/**
+ * The `RowRemovedContext` handler for one outcome. It writes only over a
+ * refusal: the removal is typing too, which has just put any other outcome
+ * away, and writing the one drawn here would bring it back.
+ */
+export function rowRemover(outcome: GroupOutcome, setOutcome: (outcome: GroupOutcome) => void): (path: string, index: number) => void {
+	return (path, index) => {
+		if (outcome.state === "invalid") setOutcome(outcomeAfterRemoval(outcome, path, index));
+	};
+}
+
+/**
  * A list of free-form entries, such as arguments or script commands, each
  * edited on its own, so an entry can hold spaces, quotes, or several lines.
  */
@@ -172,6 +196,11 @@ function ListField({ label, items, onChange, at, path, multiline, addLabel, empt
 }) {
 	const idPrefix = useId();
 	const hintId = useId();
+	const rowRemoved = useContext(RowRemovedContext);
+	const remove = (index: number) => {
+		onChange(items.filter((_, at) => at !== index));
+		rowRemoved(path, index);
+	};
 	// Messages about the whole list, such as "editor.args is invalid". Those about one entry show at it.
 	const own = at(path).filter(message => invalidFieldPath(message) === path);
 	return (
@@ -198,7 +227,7 @@ function ListField({ label, items, onChange, at, path, multiline, addLabel, empt
 							{multiline ? <textarea rows={Math.min(6, Math.max(1, item.split("\n").length))} {...props} /> : <input type="text" {...props} />}
 							<FieldMessages messages={messages} />
 						</div>
-						<button type="button" className="button quiet" aria-label={`Remove ${label.toLowerCase()} ${index + 1}`} onClick={() => onChange(items.filter((_, at) => at !== index))}>Remove</button>
+						<button type="button" className="button quiet" aria-label={`Remove ${label.toLowerCase()} ${index + 1}`} onClick={() => remove(index)}>Remove</button>
 					</div>
 				);
 			})}
@@ -377,6 +406,31 @@ export function ScriptsFields({ draft, onChange, scope, machine, messages, group
 					<ListField label="Setup script" items={draft.setup} onChange={setup => onChange({ ...draft, setup })} at={at} path="hooks.post_create" multiline addLabel="Add setup script" empty="No setup scripts. They run when a workspace is first created." />
 					<ListField label="Pre-done script" items={draft.preDone} onChange={preDone => onChange({ ...draft, preDone })} at={at} path="hooks.pre_delete" multiline addLabel="Add pre-done script" empty="No pre-done scripts. They run before a workspace is removed; a failure stops the removal." />
 				</>
+			)}
+		</>
+	);
+}
+
+/**
+ * The ignored files Timber copies into a new worktree. The list stays on
+ * screen while copying is off, which keeps it.
+ */
+export function CopiedFields({ draft, onChange, scope, machine, messages, grouped = false }: GroupViewProps<CopiedDraft> & Grouped) {
+	const { at } = groupMessages(messages, []);
+	return (
+		<>
+			{!grouped && <p className="field-hint">{COPIED_HINT}</p>}
+			<ModeChoice
+				legend={SETTINGS_GROUP_TITLES.copied}
+				mode={draft.mode}
+				onChange={mode => onChange(withCopiedMode(draft, mode, scope, machine))}
+				scope={scope}
+				setLabel="Copy these files"
+				inherited={machine === null ? null : machineDefault("copied", machine)}
+				{...(scope === "machine" ? { inheritText: COPIED_UNSET_LABEL } : {})}
+			/>
+			{draft.mode !== "inherit" && (
+				<ListField label="File or pattern" hint={COPIED_FILES_HINT} items={draft.files} onChange={files => onChange({ ...draft, files })} at={at} path="copy_ignored.files" multiline={false} addLabel="Add file or pattern" empty="No files listed, so nothing is copied." />
 			)}
 		</>
 	);
@@ -1130,7 +1184,7 @@ async function runSave(parts: ScopeParts, group: SettingsGroup, request: TimberS
 			await parts.readAgain();
 			afterRead();
 		}
-		parts.setOutcome(group, outcomeOfSave(answer));
+		parts.setOutcome(group, outcomeOfSave(answer, request.scope));
 	} finally {
 		parts.running.current = false;
 		parts.reportSaving(false);
@@ -1357,6 +1411,7 @@ const GROUP_FIELDS: Record<TimberGroup, (parts: ScopeParts) => ReactNode> = {
 	agent: parts => <SettingsRows><LauncherFields kind="agent" {...groupProps(parts, "agent")} /></SettingsRows>,
 	git: parts => <SettingsRows><GitFields {...groupProps(parts, "git")} grouped /></SettingsRows>,
 	scripts: parts => <SettingsRows><ScriptsFields {...groupProps(parts, "scripts")} grouped /></SettingsRows>,
+	copied: parts => <SettingsRows><CopiedFields {...groupProps(parts, "copied")} grouped /></SettingsRows>,
 	tracking: trackingFields,
 };
 
@@ -1392,7 +1447,9 @@ function timberGroup(parts: ScopeParts, group: TimberGroup) {
 			titleRef={titleRefFor(parts, group)}
 			{...groupLine(group)}
 		>
-			{groupFields(parts, group)}
+			<RowRemovedContext value={rowRemover(outcome, next => parts.setOutcome(group, next))}>
+				{groupFields(parts, group)}
+			</RowRemovedContext>
 		</TimberGroupForm>
 	);
 }

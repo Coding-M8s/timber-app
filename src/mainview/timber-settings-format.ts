@@ -23,7 +23,7 @@ import {
  * here (`jiraTokenProblem`).
  */
 
-export const TIMBER_GROUPS = ["editor", "agent", "git", "scripts", "tracking"] as const;
+export const TIMBER_GROUPS = ["editor", "agent", "git", "scripts", "copied", "tracking"] as const;
 export type TimberGroup = typeof TIMBER_GROUPS[number];
 
 export const TIMBER_GROUP_TITLES: Record<TimberGroup, string> = {
@@ -31,6 +31,7 @@ export const TIMBER_GROUP_TITLES: Record<TimberGroup, string> = {
 	agent: "Coding assistant",
 	git: "Branch, remote, and folder",
 	scripts: "Scripts",
+	copied: "Copy ignored files",
 	tracking: "Issue tracking",
 };
 
@@ -59,6 +60,12 @@ export function scopeGroups(scope: TimberConfigScope): readonly SettingsGroup[] 
 
 /** What Scripts' commands are, said once: the Scripts group's line in Settings, and in the setup wizard above the scripts. */
 export const SCRIPTS_HINT = "Trusted shell commands, run with your permissions. Each entry is one command, and may span lines.";
+/** What copying ignored files means: the group's line in Settings, and in the setup wizard above its fields. */
+export const COPIED_HINT = "Only file names are saved, and each new worktree gets its own copy of any secrets in those files, which agents working there can read. A setup script may already copy the same file, so use one or the other.";
+/** What the list of copied files takes, as Timber checks it, and what it copies. */
+export const COPIED_FILES_HINT = "Paths or patterns inside the repository, such as .env or apps/*/.env.local: relative, with forward slashes, and no ., .. or .git parts. Only files Git ignores are copied from the primary checkout, and no file is overwritten.";
+/** The machine's choice of nothing set, which says that nothing is copied then. */
+export const COPIED_UNSET_LABEL = "Not set (off)";
 /** What a blank field of Branch, remote, and folder does: the group's line in Settings, and in the setup wizard part of the folder's hint. */
 export const GIT_BLANK_HINT = "Leave a field blank to use what is shown in it.";
 /** The Worktree folder's own hint. */
@@ -82,6 +89,7 @@ export const TIMBER_SCOPE_TEXT = {
 		editor: TIMBER_EDITOR_DESCRIPTION,
 		git: GIT_BLANK_HINT,
 		scripts: SCRIPTS_HINT,
+		copied: COPIED_HINT,
 		tracking: "The tracker the Issues board opens on, then what it reads from GitHub, Jira, and Linear.",
 		workflows: "New worktree offers each one in its Workflow field. Arena presets are not edited here: saving keeps them as they are.",
 	} satisfies Partial<Record<SettingsGroup, string>>,
@@ -117,6 +125,12 @@ export interface ScriptsDraft {
 	preDoneSet: boolean;
 }
 
+export interface CopiedDraft {
+	mode: Mode;
+	/** Kept while copying is off, so turning it on again has them. */
+	files: string[];
+}
+
 /** Where Jira's current sprint comes from: a Scrum board's active sprint, a JQL query, or not set. Never both. */
 export type JiraSprintSource = "none" | "board" | "jql";
 
@@ -148,6 +162,7 @@ export interface GroupDrafts {
 	agent: LauncherDraft;
 	git: GitDraft;
 	scripts: ScriptsDraft;
+	copied: CopiedDraft;
 	tracking: TrackingDraft;
 }
 
@@ -157,6 +172,7 @@ export const GROUP_KEYS: Record<TimberGroup, readonly string[]> = {
 	agent: ["agent"],
 	git: ["base_branch", "remote", "worktree_dir"],
 	scripts: ["hooks"],
+	copied: ["copy_ignored"],
 	tracking: ["default_tracker", "jira", "github", "linear"],
 };
 
@@ -195,6 +211,13 @@ export function scriptsDraft(hooks: TimberValues["hooks"]): ScriptsDraft {
 	return { mode: "set", setup: [...hooks.post_create], preDone: [...(hooks.pre_delete ?? [])], preDoneSet: hooks.pre_delete !== undefined };
 }
 
+/** The Copy ignored files group's fields as the `[copy_ignored]` table read has them, or as inherited or off. */
+export function copiedDraft(copied: TimberValues["copy_ignored"]): CopiedDraft {
+	if (copied === undefined || copied === null) return { mode: "inherit", files: [] };
+	if (copied === false) return { mode: "off", files: [] };
+	return { mode: copied.enabled ? "set" : "off", files: [...copied.files] };
+}
+
 /** The Tracking group's fields as read. Credentials are never read back, so they start blank. */
 export function trackingDraft(values: Pick<TimberValues, "default_tracker" | "jira" | "github" | "linear">): TrackingDraft {
 	const { jira, github, linear } = values;
@@ -220,6 +243,7 @@ export function draftsOf(values: TimberValues): GroupDrafts {
 		agent: launcherDraft(values.agent),
 		git: { base_branch: values.base_branch ?? "", remote: values.remote ?? "", worktree_dir: values.worktree_dir ?? "" },
 		scripts: scriptsDraft(values.hooks),
+		copied: copiedDraft(values.copy_ignored),
 		tracking: trackingDraft(values),
 	};
 }
@@ -230,6 +254,7 @@ export const DRAWN_PATHS: Record<TimberGroup, readonly string[]> = {
 	agent: ["agent.command", "agent.args", "agent.enabled", "agent.wait_for_setup"],
 	git: ["base_branch", "remote", "worktree_dir"],
 	scripts: ["hooks.post_create", "hooks.pre_delete"],
+	copied: ["copy_ignored.files"],
 	tracking: [
 		"default_tracker", "jira.site_url", "jira.cloud_id", "jira.board", "jira.sprint_jql", "jira.project",
 		"github.project", "github.milestone", "linear.team", "credentials.jira", "credentials.linear",
@@ -310,6 +335,9 @@ export function valuesWith<Group extends TimberGroup>(group: Group, draft: Group
 		case "scripts":
 			put(next, "hooks", scriptsValue(draft as ScriptsDraft, next.hooks));
 			break;
+		case "copied":
+			put(next, "copy_ignored", copiedValue(draft as CopiedDraft, next.copy_ignored));
+			break;
 		case "tracking":
 			putTracking(next, draft as TrackingDraft);
 			break;
@@ -328,6 +356,28 @@ export function scriptsValue(scripts: ScriptsDraft, read: unknown): unknown {
 		post_create: [...scripts.setup],
 		pre_delete: scripts.preDone.length > 0 || scripts.preDoneSet ? [...scripts.preDone] : undefined,
 	});
+}
+
+/**
+ * The `[copy_ignored]` table as its group saves it. Turning it off keeps the
+ * list; with no list and no table read, it is `false`. Inheriting is null
+ * only when the scope has the key, so a Timber that does not know it is never
+ * sent it.
+ */
+export function copiedValue(copied: CopiedDraft, read: TimberValues["copy_ignored"]): TimberValues["copy_ignored"] {
+	if (copied.mode === "inherit") return read === undefined ? undefined : null;
+	if (copied.mode === "off" && copied.files.length === 0 && !read) return false;
+	return tableValue("set", read, { enabled: copied.mode === "set", files: [...copied.files] }) as TimberValues["copy_ignored"];
+}
+
+/**
+ * The copied files' fields after a new choice. A repository's own table
+ * replaces the machine's whole, so turning copying on with nothing listed
+ * starts from the machine's list, as `timber setup` offers it.
+ */
+export function withCopiedMode(draft: CopiedDraft, mode: Mode, scope: TimberConfigScope, machine: TimberValues | null): CopiedDraft {
+	const inherited = mode === "set" && scope === "repository" && draft.files.length === 0 ? machine?.copy_ignored : undefined;
+	return { mode, files: inherited ? [...inherited.files] : draft.files };
 }
 
 /** The `[jira]` table as the Tracking group saves it. */
@@ -436,6 +486,21 @@ export function groupChanged<Group extends TimberGroup>(group: Group, draft: Gro
 	return !sameValue(valuesWith(group, draft, values), values);
 }
 
+/**
+ * Timber's messages after the row `index` of the list at `path` was removed:
+ * that row's go, and those of the rows after it follow them down.
+ */
+export function messagesAfterRemoval(messages: readonly string[], path: string, index: number): string[] {
+	return messages.flatMap(message => {
+		if (!message.startsWith(`${path}.`)) return [message];
+		const [first = "", ...rest] = message.slice(path.length + 1).split(" ");
+		const row = Number.parseInt(first, 10);
+		if (!(row >= index)) return [message];
+		if (row === index) return [];
+		return [`${path}.${[`${row - 1}${first.slice(String(row).length)}`, ...rest].join(" ")}`];
+	});
+}
+
 /** Timber's messages about the fields a group draws, so they show at the field. Others show for the whole group. */
 export function groupMessages(messages: readonly string[], paths: readonly string[]): { at: (path: string) => string[]; rest: string[] } {
 	return {
@@ -504,6 +569,10 @@ export function machineDefault(group: TimberGroup, machine: TimberValues): strin
 			if (hooks === undefined) return null;
 			if (hooks === false) return "Off";
 			return `${plural(hooks.post_create.length, "setup script")}, ${plural(hooks.pre_delete?.length ?? 0, "pre-done script")}`;
+		}
+		case "copied": {
+			const { copy_ignored: copied } = machine;
+			return copied ? `${copied.enabled ? "On" : "Off"}, ${plural(copied.files.length, "file")}` : "Off";
 		}
 		case "git":
 		case "tracking":
@@ -622,13 +691,22 @@ export type CheckOutcome = { state: "checking" } | { state: "done"; result: Timb
 
 export const IDLE_OUTCOME: GroupOutcome = { state: "idle" };
 
-/** What Timber's answer to a save leaves on screen. */
-export function outcomeOfSave(answer: TimberSettingsSaveResult): GroupOutcome {
+/** What a Timber released before copied files says of a draft that has them. */
+const NO_COPIED_FILES = "copy_ignored is not supported";
+
+/** Why such a Timber saved nothing, and both ways on: a newer one, or leaving the setting as it was. */
+export function noCopiedFilesMessage(scope: TimberConfigScope): string {
+	const unset = scope === "machine" ? COPIED_UNSET_LABEL : inheritLabel(scope);
+	return `This Timber cannot copy ignored files. Update Timber, or set ${TIMBER_GROUP_TITLES.copied} back to "${unset}", then save again.`;
+}
+
+/** What Timber's answer to a save of one scope leaves on screen. */
+export function outcomeOfSave(answer: TimberSettingsSaveResult, scope: TimberConfigScope): GroupOutcome {
 	switch (answer.outcome) {
 		case "saved":
 			return { state: "saved" };
 		case "invalid":
-			return { state: "invalid", fields: answer.invalidFields, failure: answer.failure };
+			return { state: "invalid", fields: answer.invalidFields.map(field => field === NO_COPIED_FILES ? noCopiedFilesMessage(scope) : field), failure: answer.failure };
 		default:
 			return { state: answer.outcome, failure: answer.failure };
 	}

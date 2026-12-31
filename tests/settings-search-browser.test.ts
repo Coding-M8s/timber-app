@@ -47,10 +47,10 @@ const SHOWN_ELSEWHEN: Partial<Record<string, readonly string[]>> = {
 	// With "Which Timber" set to a path.
 	executable: ["Path"],
 	// Each with another mode or tracker chosen, or a login saved.
-	machine: ["Command", "Argument", "Setup script", "Pre-done script", "Site address", "Cloud ID", "Current sprint from", "Board ID", "Sprint JQL", "Jira project", "Remove the saved Jira login", "Remove the saved Linear key", "Change the tracked file with the next save"],
+	machine: ["Command", "Argument", "Setup script", "Pre-done script", "File or pattern", "Site address", "Cloud ID", "Current sprint from", "Board ID", "Sprint JQL", "Jira project", "Remove the saved Jira login", "Remove the saved Linear key", "Change the tracked file with the next save"],
 	// With an OpenCode row saved; the mock's agents have none.
 	agents: ["OpenCode API key for plan limits"],
-	repository: ["Start it by itself when opening a workspace", "Wait for setup scripts first", "Sprint JQL", "Remove the saved Linear key"],
+	repository: ["Start it by itself when opening a workspace", "Wait for setup scripts first", "File or pattern", "Sprint JQL", "Remove the saved Linear key"],
 };
 
 /**

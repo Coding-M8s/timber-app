@@ -106,7 +106,7 @@ export async function saveNewWorkflow(store: SettingsStore, repository: string):
 	changeNewWorkflow(repository, { outcome: { state: "saving" } });
 	const answer = await store.saveTimberSettings(request);
 	if (answer.outcome !== "saved") {
-		changeNewWorkflow(repository, { outcome: outcomeOfSave(answer) });
+		changeNewWorkflow(repository, { outcome: outcomeOfSave(answer, "repository") });
 		return;
 	}
 	// Listed before the form closes, so the new row is there to take the keyboard.

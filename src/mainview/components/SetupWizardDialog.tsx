@@ -6,7 +6,7 @@ import { WIZARD_STEPS, WIZARD_STEP_TITLES, type WizardStep, describeChoices, des
 import { useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { type GroupDrafts, type GroupOutcome, type TimberGroup, DRAWN_PATHS, IDLE_OUTCOME as IDLE, TIMBER_EDITOR_DESCRIPTION, TIMBER_GROUP_TITLES, groupMessages, outcomeOfSave } from "../timber-settings-format";
-import { GitFields, LauncherFields, SaveOutcomeNotes, ScriptsFields, TrackingFields, useTimberDrafts, useTimberRead } from "./settings/TimberSections";
+import { CopiedFields, GitFields, LauncherFields, RowRemovedContext, SaveOutcomeNotes, ScriptsFields, TrackingFields, rowRemover, useTimberDrafts, useTimberRead } from "./settings/TimberSections";
 import { reservedLabels } from "./OperationDialog";
 import { TimberFailureDetails } from "./TimberFailureDetails";
 import { type WizardBody, type WizardLook, describeWizard, stepAfterSave, wizardBodyKind, wizardFoot, wizardSaveOf, wizardSubmit } from "./setup-wizard-dialog-parts";
@@ -113,7 +113,7 @@ function wizardActions(state: WizardState) {
 				store.closeDialog();
 				return;
 			}
-			setOutcome(outcomeOfSave(answer));
+			setOutcome(outcomeOfSave(answer, scope));
 			setStep(stepAfterSave(answer, step));
 		} finally {
 			saving.current = false;
@@ -184,7 +184,7 @@ function introBody(parts: WizardParts) {
 	return (
 		<>
 			<p className="settings-section-text">
-				Everything works with Timber's defaults. These steps set your editor, coding assistant, starting branch, setup scripts, and issue tracking.
+				Everything works with Timber's defaults. These steps set your editor, coding assistant, starting branch, setup scripts, the ignored files copied into new worktrees, and issue tracking.
 				Each one can be left as it is. Nothing is saved until the last step.
 			</p>
 			{scopeChoice(parts)}
@@ -231,9 +231,9 @@ function onStep(parts: WizardParts, step: WizardStep, fields: () => ReactNode) {
 }
 
 function fieldsBody(parts: WizardParts) {
-	const { look, timberDrafts, actions } = parts;
+	const { look, timberDrafts, actions, outcome, setOutcome } = parts;
 	return (
-		<>
+		<RowRemovedContext value={rowRemover(outcome, setOutcome)}>
 			{onStep(parts, "editor", () => (
 				<>
 					<p className="settings-section-text">{TIMBER_EDITOR_DESCRIPTION}</p>
@@ -243,8 +243,9 @@ function fieldsBody(parts: WizardParts) {
 			{onStep(parts, "agent", () => <LauncherFields kind="agent" {...groupProps(parts, "agent")} />)}
 			{onStep(parts, "git", () => <GitFields {...groupProps(parts, "git")} />)}
 			{onStep(parts, "scripts", () => <ScriptsFields {...groupProps(parts, "scripts")} />)}
+			{onStep(parts, "copied", () => <CopiedFields {...groupProps(parts, "copied")} />)}
 			{onStep(parts, "tracking", () => <TrackingFields {...groupProps(parts, "tracking")} values={look.settings!.values} credentials={look.settings!.credentials} checks={timberDrafts.checks} onCheck={integration => void actions.check(integration)} busy={look.busy} />)}
-		</>
+		</RowRemovedContext>
 	);
 }
 

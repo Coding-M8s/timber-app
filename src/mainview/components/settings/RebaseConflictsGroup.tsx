@@ -104,7 +104,7 @@ export function HandoffForm({ scope, repository, name, title, focus, settings, r
 			setEditTracked(false);
 			await readAgain();
 		}
-		setOutcome(outcomeOfSave(answer));
+		setOutcome(outcomeOfSave(answer, scope));
 	};
 	const messages = handoffMessages(outcome);
 	// Timber takes [agent] whole from one scope, so the handoff goes with this scope's own command, as it would be saved (issue 1004).

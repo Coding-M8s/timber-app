@@ -459,7 +459,8 @@ change them here first when they change.
   turns it on at once. Otherwise the approval dialog shows the file
   exactly as read, and says that approving also covers what `.timber.toml`
   adds when it runs: the workflow, the agent with its command and
-  arguments, and the setup hooks. Cancel has the keyboard, Enter does not
+  arguments, the setup hooks, and the list of copied ignored files while
+  copying is on. Cancel has the keyboard, Enter does not
   approve, and "Approve and turn on" saves the approval and turns the bot
   on. A file that cannot be read, is binary or too large, or is not right
   in `.timber/bots/` cannot be approved. Turning a bot off keeps its
@@ -5258,7 +5259,8 @@ approval. How it works is in
   editor, agent, setup scripts, and starting branch). The wizard's first
   step also says that the defaults work and what setup sets. The button opens the setup wizard: the choices of
   `timber setup`, one step at a time (where to save, editor, coding
-  assistant, branch and remote and folder, scripts, issue tracking), and a
+  assistant, branch and remote and folder, scripts, copy ignored files, issue
+  tracking), and a
   last step that lists them and shows the exact save command before Save.
   When Git tracks the `.timber.toml`, that step says Save changes it in
   the working tree, and Save passes `--edit-tracked` with no box to tick.
@@ -6369,13 +6371,29 @@ approval. How it works is in
   own Save: Editor (its line and the Editor link), Coding assistant (no
   line), "Branch, remote, and folder" ("Leave a field blank to use what is
   shown in it."; the folder's hint is only its own), Scripts (what its
-  commands are, said once as its line), Issue tracking (Default issue
+  commands are, said once as its line), "Copy ignored files" (issue 1628;
+  see below), Issue tracking (Default issue
   tracker in a panel, then a card each for GitHub, Jira, and Linear, with
   what names the sprint on top and the login, its line, and Test connection
   below; while the Jira site is not set here, why the sprint and project
   are missing is the site choice's hint), in Machine only "Bitbucket
   login" (issue 661), and Workflows. The setup wizard draws the same fields
   as before, with no groups or cards, and no Bitbucket login.
+  "Copy ignored files" (issue 1628) chooses the ignored files, such as
+  `.env`, that Timber copies into a new worktree. Its line says that only
+  file names are saved, that each worktree gets its own copy of any secrets,
+  which agents working there can read, and that a setup script may already
+  copy the same file, so use one or the other; the wizard says this above
+  its fields, whatever is chosen. A choice of "Use the machine default" (on
+  Machine "Not set (off)"), "Off", or "Copy these files" is the switch, off
+  by default, and a repository's inherit choice says whether the machine
+  copies. While off or on, a list "File or pattern" adds, edits, and removes
+  entries, and Off keeps it. Turning copying on in a repository with nothing
+  listed starts from the machine's list, which the repository's replaces
+  whole. Timber's message about an entry shows at its row, and follows the
+  row when one above it is removed. A Timber without the setting refuses the
+  save: the app says that it cannot copy ignored files, to update Timber or
+  put the choice back, and nothing is saved.
   Settings, Rendering (issue 593) has one group, "Renderer" ("Try another
   choice when scrolling or typing feels choppy."): the DMA-BUF renderer's
   Auto, On, and Off as radio chips, as other single choices in Settings,

@@ -4856,7 +4856,7 @@ the private login stores stay Timber's.
   the executable alone, then its arguments as separate entries, whether
   Timber starts it by itself, Orca terminals, wait for setup), Branch and
   remote and folder, Scripts (setup and pre-done, each script one entry
-  that may span lines), and Issue
+  that may span lines), Copy ignored files, and Issue
   tracking (default tracker, Jira site and cloud ID, Jira and Linear
   logins, and where each tracker's current sprint comes from). The presets
   of `timber setup` fill the fields, which stay editable. A table can
@@ -4876,6 +4876,19 @@ the private login stores stay Timber's.
   issue 1004; see the Rebase dialog below). Timber takes `[agent]` whole from one
   scope, so a repository without its own table shows the machine's handoff
   and cannot set one.
+- **Copied files.** Copy ignored files sets `[copy_ignored]`, `enabled` and
+  `files`, or `false` (issue 1628). Unlike every other key, Timber keeps the
+  saved table when a draft leaves it out, so inheriting sends
+  `copy_ignored: null`, and only when the scope's file has the key, so a
+  Timber without the setting is never sent it by a save that does not touch
+  it (`copiedValue`). Off with entries listed is `{enabled: false, files}`,
+  which keeps them; off with no list and no table read is `false`. A Timber
+  released before the setting answers a draft that has it with
+  `copy_ignored is not supported` and writes nothing; `outcomeOfSave` says
+  that in words, since a read cannot tell beforehand. Removing a list's row
+  moves Timber's messages about the rows after it down with them
+  (`RowRemovedContext`, `messagesAfterRemoval`), for this list and the
+  Scripts and argument lists alike.
 - **Sprint source and tracker scope.** Issue tracking also draws
   `[jira].board` or `[jira].sprint_jql` (a "Current sprint from" choice of
   Not set, Scrum board, or JQL; only the chosen one is sent, so the app
@@ -7998,7 +8011,7 @@ checks the merge, and marks the issue done (#376).
   the file's exact bytes, and `workflowDigest`, of what `.timber.toml` adds
   when it runs (the workflow's name, the agent it falls back to with its
   command and arguments, and the repository's and the workflow's
-  `post_create` hooks). Both are opaque. A change to either is another
+  `post_create` hooks, and the `[copy_ignored]` files while copying is on). Both are opaque. A change to either is another
   pair, so the bot needs approval again. They are kept in the settings file
   as `botApprovals`, by primary checkout: one entry per bot with `on` and the
   pair approved last, the most recently changed last and at most 200 per

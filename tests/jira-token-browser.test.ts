@@ -111,7 +111,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("A Jira to
 		};
 		await page.evaluate(`${STORE}.openDialog({ kind: "set-up-timber", repository: ${JSON.stringify(REPOSITORY)} })`);
 		await page.until(`${WIZARD}?.querySelector("button[type=submit]").disabled === false`, "the wizard read the settings");
-		for (const title of ["Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Issue tracking"]) await step("Next", title);
+		for (const title of ["Editor", "Coding assistant", "Branch, remote, and folder", "Scripts", "Copy ignored files", "Issue tracking"]) await step("Next", title);
 		await typeLogin(WIZARD, SITE);
 		await expectRefused(WIZARD);
 		await step("Next", "Save");
