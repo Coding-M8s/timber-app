@@ -72,7 +72,7 @@ function windowsWaitingAsks(list: ListAskProcesses | null): FindWaitingAsks {
 	}
 
 	return async folders => {
-		const processes = list?.() ?? null;
+		const processes = list === null ? null : await list();
 		if (processes === null) return null;
 		const kept = new Map<string, string>();
 		const seen = await Promise.all(processes.map(each => look(each, folders, kept)));

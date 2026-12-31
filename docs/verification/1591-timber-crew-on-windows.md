@@ -27,10 +27,21 @@ Timber 0.5.10 (`vendor/timber/v0.5.10/windows-x64/timber.exe`, fetched with
   `TIMBER_APP_CREW` set. A `Win32_Process` query took 865 ms from a new
   PowerShell (170 ms inside one), and gives no environment.
 
+## The reader's cost
+
+The app looks for waiting commands only while a session has a request with
+no reply. With the change, one look (`windowsAskProcesses()`, timed with
+`performance.now()` around `await list()`) took 537 to 1871 ms while the
+machine ran other test suites at 100% CPU load (about 520 processes, 37 of
+them Bun). The reader lets the main thread run after every 16 processes:
+the longest time the thread was held, measured with a `setImmediate` chain,
+was 96 to 326 ms under that load. The first probe above, on a quiet machine,
+read all 355 processes in 49 ms.
+
 ## Tests
 
 `bun run test tests/crew.test.ts tests/windows-crew-folder.test.ts tests/windows-crew-processes.test.ts`:
-31 pass, 62 skip, 0 fail. These ran on Windows:
+31 pass, 62 skip, 0 fail, run again after the reader was made to yield. These ran on Windows:
 
 - The real `timber.exe crew ask`, run from its own folder with the question
   by a relative name: its question shows as waited for (found through the

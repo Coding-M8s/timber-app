@@ -22,7 +22,7 @@ export interface AskProcess {
 }
 
 /** The running `crew ask` commands, or null when the processes cannot be listed. */
-export type ListAskProcesses = () => AskProcess[] | null;
+export type ListAskProcesses = () => Promise<AskProcess[] | null>;
 
 /**
  * A command line's arguments, as Windows' C runtime splits them: spaces and
@@ -93,7 +93,10 @@ const PARAMETERS_FOLDER = 0x38;
 const PARAMETERS_ENVIRONMENT = 0x80;
 const PARAMETERS_ENVIRONMENT_SIZE = 0x3f0;
 const ENVIRONMENT_LIMIT = 1024 * 1024;
-const COMMAND_LINE_ROOM = 64 * 1024;
+/** Room for the longest command line Windows allows (32,767 characters) after its UNICODE_STRING, read into one buffer kept for every process. */
+const commandLineBuffer = new Uint8Array(16 + 65_536);
+/** How many processes are read between two turns of the main thread: a busy system takes some milliseconds for each. */
+const PROCESSES_AT_ONCE = 16;
 
 function openCalls() {
 	const kernel32 = dlopen("kernel32.dll", {
@@ -143,7 +146,7 @@ function pidsWith(calls: Calls): number[] | null {
 
 /** The command line of an opened process: a UNICODE_STRING whose text follows it in the same buffer. */
 function commandLineOf(calls: Calls, handle: number): string | null {
-	const buffer = new Uint8Array(COMMAND_LINE_ROOM);
+	const buffer = commandLineBuffer;
 	if (calls.NtQueryInformationProcess(handle, PROCESS_COMMAND_LINE_INFORMATION, buffer, buffer.length, null) !== 0) return null;
 	const view = new DataView(buffer.buffer);
 	const start = Number(view.getBigUint64(8, true) - BigInt(ptr(buffer)));
@@ -204,8 +207,16 @@ export function windowsAskProcesses(): ListAskProcesses | null {
 	}
 	const loaded = calls;
 	if (loaded === null) return null;
-	return () => {
+	return async () => {
 		const pids = pidsWith(loaded);
-		return pids === null ? null : pids.flatMap(pid => askOf(loaded, pid) ?? []);
+		if (pids === null) return null;
+		const found: AskProcess[] = [];
+		for (const [at, pid] of pids.entries()) {
+			// Each process is opened while the app's main thread waits: it lets others run between a few.
+			if (at % PROCESSES_AT_ONCE === PROCESSES_AT_ONCE - 1) await new Promise(resolve => setImmediate(resolve));
+			const ask = askOf(loaded, pid);
+			if (ask !== null) found.push(ask);
+		}
+		return found;
 	};
 }
