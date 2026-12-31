@@ -47,7 +47,7 @@ import { type AdoptedSession, endedKey } from "./session-layout";
 import { withKnownAgents } from "./kept-agents";
 import { type HostPort, type KeptData, type KeptSession, type KeptTerminal, HostCannotStart } from "./kept-sessions";
 import type { HostStatus, KeptCarry } from "../shared/host-protocol";
-import { locateAgent, whichExecutable } from "./find-executable";
+import { launcherFiles, locateAgent, whichExecutable } from "./find-executable";
 import { type FindRepository, findListedWorktree } from "./listed-worktree";
 import { rebasePausedIn } from "./read-git";
 import { killProcessTree, membersOf, sessionMembers, signalEach, signalGroup } from "./process-session";
@@ -839,7 +839,9 @@ function crewArguments(start: { argv: string[]; program: ResumableAgent | null; 
  *   process groups to signal: closing the pseudo console hangs up everything
  *   attached to it, and what still runs after the wait is ended with the
  *   shell's whole process tree (`killProcessTree`). An agent whose executable
- *   is a `.cmd` or `.bat` file is refused (see `isWindowsBatch`). The probe
+ *   is a `.cmd` or `.bat` file is refused (see `isWindowsBatch`), unless it
+ *   is a launcher of a known layout, such as npm's, and then the program
+ *   behind it starts in its place (`programBehindLauncher`). The probe
  *   answer is written as win32-input-mode key events (`asWin32KeyEvents`),
  *   since Windows' own ConPTY drops an OSC written as it is; node-pty's
  *   reads it as well. Where there is no pseudo terminal, nothing starts.
@@ -873,6 +875,7 @@ export function createTerminalSessions(dependencies: TerminalDependencies): Term
 				return null;
 			}
 		},
+		files: launcherFiles,
 		conversationFolder,
 		conversationExists: (store, id, folder) => conversations.exists(store, id, folder),
 		newId: () => conversations.newId(),

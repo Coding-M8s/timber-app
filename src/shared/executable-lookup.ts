@@ -7,6 +7,7 @@
 import { type AgentSetting, agentCommand } from "./agent";
 import type { AgentLookup } from "./agent-lookup";
 import { notFoundOnPath } from "./search-path";
+import { type LauncherFiles, programBehindLauncher } from "./windows-launcher";
 
 export type ExecutableLookup =
 	/** `executable` is the name that was found: the one in the command, or one of its other names. */
@@ -79,9 +80,11 @@ export function findExecutableOn(which: Which, windows: boolean, executable: str
 /**
  * Whether an agent from Settings can start, looked for as its session looks
  * for it (`findExecutableOn`, then the Windows batch-file check), without
- * starting anything.
+ * starting anything. A batch file that is a launcher of a known layout,
+ * such as npm's, is found when its program is there (`programBehindLauncher`,
+ * read with `files`); any other is refused.
  */
-export function locateAgentOn(which: Which, windows: boolean, agent: AgentSetting, searchPath: string): AgentLookup {
+export function locateAgentOn(which: Which, windows: boolean, agent: AgentSetting, searchPath: string, files?: Omit<LauncherFiles, "which">): AgentLookup {
 	const built = agentCommand(agent);
 	if (!built.ok) return { state: "unusable", message: built.message };
 	const words = { what: agent.name, command: `The command of ${agent.name}`, section: "Settings, Agents" };
@@ -92,7 +95,9 @@ export function locateAgentOn(which: Which, windows: boolean, agent: AgentSettin
 			: { state: "not-found" };
 	}
 	if (windows && isWindowsBatch(lookup.path)) {
-		return { state: "unusable", message: `Found ${lookup.path}, a batch file, which the app does not start. Use ${agent.name}'s own .exe, as a full path if needed.` };
+		const behind = files === undefined ? null : programBehindLauncher(lookup.path, { ...files, which: name => which(name, searchPath) });
+		if (behind === null) return { state: "unusable", message: `Found ${lookup.path}, a batch file of no layout the app knows, which it does not start. Use ${agent.name}'s own .exe, as a full path if needed.` };
+		if (!behind.ok) return { state: "unusable", message: behind.message };
 	}
 	return { state: "found", path: lookup.path };
 }

@@ -50,7 +50,7 @@ describe.skipIf(!posix)("looking for an agent's executable", () => {
 	test("on Windows a batch file is found but cannot start, as its session refuses it", () => {
 		const file = join(bin, "fake-codex.cmd");
 		expect(locateAgent({ name: "Codex", command: `"${file}"` }, "", true)).toEqual({
-			state: "unusable", message: `Found ${file}, a batch file, which the app does not start. Use Codex's own .exe, as a full path if needed.`,
+			state: "unusable", message: `Found ${file}, a batch file of no layout the app knows, which it does not start. Use Codex's own .exe, as a full path if needed.`,
 		});
 		expect(locateAgent({ name: "Codex", command: `"${file}"` }, "", false)).toEqual({ state: "found", path: file });
 	});

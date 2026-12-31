@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TerminalDependencies, type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
@@ -7,6 +7,7 @@ import { startBunTerminal } from "../src/bun/pseudo-terminal";
 import type { Repository } from "../src/shared/model";
 import { PROBE_ANSWER } from "../src/shared/program-status";
 import type { TerminalChange, TerminalOutput } from "../src/shared/terminal";
+import { npmExecutable, npmScript } from "./support/npm-launchers";
 import { until, windows } from "./support/runtime";
 import { gitWith } from "./support/timber";
 
@@ -197,10 +198,68 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 		expect(result).toEqual({
 			outcome: "failed",
 			command: `'${file}' --flag`,
-			message: `${file} is a batch file, which Windows runs through cmd.exe, so the app does not start Batch with it. Use Batch's own .exe, as a full path if needed, in Settings, Agents. Nothing was started.`,
+			message: `${file} is a batch file, which Windows runs through cmd.exe, so the app does not start Batch with it. Only npm's launchers, and VS Code's and Cursor's, are read for the program they run, and this is none of them. Use Batch's own .exe, as a full path if needed, in Settings, Agents. Nothing was started.`,
 		});
 		expect(sessions.list()).toEqual([]);
 		expect(printed("anything")).toBe("");
+	});
+
+	/**
+	 * npm's launchers, as npm writes them (issue 1597), in a folder of their
+	 * own, made once: one of a copy of where.exe as the package's executable,
+	 * and one of a script run with the node.exe next to it, which is Bun
+	 * here. That words with `&`, `%`, and `^` reach the script as they are
+	 * shows cmd.exe never read them. A third launcher has a line npm never
+	 * writes, which leaves a mark if cmd.exe runs it.
+	 */
+	let prefix: { folder: string; marker: string } | null = null;
+	function npmPrefix(): { folder: string; marker: string } {
+		if (prefix !== null) return prefix;
+		const folder = join(root, "npm prefix");
+		const marker = join(root, "launcher-ran");
+		const pkg = join(folder, "node_modules", "fake-agent");
+		mkdirSync(join(pkg, "bin"), { recursive: true });
+		copyFileSync(join(SYSTEM32, "where.exe"), join(pkg, "bin", "where-agent.exe"));
+		writeFileSync(join(pkg, "bin", "cli.js"), "console.log(`script args:${JSON.stringify(process.argv.slice(2))}:end`);\n");
+		try {
+			linkSync(process.execPath, join(folder, "node.exe"));
+		} catch {
+			copyFileSync(process.execPath, join(folder, "node.exe"));
+		}
+		writeFileSync(join(folder, "where-agent.cmd"), npmExecutable(String.raw`node_modules\fake-agent\bin\where-agent.exe`));
+		writeFileSync(join(folder, "script-agent.cmd"), npmScript(String.raw`node_modules\fake-agent\bin\cli.js`));
+		writeFileSync(join(folder, "stray-agent.cmd"), `${npmScript(String.raw`node_modules\fake-agent\bin\cli.js`)}echo ran> "${marker}"\r\n`);
+		prefix = { folder, marker };
+		return prefix;
+	}
+
+	test("an agent installed by npm as an executable starts that executable, never cmd.exe", async () => {
+		const { folder, marker } = npmPrefix();
+		start({ agents: async () => [{ name: "Where", command: "where-agent where.exe" }], environment: { ...cmdEnvironment(), PATH: `${folder};${SYSTEM32}` } });
+		const session = await opened({ agent: "Where" });
+		const exe = join(folder, "node_modules", "fake-agent", "bin", "where-agent.exe");
+		expect(session).toMatchObject({ kind: "agent", name: "Where", shell: join(folder, "where-agent.cmd"), command: `'${exe}' where.exe` });
+		const where = join(SYSTEM32, "where.exe").toLowerCase();
+		expect(await until(() => printed(session.id).toLowerCase().includes(where), 8000)).toBe(true);
+		expect(existsSync(marker)).toBe(false);
+	});
+
+	test("an agent installed by npm as a script runs it with node, and words cmd.exe would read reach it as they are", async () => {
+		const { folder, marker } = npmPrefix();
+		start({ agents: async () => [{ name: "Script", command: `script-agent "a&b" "%PATH%" "x^y"` }], environment: { ...cmdEnvironment(), PATH: `${folder};${SYSTEM32}` } });
+		const session = await opened({ agent: "Script" });
+		await seen(session.id, /script args:.*:end/);
+		expect(printed(session.id)).toContain(`script args:${JSON.stringify(["a&b", "%PATH%", "x^y"])}:end`);
+		expect(existsSync(marker)).toBe(false);
+	});
+
+	test("a batch file npm did not write is refused, and never runs", async () => {
+		const { folder, marker } = npmPrefix();
+		start({ agents: async () => [{ name: "Stray", command: "stray-agent" }], environment: { ...cmdEnvironment(), PATH: `${folder};${SYSTEM32}` } });
+		const result = await sessions.open({ repository, worktree, cols: 80, rows: 24, agent: "Stray" });
+		expect(result.outcome === "failed" && result.message).toContain("this is none of them");
+		expect(sessions.list()).toEqual([]);
+		expect(existsSync(marker)).toBe(false);
 	});
 
 	/**
@@ -264,7 +323,7 @@ describe.if(windows)("terminal sessions on Windows, on a real ConPTY", () => {
 		expect(result).toEqual({
 			outcome: "failed",
 			command: `'${file}' --flag`,
-			message: `${file} is a batch file, which Windows runs through cmd.exe, so the app does not start review with it. Use review's own .exe, as a full path if needed, in Timber's settings. Nothing was started.`,
+			message: `${file} is a batch file, which Windows runs through cmd.exe, so the app does not start review with it. Only npm's launchers, and VS Code's and Cursor's, are read for the program they run, and this is none of them. Use review's own .exe, as a full path if needed, in Timber's settings. Nothing was started.`,
 		});
 		expect(sessions.list()).toEqual([]);
 	});

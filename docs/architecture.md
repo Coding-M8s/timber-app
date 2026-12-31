@@ -57,7 +57,8 @@ shared:
   a request are in `src/shared/open-request.ts`.
 - What that session launches, in `src/shared/session-launch.ts`: the
   executable, an agent read through `env`, the conversation it goes back to,
-  a typed agent's way back, the refusals of a Windows batch file, and the
+  a typed agent's way back, the program behind a Windows launcher of a known
+  layout and the refusals of any other batch file, and the
   preview (`launchSessionStart`, `startPreviewOf`). The command before it is
   looked up is in `src/shared/agent-launch.ts`, and the lookup's rules in
   `src/shared/executable-lookup.ts`. It asks the computer through
@@ -1861,8 +1862,8 @@ Settings, Agents, in menu order, then None. The default agent is picked,
 and the hint says when it is the repository's own;
 with none found, the repository's own missing, or while the default agent is
 not known yet, None is, and the hint says why, naming the missing agent. An agent not found is marked "(not
-found)", one found but refused (a relative path, or a Windows batch file)
-"(cannot start)", and either can still be picked, with a hint that it will
+found)", one found but refused (a relative path, or a Windows batch file
+that is no launcher the app knows) "(cannot start)", and either can still be picked, with a hint that it will
 not start; started anyway, it fails in its pane as before. The dialog looks
 for the agents again as it opens (`locateAgents` in its controller). Until
 that look answers, the pick follows what the app knew, and may change once
@@ -8768,7 +8769,8 @@ Open always pass `--no-editor` to Timber (see
   in that layout, with the executable there, the editor's own executable is
   started in their place, with the same arguments and without
   ELECTRON_RUN_AS_NODE and VSCODE_DEV, and it opens the folder or file
-  itself (`editorBehindLauncher` in `src/shared/windows-editor-launcher.ts`).
+  itself (`programBehindLauncher` in `src/shared/windows-launcher.ts`,
+  which knows npm's launchers too, as agents' sessions do).
   The answer shows that executable's full path, which is what ran; the
   tooltip shows the command as set, as it does for `zeditor`, and on
   Windows Settings, Editor says beside its preview what runs in place of
@@ -12848,12 +12850,27 @@ quits (see [kept sessions](#kept-sessions-issue-171) and
     parent process ids, so it reaches only what the shell started while the
     shell still runs. A program that leaves the console on purpose, as a
     daemon does with `setsid` on Linux, goes on.
-  - *Agents* must be their own executables. One that resolves to a `.cmd` or
-    `.bat` file, such as an npm launcher, is refused with a message, as
-    "Open in editor" does for any but VS Code's and Cursor's launchers
-    (`isWindowsBatch` in `src/shared/executable-lookup.ts`):
-    cmd.exe would read `&`, `%`, and `^` in its arguments again. Claude
-    Code's and Codex's own installers put a `.exe` on the PATH.
+  - *Agents* start from their own executables, never through cmd.exe, which
+    would read `&`, `%`, and `^` in their arguments again (`isWindowsBatch`
+    in `src/shared/executable-lookup.ts`). One that resolves to an npm
+    launcher, such as the `claude.cmd`, `codex.cmd`, or `gemini.cmd` that
+    `npm install -g` puts in `%APPDATA%\npm`, starts the program behind it
+    in its place, with the same arguments (issue 1597,
+    `programBehindLauncher` in `src/shared/windows-launcher.ts`). The
+    launcher is known by its text, which must be one of the two forms npm's
+    cmd-shim writes, exactly, with no variable in its target: one runs an
+    executable in the package, as Claude Code's does, and one runs a script
+    with a program, as Codex's and Gemini CLI's do with Node.js. That
+    program is the `node.exe` next to the launcher, else the one on the
+    PATH, as the launcher picks it; a batch file there is refused too. The
+    app's words go after the script (`crewAt`), the command shown names
+    what runs, and the session's shell is the launcher found. A known
+    launcher whose program is gone is refused with that reason, and any
+    other `.cmd` or `.bat` file, such as pnpm's and Yarn's launchers or one
+    written by hand, is refused with a message that says only npm's,
+    VS Code's, and Cursor's launchers are read. Settings, Agents finds an
+    agent the same way (`locateAgentOn`). Claude Code's and Codex's own
+    installers put a `.exe` on the PATH.
   - *The status probe's answer* goes in as win32-input-mode key events,
     which both ConPTYs read (see "Agent status").
   - Where there is neither node-pty nor `Bun.Terminal` on Windows,
@@ -13587,8 +13604,8 @@ as a control sequence, as it would a window title or a bell (see
   `src/bun/find-executable.ts`, called from `src/bun/terminals.ts`), from
   the saved agents only, and starts nothing. It answers, by name and
   command, found with the path, not found, or found but refused: a
-  relative path, or on Windows a `.cmd` or `.bat` file
-  (`src/shared/agent-lookup.ts`). The store keeps the answer in
+  relative path, or on Windows a `.cmd` or `.bat` file that is no launcher
+  the app knows (`src/shared/agent-lookup.ts`). The store keeps the answer in
   `agentLocations`, looks at start, after a save that changes the agents,
   and whenever Settings, Agents or the New worktree or Start work dialog
   opens, as an agent may have been installed since. Settings, Agents says

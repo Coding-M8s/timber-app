@@ -22,6 +22,7 @@ import type { SessionStartPlan, TimberRun } from "./session-start-rules";
 import { NEW_CONVERSATION_ID, type StartPreview } from "./sleeping-sessions";
 import { type OpenTerminalRequest, type OpenTerminalResult, type SessionNaming, type TerminalSession, REBASE_RESOLVE_SESSION_NAME, cleanSessionName, sessionNameBase, shellArguments } from "./terminal";
 import { typedRowOf } from "./typed-agent";
+import { type BehindLauncher, programBehindLauncher } from "./windows-launcher";
 
 type Environment = Record<string, string | undefined>;
 
@@ -37,6 +38,8 @@ export interface LaunchComputer {
 	which: Which;
 	/** The file a path leads to with every link followed, or null when that cannot be read. */
 	realPath: (path: string) => string | null;
+	/** Whether a file is there, and its text, for reading a Windows launcher (./windows-launcher.ts); with none, no launcher is read. */
+	files?: { isFile: (path: string) => boolean; readText: (path: string) => string | null };
 	/** Where an agent keeps its conversations in this environment. */
 	conversationFolder: (conversations: AgentResume["conversations"], environment: Environment, home: string) => string;
 	conversationExists: (store: ConversationStore, id: string, folder: string) => boolean;
@@ -152,13 +155,23 @@ export function lookupRefusal(lookup: { reason: string; message: string }, comma
 		: { outcome: "not-found", command, executable, message: lookup.message };
 }
 
-/** The answer when an agent's executable is a Windows batch file, which the app does not start. */
+/** The answer when an agent's executable is a Windows batch file of no layout the app knows, which it does not start. */
 export function batchRefusal(path: string, argv: string[], name: string, section: string): OpenTerminalResult {
 	return {
 		outcome: "failed",
 		command: describeCommandLine(argv),
-		message: `${path} is a batch file, which Windows runs through cmd.exe, so the app does not start ${name} with it. Use ${name}'s own .exe, as a full path if needed, in ${section}. Nothing was started.`,
+		message: `${path} is a batch file, which Windows runs through cmd.exe, so the app does not start ${name} with it. Only npm's launchers, and VS Code's and Cursor's, are read for the program they run, and this is none of them. Use ${name}'s own .exe, as a full path if needed, in ${section}. Nothing was started.`,
 	};
+}
+
+/**
+ * The program behind a Windows launcher of a known layout, such as npm's,
+ * which runs in its place (./windows-launcher.ts), or null for a file
+ * that is no launcher it knows.
+ */
+export function launcherBehind(computer: LaunchComputer, path: string): BehindLauncher | null {
+	if (computer.files === undefined) return null;
+	return programBehindLauncher(path, { ...computer.files, which: name => computer.which(name, searchPathOf(computer)) });
 }
 
 /**
@@ -204,8 +217,19 @@ interface AgentWords {
 	variables: Record<string, string>;
 }
 
-function plainWords(computer: LaunchComputer, launch: AgentLaunch, path: string): AgentWords {
-	return { executable: launch.executable, arguments: launch.arguments, real: computer.realPath(path), head: [path], shell: path, variables: {} };
+/**
+ * Where an executable was found, and what runs for it: itself, or the
+ * program behind it when it is a Windows launcher of a known layout, which
+ * then is what the app's words go after.
+ */
+interface Found {
+	path: string;
+	head: string[];
+}
+
+function plainWords(computer: LaunchComputer, launch: AgentLaunch, found: Found): AgentWords {
+	// The file the agent leads to is the program behind a launcher, the last of its words, so a name other programs install too is still told by it.
+	return { executable: launch.executable, arguments: launch.arguments, real: computer.realPath(found.head.at(-1)!), head: found.head, shell: found.path, variables: {} };
 }
 
 /** A command read through `env`, with its program looked up as `env` would, on the PATH it sets or the app's; null when it does not start with `env`. */
@@ -224,11 +248,11 @@ function programThroughEnv(computer: LaunchComputer, executable: string, args: r
  * here too only for the file it leads to and the chip. Anything else is
  * read as it is, and runs as before.
  */
-function launchWordsOf(computer: LaunchComputer, launch: AgentLaunch, path: string, chosen: AgentSetting["agent"] | null): AgentWords {
+function launchWordsOf(computer: LaunchComputer, launch: AgentLaunch, found: Found, chosen: AgentSetting["agent"] | null): AgentWords {
 	const through = programThroughEnv(computer, launch.executable, launch.arguments, launch.words);
-	if (through === null || agentProgram(through.read.program, through.real, chosen) === null) return plainWords(computer, launch, path);
+	if (through === null || agentProgram(through.read.program, through.real, chosen) === null) return plainWords(computer, launch, found);
 	const { read } = through;
-	return { executable: read.program, arguments: read.arguments, real: through.real, head: [path, ...read.assignments, read.program], shell: through.path ?? read.program, variables: read.variables };
+	return { executable: read.program, arguments: read.arguments, real: through.real, head: [...found.head, ...read.assignments, read.program], shell: through.path ?? read.program, variables: read.variables };
 }
 
 /** The agent of the registry a command runs, `chosen` being the one picked for its row: through `env`, and the file the executable leads to. */
@@ -293,11 +317,11 @@ function settingsConversation(computer: LaunchComputer, words: AgentWords, chose
 	return { argv, command: describeCommandLine(argv), resumable, conversation, missing: resume !== null && conversation !== resume };
 }
 
-/** What an agent found at `path` starts with, and where it keeps its conversations. */
-function agentStartOf(computer: LaunchComputer, launch: AgentLaunch, path: string, resume: string | null, settings: boolean, typed: AgentId | null): Start {
+/** What an agent found as `found` starts with, and where it keeps its conversations. */
+function agentStartOf(computer: LaunchComputer, launch: AgentLaunch, found: Found, resume: string | null, settings: boolean, typed: AgentId | null): Start {
 	const chosen = settings ? launch.chosen : null;
 	// Only a row from Settings is read through `env`: a workflow's agent and an arena attempt run as Timber gives them, and a typed agent is a row with nothing after its executable, or a bare name, so never `env`.
-	const words = settings && typed === null ? launchWordsOf(computer, launch, path, chosen) : plainWords(computer, launch, path);
+	const words = settings && typed === null ? launchWordsOf(computer, launch, found, chosen) : plainWords(computer, launch, found);
 	// What the found file leads to tells a name other programs install too, such as `agent`. The agent still starts as found, since some read the name they were started as.
 	const { real } = words;
 	// A typed agent started by its name must be that agent by its name; one from its row, the row's agent.
@@ -308,7 +332,7 @@ function agentStartOf(computer: LaunchComputer, launch: AgentLaunch, path: strin
 	// The row's config folder, for an agent that keeps its conversations in one: the agent starts with its variable set to it, and is looked for there.
 	const own = settings && kept !== null ? expandConfigFolder(launch.configFolder, homeOf(computer)) : null;
 	const folder = kept === null ? null : folderOf(computer, kept, own, words.variables);
-	const extra = { ...changesOf(launch, kept === null ? null : own, kept), ...(words.shell === path ? {} : { shell: words.shell }) };
+	const extra = { ...changesOf(launch, kept === null ? null : own, kept), ...(words.shell === words.head[0] ? {} : { shell: words.shell }) };
 	// Where the agent's own arguments begin, for what is added at the start only. An `env` command not read through takes none.
 	const crewAt = startsWithEnv(words.executable) ? null : words.head.length;
 	const conversation = settings
@@ -322,13 +346,30 @@ function launchStartOf(computer: LaunchComputer, launch: AgentLaunch, resume: st
 	const command = describeCommandLine([launch.executable, ...launch.arguments]);
 	const lookup = findExecutableOn(computer.which, computer.windows, launch.executable, searchPathOf(computer), launch.words, launch.otherNames);
 	if (!lookup.ok) return { ok: false, result: lookupRefusal(lookup, command, launch.executable) };
-	const argv = [lookup.path, ...launch.arguments];
-	if (computer.windows && isWindowsBatch(lookup.path)) return { ok: false, result: batchRefusal(lookup.path, argv, launch.name, launch.section) };
+	const found = foundOf(computer, lookup.path, launch);
+	if (!found.ok) return found;
 	// An editor, a multiplexer, and a login run as they are: no conversation, resume, or status hook is added.
 	if (launch.kind !== undefined) {
-		return { ok: true, start: { kind: launch.kind, base: launch.name, argv, command: describeCommandLine(argv), ...(launch.kind === "sign-in" && launch.environment ? { environment: launch.environment } : {}), ...plain } };
+		const argv = [...found.head, ...launch.arguments];
+		const environment = launch.kind === "sign-in" && launch.environment ? { environment: launch.environment } : {};
+		return { ok: true, start: { kind: launch.kind, base: launch.name, argv, command: describeCommandLine(argv), ...environment, ...(found.unset.length > 0 ? { unset: [...found.unset] } : {}), ...plain } };
 	}
-	return { ok: true, start: agentStartOf(computer, launch, lookup.path, resume, settings, typed) };
+	const start = agentStartOf(computer, launch, found, resume, settings, typed);
+	return { ok: true, start: found.unset.length > 0 ? { ...start, unset: [...(start.unset ?? []), ...found.unset] } : start };
+}
+
+/**
+ * What runs for the executable found at `path`: itself, or on Windows, for
+ * a launcher of a known layout such as npm's, the program behind it. Any
+ * other batch file is refused, since cmd.exe would read the arguments again.
+ */
+function foundOf(computer: LaunchComputer, path: string, launch: AgentLaunch): ({ ok: true; unset: readonly string[] } & Found) | { ok: false; result: OpenTerminalResult } {
+	if (!computer.windows || !isWindowsBatch(path)) return { ok: true, path, head: [path], unset: [] };
+	const behind = launcherBehind(computer, path);
+	const argv = [path, ...launch.arguments];
+	if (behind === null) return { ok: false, result: batchRefusal(path, argv, launch.name, launch.section) };
+	if (!behind.ok) return { ok: false, result: { outcome: "failed", command: describeCommandLine(argv), message: `${behind.message} Nothing was started.` } };
+	return { ok: true, path, head: behind.head, unset: behind.unset };
 }
 
 /**
