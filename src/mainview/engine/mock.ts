@@ -1818,7 +1818,7 @@ export function createMockEngine(
 		stepMilliseconds: commandMilliseconds,
 	});
 	// As the main process does: only a worktree listed right now, whose folder is there.
-	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, sleepingOrchestratorWorktrees, followUpSessions, followUp, ...terminals } = createMockTerminals(listedHere, () => preferences.agents, () => currentTimber(), () => preferences.sessionNames, (...asked) => arenas.arenaLaunch(...asked),
+	const { attendSessions, orchestratorAgents, openSessions, sleepingAgents, sleepingOrchestratorWorktrees, lead, openPicked, unleadSleeping, followUpSessions, followUp, ...terminals } = createMockTerminals(listedHere, () => preferences.agents, () => currentTimber(), () => preferences.sessionNames, (...asked) => arenas.arenaLaunch(...asked),
 	// Read when a workflow's agent starts, as the main process reads Timber's settings again then.
 	repository => workflows.listWorkflows(repository), {
 		...(options.savedSessions ? { savedSessions: options.savedSessions } : {}),
@@ -2097,6 +2097,9 @@ export function createMockEngine(
 		// What sleeps in the mock names no orchestrator's agent: they are among `orchestratorAgents`.
 		sleepingOrchestrators: () => [],
 		sleepingOrchestratorWorktrees,
+		lead,
+		openPicked,
+		unleadSleeping,
 		locateAgents: () => terminals.locateAgents(),
 		agentPick: async repository => pickOf(repositoryAgents, repository),
 		async setMergeBase(repository, branch, next, onlyIf) {
@@ -2183,6 +2186,7 @@ export function createMockEngine(
 		changeWorkerLimit: request => workerLimits.change(request),
 		readOrchestratorSwitch: (repository, offers) => switches.read(repository, offers),
 		changeOrchestrator: request => switches.change(request),
+		pickOrchestrator: request => switches.pick(request),
 		readScorecard: repository => scorecard.read(repository),
 		clearScorecard: repository => scorecard.clear(repository),
 		readReviewLoops: repository => reviewLoops.read(repository),

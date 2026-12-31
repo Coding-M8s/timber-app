@@ -7,12 +7,14 @@ import { reviewPlanNote, reviewerCommand, snapshotOf, whyNoReviewer } from "./re
 import { choiceOf } from "./agent-model";
 import { type AgentSignInKinds, whyAgentMayNot } from "./agent-rules";
 import type { AgentId } from "./agent-registry";
-import { CREW_OFF, CREW_RECORD_LIMIT, NOT_ORCHESTRATOR, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile, waitingReason } from "./crew";
+import { MOVED_ORCHESTRATOR, type Waiting, whyNotCommanding } from "./orchestrator";
+import { planUnderWay } from "./plan-standing";
+import { CREW_OFF, CREW_RECORD_LIMIT, type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, type CrewQuestionJudgment, answeredAlready, crewRefusalFile, crewReplyFile, waitingReason } from "./crew";
 import { type CrewAnswerers, PASS_WORDS, readAnswer, whyOrchestratorMayNotAnswer } from "./crew-answers";
 import {
 	CREW_ASK_LIMIT, CREW_PLAN_BYTE_LIMIT, CREW_ROW_LIMIT, NO_RESULT, PLAN_CHANGED, type CrewAsk, type CrewAskDecision, type CrewDecisionAnswer, type CrewEvent, type CrewPauseRequest, type CrewPlanSaved, type CrewPlanView, type CrewResult, type CrewRow, type Delegation,
-	type PlanTask, type ProposedPlan, type RowRules, type WorkerSelector,
-	OUTSIDE_PLAN, rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewReply, eachWorkerOnce, namesWorker,
+	type HandedOnPlan, type PlanTask, type ProposedPlan, type RowRules, type WorkerPull, type WorkerSelector,
+	OUTSIDE_PLAN, rowAgentProblem, approvedPlanText, crewBranchProblem, issueWorker, matchDelegation, noCrewPlan, parsePlanFile, parseWorker, readPlanDecision, readRows, rowProblem, rowTask, rowWorker, planFileOf, rowsChanged, sameWorker, keptLast, withCrewReply, eachWorkerOnce, namesWorker, requestOf, samePlanTasks,
 } from "./crew-plan";
 import { isRunning, toldOf, withEventGiven, withEventReceived, withNewsCleared, withPlaceHeld, withPullNews, withQuestionUntold, withWorkerEnded, withWorkerHandedOut } from "./crew-news";
 import { meantNames, whyMessageOutsidePlan, workerOfTask } from "./crew-outside-plan";
@@ -132,6 +134,14 @@ export interface CrewPlanRunner {
 	inTurn<T>(repository: string, run: () => Promise<T>): Promise<T>;
 	/** How the run stands, for the orchestrator that takes over from the session `left` (issue 1249). */
 	facts(repository: string, left: string | null): Promise<LeadFacts>;
+	/** Whether an approved plan's work is not finished, so no chat can be picked (issue 1557, ./plan-standing.ts). */
+	underWay(repository: string): Promise<boolean>;
+	/** What waits with the person, which a chat picked as the orchestrator is told of (issue 1557). */
+	waiting(repository: string): Promise<Waiting>;
+	/** A chat was picked: a plan that waits is its to propose again. Call in the repository's turn (`inTurn`). */
+	handOn(repository: string, session: string): Promise<void>;
+	/** A switch told the new orchestrator what was decided. */
+	decisionsTold(repository: string): Promise<void>;
 	/** A repository's plan, or null for a repository not in the list. */
 	read(repository: string): Promise<CrewPlanView | null>;
 	/**
@@ -198,6 +208,8 @@ const usedRows = (rows: readonly CrewRow[], id: number, request: string) => rows
 
 /** What the reply to a plan another one replaced says. */
 const REPLACED = "A newer plan replaced this one.";
+/** What a plan's command is answered when the chat that sent it is picked again before the next one proposed it. */
+const PROPOSE_AGAIN = "Propose the plan again, so that you hear the decision.";
 
 /** The task an outside-plan `delegate` comes to. */
 function askTask({ worker, brief, agent, ...ask }: CrewAsk): DispatchTask | null {
@@ -232,13 +244,34 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return merge.on || unavailable !== null ? { merge: { ...merge, ...(unavailable === null ? {} : { unavailable }) } } : {};
 	}
 
+	/** Where the pull requests of the approved plan's workers stand. */
+	function workerPulls(repository: string, saved: SavedDispatches): WorkerPull[] {
+		const plan = planOf(saved);
+		if (plan.approved === undefined) return [];
+		return saved.workers.flatMap(task => {
+			const stands = task.delegated === undefined ? null : pullStateOf(repository, plan, task);
+			return stands === null ? [] : [{ worker: task.delegated!, state: stands.state }];
+		});
+	}
+
+	/** The proposed plan and a decision nobody heard, as a pick leaves them (issue 1557). */
+	function handOnMarks(proposed: CrewPlanView["proposed"], handedOn: HandedOnPlan | undefined) {
+		return {
+			proposed: proposed === null || handedOn === undefined ? proposed : { ...proposed, handedOn: true as const },
+			...(handedOn?.decided === undefined ? {} : { unheard: true as const }),
+		};
+	}
+
 	async function viewOf(repository: string): Promise<CrewPlanView> {
 		const saved = await parts.saved.read(repository);
-		const { proposed, approved, asks, adds, paused } = planOf(saved);
+		const { proposed, approved, asks, adds, paused, handedOn } = planOf(saved);
+		const pulls = workerPulls(repository, saved);
 		const review = proposed?.reviewer === undefined ? null : await reviewNote(proposed.reviewer);
+		const shown = proposed === undefined ? null : { ...proposed, heard: parts.has(proposed.session), ...(review === null ? {} : { review }) };
 		return structuredClone({
 			repository, paused: paused === true, deciding: deciding.has(repository),
-			proposed: proposed === undefined ? null : { ...proposed, heard: parts.has(proposed.session), ...(review === null ? {} : { review }) },
+			...handOnMarks(shown, handedOn),
+			...(pulls.length === 0 ? {} : { workerPulls: pulls }),
 			approved: approved ?? null, asks,
 			...(adds === undefined ? {} : { adds: adds.map(add => ({ ...add, heard: parts.has(add.session) })) }),
 			...await mergeOf(repository, saved),
@@ -309,20 +342,47 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		return rows.map(row => row.racers === undefined && fallbackProblem(row.agent, named, from) === null ? { ...row, fallback: named } : row);
 	}
 
+	/**
+	 * A plan handed on (issue 1557), proposed again by the chat that now
+	 * orchestrates: kept as it shows, or answered with what was decided
+	 * meanwhile. Undefined for any other plan.
+	 */
+	async function proposedAgain({ repository, session }: Caller, id: string, tasks: readonly PlanTask[]): Promise<string | null | undefined> {
+		if ((await readPlan(repository)).handedOn === undefined) return undefined;
+		let answer: string | null | undefined;
+		await change(repository, saved => {
+			const { handedOn, ...rest } = saved;
+			const { proposed } = saved;
+			const decided = handedOn?.decided;
+			if (proposed !== undefined && samePlanTasks(proposed.rows, tasks)) {
+				answer = null;
+				return { ...rest, proposed: { ...proposed, session, request: id } };
+			}
+			if (proposed !== undefined || decided === undefined || !samePlanTasks(decided.rows, tasks)) return saved;
+			answer = crewReplyFile(id, { decision: decided.decision, text: decided.text });
+			return withCrewReply(rest, { id, session }, answer);
+		});
+		if (answer !== undefined) await tell(repository);
+		return answer;
+	}
+
 	async function propose(caller: Caller, id: string, text: string): Promise<string | null> {
 		const plan = await readPlan(caller.repository);
-		if (plan.proposed?.id === id) return null;
+		if (plan.proposed !== undefined && requestOf(plan.proposed) === id) return null;
 		const no = (reason: string) => crewRefusalFile(id, reason);
 		const other = parts.elsewhere();
 		if (other !== null) return no(other);
 		const read = parsePlanFile(text);
 		if (!read.ok) return no(read.reason);
+		const again = await proposedAgain(caller, id, read.value.tasks);
+		if (again !== undefined) return again;
 		const rows = await rowsOf(caller.repository, read.value.tasks);
 		const reviewer = await reviewerOf(caller.repository);
 		const proposed: ProposedPlan = { id, session: caller.session, goal: read.value.goal, rows, revision: 0, ...(reviewer === null ? {} : { reviewer }) };
 		await change(caller.repository, saved => {
-			const old = saved.proposed;
-			const next = old === undefined ? saved : withCrewReply(saved, old, crewRefusalFile(old.id, REPLACED));
+			// One handed on has no command that waits: it was answered as it was handed on.
+			const old = saved.handedOn === undefined ? saved.proposed : undefined;
+			const { handedOn: _over, ...next } = old === undefined ? saved : withCrewReply(saved, { id: requestOf(old), session: old.session }, crewRefusalFile(requestOf(old), REPLACED));
 			return { ...next, proposed };
 		});
 		await tell(caller.repository);
@@ -695,8 +755,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			const report = "attempts" in each ? undefined : workers.find(task => sameWorker(workerOfTask(task), each.worker))?.report;
 			return report === undefined ? each : { ...each, report };
 		});
+		const waits = plan.proposed ?? plan.handedOn?.decided;
 		const extras = [
-			{ name: "proposed", add: plan.proposed === undefined ? null : { proposed: planFileOf(plan.proposed) } },
+			// One handed on is printed until it is proposed again, also once it is decided.
+			{ name: "proposed", add: waits === undefined ? null : { proposed: planFileOf(waits) } },
 			{ name: "reports", add: { workers: reported } },
 		];
 		let kept: object = status;
@@ -783,12 +845,15 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const saved = await parts.saved.read(repository);
 		const { proposed, asks, adds = [], sent } = planOf(saved);
 		// A `wait` whose event is saved as sent is owed that event.
-		return proposed?.id === id || [...asks, ...adds, ...saved.followUps ?? [], ...sent === undefined ? [] : [sent]].some(each => each.id === id);
+		return (proposed !== undefined && requestOf(proposed) === id) || [...asks, ...adds, ...saved.followUps ?? [], ...sent === undefined ? [] : [sent]].some(each => each.id === id);
 	}
 
 	async function act(caller: Caller, request: CrewCommandRequest): Promise<string | null> {
 		// Asked in the command's turn: one from before a switch changes nothing (issue 1249).
-		if (request.command !== "add" && await parts.orchestrator(caller.repository) !== caller.session) return crewRefusalFile(request.id, NOT_ORCHESTRATOR);
+		if (request.command !== "add") {
+			const lead = await parts.orchestrator(caller.repository);
+			if (lead !== caller.session) return crewRefusalFile(request.id, whyNotCommanding(parts.terminals().find(session => session.id === caller.session), lead !== null));
+		}
 		const stored = (await readPlan(caller.repository)).replies.find(each => each.id === request.id);
 		if (stored !== undefined) return stored.text;
 		// One that waits for the person is kept while Orchestration is off, and answered once it is on.
@@ -807,7 +872,7 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (read.decision === "rejected") return `The person sent the plan back with: ${read.text}`;
 		if (read.decision !== undefined) return "The person approved the plan.";
 		// A newer plan of its own is nothing the person decided.
-		return read.reason === undefined || read.reason === REPLACED ? null : read.reason;
+		return read.reason === undefined || read.reason === REPLACED || read.reason === MOVED_ORCHESTRATOR || read.reason === PROPOSE_AGAIN ? null : read.reason;
 	}
 
 	/** What an approved task or a dispatched worker is at. One with no worker was not handed out, or lost it. */
@@ -872,7 +937,8 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			proposed: plan.proposed !== undefined,
 			reviewed: rounds > 0 && plan.approved?.reviewer !== undefined,
 			questions,
-			decisions: plan.replies.filter(reply => reply.session === left && reply.add !== true).flatMap(reply => decisionIn(reply.text) ?? []),
+			// With one decided for a chat picked before, which never heard it (issue 1557).
+			decisions: [...plan.replies.filter(reply => reply.session === left && reply.add !== true).map(reply => reply.text), ...plan.handedOn?.decided === undefined ? [] : [JSON.stringify(plan.handedOn.decided)]].flatMap(text => decisionIn(text) ?? []),
 			waiting: [
 				...plan.asks.map(ask => `For the person: to start ${ask.worker} outside the plan (${ask.reason})`),
 				...(plan.adds ?? []).map(add => `For the person: to add ${add.worker} to the plan, asked by ${add.from}`),
@@ -881,6 +947,48 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			],
 			tasks: eachWorkerOnce(workers).map(worker => taskFacts(worker, saved, now)),
 		};
+	}
+
+	async function underWay(repository: string): Promise<boolean> {
+		const [saved, dispatches] = await Promise.all([parts.saved.read(repository), parts.dispatch.read(repository)]);
+		return planUnderWay(planOf(saved).approved ?? null, dispatches ?? undefined, workerPulls(repository, saved));
+	}
+
+	async function waiting(repository: string): Promise<Waiting> {
+		const { proposed, handedOn, asks } = await readPlan(repository);
+		return { planWaits: proposed !== undefined || handedOn?.decided !== undefined, asks: asks.map(ask => ask.worker) };
+	}
+
+	async function handOn(repository: string, session: string): Promise<void> {
+		const plan = await readPlan(repository);
+		if (plan.proposed === undefined && plan.handedOn === undefined) return;
+		await change(repository, saved => {
+			const old = saved.proposed;
+			if (old === undefined) return saved.handedOn === undefined ? saved : { ...saved, handedOn: { ...saved.handedOn, session } };
+			// The command that waits for this plan is answered, so no decision goes to a chat that no longer leads.
+			const request = requestOf(old);
+			const next = withCrewReply(saved, { id: request, session: old.session }, crewRefusalFile(request, old.session === session ? PROPOSE_AGAIN : MOVED_ORCHESTRATOR));
+			return { ...next, proposed: { ...old, session }, handedOn: { session } };
+		});
+		await tell(repository);
+	}
+
+	async function decisionsTold(repository: string): Promise<void> {
+		if ((await readPlan(repository)).handedOn?.decided === undefined) return;
+		await turn(repository, () => change(repository, ({ handedOn: _told, ...rest }) => rest));
+		await tell(repository);
+	}
+
+	/**
+	 * The saved plan once the proposed one is decided: answered to the command
+	 * that waits, or kept for the chat it was handed to (issue 1557).
+	 */
+	function withDecision({ proposed: _done, handedOn, ...rest }: CrewPlanSaved, proposed: ProposedPlan, decided: { decision: "approved" | "changed" | "rejected"; text: string }): CrewPlanSaved {
+		const request = requestOf(proposed);
+		if (handedOn === undefined) return withCrewReply(rest, { id: request, session: proposed.session }, crewReplyFile(request, decided));
+		// The new one never saw the plan, so an approval always comes with its text.
+		const decision = decided.decision === "rejected" ? "rejected" : "changed";
+		return { ...rest, handedOn: { session: handedOn.session, decided: { decision, text: decided.text, goal: proposed.goal, rows: proposed.rows } } };
 	}
 
 	/** Make the issues of the rows that ask for one, saving after each step, so none is made twice. Answers why it stopped, or null. */
@@ -944,12 +1052,11 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		if (why !== null) return refused(why);
 		const approved = { id: proposed.id, goal: proposed.goal, rows, ...(proposed.reviewer === undefined ? {} : { reviewer: proposed.reviewer }), ...(merge === true ? { merge } : {}) };
 		await change(repository, plan => {
-			const { proposed: _done, ...rest } = plan;
 			const merged = keepingAdded(rows, plan.approved?.rows ?? []);
 			// The orchestrator is sent what it is to hand out: the added ones are handed out already.
 			const own = { ...approved, rows: rows.filter(row => !merged.dropped.some(gone => gone.id === row.id)) };
-			const text = crewReplyFile(proposed.id, { decision: changed || made || merged.dropped.length > 0 ? "changed" : "approved", text: approvedPlanText(own) });
-			return withCrewReply({ ...rest, approved: { ...approved, rows: merged.rows } }, proposed, text);
+			const decision = changed || made || merged.dropped.length > 0 ? "changed" : "approved";
+			return withDecision({ ...plan, approved: { ...approved, rows: merged.rows } }, proposed, { decision, text: approvedPlanText(own) });
 		});
 		return DONE;
 	}
@@ -963,14 +1070,17 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 			if (plan.approved?.id !== planId) return refused(PLAN_CHANGED);
 			// An added worker (issue 1341) goes back to what it was, as with Remove.
 			await release(repository, addedWorkers(await parts.saved.read(repository)));
-			await change(repository, ({ approved: _cleared, ...rest }) => withNewsCleared(rest));
+			await change(repository, ({ approved: _cleared, ...rest }) => {
+				// What was decided of the plan cleared is no news to the next orchestrator.
+				const { handedOn, ...others } = rest;
+				return withNewsCleared(handedOn?.decided === undefined ? rest : others);
+			});
 			return DONE;
 		}
 		const { proposed } = plan;
 		if (proposed?.id !== planId || proposed.revision !== decision.revision) return refused(PLAN_CHANGED);
 		if (decision.decision === "approve") return approve(proposed, repository, decision, whyNot);
-		const text = crewReplyFile(planId, { decision: "rejected", text: decision.comment });
-		await change(repository, ({ proposed: _done, ...rest }) => withCrewReply(rest, proposed, text));
+		await change(repository, plan => withDecision(plan, proposed, { decision: "rejected", text: decision.comment }));
 		return DONE;
 	}
 
@@ -1206,9 +1316,16 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		const [{ rounds }, saved] = await Promise.all([parts.reviewing(), parts.saved.read(repository)]);
 		if (JSON.stringify(assessed(saved, repository, rounds, () => NO_RESULT, told)) === JSON.stringify(planOf(saved))) return;
 		const listed = await parts.find(repository).catch(() => null);
-		await parts.saved.change(repository, current => ({
-			...current, crewPlan: assessed(current, repository, rounds, worker => resultOf(repository, worker, listed), told),
-		}));
+		let moved = false;
+		await parts.saved.change(repository, current => {
+			const next = assessed(current, repository, rounds, worker => resultOf(repository, worker, listed), told);
+			// Also once an ended worker's wait for a pull request is over, which no saved pull says.
+			const stands = (saved: SavedDispatches) => JSON.stringify([planOf(saved).pulls, workerPulls(repository, saved)]);
+			moved = stands(current) !== stands({ ...current, crewPlan: next });
+			return { ...current, crewPlan: next };
+		});
+		// Where a pull request stands decides whether another chat can be picked, which the window reads (issue 1557).
+		if (moved) await tell(repository);
 	}
 
 	/** Add what Dispatch's state tells to the saved plan. */
@@ -1247,6 +1364,10 @@ export function createCrewPlanRunner(parts: CrewPlanParts): CrewPlanRunner {
 		}),
 		inTurn: (repository, run) => turn(repository, run),
 		facts,
+		underWay,
+		waiting,
+		handOn,
+		decisionsTold,
 		read: async repository => await parts.includes(repository) ? viewOf(repository) : null,
 		async decide(asked, whyNot = () => null) {
 			const decision = readPlanDecision(asked);

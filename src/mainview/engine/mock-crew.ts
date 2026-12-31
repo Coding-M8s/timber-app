@@ -1,5 +1,4 @@
-import { type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, HELD_FOR_ORCHESTRATOR, NOT_ORCHESTRATOR, answeredAlready, crewRefusalFile, whyNotAnswer } from "../../shared/crew";
-import { leadsRepository } from "../../shared/orchestrator";
+import { type CrewAnswerRequest, type CrewAnswerResult, type CrewAnswerer, type CrewCommandRequest, type CrewQuestion, HELD_FOR_ORCHESTRATOR, answeredAlready, whyNotAnswer } from "../../shared/crew";
 import type { Engine } from "../../shared/engine";
 import type { Orchestration } from "../../shared/orchestration-wiring";
 import type { TerminalChange, TerminalSession } from "../../shared/terminal";
@@ -46,7 +45,7 @@ export function createMockCrew(
 } {
 	let runner: Orchestration["crew"] | null = null;
 	const answeredBy = new Map<string, CrewAnswerer>();
-	const commands = new Map<string, { session: string; repository: string; request: CrewCommandRequest; orchestrator: boolean }>();
+	const commands = new Map<string, { session: string; repository: string; request: CrewCommandRequest }>();
 	const ended = new Set<string>();
 	const seen = new Set<string>();
 	/** The repository of each session that sent a command. */
@@ -120,14 +119,15 @@ export function createMockCrew(
 			const request = { ...command, id: asked.toString(16).padStart(32, "0") } as CrewCommandRequest;
 			seen.add(id);
 			repositories.set(id, session.repository);
-			commands.set(request.id, { session: id, repository: session.repository, request, orchestrator: leadsRepository(session) });
+			commands.set(request.id, { session: id, repository: session.repository, request });
 			return request.id;
 		},
 		async crewReply(id) {
 			const known = commands.get(id);
 			if (known === undefined || runner === null) return null;
-			const { session, repository, request, orchestrator } = known;
-			const text = orchestrator || request.command === "add" ? await runner.command({ session, repository }, request) : crewRefusalFile(id, NOT_ORCHESTRATOR);
+			const { session, repository, request } = known;
+			// The runner refuses one that does not orchestrate.
+			const text = await runner.command({ session, repository }, request);
 			if (text === null) return null;
 			commands.delete(id);
 			runner.present({ session, repository }, new Set([...commands].filter(([, other]) => other.session === session).map(([each]) => each)));

@@ -118,6 +118,8 @@ export function crewSuite(engineName: string, factory: EngineFactory, { noCrewFo
 			expect(await readOnly(() => engine().readOrchestratorSwitch(repository, true))).toEqual({ repository, lead: null });
 			expect(await engine().readOrchestratorSwitch("/not/listed", false)).toBeNull();
 			expect(await readOnly(() => engine().changeOrchestrator({ repository, session: null, change: { kind: "switch", agent: "Codex" } }))).toMatchObject({ outcome: "refused" });
+			expect(await readOnly(() => engine().pickOrchestrator({ repository, chat: { session: "no-such-session" }, message: null }))).toMatchObject({ outcome: "refused" });
+			expect(await readOnly(() => engine().pickOrchestrator({ repository: "/not/listed", chat: { session: "no-such-session" }, message: null }))).toMatchObject({ outcome: "refused" });
 			expect(await readOnly(() => engine().changeOrchestrator({ repository: "/not/listed", session: null, change: { kind: "dismiss" } })))
 				.toEqual({ outcome: "refused", message: "That repository is not in this app's list." });
 		});

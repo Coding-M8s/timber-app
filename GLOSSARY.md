@@ -393,7 +393,10 @@ or gives an old one a new meaning, add or fix its entry here in the same PR.
   It is not a worker.
   With none started, that tile holds an agent conversation already running or
   kept in the primary checkout. It proposes a **crew plan** and hands out
-  its tasks, and starts nothing by itself. src/shared/orchestrator.ts.
+  its tasks, and starts nothing by itself. src/shared/orchestrator.ts. With
+  several chats there, you **pick** which one orchestrates (issue 1557): the
+  others run on as ordinary chats, and a picked chat is sent the starting
+  prompt once. Not **Switch orchestrator**, which closes it.
 - **Crew plan.** The tasks an orchestrator proposes with `timber crew propose`
   (issue 1238): each a brief, an issue choice, and an agent. Proposed until you
   approve it or send it back; then approved. **Delegate** is the orchestrator

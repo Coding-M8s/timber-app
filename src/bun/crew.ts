@@ -36,6 +36,7 @@ import {
 	parseCrewRequest, reportText, whyNotAnswer,
 } from "../shared/crew";
 import { messageOf } from "../shared/error-message";
+import { MOVED_ORCHESTRATOR } from "../shared/orchestrator";
 import { isFields } from "../shared/timber-record";
 import { type FindWaitingAsks, createWaitingAsks } from "./crew-waiting";
 
@@ -58,6 +59,8 @@ export interface CrewSession {
 	name: string;
 	/** It is the repository's orchestrator, and its agent runs (issue 1238). */
 	orchestrator?: boolean;
+	/** Another session took over from it as the orchestrator (issue 1557). */
+	moved?: true;
 }
 
 export interface CrewAsksDependencies {
@@ -555,7 +558,7 @@ export function createCrewAsks(dependencies: CrewAsksDependencies): CrewAsks {
 	function act(id: string, known: Tracked, request: CrewCommandRequest): void {
 		const record = sessionOf(id);
 		if (record === null || known.acting.has(request.id)) return;
-		if (record.orchestrator !== true && request.command !== "add") return refuse(known.folder, request.id, NOT_ORCHESTRATOR);
+		if (record.orchestrator !== true && request.command !== "add") return refuse(known.folder, request.id, record.moved ? MOVED_ORCHESTRATOR : NOT_ORCHESTRATOR);
 		if (dependencies.command === undefined) return refuse(known.folder, request.id, "This app does not answer this command yet.");
 		known.acting.add(request.id);
 		const caller = { session: id, repository: record.repository };

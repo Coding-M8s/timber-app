@@ -160,6 +160,8 @@ import type { PasteStart } from "./prompted-starts";
 import { createTerminalSessions, timberSessionStopped } from "./terminal-sessions";
 import { backgroundAgentToast, sessionAgentLabel } from "../setup-format";
 import type { OrchestratorPlan } from "../../shared/orchestrator";
+import type { PickedChat } from "../../shared/orchestrator-pick";
+import { unmarkedSaved } from "../../shared/saved-sessions";
 import { choiceOf } from "../../shared/agent-model";
 import { ORCHESTRATOR_TEXT, type OrchestratorTarget } from "../orchestrator-format";
 import { repositoryReads as sharedRepositoryReads, spacedAsks as sharedSpacedAsks } from "./repository-reads";
@@ -274,6 +276,9 @@ export interface OpenFileHow {
 	/** A step between files, so the tab that shows takes the keyboard. */
 	stepped?: boolean;
 }
+
+/** The chat picked in the window: one that runs, or one to start, with the sleeping chip it wakes (null for a new chat). */
+export type PickedChatChoice = { session: string } | { chip: string | null; request: OpenTerminalRequest };
 
 export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | "setPhoneNotify" | "setPhonePermission" | "testPhoneNotify" | "newPhoneOffer" | "endPhoneOffer" | "answerPhoneAsk" | "checkPhoneAway" | "onPhoneAsksChanged" | "revokePhone" | "onPhonesChanged" | "onPhoneStatusChanged" | "listPhoneReports" | "onPhoneReportsChanged">, CommitGraphStore, LandingActions, SearchViewActions {
 	getState(): AppState;
@@ -499,6 +504,13 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * Enter. Answers why it did not happen, or null. Never throws.
 	 */
 	runOrchestrator(repository: string, target: OrchestratorTarget, plan: OrchestratorPlan | null): Promise<string | null>;
+	/**
+	 * Make a chat of the main checkout the repository's orchestrator (issue
+	 * 1557): a running one, a sleeping chip's, which wakes, or a new one.
+	 * `message` is what the person was shown it is sent. Answers why nothing
+	 * changed, or null.
+	 */
+	pickOrchestrator(repository: string, chat: PickedChatChoice, message: string | null): Promise<string | null>;
 	/** Read which trackers a repository has onto its issues board, for the Dispatch dialog. A failed read keeps the ones read before. Never throws. */
 	readBoardTrackers(repository: string): Promise<void>;
 	/** Read a tracker's open issues, with no filters, onto the repository's issues board, for the Dispatch dialog. Never throws. */
@@ -4619,6 +4631,20 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		return state.terminalProblem !== null && state.terminalProblem !== before ? state.terminalProblem.message : ORCHESTRATOR_TEXT.failed;
 	}
 
+	async function pickOrchestrator(repository: string, chat: PickedChatChoice, message: string | null): Promise<string | null> {
+		const ask = (picked: PickedChat) => orchestration.actions.pickOrchestrator({ repository, chat: picked, message });
+		let refused: string | null;
+		if ("session" in chat) {
+			const answer = await ask(chat);
+			refused = answer.outcome === "picked" ? null : answer.message;
+		} else {
+			refused = await terminalSessions.startPicked(chat.request, chat.chip, () => ask({ open: chat.request }));
+		}
+		// The sleeping chats it took over from lead no more, as what is saved of them says.
+		if (refused === null) update({ savedChips: state.savedChips.map(saved => saved.repository === repository && saved.path === repository ? { ...saved, saved: unmarkedSaved(saved.saved) } : saved) });
+		return refused;
+	}
+
 	async function sendPlan(repository: string, session: string, plan: OrchestratorPlan): Promise<string | null> {
 		try {
 			const sent = await engine.planWithOrchestrator({ repository, session, ...plan });
@@ -5741,6 +5767,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		openLanding,
 		...orchestration.actions,
 		...landing.actions,
+		pickOrchestrator,
 		runOrchestrator,
 		readScorecard,
 		clearScorecard,

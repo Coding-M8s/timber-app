@@ -15,7 +15,7 @@ import type { AgentTurn, FollowUpSession } from "./follow-up";
 import { createKnownPulls } from "./known-pulls";
 import { type FollowUpParts, type FollowUpRunner, createFollowUpRunner } from "./follow-up-runner";
 import type { Repository } from "./model";
-import { leadsRepository } from "./orchestrator";
+import { type LeadAnswer, leadsRepository } from "./orchestrator";
 import { type OrchestratorSwitchParts, type OrchestratorSwitchRunner, createOrchestratorSwitchRunner } from "./orchestrator-switch-runner";
 import type { Preferences } from "./preferences";
 import type { PullRequestList } from "./pull-requests";
@@ -87,6 +87,12 @@ export type OrchestrationMachine =
 		agentsIn(worktree: string): FollowUpSession[];
 		/** Open a session, with what its new agent is sent. */
 		open(request: OpenTerminalRequest, prompt?: StartPrompt): Promise<OpenTerminalResult>;
+		/** Make a running chat the orchestrator, with the message it needs first (issue 1557). */
+		lead(session: string, repository: string, message: string | null): Promise<LeadAnswer>;
+		/** Start a chat picked as the orchestrator. One that was saved is started as any saved session, once. */
+		openPicked(request: OpenTerminalRequest, prompt: StartPrompt): Promise<OpenTerminalResult>;
+		/** Take the orchestrator's mark from the sleeping chats of a worktree, by its `Worktree.id`. */
+		unleadSleeping(worktree: string): void;
 		/** The saved agents of the orchestrators that run. */
 		orchestratorAgents(): readonly string[];
 		/** The saved agents of the orchestrators that sleep. */
@@ -336,6 +342,13 @@ export function createOrchestration(machine: OrchestrationMachine): Orchestratio
 		},
 		asleep: repository => orchestratorAsleep(repository, repository),
 		open: (request, brief) => machine.open(request, { kind: "prompt", text: brief, orchestrator: true }),
+		chat: id => machine.sessions().find(session => session.id === id) ?? null,
+		lead: (session, repository, message) => machine.lead(session, repository, message),
+		openPicked: (request, message) => machine.openPicked(request, { kind: "prompt", text: message ?? "", orchestrator: true, takes: true, ...(message === null ? { silent: true as const } : {}) }),
+		async unleadSleeping(repository) {
+			const primary = (await machine.known(repository))?.worktrees.find(each => each.path === repository);
+			if (primary !== undefined) machine.unleadSleeping(primary.id);
+		},
 		leftSaved: () => machine.reportsSaved(),
 		...clock && { clock },
 		tell(view) {

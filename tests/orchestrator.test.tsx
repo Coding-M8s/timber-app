@@ -11,10 +11,12 @@ import { phoneWorkers } from "../src/phone/orchestration";
 import { ORCHESTRATOR_TEXT, type OrchestratorSources, orchestratorTile } from "../src/mainview/orchestrator-format";
 import type { SavedChip } from "../src/mainview/store/state";
 import { StoreProvider } from "../src/mainview/store/react";
+import { PickOrchestratorDialog } from "../src/mainview/components/PickOrchestratorDialog";
+import { restoreRequest } from "../src/mainview/store/restore";
 import { createAppStore } from "../src/mainview/store/store";
 import type { AgentLocation } from "../src/shared/agent-lookup";
 import type { Repository, Worktree } from "../src/shared/model";
-import { GOAL_LIMIT, ORCHESTRATOR_BRIEF, orchestratorPrompt, readPlan, whyNotOrchestrator } from "../src/shared/orchestrator";
+import { GOAL_LIMIT, NOTHING_WAITS, ORCHESTRATOR_BRIEF, orchestratorPrompt, pickMessage, readPlan, whyNotOrchestrator } from "../src/shared/orchestrator";
 import type { TerminalSession } from "../src/shared/terminal";
 import { manualClock } from "./support/clock";
 
@@ -202,7 +204,7 @@ describe("the store starts, plans, and wakes it", () => {
 		expect(await store.runOrchestrator(TIMBER, before.target!, null)).toBeNull();
 		await settle();
 		const after = tile();
-		expect(after.target).toMatchObject({ kind: "running", session: { orchestrator: true, name: "Orchestrator", path: TIMBER } });
+		expect(after.target).toMatchObject({ kind: "running", session: { orchestrator: true, name: "Claude Code", path: TIMBER } });
 		// Another press with what was seen before starts nothing and says so.
 		expect(await store.runOrchestrator(TIMBER, before.target!, null)).toContain("already runs");
 		expect(store.getState().terminals.filter(one => one.orchestrator)).toHaveLength(1);
@@ -253,6 +255,68 @@ describe("the store starts, plans, and wakes it", () => {
 		expect(await second.store.runOrchestrator(TIMBER, second.tile().target!, { issues: [], goal: "Ship it" })).toBeNull();
 		await settle();
 		expect(second.tile().target).toMatchObject({ kind: "running", session: { orchestrator: true, prompt: expect.anything() } });
+	});
+
+	test("a sleeping chat picked wakes and takes over, the other sleeping ones lead no more, and one with nothing to hear is sent nothing (issue 1557)", async () => {
+		type Started = Awaited<ReturnType<typeof started>>;
+		/** Quit on a worktree that is not the main checkout, so its chats sleep after the next start. */
+		const again = async (one: Started) => {
+			one.store.select(sampleRepositories[0]!.worktrees.find(tree => !tree.primary)!.id);
+			await settle();
+			if (!one.engine.requestQuit()) await one.store.confirmQuit();
+			return started(one.storage);
+		};
+		const chips = (one: Started) => one.store.getState().savedChips.filter(chip => chip.path === TIMBER && !one.store.getState().settledChips.includes(chip.id));
+		const marked = (one: Started) => chips(one).map(chip => chip.saved.kind === "agent" && chip.saved.orchestrator === true);
+		const pick = async (one: Started, name: string, message: string | null) => {
+			const chip = chips(one).find(each => (each.saved.name ?? "Claude Code") === name)!;
+			const failed = await one.store.pickOrchestrator(TIMBER, { chip: chip.id, request: restoreRequest(chip) }, message);
+			await settle();
+			return { failed, session: one.store.getState().terminals.find(session => session.name === name)! };
+		};
+
+		const first = await started();
+		await first.store.runOrchestrator(TIMBER, first.tile().target!, null);
+		await first.store.openTerminal({ repository: TIMBER, worktree: TIMBER, cols: 80, rows: 24, agent: "Claude Code", name: "two" });
+		await settle();
+
+		const second = await again(first);
+		expect(marked(second)).toEqual([true, false]);
+		const brief = pickMessage(false, NOTHING_WAITS);
+		const two = await pick(second, "two", brief);
+		expect(two.failed).toBeNull();
+		expect(two.session).toMatchObject({ orchestrator: true });
+		// Typed once its agent is ready, which takes a moment of real time.
+		for (let tries = 0; tries < 200 && second.store.getState().terminals[0]!.briefed !== true; tries++) await Bun.sleep(20);
+		expect(second.store.getState().terminals[0]!.briefed).toBe(true);
+		// Its chip is the session now, and the one that sleeps is no longer the orchestrator.
+		expect(chips(second).map(chip => chip.saved.name)).not.toContain("two");
+		expect(marked(second)).toEqual([false]);
+
+		// The one that led was never sent the starting prompt here, so it gets it as it takes over.
+		const third = await again(second);
+		expect((await pick(third, "Claude Code", brief)).failed).toBeNull();
+
+		// The one picked before was sent it, so it takes over again with nothing typed into it.
+		const fourth = await again(third);
+		const back = await pick(fourth, "two", null);
+		expect(back.failed).toBeNull();
+		expect(back.session).toMatchObject({ orchestrator: true });
+		expect(back.session.prompt).toBeUndefined();
+		expect(marked(fourth)).toEqual([false]);
+	});
+
+	test("the pick dialog shows who leads, the message, and what happens before the press (issue 1557)", async () => {
+		const { store, tile } = await started();
+		await store.runOrchestrator(TIMBER, tile().target!, null);
+		await store.openTerminal({ repository: TIMBER, worktree: TIMBER, cols: 80, rows: 24, agent: "Claude Code", name: "two" });
+		await settle();
+		const repository = store.getState().repositories.find(candidate => candidate.path === TIMBER)!;
+		const two = store.getState().terminals.find(session => session.name === "two")!;
+		const dialog = (chat: string | null) => renderToStaticMarkup(<StoreProvider store={store}><PickOrchestratorDialog repository={repository} chat={chat} /></StoreProvider>);
+		expect(dialog(two.id)).toContain("Make two the orchestrator");
+		expect(dialog(two.id)).toContain("Message that will be sent");
+		expect(dialog(null)).toContain("Start a new orchestrator chat");
 	});
 
 	test("the Plan box says what runs, reads the issues, and shows what a running one is told first", async () => {

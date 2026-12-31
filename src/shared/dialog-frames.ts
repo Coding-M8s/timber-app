@@ -36,6 +36,7 @@ export const DIALOG_KINDS = [
 	"connect-phone",
 	"delete-backup",
 	"discard-files",
+	"pick-orchestrator",
 	"stash-files",
 	"stash-action",
 	"replace-all",
@@ -72,6 +73,7 @@ export const DIALOG_KINDS = [
 	"start-work",
 	"start-workflow",
 	"status-hook",
+	"switch-orchestrator",
 	"sync-action",
 	"unsaved-file",
 ] as const;

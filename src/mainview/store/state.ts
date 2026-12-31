@@ -733,6 +733,10 @@ export type DialogRequest =
 	| { kind: "dispatch-issues"; repository: string; again?: DispatchFix & DispatchFailure }
 	/** Send the orchestrator a plan from the Orchestration board (issue 1229). `repository` is the path of the primary checkout. */
 	| { kind: "plan-orchestrator"; repository: string }
+	/** Pick a chat as the orchestrator (issue 1557): a session's or a sleeping chip's id, or null for a new one. */
+	| { kind: "pick-orchestrator"; repository: string; chat: string | null }
+	/** Hand a run under way over to another agent. */
+	| { kind: "switch-orchestrator"; repository: string }
 	/**
 	 * Make an issue from the issues board (issue 635) with `timber
 	 * __app-issue-create`. `repository` is the path of the primary checkout;

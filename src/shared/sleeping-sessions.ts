@@ -1,4 +1,4 @@
-import { ORCHESTRATOR_NAME } from "./orchestrator";
+import { isBriefed } from "./orchestrator";
 import { type AgentId, agentById } from "./agent-registry";
 import { idleDuration } from "./idle-sleep";
 import { choiceOf } from "./agent-model";
@@ -99,7 +99,7 @@ export function sleepingChipName(saved: SavedSession): string {
 	if (saved.name !== undefined) return saved.name;
 	if (saved.kind === "multiplexer") return saved.multiplexer;
 	if (saved.kind !== "agent") return "Terminal";
-	return saved.orchestrator === true ? ORCHESTRATOR_NAME : saved.agent;
+	return saved.agent;
 }
 
 /** The agent that comes back, or null for a shell or a multiplexer. */
@@ -139,6 +139,7 @@ export function savedRequest(place: { repository: string; path: string }, tag: R
 		Object.assign(request, choiceOf(saved));
 		if (saved.conversation !== undefined) request.resume = saved.conversation;
 		if (saved.orchestrator) request.orchestrator = {};
+		if (isBriefed(saved)) request.briefed = true;
 	}
 	// By its name only: the main process takes its command from Settings.
 	if (saved.kind === "multiplexer") request.multiplexer = saved.multiplexer;

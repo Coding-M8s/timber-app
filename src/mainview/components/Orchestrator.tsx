@@ -7,6 +7,7 @@ import { ORCHESTRATOR_TEXT, type OrchestratorTarget, type OrchestratorTile } fro
 import { useAppState, useStore } from "../store/react";
 import type { AppStore } from "../store/store";
 import { CrewQuestions } from "./card-addons/CrewQuestion";
+import { OrchestratorPicker } from "./OrchestratorPicker";
 import { useOrchestratorSwitch } from "./OrchestratorSwitch";
 import { ScreenTile, SessionScreen } from "./ScreenTile";
 
@@ -26,6 +27,8 @@ export interface OrchestratorViewProps {
 	questions?: readonly CrewQuestion[];
 	/** Switching to another agent (issue 1249): its button among the tile's, and what shows under it. */
 	switcher?: { button: ReactNode; panel: ReactNode };
+	/** The button with the chat's name, which another is picked from (issue 1557). */
+	picker?: ReactNode;
 }
 
 /** What the tile's buttons do, by where its conversation stands. */
@@ -42,7 +45,7 @@ function ownActions({ tile, busy, onStart, onOpen, onStop, onPlan }: Orchestrato
 	return [first, button(ORCHESTRATOR_TEXT.stop, () => onStop(id)), plan];
 }
 
-const actions = (props: OrchestratorViewProps) => [...ownActions(props), props.switcher?.button];
+const actions = (props: OrchestratorViewProps) => [...ownActions(props), props.switcher?.button, props.picker];
 
 /** Under the tile: what a press would run and send, and why something did not happen. */
 function under({ tile, failure, screen, questions = [], switcher }: OrchestratorViewProps) {
@@ -135,6 +138,7 @@ export function OrchestratorSection({ repository }: { repository: string }) {
 			busy={busy}
 			failure={failure}
 			switcher={switcher}
+			picker={<OrchestratorPicker key="picker" repository={repository} />}
 			questions={tileQuestions(state, repository)}
 			screen={target?.kind === "running" ? <SessionScreen key={target.session.id} store={store} id={target.session.id} /> : null}
 			onStart={pressed => void start(pressed)}

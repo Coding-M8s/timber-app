@@ -1,3 +1,5 @@
+import { PICK_CHANGED } from "../../shared/orchestrator";
+import type { PickOrchestratorAnswer } from "../../shared/orchestrator-pick";
 import type { Engine } from "../../shared/engine";
 import { messageOf } from "../../shared/error-message";
 import type { ReportedWorktree, Worktree } from "../../shared/model";
@@ -498,6 +500,39 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		}
 	}
 
+	/**
+	 * Start a chat picked as the orchestrator (issue 1557): `pick` asks for it
+	 * in the place of a plain start, for the sleeping chip `chipId`, or a new
+	 * chat. Answers why nothing was picked, or null.
+	 */
+	async function startPicked(request: OpenTerminalRequest, chipId: string | null, pick: () => Promise<PickOrchestratorAnswer>): Promise<string | null> {
+		const chip = chipId === null ? undefined : state().savedChips.find(candidate => candidate.id === chipId);
+		if (chipId !== null && (chip === undefined || state().settledChips.includes(chipId))) return PICK_CHANGED;
+		// Also when nothing was asked, as while another start runs there.
+		let refused: string | null = PICK_CHANGED;
+		const start = async (): Promise<OpenTerminalResult> => {
+			const answer = await pick();
+			if (answer.outcome === "picked") {
+				refused = null;
+				return { outcome: "opened", session: answer.session };
+			}
+			refused = answer.message;
+			return { outcome: "failed", message: answer.message };
+		};
+		if (chip !== undefined) {
+			waking.add(chip.id);
+			unsnooze(chip.worktree);
+		}
+		try {
+			await openTerminalInTurn(request, start, chip);
+		} finally {
+			if (chip !== undefined) waking.delete(chip.id);
+		}
+		// What asked says why it was refused: the pane does not say it again.
+		if (refused !== null && state().terminalProblem?.message === refused) host.update({ terminalProblem: null });
+		return refused;
+	}
+
 	/** A worktree's sleeping chips go with it: its folder is gone, and nothing of it is saved. */
 	function dropSleepingChips(matches: (chip: SavedChip) => boolean): void {
 		const sleeping = state().savedChips.filter(chip => !state().settledChips.includes(chip.id) && matches(chip));
@@ -888,6 +923,6 @@ export function createTerminalSessions(host: TerminalSessionsHost) {
 		startChop: prompted.startChop, sendChop: prompted.sendChop, whyNoPasteAgentNow: prompted.whyNoPasteAgentNow, startPasteAgent: prompted.startPasteAgent, pasteInto: prompted.pasteInto,
 		closeTerminal, closeTerminalsOf, endOrphanTerminals, renameTerminal, watchTerminal, terminalOutput,
 		listed, restoreOnce, showAsleep, sessionsSlept, savedSessionsHandedOver,
-		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeFromBoard, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,
+		wakeShown, wakeIfMoved, wakeRunningSnoozes, wakeChip, wakeFromBoard, startPicked, wakeWorktree, checkSleepable, sleepSession, snoozeWorktree, dropSleepingChips, holdChips,
 	};
 }

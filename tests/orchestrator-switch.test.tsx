@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ORCHESTRATOR_SWITCH_TEXT, OrchestratorSwitchPanel, withOffers } from "../src/mainview/components/OrchestratorSwitch";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -9,7 +9,7 @@ import type { CrewQuestion } from "../src/shared/crew";
 import { issueWorker, noCrewPlan } from "../src/shared/crew-plan";
 import { programByName } from "../src/shared/dispatch-offer";
 import type { FollowUpSession } from "../src/shared/follow-up";
-import { ORCHESTRATOR_BRIEF } from "../src/shared/orchestrator";
+import { NOTHING_WAITS, ORCHESTRATOR_BRIEF, PICK_BLOCKS, PICK_CHANGED, PICK_LOCKED, pickMessage } from "../src/shared/orchestrator";
 import { ORCHESTRATOR_REVIEWS } from "../src/shared/crew-plan";
 import { type LeadFacts, type OrchestratorChange, type OrchestratorSwitch, type OrchestratorSwitchView, orchestratorHandover, readLead, readOrchestratorChange } from "../src/shared/orchestrator-switch";
 import { type OrchestratorSwitchParts, createOrchestratorSwitchRunner } from "../src/shared/orchestrator-switch-runner";
@@ -98,7 +98,15 @@ async function scene(agents: AgentSetting[] = AGENTS) {
 				happened.push(`facts left by ${left}`);
 				return state.facts;
 			},
+			underWay: async () => false,
+			waiting: async () => NOTHING_WAITS,
+			handOn: async () => {},
+			decisionsTold: async () => {},
 		},
+		chat: () => null,
+		lead: async () => ({ ok: false, message: "No chat is picked here." }),
+		openPicked: async () => ({ outcome: "failed", message: "No chat is picked here." }),
+		unleadSleeping: async () => {},
 		repositories: async () => [REPOSITORY],
 		includes: async path => path === REPOSITORY,
 		preferences: async () => ({ agents, agentSignInKinds: state.signInKinds, showOrchestration: state.enabled, crews: { list: [], default: "", repositories: {} } }),
@@ -452,5 +460,80 @@ describe("in the pretend app", () => {
 		await one.engine.closeTerminal(one.old.id);
 		await until(() => Promise.resolve(one.store.getState().orchestratorSwitches[PATH]?.session === null));
 		expect(await one.store.readOrchestratorSwitch(PATH, true)).toMatchObject({ from: "Claude Code", offers: expect.arrayContaining([expect.objectContaining({ agent: "Codex" })]) });
+	});
+});
+
+describe("picking a chat as the orchestrator (issue 1557)", () => {
+	const chat = (id: string, more: Partial<TerminalSession> = {}) => ({ id, repository: REPOSITORY, path: REPOSITORY, name: id, kind: "agent", state: { kind: "running" }, ...more }) as TerminalSession;
+	const message = pickMessage(false, NOTHING_WAITS);
+
+	/** The scene with one chat that can be picked. */
+	async function picking() {
+		const one = await scene();
+		one.parts.chat = id => id === "other" ? chat("other") : id === "lead" ? chat("lead", { orchestrator: true, briefed: true }) : null;
+		one.parts.lead = async (id, _repository, sent) => {
+			one.happened.push(`lead ${id} ${sent === null ? "silent" : "told"}`);
+			return { ok: true, session: chat(id, { orchestrator: true }) };
+		};
+		one.parts.unleadSleeping = async () => void one.happened.push("unlead sleeping");
+		one.parts.crewPlans.handOn = async (_repository, session) => void one.happened.push(`hand on to ${session}`);
+		const pick = (request: unknown) => one.runner.pick(request);
+		return { ...one, pick, running: (session = "other", sent: string | null = message) => pick({ repository: REPOSITORY, chat: { session }, message: sent }) };
+	}
+
+	test("the chat takes the mark, the sleeping ones lose it, and the plan is handed on", async () => {
+		const one = await picking();
+		expect(await one.running()).toMatchObject({ outcome: "picked", session: { id: "other" } });
+		expect(one.happened).toEqual(["lead other told", "unlead sleeping", "hand on to other"]);
+	});
+
+	test("the one that leads already and was told how changes nothing", async () => {
+		const one = await picking();
+		expect(await one.running("lead", null)).toMatchObject({ outcome: "picked" });
+		expect(one.happened).toEqual([]);
+	});
+
+	test("nothing changes for a stale message, a chat that is gone, a locked list, or a request that names no chat", async () => {
+		const one = await picking();
+		expect(await one.running("other", null)).toEqual({ outcome: "refused", message: PICK_CHANGED });
+		expect(await one.running("gone")).toEqual({ outcome: "refused", message: PICK_BLOCKS.gone });
+		expect(await one.pick({ repository: REPOSITORY, chat: {}, message: null })).toMatchObject({ outcome: "refused" });
+		expect(await one.pick({ repository: "/elsewhere", chat: { session: "other" }, message })).toMatchObject({ outcome: "refused" });
+		one.parts.crewPlans.underWay = async () => true;
+		expect(await one.running()).toEqual({ outcome: "refused", message: PICK_LOCKED });
+		expect(one.happened).toEqual([]);
+	});
+
+	test("a chat that cannot be sent the message leaves the orchestrator as it was", async () => {
+		const one = await picking();
+		one.parts.lead = async () => ({ ok: false, message: PICK_BLOCKS.asking });
+		expect(await one.running()).toEqual({ outcome: "refused", message: PICK_BLOCKS.asking });
+		expect(one.happened).toEqual([]);
+	});
+
+	test("once the mark moved, a step that fails after it is no refusal and stops none of the others", async () => {
+		const one = await picking();
+		one.parts.unleadSleeping = async () => {
+			throw new Error("The disk is full.");
+		};
+		const warned = spyOn(console, "warn").mockImplementation(() => {});
+		expect(await one.running()).toMatchObject({ outcome: "picked" });
+		expect(one.happened).toEqual(["lead other told", "hand on to other"]);
+		expect(warned).toHaveBeenCalledTimes(1);
+		warned.mockRestore();
+	});
+
+	test("a chat that does not start leaves it too, and one that starts leads", async () => {
+		const one = await picking();
+		const open = { repository: REPOSITORY, worktree: REPOSITORY, agent: "Codex", orchestrator: {}, cols: 80, rows: 24 };
+		one.parts.openPicked = async () => ({ outcome: "failed", message: "not started" });
+		expect(await one.pick({ repository: REPOSITORY, chat: { open }, message })).toEqual({ outcome: "refused", message: "not started" });
+		expect(one.happened).toEqual([]);
+		one.parts.openPicked = async (_request, sent) => {
+			one.happened.push(sent === message ? "open with the prompt" : "open");
+			return { outcome: "opened", session: chat("new", { orchestrator: true }) };
+		};
+		expect(await one.pick({ repository: REPOSITORY, chat: { open }, message })).toMatchObject({ outcome: "picked" });
+		expect(one.happened).toEqual(["open with the prompt", "unlead sleeping", "hand on to new"]);
 	});
 });

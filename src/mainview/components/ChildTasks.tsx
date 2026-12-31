@@ -4,6 +4,7 @@ import { type ChildRow, type ShownStatus, childRows, describeShownStatus, descri
 import type { TerminalSession } from "../../shared/terminal";
 import { sessionChipId } from "../terminal-format";
 import { StatusGlyph } from "./StatusGlyph";
+import { useCloseOnPressAway } from "./menu-parts";
 
 /** The most children the list shows; the rest are counted below it. */
 export const CHILD_ROWS_SHOWN = 50;
@@ -121,16 +122,11 @@ export function ChildTasks({ session }: { session: TerminalSession }) {
 		if (!open) return;
 		// The list takes the keyboard, so the arrows and Page keys scroll a long one, and Escape gives it back.
 		list.current?.focus();
-		const away = (event: PointerEvent) => {
-			const target = event.target as Node | null;
-			if (target && !list.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
-		};
-		document.addEventListener("pointerdown", away);
 		return () => {
-			document.removeEventListener("pointerdown", away);
 			focusInside.current = false;
 		};
 	}, [open]);
+	useCloseOnPressAway(open, list, button, setOpen);
 
 	if (!shown) return null;
 	const summary = summarizeChildren(session);

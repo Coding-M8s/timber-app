@@ -279,6 +279,8 @@ export interface SessionLayout {
 	sleepingOrchestrators(): string[];
 	/** The worktrees, by `Worktree.id`, where a sleeping session is the orchestrator (issue 1243). Read-only. */
 	sleepingOrchestratorWorktrees(): string[];
+	/** Take the orchestrator's mark from the sleeping chats of a worktree, by its `Worktree.id` (issue 1557). */
+	unleadSleeping(worktree: string): void;
 }
 
 function messageOf(error: unknown): string {
@@ -1226,6 +1228,10 @@ export function createSessionLayout(dependencies: SessionLayoutDependencies): Se
 		sleepingAgents: sleepingNow,
 		sleepingOrchestrators: sleepingOrchestratorsNow,
 		sleepingOrchestratorWorktrees: sleepingOrchestratorWorktreesNow,
+		unleadSleeping(worktree) {
+			carry.unmark(worktree);
+			changed();
+		},
 		move(from, to) {
 			if (!isFilledText(from) || !isFilledText(to) || !carry.move(from, to)) return false;
 			movedAlong(from, to);

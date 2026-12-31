@@ -2,6 +2,7 @@ import type { CrewMergeRequest } from "./crew-merge";
 import type { Landing, LandingAnswer, LandingApproveRequest, LandingChangeRequest, LandingMergeAnswer, LandingMergeRequest, LandingPlanAnswer, LandingPlanRequest, LandingStartRequest } from "./landing";
 import type { FollowUpAnswer, FollowUpList, FollowUpRequest } from "./follow-up";
 import type { RemovalRow } from "./removals";
+import type { PickOrchestratorAnswer, PickOrchestratorRequest } from "./orchestrator-pick";
 import type { OrchestratorChangeAnswer, OrchestratorChangeRequest, OrchestratorSwitchView } from "./orchestrator-switch";
 import type { ReviewLoopAnswer, ReviewLoopList, ReviewLoopRequest } from "./review-loop";
 import type { ClearScorecardAnswer, ScorecardRecord } from "./scorecard";
@@ -528,6 +529,14 @@ export interface Engine extends EngineEventSubscriptions {
 	 * blindly.
 	 */
 	changeOrchestrator(request: OrchestratorChangeRequest): Promise<OrchestratorChangeAnswer>;
+	/**
+	 * Make another chat of a repository's main checkout its orchestrator (issue
+	 * 1557, ./orchestrator-pick.ts): one that runs, is sent what it needs once,
+	 * and takes over when its Enter went; one that sleeps or is new starts
+	 * first. Nothing is closed, and a refusal leaves the orchestrator as it was.
+	 * Not safe to call again blindly.
+	 */
+	pickOrchestrator(request: PickOrchestratorRequest): Promise<PickOrchestratorAnswer>;
 	/**
 	 * Where the review loop of each of a repository's workers stands (issue
 	 * 1245, ./review-loop.ts). Null for a repository not in the list.

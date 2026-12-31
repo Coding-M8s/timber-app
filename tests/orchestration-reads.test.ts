@@ -249,6 +249,7 @@ describe("changes nobody heard back about", () => {
 		["changeWorkerLimit", "the change", "Look at the card before trying again."],
 		["changeReviewLoop", "the change", "Look at the card before trying again."],
 		["changeOrchestrator", "the switch", "Look at the orchestrator before trying again."],
+		["pickOrchestrator", "the pick", "Look at who orchestrates before trying again."],
 	] as const)("%s is refused with why", async (name, what, look) => {
 		const h = harness();
 		const change = (h.actions[name] as (request: unknown) => Promise<unknown>)({ repository: A });

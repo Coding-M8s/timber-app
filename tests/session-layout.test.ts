@@ -1617,6 +1617,15 @@ describe("the worktrees where an agent sleeps (issue 920)", () => {
 		expect(first.sleepingOrchestratorWorktrees()).toEqual([]);
 	});
 
+	test("sleeping chats another chat took over from lead no more, and keep what they were sent (issue 1557)", async () => {
+		write({ w1: { shown: 0, sessions: [{ ...agentOf(), orchestrator: true }, agentOf(CODEX)] } });
+		const { first } = await started();
+		first.unleadSleeping("w1");
+		expect(first.sleepingOrchestratorWorktrees()).toEqual([]);
+		expect(first.sleepingOrchestrators()).toEqual([]);
+		expect(first.sleepingAgents()).toEqual(["w1"]);
+	});
+
 	test("tells the whole set when it changes, and only then", async () => {
 		write({ w1: { shown: 0, sessions: [agentOf()] }, w2: { shown: 0, sessions: [{ kind: "terminal" }] } });
 		const { first, told } = await started();

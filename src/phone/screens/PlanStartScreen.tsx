@@ -4,7 +4,7 @@ import { issueKeyLabel } from "../../mainview/issue-format";
 import { ORCHESTRATOR_TEXT, PLAN_BOX_TEXT } from "../../mainview/orchestrator-format";
 import { type IssueRef, sameIssue } from "../../shared/dispatch";
 import type { IssueTracker, Repository } from "../../shared/model";
-import { GOAL_LIMIT, type OrchestratorPlan, orchestratorPrompt, readPlan } from "../../shared/orchestrator";
+import { GOAL_LIMIT, type OrchestratorPlan, isBriefed, planText, readPlan } from "../../shared/orchestrator";
 import type { OrchestratorOffer } from "../../shared/orchestrator-start";
 import { PHONE_COLS, PHONE_ROWS } from "../../shared/phone/action-params";
 import type { PhoneEngine } from "../../shared/phone/methods";
@@ -138,13 +138,13 @@ export function Runs({ orchestrator, offer, target }: { orchestrator: PhoneOrche
 	);
 }
 
-/** The exact message the orchestrator is sent, or why there is none yet. */
-export function Message({ read, empty }: { read: ReturnType<typeof readPlan>; empty: boolean }) {
+/** The exact message the orchestrator is sent, or why there is none yet. One sent the starting prompt gets the plan alone. */
+export function Message({ read, empty, briefed = false }: { read: ReturnType<typeof readPlan>; empty: boolean; briefed?: boolean }) {
 	if (!read.ok) return <p className="sheet-note" role="status">{empty ? PLAN_BOX_TEXT.empty : read.message}</p>;
 	return (
 		<>
 			<p className="sheet-note">{PLAN_BOX_TEXT.message}</p>
-			<pre className="commands" data-commands="message">{orchestratorPrompt(read.plan)}</pre>
+			<pre className="commands" data-commands="message">{planText(read.plan, briefed)}</pre>
 		</>
 	);
 }
@@ -220,7 +220,7 @@ export function PlanStartScreen({ engine, repository, board, pullRequests, sessi
 				<TrackerPick open={open} off={off} />
 				<IssueTicks open={open} issues={issues} off={off} tick={tick} />
 				<Runs orchestrator={orchestrator} offer={offer} target={target} />
-				<Message read={read} empty={goal.trim() === "" && issues.length === 0} />
+				<Message read={read} empty={goal.trim() === "" && issues.length === 0} briefed={orchestrator.running !== null && !orchestrator.running.typed && isBriefed(orchestrator.running.session)} />
 				<Ended refused={refused} typed={typed} />
 			</FormScroller>
 			<Foot typed={typed} running={running} ready={ready} onBack={onBack} onPlan={() => ready && void submit(target, read.plan)} onOpen={session => onOpen(orchestrator.worktree!, session)} />

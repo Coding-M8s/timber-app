@@ -1732,6 +1732,32 @@ describe("a worker's pull request (issue 1376)", () => {
 		expect(await types(one)).toEqual(["ready"]);
 	});
 
+	test("lets no other chat be picked until it is ready, also while its agent ended before a read (issue 1557)", async () => {
+		const one = await started();
+		const stands = async () => [await one.crew.underWay(REPOSITORY), one.views.at(-1)!.workerPulls?.map(each => each.state)];
+		expect((await stands())[0]).toBe(true);
+		await end(one);
+		expect((await stands())[0]).toBe(true);
+		expect((await one.view()).workerPulls).toMatchObject([{ worker: "GH-12", state: "running" }]);
+		await one.read({ 12: pending() });
+		expect(await stands()).toEqual([true, ["opened"]]);
+		await one.read({ 12: {} });
+		expect(await stands()).toEqual([false, ["ready"]]);
+		await one.read({ 12: { state: "merged" } });
+		expect(await stands()).toEqual([false, ["merged"]]);
+	});
+
+	test("tells the window once a read finds that an ended worker has none (issue 1557)", async () => {
+		const one = await started();
+		await end(one);
+		const told = one.views.length;
+		one.dispatch.pass(MINUTE);
+		await one.read({});
+		expect(await one.crew.underWay(REPOSITORY)).toBe(false);
+		expect(one.views.length).toBeGreaterThan(told);
+		expect(one.views.at(-1)!.workerPulls).toBeUndefined();
+	});
+
 	test("with no checks is ready once they had time to appear", async () => {
 		const one = await started();
 		await one.read({ 12: checks("none") });
@@ -2038,5 +2064,71 @@ describe("merging when ready (issue 1554)", () => {
 		expect(await tick(one, { kind: "plan", on: "yes" }, planId)).toMatchObject({ outcome: "refused" });
 		expect(await one.crew.changeMerge({ repository: REPOSITORY, planId, change: { kind: "plan", on: true } }, () => "This phone was removed.")).toEqual({ outcome: "refused", message: "This phone was removed." });
 		expect((await one.view()).approved).not.toHaveProperty("merge");
+	});
+});
+
+describe("another chat picked as the orchestrator (issue 1557)", () => {
+	const caller = (session: string) => ({ session, repository: REPOSITORY });
+	/** What the engine does once a pick went through. */
+	async function pick(one: ReturnType<typeof scene>, session: string) {
+		one.alive.add(session);
+		one.asking.session = session;
+		await one.crew.handOn(REPOSITORY, session);
+		await settle();
+	}
+	const sendBack = async (one: ReturnType<typeof scene>, comment: string) => {
+		const proposed = (await one.view()).proposed!;
+		expect(await one.crew.decide({ repository: REPOSITORY, planId: proposed.id, decision: "send-back", revision: proposed.revision, comment })).toEqual({ outcome: "done" });
+		await settle();
+	};
+
+	test("the plan stays on its card, and its command is told another chat orchestrates", async () => {
+		const one = scene();
+		const { request, proposed } = await one.propose(TASK);
+		await pick(one, "next");
+		// The reply the command that waits reads.
+		const reply = one.dispatch.saved().crewPlan!.replies.find(each => each.id === request.id)!;
+		expect(JSON.parse(reply.text)).toMatchObject({ outcome: "refused", reason: "Another chat is the orchestrator now." });
+		// The same card, so what the window holds of your edits to it stays.
+		expect((await one.view()).proposed).toMatchObject({ id: proposed.id, revision: proposed.revision, handedOn: true, heard: true });
+		expect(await one.crew.waiting(REPOSITORY)).toEqual({ planWaits: true, asks: [] });
+	});
+
+	test("proposed again it keeps the card, and the new one hears the decision", async () => {
+		const one = scene();
+		const { proposed } = await one.propose(TASK);
+		await pick(one, "next");
+		const again = one.ask({ command: "propose", text: planFile(TASK) }, caller("next"));
+		expect(await again.run()).toBeNull();
+		expect((await one.view()).proposed).toMatchObject({ id: proposed.id });
+		expect((await one.view()).proposed!.handedOn).toBeUndefined();
+		await sendBack(one, "Split it.");
+		expect(await again.run()).toMatchObject({ decision: "rejected", text: "Split it." });
+	});
+
+	test("decided before it is proposed again, the decision is heard once, by the chat that leads then", async () => {
+		const one = scene();
+		await one.propose(TASK);
+		await pick(one, "next");
+		await sendBack(one, "Split it.");
+		expect((await one.view()).unheard).toBe(true);
+		await pick(one, "third");
+		expect(await one.crew.waiting(REPOSITORY)).toEqual({ planWaits: true, asks: [] });
+		const status = await one.ask({ command: "status" }, caller("third")).run();
+		expect(JSON.stringify(status)).toContain("Fix the port");
+		const again = one.ask({ command: "propose", text: planFile(TASK) }, caller("third"));
+		expect(await again.run()).toMatchObject({ decision: "rejected", text: "Split it." });
+		expect((await one.view()).unheard).toBeUndefined();
+		// A later plan is a new one, which waits for its own decision.
+		const later = one.ask({ command: "propose", text: planFile(TASK) }, caller("third"));
+		expect(await later.run()).toBeNull();
+	});
+
+	test("survives a restart between the pick and the proposal", async () => {
+		const one = scene();
+		await one.propose(TASK);
+		await pick(one, "next");
+		one.restart();
+		expect((await one.view()).proposed).toMatchObject({ handedOn: true });
 	});
 });

@@ -42,7 +42,7 @@ import { mockHash } from "./mock-history";
 import { type MockSessionStorage, memorySessionStorage } from "./mock-session-storage";
 import { createPaneReports } from "../../shared/pane-reports";
 import type { AgentRuleChoices } from "../../shared/agent-rules";
-import { ORCHESTRATOR_NAME, type PlanResult, type PlanSessionRequest, checkPlanSession, isRunningOrchestrator, orchestratorMark, orchestratorPrompt, orchestratorStart, plannedRecord, readPlan, whyNotOrchestrator } from "../../shared/orchestrator";
+import { type LeadAnswer, type PlanResult, type PlanSessionRequest, briefedMark, checkPlanSession, isBriefed, isRunningOrchestrator, orchestratorMark, orchestratorOpen, planText, plannedRecord, readPlan, unmarked, whyNotOrchestrator, leadChat, losesMark, type LeadingChat } from "../../shared/orchestrator";
 import type { AgentLaunch } from "../../shared/agent-launch";
 import { locateAgentOn } from "../../shared/executable-lookup";
 import { type LaunchComputer, type LaunchedStart, type TypedRun, launchSessionStart, sessionBaseOf, startPreviewOf } from "../../shared/session-launch";
@@ -265,7 +265,7 @@ interface Acted {
 	/** Every prompt sent, with Enter after it, in order, as given. */
 	prompts: string[];
 	/** The prompt or review this agent was started with, while it waits to be ready. */
-	waiting: { text: string; review: boolean } | null;
+	waiting: { text: string; review: boolean; orchestrator?: true } | null;
 	/** It runs an arena attempt's agent, as Timber started it. */
 	attempt: boolean;
 	/** The workflow whose own agent command it runs (issue 640), until it ends; null for any other session. */
@@ -412,13 +412,17 @@ export interface MockSessionParts {
 	typed?: SavedTyped | null;
 	/** It starts as the repository's orchestrator (issue 1229). */
 	orchestrator?: boolean;
+	/** As `TerminalSession.briefed`, for the record this start makes. */
+	briefed?: boolean;
+	/** It was picked as the orchestrator (issue 1557): it takes the mark from the one that leads. */
+	takes?: boolean;
 }
 
 /** A new running session in `worktree`, named apart from the names `taken` there, or as it was named before. */
 export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Worktree, parts: MockSessionParts, taken: string[], naming: () => SessionNaming): TerminalSession {
 	const { chop, launched: { launch, start, saved } } = parts;
 	// As the main process names it: naming is read only where it is used.
-	const base = parts.orchestrator ? ORCHESTRATOR_NAME : sessionBaseOf({
+	const base = sessionBaseOf({
 		chop, timberRun: start.kind === "timber", launched: launch !== null, fixedName: launch?.fixedName === true,
 		naming: start.kind === "timber" || chop?.kind === "command" ? "plain" : naming(), base: start.base, branch: worktree.branch,
 	});
@@ -437,6 +441,7 @@ export function sessionOf(id: string, request: OpenTerminalRequest, worktree: Wo
 		...(start.program !== null ? { program: start.program } : {}),
 		...(chop?.kind === "prompt" ? { prompt: { state: "pending" as const, ...(chop.review ? { what: "review" as const } : {}) } } : {}),
 		...(parts.orchestrator ? { orchestrator: true as const } : {}),
+		...(parts.briefed === undefined ? {} : { briefed: parts.briefed }),
 		...(request.reviewer === true ? { reviewer: true as const } : {}),
 		...(chop?.chop === undefined ? {} : { chop: chop.kind === "prompt" ? { ...chop.chop, state: "sent" as const } : chop.chop }),
 	};
@@ -471,7 +476,7 @@ export function actedOf(
 		answers: [], pasteMode: createPasteModeScanner(), pasted: [], prompts: [],
 		agent: agent?.name ?? null, choice: agent === null ? {} : choiceOf(request), launchName: start.base, resumable: start.resumable, conversation,
 		renamed: saved.name !== null, terminalBase, restored: saved.restored,
-		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true } : null,
+		waiting: chop?.kind === "prompt" ? { text: chop.text, review: chop.review === true, ...(chop.orchestrator === true ? { orchestrator: true as const } : {}) } : null,
 		attempt, typedRun: typed, workflow,
 		environment: { ...agentReviewVariables(reviews) },
 	};
@@ -488,7 +493,7 @@ export function createMockTerminals(
 	arenaLaunch: (repository: string, worktree: string, arena: string, attempt: string) => ArenaLaunch = () => ({ outcome: "failed", message: "Arena attempts cannot start here. Nothing was started." }),
 	workflows: (repository: string) => Promise<WorkflowList> = async () => ({ ok: false, message: "Workflows cannot be read here." }),
 	options: MockTerminalOptions = {},
-): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[]; sleepingOrchestratorWorktrees(): string[]; followUpSessions(worktreePath: string): FollowUpSession[]; followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped } {
+): TerminalCapabilities & TerminalControls & ChopTerminals & { attendSessions(attention: Attention): void; orchestratorAgents(): string[]; openSessions(): TerminalSession[]; sleepingAgents(): string[]; sleepingOrchestratorWorktrees(): string[]; lead(id: string, repository: string, message: string | null): Promise<LeadAnswer>; openPicked(request: OpenTerminalRequest, chop: ChopInput): Promise<OpenTerminalResult>; unleadSleeping(worktree: string): void; followUpSessions(worktreePath: string): FollowUpSession[]; followUp(id: string, text: string, enter: boolean, settled?: (outcome: FollowUpSettled) => void): FollowUpTyped } {
 	const sessions = new Map<string, Acted>();
 	const emit: EmitEngineEvent = options.emit ?? (() => {});
 	const quitListeners = new Set<(request: QuitRequest) => void>();
@@ -531,7 +536,7 @@ export function createMockTerminals(
 		if (session.state.kind !== "running" || session.reviewer === true || (session.kind !== "terminal" && session.kind !== "agent" && session.kind !== "multiplexer")) return null;
 		// A workflow's own agent keeps its chip's name when it sleeps as typed, as the main process has it.
 		const name = acted.renamed || acted.workflow !== null ? session.name : null;
-		const live: LiveSession = { ...orchestratorMark(session.orchestrator), id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, ...acted.choice, conversation: acted.conversation, name, restored: acted.restored, ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
+		const live: LiveSession = { ...orchestratorMark(session.orchestrator), id: session.id, worktree: session.worktree, kind: session.kind, agent: acted.agent, ...acted.choice, conversation: acted.conversation, name, restored: acted.restored, ...briefedMark(session.briefed), ...(session.kind === "multiplexer" ? { multiplexer: acted.launchName } : {}) };
 		return acted.typedRun === null ? live : typedLiveOf(live, acted.typedRun);
 	}
 
@@ -883,7 +888,7 @@ export function createMockTerminals(
 		const refusal = gate?.(previewOf(request, looked.parts)) ?? null;
 		if (refusal !== null) return { outcome: "failed", message: refusal };
 		const { worktree } = looked;
-		const orchestrated = asOrchestrator(request, looked.parts);
+		const orchestrated = asOrchestrator(request, looked.parts, request.resume !== undefined && looked.parts.launched.start.conversation === request.resume);
 		if (!orchestrated.ok) return orchestrated.result;
 		const { parts } = orchestrated;
 		const taken = [...sessions.values()].filter(acted => acted.session.worktree === worktree.id).map(acted => acted.session.name);
@@ -891,6 +896,8 @@ export function createMockTerminals(
 		const session = keptIfWanted(opened);
 		const acted = withInput(actedOf(session, request, parts, sessionNameBase(sessionNaming(), "Terminal", worktree.branch, false), agentReviews()));
 		sessions.set(session.id, acted);
+		// A picked chat takes over once it runs (issue 1557).
+		if (parts.takes === true) takeMark(session.repository, session.id);
 		announce({ id: session.id, session: acted.session });
 		greet(acted, request, parts, startNoteOf(parts));
 		return { outcome: "opened", session: structuredClone(acted.session) };
@@ -901,16 +908,48 @@ export function createMockTerminals(
 		return [...sessions.values()].some(({ session }) => session.id !== except && isRunningOrchestrator(session) && session.repository === repository);
 	}
 
-	/** What a request starts as the orchestrator it asks to be, as the main process decides it (`orchestratorStart`, issue 1229). */
-	function asOrchestrator(request: OpenTerminalRequest, parts: MockSessionParts): { ok: true; parts: MockSessionParts } | OpenRefusal {
+	/** What a request starts as the orchestrator it asks to be, as the main process decides it (`orchestratorOpen`). */
+	function asOrchestrator(request: OpenTerminalRequest, parts: MockSessionParts, resumed: boolean): { ok: true; parts: MockSessionParts } | OpenRefusal {
 		const { agent } = parts;
-		if (request.orchestrator === undefined || agent === null) return { ok: true, parts };
-		const start = orchestratorStart(request, orchestratorRuns(request.repository), () => whyNotOrchestrator(parts.launched.start.program, agent.name, agentRules()));
-		if (!start.ok) return start;
-		// One that takes over from another comes with its own prompt (issue 1249).
-		const given = parts.chop?.kind === "prompt" && parts.chop.orchestrator === true;
-		const chop = start.prompt === null || given ? {} : { chop: { kind: "prompt" as const, text: start.prompt, orchestrator: true as const } };
-		return { ok: true, parts: { ...parts, orchestrator: start.marked, ...chop } };
+		if (request.orchestrator === undefined || agent === null) return { ok: true, parts: resumed && request.briefed === true ? { ...parts, briefed: true } : parts };
+		const start = orchestratorOpen(request, { chop: parts.chop, resumed, runs: orchestratorRuns(request.repository), refusal: () => whyNotOrchestrator(parts.launched.start.program, agent.name, agentRules()) });
+		return start.ok ? { ok: true, parts: { ...parts, ...start.as } } : start;
+	}
+
+	/** Every other chat of the repository leads no more (issue 1557). */
+	function takeMark(repository: string, id: string): void {
+		for (const other of [...sessions.values()].filter(({ session }) => losesMark(session, repository, id))) {
+			if (other.waiting?.orchestrator === true) other.waiting = null;
+			record(other, unmarked(other.session));
+		}
+	}
+
+	/** A running session, as picking it as the orchestrator takes it. */
+	function leading(acted: Acted): LeadingChat {
+		const { id, repository } = acted.session;
+		return {
+			session: acted.session,
+			program: acted.session.program ?? null,
+			name: acted.launchName,
+			followUp: (text, settled) => acted.input.followUp(text, true, settled),
+			lead() {
+				if (sessions.get(id) !== acted || acted.session.state.kind !== "running") return null;
+				takeMark(repository, id);
+				record(acted, { ...plannedRecord(acted.session, false), briefed: true });
+				return structuredClone(acted.session);
+			},
+		};
+	}
+
+	/** Make a running chat the orchestrator, as the main process does (`TerminalSessions.lead`). */
+	async function lead(id: string, repository: string, message: string | null): Promise<LeadAnswer> {
+		const acted = sessions.get(id);
+		return leadChat(acted === undefined ? null : leading(acted), repository, message, agentRules());
+	}
+
+	/** A session was sent the orchestrator's starting prompt (`TerminalSession.briefed`). */
+	function noteBriefed(acted: Acted): void {
+		if (sessions.get(acted.session.id) === acted && acted.session.briefed !== true) record(acted, { ...acted.session, briefed: true });
 	}
 
 	/** The text of a paste as the app wrote it: `bracketedPaste` marks it and turns each line break into Enter's byte. */
@@ -1009,7 +1048,10 @@ export function createMockTerminals(
 		const asking = acted.input.asks();
 		const checked = checkPlanSession({ session: acted.session, program: acted.session.program ?? null, name: acted.launchName, otherRuns: orchestratorRuns(request.repository, request.session), asking }, request.repository, agentRules());
 		if (!checked.ok) return checked.refusal;
-		const sent = acted.input.deliver(orchestratorPrompt(read.plan), !checked.typed);
+		const briefed = !checked.typed && isBriefed(acted.session);
+		const sent = acted.input.deliver(planText(read.plan, briefed), !checked.typed, outcome => {
+			if (outcome === "entered") noteBriefed(acted);
+		});
 		if (sent.outcome !== "pasted") return sent;
 		recordPlanned(acted, checked.typed);
 		return checked.typed ? { outcome: "pasted", waitsForEnter: true } : { outcome: "pasted" };
@@ -1050,7 +1092,7 @@ export function createMockTerminals(
 			snooze: (worktree, snoozed) => carry.snooze(worktree, snoozed),
 		},
 		terminals: { list: () => [...sessions.values()].map(acted => acted.session), close: closeTerminal },
-		start: (request, gate) => open(request, undefined, undefined, gate),
+		start: (request, gate, chop) => open(request, chop, undefined, gate),
 		preview,
 		find: async ({ repository, worktree }) => findWorktree(repository, worktree, "Nothing was started."),
 		// As long as the main process's own, which the phone bridge takes only whole.
@@ -1108,6 +1150,7 @@ export function createMockTerminals(
 			// The outcome of the Enter comes later: a session closed meanwhile stays closed.
 			if (sessions.get(acted.session.id) !== acted) return;
 			record(acted, { ...(delivery.state === "not-sent" ? withChopState(acted.session, null) : acted.session), prompt: delivery });
+			if (waiting.orchestrator === true && delivery.state === "sent") noteBriefed(acted);
 		};
 		const sent = acted.input.deliverPrompt(waiting.text, waiting.review ? "review" : "prompt", () => { acted.waiting = null; }, changed);
 		if (sent.outcome === "pasted") return;
@@ -1146,6 +1189,12 @@ export function createMockTerminals(
 		openSessions,
 		sleepingAgents,
 		sleepingOrchestratorWorktrees,
+		lead,
+		openPicked: (request, chop) => wakes.open(request, undefined, chop),
+		unleadSleeping(worktree) {
+			carry.unmark(worktree);
+			options.sleepingLetGo?.();
+		},
 		followUpSessions,
 		followUp,
 		listTerminals: async () => openSessions(),

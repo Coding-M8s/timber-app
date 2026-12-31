@@ -4,7 +4,7 @@ import { MergeAdded } from "./MergeControls";
 import type { IssueRef } from "../../shared/dispatch";
 import { sameIssue } from "../../shared/dispatch";
 import type { IssueTracker, Repository } from "../../shared/model";
-import { GOAL_LIMIT, type OrchestratorPlan, orchestratorPrompt, readPlan } from "../../shared/orchestrator";
+import { GOAL_LIMIT, type OrchestratorPlan, isBriefed, planText, readPlan } from "../../shared/orchestrator";
 import { boardTracker, describeTruncated } from "../issue-board-format";
 import { issueKeyLabel } from "../issue-format";
 import { ORCHESTRATOR_TEXT, PLAN_BOX_TEXT, type OrchestratorTarget, type OrchestratorTile } from "../orchestrator-format";
@@ -17,6 +17,8 @@ import type { SubmissionOutcome } from "../store/submission";
 import { dispatchBody, noIssuesPart, trackerField } from "./DispatchDialog";
 import { OperationDialog } from "./OperationDialog";
 import { orchestratorIn, workersIn } from "../orchestration-state";
+import { PICKER_TEXT } from "../orchestrator-pick-format";
+import { useSleepingSessions } from "./use-sleeping-sessions";
 
 export { PLAN_BOX_TEXT as PLAN_TEXT };
 
@@ -25,6 +27,20 @@ function targetKey(target: OrchestratorTarget | null): string {
 	if (target === null) return "";
 	if (target.kind === "new") return `new ${JSON.stringify([target.agent, target.model, target.effort])}`;
 	return target.kind === "running" ? `running ${target.session.id}` : `asleep ${target.chip.id}`;
+}
+
+/**
+ * Whether where the plan goes was sent the starting prompt, so it gets the plan
+ * alone (issue 1557). `unread` while a sleeping one is not yet known to go on in
+ * its conversation.
+ */
+function useBriefed(repository: string, target: OrchestratorTarget | null): { briefed: boolean; unread: boolean } {
+	const chip = target?.kind === "asleep" ? target.chip : null;
+	const saved = chip?.saved;
+	const kept = saved?.kind === "agent" && saved.conversation !== undefined && isBriefed(saved);
+	const read = useSleepingSessions(useStore(), repository, repository, kept ? chip!.id : "").get(chip?.index ?? -1);
+	if (target?.kind === "running") return { briefed: !target.typed && isBriefed(target.session), unread: false };
+	return { briefed: kept && read?.lost !== true, unread: kept && read === undefined };
 }
 
 /** What the dialog says runs: the agent's command when it will start, else that nothing does. */
@@ -196,6 +212,7 @@ export function PlanDialog({ repository }: { repository: Repository }) {
 	const list = useOpenIssues(path);
 	const { submission, state: submitted } = useSubmission(() => store.closeDialog());
 	const changed = targetKey(tile.target) !== opened;
+	const { briefed, unread } = useBriefed(path, tile.target);
 	const read = readPlan(plan);
 	const empty = plan.issues.length === 0 && plan.goal.trim() === "";
 	const send = async (target: OrchestratorTarget): Promise<SubmissionOutcome> => {
@@ -216,7 +233,7 @@ export function PlanDialog({ repository }: { repository: Repository }) {
 			submitLabel="Plan"
 			runningLabel="Sending"
 			failureTitle="Could not send the plan"
-			canSubmit={tile.target !== null && !changed && tile.planBlocked === null && read.ok}
+			canSubmit={tile.target !== null && !changed && !unread && tile.planBlocked === null && read.ok}
 			onSubmit={submit}
 			onClose={() => store.closeDialog()}
 		>
@@ -229,11 +246,12 @@ export function PlanDialog({ repository }: { repository: Repository }) {
 			{issueList(list, plan, tick, () => store.openDialog({ kind: "settings", section: "repository", repository: path, group: "tracking" }))}
 			<AddRunning repository={path} />
 			{notes(tile, changed).map(note => <p key={note} className="dialog-note">{note}</p>)}
+			{unread && <p className="dialog-note" role="status">{PICKER_TEXT.unread}</p>}
 			{!read.ok && <p className="dialog-note" role="status">{empty ? PLAN_BOX_TEXT.empty : read.message}</p>}
 			{read.ok && (
 				<div>
 					<p className="dialog-note">{PLAN_BOX_TEXT.message}</p>
-					<pre className="dialog-command plan-message" aria-label="Message that will be sent">{orchestratorPrompt(read.plan)}</pre>
+					<pre className="dialog-command plan-message" aria-label="Message that will be sent">{planText(read.plan, briefed)}</pre>
 				</div>
 			)}
 		</OperationDialog>

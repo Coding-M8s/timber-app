@@ -1159,6 +1159,8 @@ const orchestration = createAppOrchestration({ repositories, preferences, termin
 	sleeping: () => sessionLayout.sleepingAgents(),
 	sleepingOrchestrators: () => sessionLayout.sleepingOrchestrators(),
 	sleepingOrchestratorWorktrees: () => sessionLayout.sleepingOrchestratorWorktrees(),
+	openPicked: (request, chop) => wakes.open(request, undefined, chop),
+	unleadSleeping: worktree => sessionLayout.unleadSleeping(worktree),
 	usage,
 	listIssues: request => issueLists.list(request),
 	readIssueDetails: request => issueDetails.read(request),

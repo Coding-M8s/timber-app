@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { PLAN_TEXT, briefLine, describeRowState, describeRowWho, rowCommands, workerCommands } from "../../mainview/crew-plan-format";
+import { PLAN_TEXT, briefLine, describeRowState, describeRowWho, rowCommands, workerCommands, planWaitsFor } from "../../mainview/crew-plan-format";
 import { TRACKER_NAMES } from "../../mainview/issue-format";
 import { PlanFold } from "../../mainview/components/PlanFold";
 import { MergeTick } from "../../mainview/components/MergeControls";
@@ -106,9 +106,8 @@ function AsksPart({ repository, asks, off, onAsk }: AsksProps) {
 }
 
 /** What the proposed plan waits for, in words. */
-function waitsFor({ deciding }: CrewPlanView, heard: boolean): string {
-	if (deciding) return PLAN_CARD_TEXT.deciding;
-	return heard ? PLAN_TEXT.nothingYet : PLAN_TEXT.unheard;
+function waitsFor({ deciding }: CrewPlanView, proposed: NonNullable<CrewPlanView["proposed"]>): string {
+	return deciding ? PLAN_CARD_TEXT.deciding : planWaitsFor(proposed);
 }
 
 function ProposedPart({ view }: { view: CrewPlanView }) {
@@ -119,7 +118,7 @@ function ProposedPart({ view }: { view: CrewPlanView }) {
 		<div role="group" aria-label={PLAN_TEXT.proposed}>
 			<h3 className="plan-heading">{PLAN_TEXT.proposed}</h3>
 			{proposed.goal !== "" && <p className="plan-brief">{proposed.goal}</p>}
-			<p className="plan-note" role={view.deciding ? "status" : undefined}>{waitsFor(view, proposed.heard)}</p>
+			<p className="plan-note" role={view.deciding ? "status" : undefined}>{waitsFor(view, proposed)}</p>
 			{proposed.review !== undefined && <p className="plan-note">{proposed.review}</p>}
 			{added !== null && <p className="plan-note">{added}</p>}
 			<ol className="plan-rows">{proposed.rows.map((row, at) => <Row key={row.id} repository={repository} row={row} at={at} />)}</ol>

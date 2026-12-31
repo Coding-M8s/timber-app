@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { PLAN_TEXT, rowStanding } from "../../mainview/crew-plan-format";
+import { PLAN_TEXT } from "../../mainview/crew-plan-format";
+import { rowStanding } from "../../shared/plan-standing";
 import { type CrewPlanView, type CrewRow, PLAN_CHANGED } from "../../shared/crew-plan";
 import type { DispatchState } from "../../shared/dispatch";
 import type { PhoneEngine } from "../../shared/phone/methods";
