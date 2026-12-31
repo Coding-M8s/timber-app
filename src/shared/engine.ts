@@ -48,6 +48,7 @@ import type { WorktreeFilesRequest, WorktreeFilesResult } from "./worktree-file-
 import type { LineBlameRequest, LineBlameResult } from "./line-blame";
 import type { CommitFileDiffRequest, CommitFileDiffResult, CommitFilesRequest, CommitFilesResult, CommitHistoryRequest, CommitHistoryResult } from "./commit-history";
 import type { RemoteBranchesResult } from "./remote-branches";
+import type { StashActionRequest, StashActionResult } from "./stash-actions";
 import type { StashRequest, StashResult } from "./stash-files";
 import type { LocalBranchesResult, RepositoryCountsResult, RepositoryFactsRequest, StashesResult } from "./repository-facts";
 import type { WorktreeTextSearchRequest, WorktreeTextSearchResult } from "./worktree-text-search";
@@ -1734,6 +1735,14 @@ export interface Engine extends EngineEventSubscriptions {
 	 * the changes and the stashes again after every outcome but `refused`.
 	 */
 	stashFiles(request: StashRequest): Promise<StashResult>;
+	/**
+	 * Pop, Apply, or Drop one stash, as ./stash-actions.ts says. It runs only
+	 * while `stash@{index}` is still `hash`, and only when `shown` is the
+	 * commands. Apply and Pop change the worktree's files; Pop drops the stash
+	 * only once everything came back. Read the changes and the stashes again
+	 * after every outcome.
+	 */
+	stashAction(request: StashActionRequest): Promise<StashActionResult>;
 	/**
 	 * Commit what is staged in a worktree, on its current branch: `git commit
 	 * -F -` with `message` on standard input, so no editor opens. Never `-a`,

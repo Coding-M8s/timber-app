@@ -20,6 +20,7 @@ import { DeleteBackupDialog, RemoveLeftoverDialog, RestoreBackupDialog } from ".
 import { ContainerActionDialog } from "./ContainerActionDialog";
 import { ConflictDialog } from "./ConflictDialog";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
+import { StashActionDialog } from "./StashActionDialog";
 import { StashFilesDialog } from "./StashFilesDialog";
 import { DoneDialog } from "./DoneDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
@@ -116,7 +117,7 @@ export function repositoryDialog(dialog: RepositoryDialogRequest, repository: Re
 }
 
 /** One of the dialogs about a worktree. */
-const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "start-workflow", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "stash-files", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
+const WORKTREE_DIALOG_KINDS = ["adopt-worktree", "done-worktree", "run-setup", "start-workflow", "rebase-worktree", "sync-action", "generate-pull-request", "set-base", "set-tag", "unsaved-file", "discard-files", "stash-files", "stash-action", "conflict-action", "send-review", "send-decisions", "send-rebase-conflicts", "send-prompt"] as const satisfies readonly DialogRequest["kind"][];
 
 type WorktreeDialogRequest = Extract<DialogRequest, { kind: (typeof WORKTREE_DIALOG_KINDS)[number] }>;
 
@@ -159,6 +160,9 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 			return <DiscardFilesDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.files)}`} request={dialog} />;
 		case "stash-files":
 			return <StashFilesDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.files)}`} request={dialog} />;
+		case "stash-action":
+			// A key per worktree, action, and stash, so another one starts from nothing.
+			return <StashActionDialog key={`${dialog.action}\n${dialog.worktree}\n${dialog.stash.index} ${dialog.stash.hash}`} request={dialog} />;
 		case "conflict-action":
 			// A key per worktree and action, so another question starts from nothing.
 			return <ConflictDialog key={`${dialog.worktree}\n${JSON.stringify(dialog.sheet.action)}`} sheet={dialog.sheet} />;

@@ -3,6 +3,7 @@ import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequ
 import { type DiscardPlan, type DiscardResult, discardCommand, discardPaths, fileDiscardable } from "../../shared/discard-files";
 import type { Engine } from "../../shared/engine";
 import type { StashResult } from "../../shared/stash-files";
+import { type StashAction, type StashActionResult, type StashRef, describeStashCommands, planStashAction, shownStashCommands } from "../../shared/stash-actions";
 import { type Comparison, type FileChange, type FileChangeTarget, type FileChangesResult, type FileDiff, sameFileChange } from "../../shared/file-changes";
 import { type GitCommand, type IndexAction, type IndexWriteResult, describeGitCommand, fileIndexWritable, indexCommand } from "../../shared/index-writes";
 import { chosenComparison } from "../../shared/layout";
@@ -30,7 +31,7 @@ import { type AppState, type ChangesView, type DiffTab, type Operation, type Rea
  */
 
 /** What the module asks of the engine. */
-export type ChangesEngine = Pick<Engine, "readFileChanges" | "readFileDiff" | "readWorktreeFile" | "stageFiles" | "unstageFiles" | "discardFiles" | "stashFiles" | "commitStaged" | "resolveConflict" | "finishOperation">;
+export type ChangesEngine = Pick<Engine, "readFileChanges" | "readFileDiff" | "readWorktreeFile" | "stageFiles" | "unstageFiles" | "discardFiles" | "stashFiles" | "stashAction" | "commitStaged" | "resolveConflict" | "finishOperation">;
 
 /** What the store gives the module. */
 export interface ChangesHost {
@@ -505,6 +506,31 @@ export function createChangesView(host: ChangesHost) {
 	}
 
 	/**
+	 * Pop, Apply, or Drop a stash in `worktreeId`, which the view must show,
+	 * with Uncommitted or Base, then read the list and the repository again.
+	 * `ended` hears the result before the reads. Null as for
+	 * `writeIndex`.
+	 */
+	async function stashAction(worktreeId: string, action: StashAction, stash: StashRef, ended: (result: StashActionResult) => void, reload: () => Promise<unknown>): Promise<StashActionResult | null> {
+		const write = writeTarget();
+		if (write === null || write.view.worktree !== worktreeId) return null;
+		const { view, path } = write;
+		startWriting(view);
+		return writeThenRead(async () => {
+			let result: StashActionResult;
+			try {
+				result = await host.engine.stashAction({ repository: view.repository, worktree: path, action, stash, shown: shownStashCommands(action, stash) });
+			} catch (error) {
+				const command = describeStashCommands(planStashAction(action, stash).commands);
+				result = { outcome: "failed", command, message: `${host.unheard("the stash", error)} It may have run: look at Changes and Stashes before you try again.`, unsure: true };
+			}
+			endWriting(view.worktree, result.outcome === "done" ? { writeProblem: null } : {});
+			ended(result);
+			return result;
+		}, { worktree: view.worktree, paths: null, follow: null, reread: () => rereadAll(view.repository, view.worktree, reload) });
+	}
+
+	/**
 	 * Commit what is staged in `worktreeId`, at `worktreePath`, with `message`, then read its list
 	 * again while it still shows, and the repository (`reload`), together.
 	 * `ended` hears the result before the reads. A commit moves no file, so
@@ -586,5 +612,5 @@ export function createChangesView(host: ChangesHost) {
 		}, { worktree: view.worktree, paths: null, follow: null, reread: () => rereadAll(view.repository, view.worktree, reload) });
 	}
 
-	return { read, readAfresh, readDiffAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, stashFiles, commitStaged, resolveConflict, finishOperation };
+	return { read, readAfresh, readDiffAfresh, selectFile, checkNotes, askedFor, takeKeyboard, writeIndex, discardFiles, stashFiles, stashAction, commitStaged, resolveConflict, finishOperation };
 }

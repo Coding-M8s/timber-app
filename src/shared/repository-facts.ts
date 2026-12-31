@@ -32,6 +32,8 @@ export interface LocalBranch {
 export interface Stash {
 	/** Its place in the list, as in `stash@{0}`. */
 	index: number;
+	/** Its commit, which stays with it when the list moves. */
+	hash: string;
 	/** Git's line for it, such as "On main: try lanes". */
 	message: string;
 	at: number;
@@ -65,8 +67,8 @@ export const branchSyncArguments = (): string[] => [...QUIET, "for-each-ref", `-
 /** The arguments that print every branch, remote branch, and tag, with its commit's time, NUL between them. */
 export const refDatesArguments = (): string[] => [...QUIET, "for-each-ref", "--format=%(refname)%00%(committerdate:unix)", "refs/heads", "refs/remotes", "refs/tags"];
 
-/** The arguments that list the stashes: index, time, and Git's line, NUL between them. */
-export const stashArguments = (): string[] => [...QUIET, "stash", "list", "--no-color", "--encoding=UTF-8", "--format=%gd%x00%ct%x00%gs"];
+/** The arguments that list the stashes: index, time, hash, and Git's line, NUL between them. */
+export const stashArguments = (): string[] => [...QUIET, "stash", "list", "--no-color", "--encoding=UTF-8", "--format=%gd%x00%ct%x00%H%x00%gs"];
 
 /** The arguments that count the repository's objects and their size. */
 export const sizeArguments = (): string[] => [...QUIET, "count-objects", "-v"];
@@ -97,10 +99,10 @@ export function localBranches(dates: ReadonlyMap<string, number>, syncs: Readonl
 /** The stashes of `stashArguments`' output, at most `MAX_LISTED_ROWS`. A line that does not fit is left out. */
 export function parseStashes(output: string): Stash[] {
 	return output.split("\n").flatMap(line => {
-		const [name, seconds, ...message] = line.split("\0");
+		const [name, seconds, hash, ...message] = line.split("\0");
 		const index = /^stash@\{(\d+)\}$/.exec(name ?? "")?.[1];
-		if (index === undefined || seconds === undefined || !/^\d+$/.test(seconds)) return [];
-		return [{ index: Number(index), message: message.join(" "), at: Number(seconds) * 1000 }];
+		if (index === undefined || seconds === undefined || !/^\d+$/.test(seconds) || !hash) return [];
+		return [{ index: Number(index), hash, message: message.join(" "), at: Number(seconds) * 1000 }];
 	}).slice(0, MAX_LISTED_ROWS);
 }
 

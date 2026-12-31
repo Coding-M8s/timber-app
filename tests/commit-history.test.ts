@@ -105,9 +105,9 @@ describe("the rules for Branches, Stashes, and Repository", () => {
 	});
 
 	test("reads the stashes and the size of the objects", () => {
-		expect(parseStashes("stash@{0}\x001700000000\x00On main: try\nstash@{1}\x001600000000\x00WIP on main: abc x\nbroken\n")).toEqual([
-			{ index: 0, message: "On main: try", at: 1_700_000_000_000 },
-			{ index: 1, message: "WIP on main: abc x", at: 1_600_000_000_000 },
+		expect(parseStashes("stash@{0}\x001700000000\x00a1\x00On main: try\nstash@{1}\x001600000000\x00b2\x00WIP on main: abc x\nbroken\n")).toEqual([
+			{ index: 0, hash: "a1", message: "On main: try", at: 1_700_000_000_000 },
+			{ index: 1, hash: "b2", message: "WIP on main: abc x", at: 1_600_000_000_000 },
 		]);
 		expect(parseObjectSize("count: 3\nsize: 12\nin-pack: 9\nsize-pack: 30\n")).toBe(42);
 		expect(parseObjectSize("")).toBeNull();

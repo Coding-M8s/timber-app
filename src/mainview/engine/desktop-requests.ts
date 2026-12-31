@@ -184,6 +184,8 @@ export const REQUEST_TIME_LIMITS = {
 	unstageFiles: 120_000,
 	discardFiles: 120_000,
 	stashFiles: 120_000,
+	// Apply, its second try, and the drop each have 60 seconds.
+	stashAction: 4 * 60_000,
 	// The main process waits its turn, then lets the hooks run for up to ten minutes before it stops Git.
 	commitStaged: 15 * 60_000,
 	resolveConflict: 120_000,

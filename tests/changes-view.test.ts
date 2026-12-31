@@ -98,6 +98,7 @@ function setup(files: readonly FileChange[], options: { hasCommit?: boolean; fil
 			stageFiles: write("stage"),
 			unstageFiles: write("unstage"),
 			stashFiles: () => Promise.resolve({ outcome: "refused", message: "Nothing was stashed." }),
+			stashAction: () => Promise.resolve({ outcome: "refused", message: "Nothing was changed." }),
 			discardFiles: write("discard"),
 			commitStaged: write("commit"),
 			resolveConflict: write("resolve"),

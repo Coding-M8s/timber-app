@@ -185,6 +185,7 @@ import type { IndexAction, IndexWriteResult } from "../../shared/index-writes";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "../../shared/conflicts";
 import type { DiscardResult } from "../../shared/discard-files";
 import type { StashResult } from "../../shared/stash-files";
+import type { StashAction, StashActionResult, StashRef } from "../../shared/stash-actions";
 import type { FileEditMemory } from "../text-editor-format";
 import { canEditFile, editableFileText, pathInWorktree, unsavedFileCount, shownTextForGit } from "../file-view-format";
 import {
@@ -990,6 +991,13 @@ export interface AppStore extends Pick<Engine, PassedReads | "answerTerminal" | 
 	 * again. Null, with nothing sent, while another write runs.
 	 */
 	stashFiles(files: readonly FileChange[], message: string, shown: string[][]): Promise<StashResult | null>;
+	/**
+	 * Pop, Apply, or Drop a stash in the worktree the Changes view shows, as
+	 * `Engine.stashAction` does, then read the list, Stashes, the repository,
+	 * and the worktree's open files again. Null, with nothing sent, while
+	 * another write runs or once the view shows another worktree.
+	 */
+	stashAction(worktreeId: string, action: StashAction, stash: StashRef): Promise<StashActionResult | null>;
 	/**
 	 * The file the Changes list's keyboard goes to once the list was read
 	 * again after a stage, unstage, or discard: the file in its new group,
@@ -3827,6 +3835,17 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		});
 	}
 
+	/** A stash action through the same path: it may change files on disk, so the worktree's open files are read again. */
+	function stashAction(worktreeId: string, action: StashAction, stash: StashRef): Promise<StashActionResult | null> {
+		const repository = state.changes?.repository ?? "";
+		return changesView.stashAction(worktreeId, action, stash, result => {
+			update({ stashWrites: state.stashWrites + 1 });
+			if (action === "drop" || result.outcome === "refused") return;
+			// Only read: an open file keeps its undo history and unsaved edits.
+			for (const file of Object.values(state.files)) if (file.worktree === worktreeId) void fileViewer.read(file.id);
+		}, () => reloadOne(repository));
+	}
+
 	function setCommitMessage(worktreeId: string, text: string): void {
 		if ((state.commitMessages[worktreeId] ?? "") === text) return;
 		update({ commitMessages: { ...state.commitMessages, [worktreeId]: text } });
@@ -6027,6 +6046,7 @@ export function createAppStore(engine: Engine, schedule: Schedule = scheduleWith
 		writeIndex,
 		discardFiles,
 		stashFiles,
+		stashAction,
 		takeKeyboard: changesView.takeKeyboard,
 		resolveConflict: request => changesView.resolveConflict(request, () => reloadOne(request.repository)),
 		finishOperation: request => changesView.finishOperation(request, () => reloadOne(request.repository)),

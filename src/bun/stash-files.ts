@@ -10,10 +10,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { messageOf } from "../shared/error-message";
 import { MAX_STATUS_BYTES, isCommitHash } from "../shared/file-changes";
 import { type StashPlan, stashLine } from "../shared/stash-files";
-import { readGit } from "./read-git";
+import { gitRunner } from "./read-git";
 
 export interface StashBuild {
 	git: string;
@@ -29,24 +28,10 @@ export interface StashBuild {
 
 type Run = (args: readonly string[], more?: { input?: string; environment?: Record<string, string> }) => Promise<string>;
 
-/** Git, answering what it printed, and throwing its own message when it fails or prints more than can be read whole. */
+/** Git, answering what it printed (`gitRunner`). */
 function runner({ git, cwd, timeoutMs }: StashBuild): Run {
-	return async (args, { input, environment } = {}) => {
-		const answer = await readGit(args, {
-			git,
-			cwd,
-			timeoutMs,
-			limitBytes: MAX_STATUS_BYTES,
-			stderrBytes: 4096,
-			environment: { ...environment, GIT_LITERAL_PATHSPECS: "1" },
-			...(input === undefined ? {} : { input }),
-		});
-		if (!answer.started) throw new Error(`Could not start Git: ${messageOf(answer.error)}`);
-		if (answer.timedOut) throw new Error(`Git took too long to run git ${args.join(" ")}`);
-		if (answer.truncated) throw new Error("Git printed more than can be read whole");
-		if (answer.exitCode !== 0) throw new Error(answer.stderr.trim() || `Git ended with exit code ${answer.exitCode}`);
-		return answer.stdout;
-	};
+	const run = gitRunner({ git, cwd, timeoutMs, limitBytes: MAX_STATUS_BYTES });
+	return async (args, more) => (await run(args, more)).text;
 }
 
 interface RawChange {
