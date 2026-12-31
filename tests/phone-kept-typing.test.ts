@@ -79,6 +79,12 @@ test("a prompt for a password or a code is known by the text before the cursor",
 	for (const plain of ["", "$ ", "bob@desk:~/token$ ", "> fix the password field", "Continue? [y/N] ", "Opinion: "]) expect([plain, asksForSecret(plain)]).toEqual([plain, false]);
 });
 
+test("Windows' password prompts are known by their words, since its console mode cannot tell them (issue 1598)", () => {
+	// As a ConPTY session drew them on Windows 11: Python's getpass, Read-Host -AsSecureString, runas, both ssh-keygens, and Git.
+	for (const asks of ["Password: ", "Enter the password for bob: ", "Enter passphrase: ", "Enter passphrase for \"k1\": ", "Password for 'https://bob@example.invalid': "]) expect([asks, asksForSecret(asks)]).toEqual([asks, true]);
+	for (const plain of ["C:\\Users\\bob>", "PS C:\\Users\\bob> ", "Press any key to continue . . . ", "[Y,N]?", "Name: ", "Username for 'https://example.invalid': "]) expect([plain, asksForSecret(plain)]).toEqual([plain, false]);
+});
+
 test("a prompt that wraps is read whole, whether the terminal or a multiplexer wrapped it, and a line before it is not", async () => {
 	const before = async (cols: number, data: string) => {
 		const terminal = new Terminal({ cols, rows: 6, allowProposedApi: true });
