@@ -17518,6 +17518,12 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   (`scripts/check-web-build.ts`) builds the window and the phone page and fails
   on anything printed as a warning; CI's build job runs it. Each Vite config
   sets `chunkSizeWarningLimit` a little above its largest chunk.
+- **The window's first load (issue 1697).** The mock engine and its sample
+  data are for a plain browser tab only, so `createEngine`
+  (`src/mainview/engine/index.ts`) imports them from
+  `src/mainview/engine/browser.ts` only there, as it imports the desktop
+  engine only in the desktop window. `tests/window-first-load.test.ts` fails
+  when a plain import brings them back into the window's script.
 - **The page (`src/phone`).** Built by `vite.phone.config.ts` (`bun run
   build:phone`) into `dist-phone/`, never `dist/`, which the desktop build
   empties. `bun run build`, `build:canary`, `build:web`, `start`, and `dev`
