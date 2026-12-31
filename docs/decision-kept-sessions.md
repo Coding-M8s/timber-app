@@ -527,8 +527,98 @@ it. Instead:
   instead of SIGHUP; a different detached spawn; and a host run from a copy
   outside the app's bundle, because the updater cannot replace files that
   are open (`bun.exe`, node-pty's `conpty.dll` and `OpenConsole.exe`).
+  The private connection was tried first (issue 1589), below.
 
 Only Linux x64 is claimed.
+
+### Windows: the private connection (issue 1589)
+
+Tried on Windows 11 x64 with the Bun that Electrobun bundles (1.4.4), as one
+user; the scripts and their output are in
+`docs/verification/1589-windows-kept-sessions.md`. Proposed, not yet agreed.
+
+What was seen:
+
+- **Bun listens on a named pipe.** `Bun.listen({ unix: "\\\\.\\pipe\\<name>" })`
+  and `Bun.connect` with the same path work as with a Unix socket, and
+  `existsSync` sees a live pipe. So the host and client code stay as they are
+  and only the path differs.
+- **A taken name stops the host.** When another program (another Bun, or a
+  .NET `NamedPipeServerStream`) holds the name, `Bun.listen` fails with
+  `EADDRINUSE`. The host never shares a name with a squatter. But the app,
+  connecting, cannot tell who answers: today its first frame is `hello` with
+  the token, so a squatter would get the token.
+- **The default access list lets others read.** A pipe Bun makes gets
+  `D:(A;;FR;;;WD)(A;;FR;;;AN)(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;<me>)`:
+  Everyone and Anonymous may open it to read. Bun has no way to pass an access
+  list to `listen`.
+- **The host can make its pipe private itself.** Right after `Bun.listen`, the
+  host opens its own pipe through `bun:ffi` (`CreateFileW` with `WRITE_DAC`)
+  and sets a protected access list, `D:P(A;;FA;;;SY)(A;;FA;;;<me>)`, with
+  `SetSecurityInfo`. Every later instance of the pipe has that list: a
+  PowerShell connection made after it read back exactly SYSTEM and the user,
+  and the client still connected and talked. Doing the same through .NET's
+  `SetAccessControl` from PowerShell was refused, so it is done in `bun:ffi`.
+- **Mode bits mean nothing on Windows.** `lstatSync` gives mode `0666` and uid
+  0 for every file and folder, and `process.getuid` is not there, so
+  `ensureHostFolder` and the token checks of `src/bun/host-paths.ts` would
+  refuse every folder.
+- **The settings folder is not private by itself.** On this machine
+  `%LOCALAPPDATA%`, and so `com.codingm8s.timber-app` under it, grants read to
+  a local group besides SYSTEM, Administrators, and the user (inherited). A
+  token file there could be read by that group's members. Setting a protected
+  list `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;<me>)` on the host's folder through
+  `SetNamedSecurityInfoW` worked, and a token file written in it afterwards
+  inherited SYSTEM and the user only.
+
+Proposed design, the same host, protocol, setting, and quit rules as Linux:
+
+1. **Where it listens.** A pipe `\\.\pipe\timber-app-host-<channel>[-<checkout
+   hash>]-<user hash>`, where the user hash is a short hash of the user's SID:
+   pipe names are shared by every user and login of the machine, unlike
+   `$XDG_RUNTIME_DIR`, so two Windows users each get their own host. The
+   folder (token, handoff, status files) is the settings folder's
+   `timber-app-host-<channel>...`, as on Linux.
+2. **Only this user connects.** The host sets the pipe's protected access
+   list (SYSTEM and the user) right after it listens, and refuses to run,
+   ending at once, when that fails. In the moment between the two, Everyone
+   may open the pipe to read only: the host sends nothing on a connection
+   before a valid hello, and a reader cannot write one, so nothing leaks, and
+   its connection is dropped at the hello limit.
+3. **The folder is private by its access list, not mode bits.** On Windows
+   `ensureHostFolder` sets the protected list above when it makes the folder,
+   and refuses a folder whose owner is not the user or whose list allows
+   anyone but SYSTEM, Administrators, and the user; the token checks read the
+   token file's list the same way. Reading a list goes through
+   `ConvertSecurityDescriptorToStringSecurityDescriptorW`, so the check is a
+   pure function of the SDDL text with its own tests.
+4. **The host proves itself first.** On Windows, before `hello`, the app sends
+   a new message `prove` with a random nonce, and the host answers `proof`, an
+   HMAC-SHA256 of the nonce under the token. Only when that matches does the
+   app send `hello` with the token; otherwise it ends the connection, treats
+   the host as not there, and new sessions run in the app with a note that
+   another program holds the host's pipe. This is an additive change (a new
+   message type, protocol version 7); `hello` and the token stay as they are.
+   No Windows host older than version 7 can exist. A Linux app does not send
+   `prove`, so Linux is unchanged; a Linux host answers one, which costs
+   nothing.
+5. **A taken name** at the host's start fails the start (`EADDRINUSE`), and
+   new sessions run in the app, as when the host cannot start for any reason.
+
+The other choice for step 4 was checking the pipe's owner: open it through
+`bun:ffi`, read its owner SID, and compare it with the user's, with no
+protocol change. Setting another user's SID as owner needs a privilege a
+normal account lacks. It was not chosen because it is a second connection with
+a gap between the check and the real connect, and it proves only that the
+pipe is the same user's, while the proof shows it is the host holding this
+token; and the proof runs everywhere in pure, tested code.
+
+What neither stops: a program run by the same Windows user, or an
+administrator, can read the token, as on Linux.
+
+Not yet run: a connection from a second Windows account to the private pipe
+(and to a default one, to see the difference). This machine has no second
+account to sign in to.
 
 With the setting on where it is not built, Settings says so and sessions run
 in the app as today.
