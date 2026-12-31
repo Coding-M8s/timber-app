@@ -120,3 +120,16 @@ describe("the public offer", () => {
 		}
 	});
 });
+
+describe("a computer's offer (issue 1647)", () => {
+	const read = (data: ReturnType<typeof offer>) => {
+		const got = readOffer(offerLink("http", "192.168.1.20", 7420, data));
+		if (!got.ok) throw new Error(got.reason);
+		return got.offer;
+	};
+
+	test("says so in its link, and a phone's link says nothing", () => {
+		expect(read({ ...offer(), device: "computer" }).device).toBe("computer");
+		expect(Object.keys(read(offer()))).not.toContain("device");
+	});
+});

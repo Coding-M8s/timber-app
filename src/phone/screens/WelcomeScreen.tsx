@@ -34,7 +34,7 @@ export function WelcomeScreen({ reason, note = null, busy, startingDemo, onAsk, 
 			<p className="welcome-lead">Pair with Timber on your desktop to watch sessions, answer agents, and ship from anywhere.</p>
 			{note !== null && <p className="welcome-pair welcome-why" data-note="no-pairing">{note}</p>}
 			<div className="welcome-actions">
-				<p className="welcome-pair">On your computer, press Connect a phone. Then scan its code with this phone's camera, or press Connect here.</p>
+				<p className="welcome-pair">On your computer, press Connect a phone. Then scan its code with this phone's camera, or press Connect here. On a second computer, paste the link from Connect a computer.</p>
 				{reason !== null && <p id="pairing-reason" className="field-error" role="alert">{reason}</p>}
 				<button type="button" className="button-main" disabled={held} onClick={onAsk}>{busy ? "Connecting…" : "Connect"}</button>
 				<PairingField described={reason !== null} held={held} onLink={onLink} />

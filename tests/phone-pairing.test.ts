@@ -102,6 +102,35 @@ describe("the phone file", () => {
 		expect(statSync(file).mode & 0o777).toBe(0o600);
 	});
 
+	test("what uses an offer made for a computer is saved as one, under its name, and stays one after a restart (issue 1647)", () => {
+		const first = open();
+		const made = first.newOffer("computer");
+		const device = first.acceptOffer(made.deviceId, nacl.box.keyPair().publicKey, "Work laptop", made.token)!;
+		expect(first.list()).toMatchObject([{ id: device.id, name: "Work laptop", kind: "computer" }]);
+		expect(open().list()).toMatchObject([{ id: device.id, name: "Work laptop", kind: "computer" }]);
+		expect(first.revoke(device.id)).toBe(true);
+		expect(open().revokedDevice(device.id)?.id).toBe(device.id);
+	});
+
+	test("a device that gives no name is named for what it is, and the offer after a computer's is a phone's again", () => {
+		const store = open();
+		const computer = store.newOffer("computer");
+		store.acceptOffer(computer.deviceId, nacl.box.keyPair().publicKey, "", computer.token);
+		const phone = store.newOffer();
+		store.acceptOffer(phone.deviceId, nacl.box.keyPair().publicKey, "", phone.token);
+		expect(store.list().map(each => [each.name, each.kind])).toEqual([["Computer", "computer"], ["Phone", "phone"]]);
+	});
+
+	test("a kind this version does not know reads as a phone, and the file still loads", () => {
+		const first = open();
+		const { device } = pair(first, "Pixel");
+		const stored = JSON.parse(readFileSync(file, "utf8"));
+		stored.devices[0].kind = "watch";
+		writeFileSync(file, JSON.stringify(stored), { mode: 0o600 });
+		const store = open();
+		expect([store.problem(), store.list().map(each => [each.id, each.kind])]).toEqual([null, [[device!.id, "phone"]]]);
+	});
+
 	test("keeps its switch, key, and phones across a restart", () => {
 		const first = open();
 		first.setEnabled(true);
@@ -111,7 +140,7 @@ describe("the phone file", () => {
 		expect(second.enabled()).toBe(true);
 		expect(second.publicKey()).toEqual(key);
 		expect(second.fingerprint()).toBe(first.fingerprint());
-		expect(second.list()).toEqual([{ id: device!.id, name: "Pixel", lastSeen: clock, push: false }]);
+		expect(second.list()).toEqual([{ id: device!.id, name: "Pixel", kind: "phone", lastSeen: clock, push: false }]);
 		expect(second.device(device!.id)?.phoneKey).toEqual(device!.phoneKey);
 	});
 
@@ -292,7 +321,7 @@ describe("notifications in the phone file (issue 460)", () => {
 		expect(store.problem()).toBeNull();
 		expect(store.notify()).toBe(false);
 		expect(store.pushTargets()).toEqual([]);
-		expect(store.list()).toEqual([{ id: device!.id, name: "iPhone", lastSeen: clock, push: false }]);
+		expect(store.list()).toEqual([{ id: device!.id, name: "iPhone", kind: "phone", lastSeen: clock, push: false }]);
 	});
 
 	test("Done and bell switches persist on their own, and a marked file without them reads off (issue 825)", () => {

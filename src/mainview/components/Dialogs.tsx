@@ -227,7 +227,7 @@ export function dialogFor(dialog: DialogRequest, repositories: readonly Reposito
 	if (aboutWorktree(dialog)) return worktreeDialog(dialog);
 	// The confirm for picked worktrees (issue 849) closes itself when the repository is not listed or none of the worktrees is left.
 	if (dialog.kind === "picked-worktrees") return <PickedWorktreesDialog key={`${dialog.action}\n${dialog.paths.join("\n")}`} request={dialog} />;
-	if (dialog.kind === "connect-phone") return <ConnectPhoneDialog request={dialog} />;
+	if (dialog.kind === "connect-phone") return <ConnectPhoneDialog key={dialog.device ?? "phone"} request={dialog} />;
 	if (!needsRepository(dialog)) return otherDialog(dialog);
 	const repository = repositories.find(candidate => candidate.path === dialog.repository && candidate.available);
 	return repository ? repositoryDialog(dialog, repository) : null;

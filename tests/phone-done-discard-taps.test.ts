@@ -46,13 +46,13 @@ describe("the Discard taps", () => {
 	});
 
 	test("a rejection, such as the bridge's refusal, is the problem too, and arming again clears it", async () => {
-		const t = tapper(() => Promise.reject(new Error("Done and Discard from phones are off.")));
+		const t = tapper(() => Promise.reject(new Error("Done and Discard from phones and computers are off.")));
 		const p = plan("git clean -f -- a");
 		t.wait(RUN_GUARD_MS);
 		await t.tap(p);
 		t.wait(RUN_GUARD_MS);
 		await t.tap(p);
-		expect(t.state()?.problem).toBe("Done and Discard from phones are off.");
+		expect(t.state()?.problem).toBe("Done and Discard from phones and computers are off.");
 		t.wait(RUN_GUARD_MS);
 		await t.tap(p);
 		expect(t.state()).toEqual({ armedFor: p.key, running: false, problem: null });

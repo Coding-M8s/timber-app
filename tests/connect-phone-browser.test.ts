@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readOffer } from "../src/shared/phone/offer";
 import { type BrowserPage, browserPath, openSidebarPage } from "./support/browser";
 
 /**
@@ -62,5 +63,36 @@ describe.skipIf(browserPath === null || process.platform === "win32")("Connect a
 		await page.evaluate(`${STORE}.openDialog({ kind: "connect-phone" })`);
 		await page.until(`${DIALOG} && ${DIALOG}.querySelector(".phone-qr") !== null`, "the dialog opened again");
 		expect(await page.evaluate<number>(`${DIALOG}.querySelectorAll(".connect-ask").length`)).toBe(0);
+	}, 60_000);
+
+	test("copies a computer's link, and says only a computer is connected (issue 1647)", async () => {
+		await page.reload();
+		await page.evaluate(`${STORE}.openDialog({ kind: "connect-phone", device: "computer" })`);
+		await page.until(`${DIALOG}?.querySelector(".connect-computer .button.primary:not(:disabled)") != null`, "the link was made");
+		await page.evaluate(`${button("Copy link")}.click()`);
+		const said = `${DIALOG}.querySelector(".connect-computer [role=status]")?.textContent`;
+		await page.until(`${said} === "Link copied."`, "the dialog said so");
+		const link = await page.evaluate<string>(`${ENGINE}.readClipboard()`);
+		const read = readOffer(link);
+		expect(read.ok && read.offer.device).toBe("computer");
+
+		// An iPhone's home-screen app pairing meanwhile is no computer: nothing is said, and the copied link stays.
+		await page.evaluate(`${ENGINE}.pairMockPhone("iPhone app")`);
+		await page.evaluate(`${ENGINE}.pairMockPhone("Work laptop", "computer")`);
+		await page.until(`${DIALOG}.querySelector(".connect-done") !== null`, "a computer was connected");
+		expect(await page.evaluate<string[]>(`[...${DIALOG}.querySelectorAll(".connect-done")].map(each => each.textContent)`)).toEqual(["Work laptop is connected."]);
+	}, 60_000);
+
+	test("keeps the copied link when only a phone pairs (issue 1647)", async () => {
+		await page.reload();
+		await page.evaluate(`${STORE}.openDialog({ kind: "connect-phone", device: "computer" })`);
+		await page.until(`${DIALOG}?.querySelector(".connect-computer .button.primary:not(:disabled)") != null`, "the link was made");
+		await page.evaluate(`${button("Copy link")}.click()`);
+		await page.until(`${DIALOG}.querySelector(".connect-computer [role=status]") !== null`, "it was copied");
+		await page.evaluate(`${ENGINE}.pairMockPhone("iPhone app")`);
+		// A new link would take the "Link copied." with it.
+		await Bun.sleep(200);
+		expect(await page.evaluate<string>(`${DIALOG}.querySelector(".connect-computer [role=status]")?.textContent`)).toBe("Link copied.");
+		expect(await page.evaluate<number>(`${DIALOG}.querySelectorAll(".connect-done").length`)).toBe(0);
 	}, 60_000);
 });

@@ -26,7 +26,7 @@ describe("Settings, Phone", () => {
 	test("shows the title, the intro, an unchecked box by default, and the one button that connects a phone", () => {
 		const markup = view();
 		expect(markup).toContain(">Phone</h3>");
-		expect(markup).toContain("Watch and control worktrees, sessions, and agents from your phone on the same Wi-Fi, or anywhere through Tailscale.");
+		expect(markup).toContain("Watch and control worktrees, sessions, and agents from your phone or another computer on the same Wi-Fi, or anywhere through Tailscale.");
 		expect(markup).toContain("Let phones connect");
 		expect(markup).not.toContain("checked");
 		expect(markup).not.toContain("<svg");
@@ -42,7 +42,7 @@ describe("Settings, Phone", () => {
 		expect(view()).toContain('<header class="settings-section-head"><h3');
 		expect(view()).not.toContain("<form");
 		expect(view()).not.toContain(">Save<");
-		const groups = ["Connection", "Connect a phone", "Paired phones", "Problem reports", "Phone notifications", "What phones may do"];
+		const groups = ["Connection", "Connect a phone", "Paired phones", "Connect a computer", "Paired computers", "Problem reports", "Phone notifications", "What phones may do"];
 		expect(titles(view())).toEqual(groups);
 		expect(titles(view({ status: ON }))).toEqual(groups);
 	});
@@ -65,11 +65,11 @@ describe("Settings, Phone", () => {
 		expect(description(view(), "Let phones connect")).toBeNull();
 		expect(description(view({ status: ON }), "Let phones connect")).toBe("192.168.1.24:7420");
 		expect(description(view({ status: { ...OFF, enabled: true, problem: "Port 7420 is in use by another program." } }), "Let phones connect")).toBe("Port 7420 is in use by another program.");
-		expect(description(view(), "Let phones resolve merge conflicts")).toStartWith("A paired phone can keep one side of a conflicted file");
+		expect(description(view(), "Let phones resolve merge conflicts")).toStartWith("A paired phone or computer can keep one side of a conflicted file");
 	});
 
 	test("each paired phone is a card, and the buttons use the shared styles (issue 597)", () => {
-		const markup = view({ status: ON, phones: [{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true }] });
+		const markup = view({ status: ON, phones: [{ id: "a", name: "iPhone", kind: "phone", connected: true, lastSeen: NOW, push: true }] });
 		expect(markup).toContain('<ul class="settings-cards" aria-label="Paired phones"><li class="settings-card">');
 		expect(markup).toContain('class="button danger" aria-label="Revoke iPhone"');
 		expect(markup).toContain('class="button quiet" aria-label="Send test to iPhone"');
@@ -100,8 +100,8 @@ describe("Settings, Phone", () => {
 
 	test("a home-screen app's row says which phone added it, and a phone paired by the code says nothing of it (issue 860)", () => {
 		const markup = view({ status: ON, phones: [
-			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: false, addedFrom: null },
-			{ id: "b", name: "iPhone app", connected: false, lastSeen: null, push: false, addedFrom: "iPhone" },
+			{ id: "a", name: "iPhone", kind: "phone", connected: true, lastSeen: NOW, push: false, addedFrom: null },
+			{ id: "b", name: "iPhone app", kind: "phone", connected: false, lastSeen: null, push: false, addedFrom: "iPhone" },
 		] });
 		expect(markup).toContain('<p class="field-hint">Connected now</p>');
 		expect(markup).toContain('<p class="field-hint">Added from iPhone · Last seen never</p>');
@@ -109,8 +109,8 @@ describe("Settings, Phone", () => {
 
 	test("lists phones as connected now or last seen, with Revoke", () => {
 		const markup = view({ phones: [
-			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: false },
-			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW - 3 * 3_600_000, push: true },
+			{ id: "a", name: "iPhone", kind: "phone", connected: true, lastSeen: NOW, push: false },
+			{ id: "b", name: "Pixel", kind: "phone", connected: false, lastSeen: NOW - 3 * 3_600_000, push: true },
 		] });
 		expect(markup).toContain("iPhone");
 		expect(markup).toContain("Connected now");
@@ -121,9 +121,9 @@ describe("Settings, Phone", () => {
 	});
 
 	test("shows the bridge's problem and an action's error as an alert", () => {
-		const markup = view({ status: { ...OFF, enabled: true, problem: "Port 7420 is in use by another program." }, problem: "Could not revoke the phone: gone" });
+		const markup = view({ status: { ...OFF, enabled: true, problem: "Port 7420 is in use by another program." }, problem: "Could not revoke it: gone" });
 		expect(markup).toContain("Port 7420 is in use by another program.");
-		expect(markup).toContain('role="alert">Could not revoke the phone: gone');
+		expect(markup).toContain('role="alert">Could not revoke it: gone');
 		expect(groupOf(markup, "Connection").match(/field-error/g)).toHaveLength(2);
 		expect(markup.match(/field-error/g)).toHaveLength(2);
 		expect(markup).not.toContain("Copy link");
@@ -171,9 +171,9 @@ describe("Settings, Phone", () => {
 	const PERMISSION_SWITCHES: readonly { permission: PhonePermission; label: string; says: readonly string[] }[] = [
 		{ permission: "conflicts", label: "Let phones resolve merge conflicts", says: [] },
 		{ permission: "edit", label: "Let phones edit files", says: ["ignored files such as .env included, but not Git&#x27;s own files under .git."] },
-		{ permission: "repositories", label: "Allow adding and removing repositories from phones", says: ["browse the names of folders in your home folder, hidden ones left out", "It can open terminals in a repository it adds, so turn this off unless you trust every paired phone."] },
-		{ permission: "issues", label: "Allow making and changing issues from phones", says: [] },
-		{ permission: "removal", label: "Allow Done and Discard from phones", says: [] },
+		{ permission: "repositories", label: "Allow adding and removing repositories from phones and computers", says: ["browse the names of folders in your home folder, hidden ones left out", "It can open terminals in a repository it adds, so turn this off unless you trust every paired phone and computer."] },
+		{ permission: "issues", label: "Allow making and changing issues from phones and computers", says: [] },
+		{ permission: "removal", label: "Allow Done and Discard from phones and computers", says: [] },
 	];
 
 	test("every permission has a switch, in one order", () => {
@@ -194,8 +194,8 @@ describe("Settings, Phone", () => {
 
 	test("a phone with notifications shows it and Send test, and one without shows neither", () => {
 		const markup = view({ phones: [
-			{ id: "a", name: "iPhone", connected: true, lastSeen: NOW, push: true },
-			{ id: "b", name: "Pixel", connected: false, lastSeen: NOW, push: false },
+			{ id: "a", name: "iPhone", kind: "phone", connected: true, lastSeen: NOW, push: true },
+			{ id: "b", name: "Pixel", kind: "phone", connected: false, lastSeen: NOW, push: false },
 		] });
 		expect(markup).toContain("Connected now · Notifications on");
 		expect(markup.match(/Notifications on/g)).toHaveLength(1);
@@ -204,14 +204,42 @@ describe("Settings, Phone", () => {
 	});
 
 	test("a note after an action is plain, not an alert, and is left out when there is none", () => {
-		const markup = view({ status: ON, note: "Test notification sent to iPhone." });
+		const markup = view({ status: ON, note: { device: "phone", text: "Test notification sent to iPhone." } });
 		expect(markup).toContain('<p class="settings-group-text" role="status">Test notification sent to iPhone.</p>');
 		expect(markup).not.toContain("field-error");
 		expect(view({ status: ON })).not.toContain('role="status"');
 	});
 
+	test("computers are listed by name apart from phones, each list saying when it is empty (issue 1647)", () => {
+		const markup = view({ status: ON, phones: [
+			{ id: "a", name: "iPhone", kind: "phone", connected: true, lastSeen: NOW, push: false },
+			{ id: "b", name: "Work laptop", kind: "computer", connected: false, lastSeen: NOW, push: false },
+		] });
+		expect(groupOf(markup, "Paired phones")).toContain("iPhone");
+		expect(groupOf(markup, "Paired phones")).not.toContain("Work laptop");
+		expect(groupOf(markup, "Paired computers")).toContain('aria-label="Revoke Work laptop"');
+		expect(groupOf(markup, "Paired computers")).not.toContain("iPhone");
+		expect(markup).toContain('<button type="button" class="button primary">Connect a computer</button>');
+		const none = view({ status: ON, phones: [] });
+		expect(none).toContain("No phones paired yet.");
+		expect(none).toContain("No computers paired yet.");
+	});
+
+	test("a test's note is said once, under the list of the device tested (issue 1647)", () => {
+		const markup = view({ status: ON, note: { device: "computer", text: "Test notification sent to Work laptop." } });
+		expect(markup.match(/role="status"/g)).toHaveLength(1);
+		expect(groupOf(markup, "Paired computers")).toContain("Test notification sent to Work laptop.");
+	});
+
+	test("says that the phone switches apply to computers too (issue 1647)", () => {
+		const markup = view({ status: ON });
+		expect(groupOf(markup, "Connection")).toContain("Paired computers connect this way too.");
+		expect(groupOf(markup, "What phones may do")).toContain("apply to paired computers too");
+		expect(groupOf(markup, "Phone notifications")).toContain("A paired computer that turns them on gets them too.");
+	});
+
 	test("no em dash in the section", () => {
-		expect(view({ status: ON, phones: [{ id: "a", name: "iPhone", connected: false, lastSeen: null, push: false }] })).not.toContain(String.fromCharCode(0x2014));
+		expect(view({ status: ON, phones: [{ id: "a", name: "iPhone", kind: "phone", connected: false, lastSeen: null, push: false }] })).not.toContain(String.fromCharCode(0x2014));
 	});
 });
 

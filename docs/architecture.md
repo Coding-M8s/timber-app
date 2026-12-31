@@ -16521,6 +16521,13 @@ and what encryption does not cover are in [docs/phone.md](phone.md).
   bridge at launch when it is on. `TIMBER_PHONE_BRIDGE` does nothing now;
   `TIMBER_PHONE_HOST` still picks the address. The window reads the state
   through `phoneBridgeStatus` and `setPhoneBridge`.
+- **Computers (issue 1647).** A paired device is a phone or a computer
+  (`DeviceKind`). The kind travels on the offer: `newPhoneOffer({ device:
+  "computer" })` writes `device` in the link, the pairing saves `kind` on what
+  uses it, and `listPhones` answers it. The hello says nothing of it. An
+  absent or unknown `kind` in `phone.json` is a phone. Such an offer closes
+  the ask door. The page asks a computer its name, kept with its saved
+  desktop. Keys, permissions, and Revoke are the same.
 - **The switch (`src/bun/phone-switch.ts`, issue 1291).** `createPhoneSwitch`
   holds the running bridge and does on, off, the status, the start at launch
   or after late keys, and the secure check, dropping one from a bridge that

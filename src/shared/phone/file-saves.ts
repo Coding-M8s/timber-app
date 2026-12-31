@@ -66,7 +66,7 @@ export function readFileSaveStartParams(params: unknown): FileSaveStart {
 	const record = isRecord(params) ? params : {};
 	const { size } = record;
 	if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) throw new Error("The request needs size as a whole number of bytes.");
-	if (size > MAX_FILE_BYTES) throw new Error(`Files up to ${MAX_FILE_BYTES / 1024} KB can be saved from a phone. Nothing was saved.`);
+	if (size > MAX_FILE_BYTES) throw new Error(`Files up to ${MAX_FILE_BYTES / 1024} KB can be saved from this device. Nothing was saved.`);
 	const base = text(record, "base");
 	if (!DIGEST.test(base)) throw new Error("The request needs base as the digest of a text.");
 	return { ...file, size, base };

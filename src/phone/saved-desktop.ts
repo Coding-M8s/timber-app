@@ -15,6 +15,8 @@ export interface SavedDesktop {
 	deviceId: string;
 	deviceToken: string;
 	phoneSecretKey: string;
+	/** The name typed for this computer when it paired (issue 1647). Absent on a phone, which names itself. */
+	name?: string;
 	/** This pairing was asked for and showed its check (issue 1224): kept only while it is pending. */
 	asked?: true;
 }
@@ -44,8 +46,8 @@ export function parseSavedDesktop(text: string | null): SavedDesktop | null {
 	} catch {
 		return null;
 	}
-	const asked = (value as { asked?: unknown }).asked === true ? { asked: true as const } : {};
-	return { origin, desktopKey, desktopName, deviceId, deviceToken, phoneSecretKey, ...asked };
+	const { asked, name } = value as { asked?: unknown; name?: unknown };
+	return { origin, desktopKey, desktopName, deviceId, deviceToken, phoneSecretKey, ...(typeof name === "string" && { name }), ...(asked === true && { asked: true as const }) };
 }
 
 /** What the socket engine takes to connect to a saved desktop. */

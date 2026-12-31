@@ -27,7 +27,7 @@ export interface PhoneDispatchParts {
 export const ORCHESTRATION_OFF = "Orchestration is off at the desktop. Nothing was changed.";
 
 /** Why a phone's dispatch was refused: no list answered to a phone holds every one of its issues. */
-export const NOT_LISTED_TO_DISPATCH = "One of these issues is not in a list read on a phone, or is of another repository. Open Dispatch again to read the issues. Nothing was started.";
+export const NOT_LISTED_TO_DISPATCH = "One of these issues is not in a list read on this device, or is of another repository. Open Dispatch again to read the issues. Nothing was started.";
 
 /**
  * Why a phone's dispatch does not start as the phone showed it, or null: an

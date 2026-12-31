@@ -179,6 +179,31 @@ The phone never asks by itself: only the press on Connect does. It counts
 itself paired only after it showed the digits, so whoever answers in the
 desktop's place cannot pair it without that.
 
+## Pairing a computer (issue 1647)
+
+**Connect a computer** (in Settings, Phone, and in the command palette) is
+the same dialog with a link to copy instead of the QR code and the steps. The
+second computer opens the link in a browser, which shows the same Confirm
+screen with one more field, **Name of this computer**, filled with "Linux
+computer", "Windows computer", "Mac", or "Computer", since a browser cannot
+read the computer's own name. It is then listed under Paired computers with
+that name.
+
+- The link is the same kind of offer as the QR code's, with `device:
+  "computer"` in its payload: one-time, 10 minutes, ended by closing the
+  dialog. The desktop saves what uses it as a computer (`kind` in
+  `phone.json`), from the offer it made, not from anything the device says.
+  Send the link only to a computer of your own.
+- A computer pairs by its link only. While Connect a computer is open, nothing
+  can ask to be allowed.
+- A paired computer can use terminals and may do whatever phones may do: **Let
+  phones connect**, the permissions under What phones may do, and the
+  notification switches apply to it too. Revoke it in Settings, Phone if it is
+  lost.
+- A computer paired before this, through Connect a phone, stays listed as a
+  phone, since nothing kept says what it was. Revoke it and pair it again with
+  Connect a computer.
+
 ## The keys
 
 Timber keeps what it needs for pairing in `phone.json`, beside the settings
@@ -1650,13 +1675,13 @@ A phone can add a repository of the desktop's disk to Timber's list and
 remove one from it. The looks are in [design](design.md#phone).
 
 - **On until turned off.** Settings, Phone has "Allow adding and removing
-  repositories from phones", under "Let phones edit files". It is the phone
+  repositories from phones and computers", under "Let phones edit files". It is the phone
   permission `repositories`, kept with `conflicts` and `edit` (issues 817 and
   823): on by default (issue 1223), and it needs Let phones
   connect. The three calls carry `permission: "repositories"` in the allowlist,
   so while it is off the bridge refuses each of them before its handler, and
   before it reads what was asked, with "Adding and removing repositories from
-  phones is off. Turn it on in Settings, Phone, on the desktop."
+  phones and computers is off. Turn it on in Settings, Phone, on the desktop."
   (`PERMISSION_REFUSED.repositories`). So a phone learns nothing about the home
   folder then, not even whether a path exists. An add and a removal are marked
   `asksAgain: true` in `PHONE_METHODS`, so the bridge hands them `whyGone` and
@@ -3502,11 +3527,11 @@ worktree or throw its changes away, without the desk. The phone copies no
 safety rule: it shows what the desktop answers, and Timber and Git decide.
 
 - **On by default** (issue 1223). Settings, Phone has "Allow Done and Discard
-  from phones", last, on until turned off, and disabled while Let phones connect
+  from phones and computers", last, on until turned off, and disabled while Let phones connect
   is off. It is the
   phone permission `removal`, kept, changed, and told to the page as the others
   are (issue 817). While it is off, the bridge answers `previewDone`,
-  `applyDone`, and `discardFiles` with "Running Done and Discard from phones is
+  `applyDone`, and `discardFiles` with "Running Done and Discard from phones and computers is
   off. Turn it on in Settings, Phone, on the desktop." and runs no handler, the
   Done row is off with those words, and the Changes tab shows them once in place
   of the Discard buttons. A removed phone is refused as for every call (issue
@@ -3639,7 +3664,7 @@ together, as the desktop's Clean up merged does. It starts in two places, both
 in the Workspace list: the button on a repository's header (issue 1346), and
 "Clean up merged" in the sheet a press and hold on the header opens, above
 "Remove repository". No new permission or setting: it is "Allow Done and
-Discard from phones", and every removal is the phone's Done.
+Discard from phones and computers", and every removal is the phone's Done.
 
 - **The button** is a trash can with the number of merged worktrees, at least
   44px each way, with a spoken name such as "Clean up 3 merged worktrees". The
@@ -3703,7 +3728,7 @@ shows another app, or is disconnected, and while the bridge is stopped.
   of 3 merged worktrees from timber.", with each worktree that was not removed
   and why, and each review that was not deleted as asked (issue 1531). It stays until it is dismissed, and is there when the phone is back,
   also when the run ended meanwhile. Only the phone that asked gets it.
-- **Stopping.** Turning off "Allow Done and Discard from phones" or "Let phones
+- **Stopping.** Turning off "Allow Done and Discard from phones and computers" or "Let phones
   connect", or removing the phone, ends what has not started. A removal that
   Timber already runs finishes. A removed phone's messages are forgotten.
 - **In memory only.** Quitting the desktop app ends the run, and its result is
@@ -3980,7 +4005,7 @@ Next (issue 915) are not there while editing; they are back with the preview.
   (`permissions` in `src/bun/phone-pairing.ts`), not in the preferences, and
   its label is in the Settings search. The three save calls carry
   `permission: "edit"` in the allowlist, so the bridge refuses each of them
-  before its handler while it is off, with "Editing files from phones is off.
+  before its handler while it is off, with "Editing files from phones and computers is off.
   Turn it on in Settings, Phone, on the desktop." (`PERMISSION_REFUSED.edit`),
   a save on its way included. Every paired phone asks for it on connect
   (`readPermissions`) and hears it change (`permissionsChanged`), as for
@@ -4993,7 +5018,7 @@ label and the tracker have not been tried on a real phone.
 Three more things to do on the [issues board](#issue-919-the-issues-board), with
 the desktop's own requests and words.
 
-- **The switch.** "Allow making and changing issues from phones" in Settings,
+- **The switch.** "Allow making and changing issues from phones and computers" in Settings,
   Phone, on the desktop, under "What phones may do". It is on at first (issue 1223). While
   it is off the board is as it was: no New issue, no Assign to, no comment box,
   and the bridge refuses the calls whatever a page sends. Move to needs no

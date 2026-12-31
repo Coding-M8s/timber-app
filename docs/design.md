@@ -1022,15 +1022,15 @@ change them here first when they change.
   percent. Nothing in the window records: only a phone's microphone button
   uses it (issue 829).
 - Settings, Phone, after Shortcuts, is the phone section. Its intro is
-  "Watch and control worktrees, sessions, and agents from your phone on the
-  same Wi-Fi, or anywhere through Tailscale." Each action takes effect at
+  "Watch and control worktrees, sessions, and agents from your phone or another
+  computer on the same Wi-Fi, or anywhere through Tailscale." Each action takes effect at
   once, so it opens with the shared header and no Save (`SettingsPage`), and
-  each on or off setting is the shared switch. It has five groups, in this
-  order (issue 597); the last two hold the switches that came after the
+  each on or off setting is the shared switch. Its groups are in this order
+  (issues 597 and 1647); the last two hold the switches that came after the
   first three were planned, so Connection stays short:
   - "Connection": the "Let phones connect" switch, off by default, with the
     address in mono under it, outside its label but describing it, while the
-    bridge runs. When
+    bridge runs, and the hint "Paired computers connect this way too.". When
     Tailscale gives the desktop an https address, that shows above the Wi-Fi
     one; why it gives none, when it is on, is a plain hint, not an error.
     What goes wrong shows here and nowhere else in the section, in the error
@@ -1051,6 +1051,9 @@ change them here first when they change.
     "Notifications on" after its state, and a quiet "Send test" button,
     which sends one test notification; that it was sent is told under the
     cards. "No phones paired yet." shows when there are none.
+  - "Connect a computer" ("A link to open in a browser on another computer, on
+    the same Wi-Fi.") and "Paired computers" (issue 1647), the same two groups
+    for computers, with "No computers paired yet." when there are none.
   - "Problem reports" ("Sent with Report a problem on a phone: what its page
     saw, as a file an agent can read."): a card per report, the newest first,
     with its line of what went wrong ("No description" without one) and a quiet
@@ -1059,26 +1062,26 @@ change them here first when they change.
     are none.
   - "Phone notifications" ("These need Let phones connect. A phone turns
     notifications on in its own Timber page, opened from the HTTPS address
-    and added to the home screen."): "Notify phones when an agent needs you"
+    and added to the home screen. A paired computer that turns them on gets them too."): "Notify phones when an agent needs you"
     (issue 460), "Notify phones when an agent finishes", and "Notify phones
     when a terminal rings its bell" (issue 825).
-  - "What phones may do" ("These need Let phones connect. Each is on until
-    you turn it off."): a switch per permission, each with a hint. These hints
+  - "What phones may do" ("These need Let phones connect, and apply to paired
+    computers too. Each is on until you turn it off."): a switch per permission, each with a hint. These hints
     run longer than others, since they say what a paired phone is trusted
-    with. "Let phones resolve merge conflicts" (issue 817): "A paired phone
+    with. "Let phones resolve merge conflicts" (issue 817): "A paired phone or computer
     can keep one side of a conflicted file, then continue or abort the merge
-    or rebase." "Let phones edit files" (issue 823): "A paired phone can
+    or rebase." "Let phones edit files" (issue 823): "A paired phone or computer can
     change and save any text file of a listed worktree, ignored files such as
     .env included, but not Git's own files under .git." "Allow adding and
-    removing repositories from phones" (issue 914): "A paired phone can
+    removing repositories from phones and computers" (issue 914): "A paired phone or computer can
     browse the names of folders in your home folder, hidden ones left out,
     add a repository it finds there, and remove one from the list. It can
     open terminals in a repository it adds, so turn this off unless you
-    trust every paired phone." "Allow making and changing issues from phones" (issue 1166):
-    "A paired phone can make an issue, comment on one, and assign one, in the
+    trust every paired phone and computer." "Allow making and changing issues from phones and computers" (issue 1166):
+    "A paired phone or computer can make an issue, comment on one, and assign one, in the
     repository's tracker and as you. Each shows its command first. Moving an
-    issue needs no permission." "Allow Done and Discard from phones" (issue 458): "A paired
-    phone can remove a worktree with Done, which deletes its folder, its
+    issue needs no permission." "Allow Done and Discard from phones and computers" (issue 458): "A paired
+    phone or computer can remove a worktree with Done, which deletes its folder, its
     local branch, and its uncommitted changes and ends its sessions, and
     throw changed files away with Discard. Each shows its command first."
 
@@ -6618,6 +6621,22 @@ connect" on. From the top:
 - At the foot, "Keep this open until the phone is connected. "Let phones
   connect" stays on after you close it." and Close.
 
+## Connect a computer (issue 1647)
+
+The same dialog, opened by the button in Settings, Phone, and by "Connect a
+computer" in the command palette, titled "Connect a computer". In place of the
+code, the steps, the ask, and "Use it away from home": to copy the link and
+open it in a browser on the other computer, and to send it only to a computer
+of one's own; the computer's key; "A paired computer can use your terminals,
+and may do whatever phones may do (What phones may do, in Settings, Phone). If
+you lose it, revoke it in Settings, Phone."; a filled "Copy link", "Copy
+Tailscale link" when there is an HTTPS address beside the Wi-Fi one, with a
+hint that it needs Tailscale, and a quiet "New link"; "Link copied." or why not; and "Not working?" for a computer.
+At the foot, "Keep this open until the computer is connected."
+
+On the other computer, the phone page's Confirm screen has one more field,
+"Name of this computer", and says "computer" and "Connect a computer".
+
 ## Phone
 
 The phone page (issues 449, 450, 451, 453, 454, 456, 457, 816, 818, 822, 912,
@@ -6835,13 +6854,13 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   opens already paired." and Close, which hides it for good. Once the app's
   code runs out it asks to load the page again, with Reload.
 - Pairing messages, in plain words under the field or the Confirm card:
-  "This phone was not allowed, or the code was used or is too old. On the
-  computer, press Connect a phone, then scan the code or press Connect
-  here." for a refused code, "This phone was removed
-  on the desktop." for a removed one, which also sends the page back to
+  "This device was not allowed, or the code or link was used or is too old.
+  On the desktop, press Connect a phone, then scan the code or
+  press Connect here. For a computer, press Connect a
+  computer and open its link." for a refused code, "This device was removed on the desktop." for a removed one, which also sends the page back to
   Welcome, and "Could not reach Timber at <host>. Check that Let phones
-  connect is on in Settings, Phone and that this phone is on the same
-  Wi-Fi." when the desktop does not answer ("that this phone has Tailscale
+  connect is on in Settings, Phone and that this device is on the same
+  Wi-Fi." when the desktop does not answer ("that this device has Tailscale
   on" for an https address). A bare close never shows the
   first two.
 - **Workspace**: the 28px logo, "Workspace", the sun button (an 18px sun in
@@ -7627,7 +7646,7 @@ Selecting text in the Terminal (issue 810; see [docs/phone.md](phone.md)):
   Under it, the Terminal screen's row of keys: Tab, the arrows, and the
   characters a phone keyboard hides. A button press leaves the keyboard with
   the text. The screen ends where the keyboard begins. Notes sit under the
-  header: why saving is off ("Editing files from phones is off. Turn it on in
+  header: why saving is off ("Editing files from phones and computers is off. Turn it on in
   Settings, Phone, on the desktop."), a file changed on the desktop with "Load the
   desktop's" and "Save mine over it", a failed save, and "This file changed on
   the desktop and was read again." The File screen offers unsaved edits kept

@@ -26,6 +26,12 @@
 	margin: 0;
 }
 
+.connect-computer {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
 .connect-asks {
 	display: flex;
 	flex-direction: column;

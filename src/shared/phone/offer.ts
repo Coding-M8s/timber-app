@@ -25,6 +25,8 @@ export interface OfferData {
 	/** 32 random bytes, base64url. */
 	token: string;
 	desktopName: string;
+	/** Set on an offer made for a computer (issue 1647). The desktop saves what uses it as one, and the page asks its name. */
+	device?: "computer";
 }
 
 /** A handover code as the desktop answers it (issue 860): the home-screen app's own device id, its one-time token, and for how many milliseconds it works, since the two clocks may differ. */
@@ -38,8 +40,8 @@ export type OfferRead =
 	| { ok: true; origin: string; offer: OfferData & { endpoint: string } }
 	| { ok: false; reason: string };
 
-const WHOLE = "Scan the code under Connect a phone on the computer, or paste the whole link, starting with http:// or https://.";
-const NOT_TIMBER = "This is not a pairing code Timber made. Press New code under Connect a phone on the computer.";
+const WHOLE = "Scan the code under Connect a phone on the desktop, or paste the whole link, starting with http:// or https://. A computer's link is under Connect a computer.";
+const NOT_TIMBER = "This is not a pairing code Timber made. Press New code under Connect a phone, or New link under Connect a computer, on the desktop.";
 
 function shownHost(host: string): string {
 	// An IPv6 address goes in brackets, as a URL needs it.
@@ -57,6 +59,7 @@ function payloadText(endpoint: string, offer: OfferData): string {
 		publicKeyB64: b64(offer.publicKey),
 		deviceId: offer.deviceId,
 		desktopName: offer.desktopName,
+		...(offer.device && { device: offer.device }),
 	};
 	return b64url(new TextEncoder().encode(JSON.stringify(payload)));
 }
@@ -95,13 +98,13 @@ function readPayload(url: URL): { ok: true; value: Record<string, unknown> } | {
 
 /** The offer a payload holds, or null when a field is missing, of the wrong kind, or not of the right size. */
 function offerOf(value: Record<string, unknown>, host: string): (OfferData & { endpoint: string }) | null {
-	const { endpoint, deviceToken, publicKeyB64, deviceId, desktopName } = value;
+	const { endpoint, deviceToken, publicKeyB64, deviceId, desktopName, device } = value;
 	if (typeof endpoint !== "string" || typeof deviceToken !== "string" || typeof publicKeyB64 !== "string" || typeof deviceId !== "string" || typeof desktopName !== "string") return null;
 	const publicKey = fromB64(publicKeyB64);
 	if (publicKey?.length !== nacl.box.publicKeyLength) return null;
 	const sized = fromB64url(deviceId)?.length === 12 && fromB64url(deviceToken)?.length === 32;
 	if (!sized || desktopName.length > 32 || endpoint !== host) return null;
-	return { endpoint, publicKey, deviceId, token: deviceToken, desktopName };
+	return { endpoint, publicKey, deviceId, token: deviceToken, desktopName, ...(device === "computer" && { device }) };
 }
 
 export function readOffer(text: string): OfferRead {

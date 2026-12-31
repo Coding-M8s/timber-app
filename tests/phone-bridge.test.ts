@@ -390,6 +390,35 @@ describe("pairing", () => {
 		expect(started.changes.length).toBeGreaterThan(0);
 	});
 
+	test("a computer's link pairs a computer under the name it says, which stays one after a restart and is refused once revoked (issue 1647)", async () => {
+		const started = start();
+		const read = readOffer(started.bridge.newOffer("computer").link);
+		if (!read.ok) throw new Error(read.reason);
+		expect(read.offer.device).toBe("computer");
+		const held: Pairing = { desktopKey: read.offer.publicKey, phoneKeys: nacl.box.keyPair(), deviceId: read.offer.deviceId, token: read.offer.token, link: "" };
+		const client = await connect(started.socketUrl, held, { name: "Work laptop" });
+		expect(client.readyAnswer).toEqual({ t: "ready" });
+		expect(await client.ask("listRepositories")).toEqual({ id: 1, result: [] });
+		expect(started.pairing.list()).toMatchObject([{ id: held.deviceId, name: "Work laptop", kind: "computer" }]);
+
+		const again = start({ pairing: createPhonePairing({ file: join(storeFolder, "phone.json"), now: () => clock, desktopName: "desk" }) });
+		expect(again.pairing.list()).toMatchObject([{ name: "Work laptop", kind: "computer" }]);
+		expect((await connect(again.socketUrl, held)).readyAnswer).toEqual({ t: "ready" });
+
+		expect(again.bridge.revoke(held.deviceId)).toBe(true);
+		const refused = await connect(again.socketUrl, held);
+		expect(refused.welcome).toMatchObject({ t: "refused", revoked: true });
+	});
+
+	test("a computer's link lets nothing ask to be allowed, and ends an open ask (issue 1647)", async () => {
+		const started = start();
+		const offered = async () => (await fetch(`${started.origin}/offer`)).status;
+		started.bridge.newOffer();
+		expect(await offered()).toBe(200);
+		started.bridge.newOffer("computer");
+		expect(await offered()).toBe(404);
+	});
+
 	test("a known device reconnects with its token, and the bridge keeps no record of the clear token", async () => {
 		const started = start();
 		const held = scan(started);
@@ -617,7 +646,7 @@ describe("the encrypted session", () => {
 	test("a method off the allowlist is refused, and the phone stays", async () => {
 		const { client } = await paired();
 		for (const method of ["addRepository", "resizeTerminal", "toString", "__proto__", "hello"]) {
-			expect(await client.ask(method)).toMatchObject({ error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a phone.` });
+			expect(await client.ask(method)).toMatchObject({ error: method === "hello" ? "This phone is paired already." : `${method} is not allowed from a paired device.` });
 		}
 		expect(await client.ask("listTerminals")).toMatchObject({ result: [] });
 		expect(client.closed()).toBeNull();
@@ -1908,7 +1937,7 @@ describe("terminals on a phone (issue 450)", () => {
 			{ event: "terminalSize", data: { id: "s1", cols: 100, rows: 30 } },
 			{ event: "terminalOutput", data: { id: "s1", seq: 2, data: "after" } },
 		]);
-		expect(await client.ask("resizeTerminal", { id: "s1", cols: 10, rows: 5 })).toMatchObject({ error: "resizeTerminal is not allowed from a phone." });
+		expect(await client.ask("resizeTerminal", { id: "s1", cols: 10, rows: 5 })).toMatchObject({ error: "resizeTerminal is not allowed from a paired device." });
 		expect(terminals.source.size("s1")).toEqual({ cols: 100, rows: 30 });
 	});
 

@@ -73,7 +73,7 @@ export const WRITES_TEXT = {
 	lost: "Timber on the desktop has no record of it.",
 	look: "Look in the tracker before trying again.",
 	noTitle: "The issue needs a title.",
-	tooLong: "This is too long to send from a phone. Shorten it, or write it on the desktop.",
+	tooLong: "This is too long to send from this device. Shorten it, or write it on the desktop.",
 } as const;
 
 const NOTHING_TYPED: NewIssueDraft = { title: "", body: "", sending: "no", problem: null };

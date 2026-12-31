@@ -17,6 +17,13 @@ the computer only if they are the same.
 
 Keep the window on the computer open until it says the phone is connected.
 
+## Connect a computer
+
+On the computer to be controlled, open Settings, Phone, and press **Connect a
+computer**. Copy the link, open it in a browser on the other computer, give
+that computer a name, and press **Pair**. A paired computer can use your
+terminals, so send the link only to your own, and revoke it if it is lost.
+
 ## Keep it on the home screen
 
 - **iPhone:** in Safari, tap Share, then Add to Home Screen, then Add. Apple
@@ -50,4 +57,4 @@ The window lists what to fix:
   code works once, for 10 minutes.
 - **An `https://` address does not open:** Tailscale is off on the phone.
 
-To remove a phone, press Revoke beside it in Settings, Phone.
+To remove a phone or a computer, press Revoke beside it in Settings, Phone.

@@ -17,14 +17,14 @@ import { useRecentFiles } from "./use-recent-files";
 import { usePhoneReview } from "./use-phone-review";
 import { turnHelp } from "./turn-repair";
 import { type SavedPlaces, createPlaces } from "./places";
-import { phoneName } from "./phone-format";
-import { engineKeys, newSavedDesktop, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
+import { computerName, phoneName } from "./phone-format";
+import { engineKeys, parseSavedDesktop, serializeSavedDesktop, type SavedDesktop } from "./saved-desktop";
 import { type ConnectionLog, createConnectionLog, inFront, unopenedReason } from "./connection-log";
 import { ConnectionLogContext, useConnectionLog } from "./use-connection-log";
 import { type SocketEngine, createSocketEngine } from "./socket-engine";
 import { type CurrentDesktop, type Outcome, createCurrentDesktop } from "./current-desktop";
 import { useKept } from "./use-kept";
-import { REMOVED_REASON, USED_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, askStep, comeBackStep, isPairingScreen, reconnectWish, keptProblem, linkStep, probeOutcome, unreachableReason, workspaceProblem } from "./app-parts";
+import { REMOVED_REASON, USED_REASON, hasHeader, answersWithin, type OpenedScreen, openedAway, openedEffectPlan, settledRead, shownWorktree, socketHeld, askStep, comeBackStep, pairingRecord, isPairingScreen, reconnectWish, keptProblem, linkStep, probeOutcome, unreachableReason, workspaceProblem } from "./app-parts";
 import type { TerminalSession } from "../shared/terminal";
 import { useBadge } from "./use-badge";
 import { type PhoneRemovalsView, useRemovals } from "./use-removals";
@@ -410,7 +410,7 @@ function useCurrentDesktop({ platform, build, log, cameBack, navigation, setWork
 				...engineKeys(saved),
 				deviceId: saved.deviceId,
 				token: saved.deviceToken,
-				name: phoneName(navigator.userAgent, { apple: platform.homeScreen.apple(), ownApp: platform.homeScreen.ownApp() }),
+				name: saved.name ?? phoneName(navigator.userAgent, { apple: platform.homeScreen.apple(), ownApp: platform.homeScreen.ownApp() }),
 				build,
 				onSeen: session => void closeNotice(platform.push, session),
 				...(ask && { ask }),
@@ -1229,27 +1229,27 @@ function welcomeScreen({ phone, platform, openLink, startDemo, ask }: ScreenView
 
 function confirmScreen({ phone, platform, connect }: ScreenView, screen: Offered & { reason: string | null }) {
 	const { origin, offer } = screen;
+	const fallback = computerName(navigator.userAgent);
+	const kept = pendingDesktop(platform);
 	return (
 		<ConfirmScreen
+			// A computer's link opened over a phone's gets its Name field filled; over another computer's, the typed name stays.
+			key={offer.device ?? "phone"}
+			{...(offer.device === "computer" && { computer: { name: (kept?.deviceId === offer.deviceId ? kept.name : undefined) ?? fallback, fallback } })}
 			desktopName={offer.desktopName}
 			address={offer.endpoint}
 			fingerprint={fingerprint(offer.publicKey)}
 			busy={phone.busy}
 			reason={screen.reason}
-			onPair={() => void connect(startPairing(platform, { origin, offer }), { origin, offer })}
+			onPair={name => void connect(startPairing(platform, { origin, offer }, name), { origin, offer })}
 			onCancel={() => cancelPairing(phone, platform, connect)}
 		/>
 	);
 }
 
-/**
- * The desktop an offer pairs, kept as pending before the network, so a reload in the middle of pairing still has its
- * keys. Pair again after a failed try keeps the same keys, which the desktop may have taken with the code.
- */
-function startPairing(platform: PhonePlatform, { origin, offer }: Offered): SavedDesktop {
-	const kept = pendingDesktop(platform);
-	if (kept !== null && kept.deviceId === offer.deviceId && kept.origin === origin) return kept;
-	const record = newSavedDesktop(origin, offer);
+/** The desktop an offer pairs, kept as pending before the network, so a reload in the middle of pairing still has its keys. */
+function startPairing(platform: PhonePlatform, offered: Offered, name?: string): SavedDesktop {
+	const record = pairingRecord(pendingDesktop(platform), offered, name);
 	platform.pending.set(serializeSavedDesktop(record));
 	return record;
 }

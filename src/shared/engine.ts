@@ -113,7 +113,7 @@ import type { WorkflowList } from "./workflows";
 import type { IssueTrackers } from "./issue-trackers";
 import type { FinishOperationRequest, FinishOperationResult, ResolveConflictRequest, ResolveConflictResult } from "./conflicts";
 import type { SavedPhoneReport } from "./phone/reports";
-import type { PairedPhone, PhoneAway, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
+import type { DeviceKind, PairedPhone, PhoneAway, PhoneBridgeStatus, PhoneOffer, PhonePermission, PhoneTrigger } from "./phone/settings";
 import type { AddHostRepositoryResult, HostFoldersResult } from "./host-folders";
 
 /** A remote of a repository: its name, such as `origin`, and the URL fetches use, without credentials. */
@@ -2394,9 +2394,12 @@ export interface Engine extends EngineEventSubscriptions {
 	 * before, works once, and ends after ten minutes. Until `endPhoneOffer`,
 	 * phones may also ask to be allowed (issue 1224), told by
 	 * `onPhoneAsksChanged`. Throws when the bridge is not running.
+	 *
+	 * With `device: "computer"` the link is one for a computer (issue 1647): what
+	 * uses it is listed as a computer, and nothing may ask to be allowed.
 	 */
-	newPhoneOffer(): Promise<PhoneOffer>;
-	/** The Connect a phone dialog closed: the pairing link stops working, and every phone that asks is refused. */
+	newPhoneOffer(request?: { device?: DeviceKind }): Promise<PhoneOffer>;
+	/** The Connect a phone or a computer dialog closed: the pairing link stops working, and every phone that asks is refused. */
 	endPhoneOffer(): Promise<void>;
 	/** Allow a phone that asks, which pairs it, or refuse it. Nothing is paired for it before. Throws when that request is gone or the pairing could not be saved. */
 	answerPhoneAsk(request: { id: string; allow: boolean }): Promise<void>;
@@ -2406,11 +2409,11 @@ export interface Engine extends EngineEventSubscriptions {
 	 * `onPhoneStatusChanged`. Changes nothing of Tailscale's settings.
 	 */
 	checkPhoneAway(): Promise<PhoneAway>;
-	/** The phones paired with this desktop, and which are connected now. Read-only and safe to call again. */
+	/** The phones and computers paired with this desktop, and which are connected now. Read-only and safe to call again. */
 	listPhones(): Promise<PairedPhone[]>;
 	/** The problem reports paired phones sent (issue 1188), the newest first, each with the path of its file. Read-only and safe to call again. */
 	listPhoneReports(): Promise<SavedPhoneReport[]>;
-	/** Remove a phone: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
+	/** Remove a phone or a computer: a connected one is told and let go at once, and it can pair again only with a new code. Answers with the phones left. */
 	revokePhone(request: { id: string }): Promise<PairedPhone[]>;
 	/**
 	 * What landing these local branches of a repository would do (issue 1537,

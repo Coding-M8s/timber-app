@@ -2,11 +2,11 @@ import type { Engine } from "../../shared/engine";
 import type { EmitEngineEvent } from "../../shared/engine-events";
 import { offerLink } from "../../shared/phone/offer";
 import type { SavedPhoneReport } from "../../shared/phone/reports";
-import type { PairedPhone, PhoneAsk, PhoneAway, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
+import type { DeviceKind, PairedPhone, PhoneAsk, PhoneAway, PhoneBridgeStatus, PhonePermissions, PhoneTrigger } from "../../shared/phone/settings";
 
 export interface PhoneControls {
-	/** Pair a phone with this name, as if its offer was scanned. Answers its id. Connected at first. */
-	pairMockPhone(name: string): string;
+	/** Pair a phone, or a computer, with this name, as if its offer was used. Answers its id. Connected at first. */
+	pairMockPhone(name: string, device?: DeviceKind): string;
 	/** Say whether a paired phone is connected now. */
 	setMockPhoneConnected(id: string, connected: boolean): void;
 	/** Make the next switch of the bridge fail with this problem, as the main process says it, or pass null to let it work. */
@@ -70,9 +70,9 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 		spent = false;
 		tellAsks();
 	};
-	const pair = (name: string): string => {
+	const pair = (name: string, kind: DeviceKind = "phone"): string => {
 		const id = `mock-phone-${phones.length + 1}-${Date.now().toString(36)}`;
-		change([...phones, { id, name, connected: true, lastSeen: Date.now(), push: false }]);
+		change([...phones, { id, name, kind, connected: true, lastSeen: Date.now(), push: false }]);
 		return id;
 	};
 
@@ -102,7 +102,7 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 			const phone = phones.find(each => each.id === id);
 			if (!phone || !phone.push) throw new Error("This phone has not turned on notifications.");
 		},
-		async newPhoneOffer() {
+		async newPhoneOffer(request) {
 			if (!status().running) throw new Error("The phone bridge is not running. Turn on Let phones connect first.");
 			made += 1;
 			const bytes = (seed: number, length: number) => Uint8Array.from({ length }, (_, index) => (seed * 31 + index * 7) % 256);
@@ -110,11 +110,16 @@ export function createMockPhone(emit: EmitEngineEvent): Pick<Engine, "phoneBridg
 			const data = {
 				publicKey: bytes(1, 32), deviceId: btoa(String.fromCharCode(...bytes(made, 12))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
 				token: btoa(String.fromCharCode(...bytes(made + 100, 32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), desktopName: "mock-desktop",
+				...(request?.device === "computer" && { device: "computer" as const }),
 			};
 			const wifiLink = offerLink("http", "192.168.1.24", 7420, data);
 			const link = secure === null ? wifiLink : offerLink("https", secure.slice(0, secure.lastIndexOf(":")), Number(secure.slice(secure.lastIndexOf(":") + 1)), data);
-			asking = true;
-			tellAsks();
+			// As the bridge does: nothing asks while a computer is connected.
+			if (request?.device === "computer") endOffer();
+			else {
+				asking = true;
+				tellAsks();
+			}
 			return { link, wifiLink, expiresAt: Date.now() + OFFER_LIFE_MS };
 		},
 		async endPhoneOffer() {
