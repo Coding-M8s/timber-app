@@ -1,7 +1,10 @@
 # Decision: keeping sessions running after the app quits
 
 Status: agreed and built for Linux x64 in #171, checked with real processes
-on Linux x64 but not yet through the installed app's window. The answers to
+on Linux x64 but not yet through the installed app's window. Built for
+Windows x64 in issue 1589 with the same design (see
+[Platforms](#platforms)), checked with real processes on Windows 11 x64 but
+not yet through the installed app's window. The answers to
 the questions asked before the build are under [answered](#answered), and the
 trial results under [before the build](#before-the-build).
 
@@ -433,7 +436,11 @@ optional `status` of a `replay` that catches the app up. Version 5 (issue
 Version 6 (issue 1206) added `seen` to a session of the host's hello: the
 state the person saw it in, which the host drops once the session leaves it.
 The app trusts only this field, since a version 5 host gives back whatever
-`seen` the record it was sent had.
+`seen` the record it was sent had. Version 7 (issue 1589) added `prove` and
+`proof`, which an app on a Windows pipe sends and reads before `hello` (see
+[Windows: the private connection](#windows-the-private-connection-issue-1589)).
+No Windows host older than version 7 can exist, and an app on Linux never
+sends `prove`.
 Uninstalling stops the host first, through the sessions' own
 stop path (`src/bun/uninstall.ts`, `terminals.stopKept`).
 
@@ -519,23 +526,27 @@ it. Instead:
   finds only the shell's process group); notices need a sender that is not
   D-Bus; and a check that the host survives an update replacing the `.app`
   bundle.
-- **Windows:** not built, and none of this is verified. What it would take:
-  a named pipe guarded by an access list instead of the 0700 folder and the
-  0600 token file (Bun may not be able to set one, and the host would also
-  have to prove itself against another program taking the pipe's name
-  first); a ConPTY the host owns; ending a session by ending its process tree
-  instead of SIGHUP; a different detached spawn; and a host run from a copy
-  outside the app's bundle, because the updater cannot replace files that
-  are open (`bun.exe`, node-pty's `conpty.dll` and `OpenConsole.exe`).
-  The private connection was tried first (issue 1589), below.
+- **Windows:** built in issue 1589, as it was listed here: a named pipe
+  guarded by an access list instead of the 0700 folder and the 0600 token
+  file, and a host that proves itself before the token is sent (below); a
+  ConPTY the host owns; ending a session by ending its process tree instead
+  of SIGHUP; a detached spawn with no console window; and a host run from a
+  copy outside the app's bundle, because the updater cannot replace files
+  that are open (`bun.exe`, node-pty's `conpty.dll` and `OpenConsole.exe`).
+  What is built is under "On Windows" in docs/architecture.md. Run with real
+  processes, pipes, and ConPTY on Windows 11 x64
+  (`docs/verification/1589-windows-kept-sessions.md`); through the installed
+  app's window, and with a second Windows account, not yet.
 
-Only Linux x64 is claimed.
+Only Linux x64 and Windows x64 are claimed, and Windows only as far as the
+verification record says.
 
 ### Windows: the private connection (issue 1589)
 
 Tried on Windows 11 x64 with the Bun that Electrobun bundles (1.4.4), as one
 user; the scripts and their output are in
-`docs/verification/1589-windows-kept-sessions.md`. Proposed, not yet agreed.
+`docs/verification/1589-windows-kept-sessions.md`. Agreed as proposed below
+(step 4 as the proof, not the owner check), and built.
 
 What was seen:
 
@@ -577,8 +588,8 @@ Proposed design, the same host, protocol, setting, and quit rules as Linux:
    hash>]-<user hash>`, where the user hash is a short hash of the user's SID:
    pipe names are shared by every user and login of the machine, unlike
    `$XDG_RUNTIME_DIR`, so two Windows users each get their own host. The
-   folder (token, handoff, status files) is the settings folder's
-   `timber-app-host-<channel>...`, as on Linux.
+   folder (token, handoff, status files) is `timber-app-host-<channel>...`
+   under `%LOCALAPPDATA%\timber-app`, as built: the settings folder roams.
 2. **Only this user connects.** The host sets the pipe's protected access
    list (SYSTEM and the user) right after it listens, and refuses to run,
    ending at once, when that fails. In the moment between the two, Everyone

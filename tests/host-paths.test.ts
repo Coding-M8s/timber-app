@@ -92,13 +92,14 @@ describe.skipIf(!posix)("the folder and the token", () => {
 describe("where sessions can be kept", () => {
 	const socket = "/run/user/1000/timber-app-host-stable/host.sock";
 
-	test("on Linux x64 with a socket path that fits, they can", () => {
+	test("on Linux x64 with a socket path that fits, and on Windows x64 with its pipe, they can", () => {
 		expect(keptSessionsUnavailable({ platform: "linux", arch: "x64", socket })).toBeNull();
+		expect(keptSessionsUnavailable({ platform: "win32", arch: "x64", socket: "\\\\.\\pipe\\timber-app-host-stable-1a2b3c4d" })).toBeNull();
 	});
 
 	test("elsewhere the reason says so, and sessions run in the app", () => {
-		for (const [platform, arch] of [["darwin", "arm64"], ["win32", "x64"], ["linux", "arm64"]] as const) {
-			expect(keptSessionsUnavailable({ platform, arch, socket })).toBe("Keeping sessions running after Timber quits is built for Linux on x64 only so far. Sessions run in Timber here.");
+		for (const [platform, arch] of [["darwin", "arm64"], ["darwin", "x64"], ["win32", "arm64"], ["linux", "arm64"]] as const) {
+			expect(keptSessionsUnavailable({ platform, arch, socket })).toBe("Keeping sessions running after Timber quits is built for Linux and Windows on x64 only so far. Sessions run in Timber here.");
 		}
 	});
 
@@ -110,10 +111,10 @@ describe("where sessions can be kept", () => {
 
 describe("where hosts can be found", () => {
 	test("the runtime folder when it is set and absolute, and always the settings folder", () => {
-		expect(hostParentFolders({ XDG_RUNTIME_DIR: "/run/user/1" }, "/home/a/.config/x")).toEqual(["/run/user/1", "/home/a/.config/x"]);
-		expect(hostParentFolders({}, "/home/a/.config/x")).toEqual(["/home/a/.config/x"]);
-		expect(hostParentFolders({ XDG_RUNTIME_DIR: "relative" }, "/s")).toEqual(["/s"]);
-		expect(hostParentFolders({ XDG_RUNTIME_DIR: "/s" }, "/s")).toEqual(["/s"]);
+		expect(hostParentFolders({ XDG_RUNTIME_DIR: "/run/user/1" }, "/home/a/.config/x", "linux")).toEqual(["/run/user/1", "/home/a/.config/x"]);
+		expect(hostParentFolders({}, "/home/a/.config/x", "linux")).toEqual(["/home/a/.config/x"]);
+		expect(hostParentFolders({ XDG_RUNTIME_DIR: "relative" }, "/s", "linux")).toEqual(["/s"]);
+		expect(hostParentFolders({ XDG_RUNTIME_DIR: "/s" }, "/s", "linux")).toEqual(["/s"]);
 	});
 
 	test("every host folder of any channel in them, and none where the folder is not there", () => {

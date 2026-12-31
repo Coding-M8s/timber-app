@@ -38,6 +38,7 @@ const clientMessages: ClientMessage[] = [
 	{ type: "close", id },
 	{ type: "dismiss", id },
 	{ type: "stop-all" },
+	{ type: "prove", nonce: "0123456789abcdef".repeat(4) },
 ];
 
 const status = { root: null, children: [], native: false };
@@ -58,6 +59,7 @@ const hostMessages: HostMessage[] = [
 	{ type: "task", id, line: "id=advisor-review:state=working" },
 	{ type: "handoff", handoff: { repository: "/r", worktree: "/r-w", agent: false } },
 	{ type: "lost" },
+	{ type: "proof", proof: "fedcba9876543210".repeat(4) },
 ];
 
 describe("frames", () => {
@@ -254,8 +256,8 @@ function fixtureFrameOf(message: ClientMessage | HostMessage): FixtureFrame {
 const frameOf = ({ header, body }: FixtureFrame): Frame => ({ header, body: new TextEncoder().encode(body) });
 
 /** Every type each side puts on the wire. `foreign` is the app's own reading of a hello, never sent. */
-const clientTypes = { hello: true, attach: true, settings: true, start: true, meta: true, write: true, resize: true, close: true, dismiss: true, "stop-all": true } satisfies Record<ClientMessage["type"], true>;
-const hostTypes = { hello: true, replay: true, started: true, failed: true, output: true, exit: true, closed: true, hook: true, task: true, handoff: true, lost: true } satisfies Record<Exclude<HostMessage["type"], "foreign">, true>;
+const clientTypes = { hello: true, attach: true, settings: true, start: true, meta: true, write: true, resize: true, close: true, dismiss: true, "stop-all": true, prove: true } satisfies Record<ClientMessage["type"], true>;
+const hostTypes = { hello: true, replay: true, started: true, failed: true, output: true, exit: true, closed: true, hook: true, task: true, handoff: true, lost: true, proof: true } satisfies Record<Exclude<HostMessage["type"], "foreign">, true>;
 
 /** Every key in a header, however deep. */
 function keysOf(value: unknown, into: string[] = []): string[] {
@@ -348,8 +350,11 @@ describe("versions", () => {
 		for (const type of Object.keys(clientTypes) as Array<ClientMessage["type"]>) {
 			expect(isClientMessageType(type)).toBe(true);
 			expect(canSend(type, PROTOCOL_VERSION)).toBe(true);
-			expect(canSend(type, MIN_HOST_VERSION)).toBe(true);
+			// prove came with version 7, and goes before any version is known, written outside canSend (issue 1589).
+			expect(canSend(type, MIN_HOST_VERSION)).toBe(type !== "prove");
 		}
+		expect(canSend("prove", 6)).toBe(false);
+		expect(canSend("prove", 7)).toBe(true);
 		expect(isClientMessageType("from-the-future")).toBe(false);
 		expect(isClientMessageType(3)).toBe(false);
 		// Before a host says its version, and to one too old to attach, only hello and stop-all go.

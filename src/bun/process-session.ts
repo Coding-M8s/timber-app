@@ -92,3 +92,32 @@ export function membersOf(leader: { pid: number; leftovers: number[] | null }): 
 	if (now === null || leader.leftovers === null) return now;
 	return now.filter(pid => leader.leftovers!.includes(pid));
 }
+
+/**
+ * What the session host does to a kept session's processes, so one host runs
+ * on each platform (issue 1589). On Linux these are the shell's process
+ * session and signals; on Windows its process tree (./process-tree.ts).
+ */
+export interface SessionProcesses {
+	/** What runs in the session of `leader` now; once it ended, only those of its leftovers. Null when they cannot be listed. */
+	members(leader: { pid: number; leftovers: number[] | null }): number[] | null;
+	/** What was left in the shell's session as it ended, to be ended later without signalling a reused process id. */
+	leftAt(pid: number): number[];
+	/** Ask these to end, as a terminal hanging up does. */
+	hangUp(pids: readonly number[]): void;
+	/** End these at once. */
+	kill(pids: readonly number[]): void;
+	/** Signal the process group of a shell that runs, where the members cannot be listed. */
+	signalGroup(leader: number, signal: NodeJS.Signals): void;
+	/** Called as a session is closed, before the hang-up: what it gives back, called after the wait, is ended too. Linux has none. */
+	watchEnd?(leader: { pid: number; leftovers: number[] | null }): () => number[];
+}
+
+/** Linux: the shell's session, hung up with SIGHUP and killed with SIGKILL. */
+export const linuxSessionProcesses: SessionProcesses = {
+	members: membersOf,
+	leftAt: pid => sessionMembers(pid) ?? [],
+	hangUp: pids => signalEach(pids, "SIGHUP"),
+	kill: pids => signalEach(pids, "SIGKILL"),
+	signalGroup,
+};

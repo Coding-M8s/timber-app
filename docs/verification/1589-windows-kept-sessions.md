@@ -231,3 +231,61 @@ console.log("after:", sddlOf(dir));
 writeFileSync(dir + "\\token", "secret\n");
 console.log("token file:", sddlOf(dir + "\\token"));
 ```
+
+## The build
+
+Run on the same machine, Windows 11 Home x64 (10.0.26300), Git 2.50.1, with
+Bun 1.4.5 for the tests and the Bun Electrobun 2.0.8 bundles (1.4.4) for the
+built host.
+
+- `bun run typecheck`: no errors.
+- `bun run check:fallow:quick`: no issues.
+- `bunx --no-install fallow audit --base origin/main`: dead code 0,
+  duplication 0, and 4 complexity warnings, all of functions that were over
+  the limits before (`readCarry`, `readGreeting`, `connect`, `playChoice`).
+- `bun run test tests/host-protocol.test.ts tests/host-paths.test.ts tests/session-host.test.ts tests/kept-sessions.test.ts tests/terminals-kept.test.ts tests/session-host-windows.test.ts tests/windows-host-parts.test.ts tests/sounds.test.ts`:
+  92 pass, 151 skip, 0 fail. The skipped ones are the Linux host suites,
+  which need `/bin/sh` and Unix sockets; CI runs them on Linux.
+- `bun test tests/session-host-windows.test.ts`: 8 pass, 0 fail. With real
+  named pipes, ConPTY through node-pty, and `cmd.exe`: a session's output
+  comes; the pipe, the folder, and the token file are the person's alone;
+  closing a session and Stop all leave none of its process tree (a
+  `start /b ping` its shell started included), and the host ends; a program
+  that took the pipe's name first only ever hears `prove`, is refused, and
+  new sessions run in the app; a host whose name is taken does not start;
+  the host as a detached program keeps a session counting after its first
+  client let go, and a second client gets the counts from meanwhile; a copy
+  is laid out as the install is, and is removed only once no program runs
+  from it.
+- The built host from a copy, by hand: `bun build src/bun/session-host.ts
+  --target=bun --outfile=dist-host/session-host.js`, then a folder laid out
+  as an install (`app\bin\bun.exe` from the dev build, `session-host.js`,
+  node-pty, the sounds, and `app.ico`), and a script run with that build's
+  Bun that started a counting session through `createHostClient`, with the
+  host spawned from `prepareHostCopy` as `spawnHostProcess` does. It printed:
+
+  ```
+  copy: <base>\local\host-copies\de57cddad06f799d\bin\bun.exe
+  host pid 31992 runs from copy; host's Bun in the install can be deleted now:
+  install's bun.exe and node-pty deleted while the host runs: true
+  first app detached at count 2
+  second app attached: true sessions: 1 replay ends at count 5
+  host still running: true
+  stop: {"outcome":"stopped","count":1}
+  host gone: true pipe gone: true
+  copies: [ "de57cddad06f799d" ]
+  ```
+
+  So the install's `bun.exe` and node-pty could be deleted while the host
+  ran from its copy. Run again with a changed `session-host.js` (a newer
+  build), the new host used a new copy and removed the old one:
+  `copies: [ "6e33f3d4bf4b1afc" ]`.
+- A detached child started with `detached: true, windowsHide: true` from a
+  Bun that then exited: `GetConsoleWindow()` in the child was null (no
+  console window), it outlived its parent, and node-pty's ConPTY ran
+  `cmd.exe` in it to the end, exit code 0.
+
+Not tried yet: the installed app's window (quit and relaunch, a kill, the
+quit table, an update, an uninstall), toasts and sounds while the app is
+closed, and a connection from a second Windows account. The Linux suites
+were not run on this machine.
