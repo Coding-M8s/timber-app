@@ -6296,7 +6296,13 @@ kept on that phone. With it off nothing is kept, and the field is off while not 
   phone asks as the terminal is drawn, at most every half second while output comes, and once more a second after the last
   of it (`readHiddenInput`). `ssh`, a
   multiplexer, and Windows cannot be told that way, so the phone also looks at the text before the cursor, over wrapped rows too: one that ends as
-  "Password:", a passphrase, a PIN, or a code does (`asksForSecret` in `src/phone/hidden-input.ts`). Until the
+  "Password:", a passphrase, a PIN, or a code does (`asksForSecret` in `src/phone/hidden-input.ts`). On Windows the
+  desktop always answers no, and those words are all the phone has (issue 1598). A ConPTY session's console input mode
+  can be read without changing it, but it does not say whether a prompt hides what is typed: Python's `getpass` and
+  `pause` read the same mode, as do `runas` and `choice`, Git's password and user name prompts, and Git Bash's `read -s`,
+  `read`, and Vim. Programs there read keys one at a time and draw them, or not, themselves (the experiment is in
+  [docs/verification/1598-windows-hidden-input.md](verification/1598-windows-hidden-input.md)). So on Windows a program
+  that hides its input without words such as "Password:" before the cursor can have what is typed kept. Until the
   desktop has answered nothing is kept. A program is known only by those words when it
   hides its input just before the connection is lost (within about a second), or more than a second after its last output. One that asks
   after the connection was lost cannot be known. Nor is a prompt read whole that wraps in the left one of two
