@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClientMessage, createFrameReader, encodeProtocolMessage, parseClientMessage } from "../src/shared/host-protocol";
 import type { TerminalSession } from "../src/shared/terminal";
+import type { Repository } from "../src/shared/model";
+import { type TerminalSessions, createTerminalSessions } from "../src/bun/terminals";
 import { PROBE_ANSWER } from "../src/shared/program-status";
 import { asWin32KeyEvents } from "../src/shared/win32-input";
 import { ensureHostFolder, loadToken, readToken } from "../src/bun/host-paths";
@@ -157,6 +159,90 @@ describe.skipIf(!windows)("the session host on a Windows pipe", () => {
 			squatter.stop(true);
 		}
 	});
+});
+
+describe.skipIf(!windows)("the app's terminals with a host on a Windows pipe", () => {
+	let root: string;
+	let worktree: string;
+	let folder: string;
+	let socketPath: string;
+	let host: SessionHost | null;
+	let clients: HostClient[];
+	let runs: TerminalSessions[];
+
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), "tw-"));
+		worktree = join(root, "work");
+		mkdirSync(worktree);
+		folder = join(root, "host");
+		socketPath = pipeOf("terminals");
+		host = null;
+		clients = [];
+		runs = [];
+	});
+
+	afterEach(async () => {
+		for (const run of runs) run.killAll();
+		for (const client of clients) client.detach();
+		await host?.stopAll();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	function client(): HostClient {
+		const made = createHostClient({
+			socketPath, tokenFile: join(folder, "token"), folder,
+			spawnHost: () => {
+				host = createSessionHost({
+					socketPath, token: loadToken(join(folder, "token")), folder, startTerminal: startPseudoTerminal()!, closeMilliseconds: 1000,
+					processes: windowsSessionProcesses(), probeAnswer: asWin32KeyEvents(PROBE_ANSWER), secure: () => security().protectPipe(socketPath),
+				});
+				void host.listen();
+			},
+		});
+		clients.push(made);
+		return made;
+	}
+
+	const listed = (): Repository => ({
+		path: worktree, name: "work", available: true, failure: null, setup: "repository", fallbackBase: null,
+		worktrees: [{
+			id: "id:work", path: worktree, canonicalPath: worktree, branch: "main", head: null, primary: true, detached: false,
+			locked: false, prunable: false, pathExists: true, changes: { kind: "known" as const, modified: [], untracked: [] }, base: null, issue: null, sync: null, baseCounts: null,
+		}],
+	});
+
+	function run(port: HostClient): TerminalSessions {
+		const made = createTerminalSessions({ findRepository: async () => listed(), onOutput: () => {}, onChange: () => {}, environment: environment(), host: port, keepSessions: async () => true, closeMilliseconds: 1000, platform: "win32" });
+		runs.push(made);
+		return made;
+	}
+
+	test("a kept PowerShell session outlives the app's client with its name, a new launch takes it over with what it printed, and Stop all leaves none of its processes", async () => {
+		const first = run(client());
+		const opened = await first.open({ repository: worktree, worktree, cols: 100, rows: 30 });
+		if (opened.outcome !== "opened") throw new Error(JSON.stringify(opened));
+		const id = opened.session.id;
+		expect(opened.session.kept).toBe(true);
+		first.rename(id, "Build");
+		first.write(id, "echo before-quit\r");
+		expect(await until(() => first.read(id)!.data.includes("before-quit"), 20_000)).toBe(true);
+		await first.closeAll();
+		expect(host?.count()).toBe(1);
+		const second = client();
+		const attached = await second.attach();
+		expect(attached?.sessions.map(session => session.session.name)).toEqual(["Build"]);
+		const next = run(second);
+		const taken = next.adopt(attached!.sessions, () => ({ restored: { worktree: "id:work", index: 0 }, agent: null, conversation: null, name: null }));
+		expect(taken.map(session => [session.id, session.kept, session.name])).toEqual([[id, true, "Build"]]);
+		expect(next.read(id)!.data).toContain("before-quit");
+		next.write(id, "echo after-adopt\r");
+		expect(await until(() => next.read(id)!.data.includes("after-adopt"), 10_000)).toBe(true);
+		const tree = processTree(attached!.sessions[0]!.pid) ?? [];
+		expect(tree.length).toBeGreaterThan(0);
+		await next.stopAll();
+		expect(await until(() => host?.count() === 0)).toBe(true);
+		expect(await until(() => stillRunning(tree).length === 0, 5000)).toBe(true);
+	}, 60_000);
 });
 
 describe.skipIf(!windows)("the host as a program on Windows", () => {

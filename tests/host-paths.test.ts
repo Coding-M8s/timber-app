@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SOCKET_PATH_LIMIT, ensureHostFolder, hostFolderName, findHostPaths, hostParentFolders, hostPaths, hostSocketsIn, keptSessionsUnavailable, loadToken, readToken, socketPathProblem } from "../src/bun/host-paths";
 
-// The host and its folder are POSIX only: kept sessions are unavailable on Windows.
+// These are the POSIX folder and socket. Windows' pipe and access lists are in tests/windows-host-parts.test.ts and tests/session-host-windows.test.ts.
 const posix = process.platform !== "win32";
 
 describe.skipIf(!posix)("where the host listens", () => {

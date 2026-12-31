@@ -35,6 +35,13 @@ describe("access lists", () => {
 		expect(privateTo(`O:${me}D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;${me})(D;;FW;;;WD)`, me)).toBe(true);
 		expect(privateTo(`O:${me}G:S-1-5-21-1-2-3-513D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;${me})S:AI(ML;;NW;;;LW)`, me)).toBe(true);
 	});
+
+	test("what an elevated program made is owned by Administrators, and the built-in Administrator is written by its alias", () => {
+		expect(privateTo(`O:BAD:P(A;;FA;;;SY)(A;;FA;;;${me})`, me)).toBe(true);
+		const administrator = "S-1-5-21-1-2-3-500";
+		expect(privateTo("O:LAD:P(A;;FA;;;SY)(A;;FA;;;LA)", administrator)).toBe(true);
+		expect(privateTo("O:LAD:P(A;;FA;;;SY)(A;;FA;;;LA)", me)).toBe(false);
+	});
 });
 
 describe("the host's proof", () => {
@@ -112,6 +119,9 @@ describe("a Windows session's process tree", () => {
 		// A shell that ended leaves what it started, which still names it.
 		expect(treeOf(10, table.filter(entry => entry.pid !== 10)).sort((a, b) => a - b)).toEqual([20, 21, 30]);
 		expect(treeOf(77, table)).toEqual([]);
+		// Never the idle process's or the system's, whatever names them.
+		expect(treeOf(0, table)).toEqual([]);
+		expect(treeOf(4, table)).toEqual([]);
 	});
 
 	test("is read again each time, once the shell ended only its leftovers, and the tree taken at the close is ended after the wait", () => {

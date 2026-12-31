@@ -13347,7 +13347,8 @@ running when the app quits. The reasons and the options not chosen are in
   The host answers probes as win32-input-mode keys. It starts detached with
   no console window, from a copy of the install's `bun.exe`, its script,
   node-pty, the sounds, and the icon in
-  `%LOCALAPPDATA%\timber-app\host-copies\<hash>` (`src/bun/windows-host.ts`),
+  `copies\<hash>` in its own folder (`src/bun/windows-host.ts`), one set for
+  each channel and checkout,
   so its open files never stop an update; a host that starts removes every
   copy no program runs from. Notices while the app is closed are the app's
   own toasts (`src/bun/windows-toasts.ts`), and a click runs the install's

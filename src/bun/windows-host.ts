@@ -10,13 +10,14 @@ import type { HostLaunch } from "../shared/host-protocol";
  * node-pty, and ConPTY would stop an update while sessions are kept. Each
  * build's copy is made once, in a folder named for what it holds, and laid out
  * as the install is, so the host finds node-pty, the sounds, and the icon
- * where it would there. A host that starts removes every other copy no
- * program runs from.
+ * where it would there. The copies are in the host's own private folder, so
+ * each channel and checkout keeps its own. A host that starts removes every
+ * other copy no program runs from.
  */
 
-/** Where the copies are: beside the host's folder. */
+/** Where the copies are: in the host's own folder. */
 export function hostCopiesFolder(hostFolder: string): string {
-	return join(dirname(hostFolder), "host-copies");
+	return join(hostFolder, "copies");
 }
 
 /** What a copy holds, relative to the install's folder that holds `bin` and `Resources`. */
@@ -56,7 +57,7 @@ export function prepareHostCopy(options: { execPath: string; script: string; roo
 	const parts = partsOf(bundle, execPath, script);
 	const made = { execPath: join(copy, "bin", basename(execPath)), script: join(copy, relative(bundle, script)) };
 	if (existsSync(made.execPath) && existsSync(made.script)) return made;
-	// Made aside, then renamed: a copy under its own name is always whole.
+	// Made aside, then renamed: a copy under its own name is always whole. One that lost a file is made again.
 	const partial = join(root, `${name}.partial-${process.pid}`);
 	rmSync(partial, { recursive: true, force: true });
 	for (const part of parts) {
@@ -64,13 +65,18 @@ export function prepareHostCopy(options: { execPath: string; script: string; roo
 		if (existsSync(from)) cpSync(from, join(partial, part), { recursive: true });
 	}
 	try {
+		rmSync(copy, { recursive: true, force: true });
 		renameSync(partial, copy);
 	} catch {
-		// Another start made it meanwhile.
+		// Another start made it meanwhile, or a host runs from what is left of it: the new one is run where it was made.
+		if (!existsSync(made.execPath) || !existsSync(made.script)) return { execPath: join(partial, relative(bundle, execPath)), script: join(partial, relative(bundle, script)) };
 		rmSync(partial, { recursive: true, force: true });
 	}
 	return made;
 }
+
+/** How long a copy being made is left alone by a host cleaning up. */
+const PARTIAL_MILLISECONDS = 60_000;
 
 /**
  * Remove every copy in `root` but `keep`, unless a program still runs from
@@ -90,6 +96,8 @@ export function removeOldHostCopies(root: string, keep: string | null): number {
 		if (name === keep) continue;
 		const copy = join(root, name);
 		try {
+			// A copy being made now is left to the start making it.
+			if (name.includes(".partial-") && Date.now() - statSync(copy).mtimeMs < PARTIAL_MILLISECONDS) continue;
 			const bun = join(copy, "bin", "bun.exe");
 			if (existsSync(bun)) unlinkSync(bun);
 			rmSync(copy, { recursive: true, force: true });

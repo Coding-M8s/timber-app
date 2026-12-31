@@ -16,8 +16,8 @@ export interface ProcessEntry {
 	parent: number;
 }
 
-/** `root` and every process it started, and they started, as the snapshot has them. `root` is in it only while it runs. */
-export function treeOf(root: number, entries: readonly ProcessEntry[]): number[] {
+/** The processes each process started, by its id. */
+function childrenOf(entries: readonly ProcessEntry[]): Map<number, number[]> {
 	const children = new Map<number, number[]>();
 	for (const entry of entries) {
 		// The idle process names itself as its parent.
@@ -26,6 +26,14 @@ export function treeOf(root: number, entries: readonly ProcessEntry[]): number[]
 		if (list) list.push(entry.pid);
 		else children.set(entry.parent, [entry.pid]);
 	}
+	return children;
+}
+
+/** `root` and every process it started, and they started, as the snapshot has them. `root` is in it only while it runs. */
+export function treeOf(root: number, entries: readonly ProcessEntry[]): number[] {
+	// The idle process and the system are no session's.
+	if (!Number.isInteger(root) || root <= 4) return [];
+	const children = childrenOf(entries);
 	const found = new Set<number>();
 	if (entries.some(entry => entry.pid === root)) found.add(root);
 	const queue = [root];

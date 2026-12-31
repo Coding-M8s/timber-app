@@ -466,7 +466,8 @@ types the frames carry as well: `AlertSettings` (`src/shared/status-notices.ts`)
 it holds (`src/shared/terminal.ts`) only ever gain optional fields, though
 they live beside the app's own code. Frozen for good: the framing, both
 hellos' `version`, the app's `token`, the session list in the host's hello,
-`attach`, `stop-all`, and `lost`. Frames stay portable: no field that
+`attach`, `stop-all`, and `lost`; since version 7, `prove`, `proof`, and how a proof
+is made (`src/bun/host-proof.ts`). Frames stay portable: no field that
 only Linux has, a signal is its name as text, leftovers are a list of process
 ids or null, and paths are opaque text.
 
@@ -589,7 +590,9 @@ Proposed design, the same host, protocol, setting, and quit rules as Linux:
    pipe names are shared by every user and login of the machine, unlike
    `$XDG_RUNTIME_DIR`, so two Windows users each get their own host. The
    folder (token, handoff, status files) is `timber-app-host-<channel>...`
-   under `%LOCALAPPDATA%\timber-app`, as built: the settings folder roams.
+   under `%LOCALAPPDATA%\timber-app`. This changed after the design was
+   agreed, which put it in the settings folder: that folder roams with the
+   account, and the host's copies of `bun.exe` are kept in it.
 2. **Only this user connects.** The host sets the pipe's protected access
    list (SYSTEM and the user) right after it listens, and refuses to run,
    ending at once, when that fails. In the moment between the two, Everyone

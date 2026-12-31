@@ -47,15 +47,22 @@ function entriesOf(list: string): string[][] {
 	return [...list.matchAll(/\(([^()]*)\)/g)].map(entry => entry[1]!.split(";"));
 }
 
+/** Whether SDDL's text for a SID names `user`: Windows writes the built-in Administrator and Guest accounts by their aliases. */
+function isUser(text: string | undefined, user: string): boolean {
+	return text === user || (text === "LA" && user.endsWith("-500")) || (text === "LG" && user.endsWith("-501"));
+}
+
 /**
  * Whether only `user`, the system, and Administrators can open what this SDDL
- * describes: `user` owns it, it has an access list, and no allow entry is for
- * anyone else. Deny entries take nothing away from the person, so they pass.
+ * describes: `user` owns it (or Administrators do, as for what an elevated
+ * program of the person's made), it has an access list, and no allow entry is
+ * for anyone else. Deny entries take nothing away from the person, so they pass.
  */
 export function privateTo(sddl: string, user: string): boolean {
 	const parts = partsOf(sddl.trim());
-	if (parts.get("O") !== user) return false;
+	const owner = parts.get("O");
+	if (!isUser(owner, user) && owner !== "BA" && owner !== "S-1-5-32-544") return false;
 	const list = parts.get("D");
 	if (list === undefined || list.startsWith("NO_ACCESS_CONTROL")) return false;
-	return entriesOf(list).every(([type, , , , , sid]) => type === "D" || type === "OD" || sid === user || TRUSTED.has(sid ?? ""));
+	return entriesOf(list).every(([type, , , , , sid]) => type === "D" || type === "OD" || isUser(sid, user) || TRUSTED.has(sid ?? ""));
 }
