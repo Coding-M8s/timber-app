@@ -658,6 +658,8 @@ export type DialogRequest =
 	| { kind: "stash-files"; repository: string; worktree: string; files: readonly FileChangeTarget[] }
 	/** Ask before a Pop, Apply, or Drop of a stash, run in a worktree. `worktree` is `Worktree.id`; `stash` as the list showed it. */
 	| { kind: "stash-action"; repository: string; worktree: string; action: StashAction; stash: Stash }
+	/** Asks before a branch with no worktree is deleted (issue 1614). */
+	| { kind: "delete-branch"; repository: string; branch: string }
 	/** Preview a worktree's review notes as one message, and paste it into one of its agents or copy it. `worktree` is `Worktree.id`. */
 	| { kind: "send-review"; worktree: string }
 	/** Preview the findings the person decided to fix on a branch's review (issue 662) as one message, and paste it into one of the worktree's agents or copy it. `worktree` is `Worktree.id`. */
@@ -1125,6 +1127,10 @@ export interface AppState {
 	changeFilters: Readonly<Record<string, string>>;
 	/** Counts the stashes saved from this window, so the Stashes section reads again. */
 	stashWrites: number;
+	/** How many deletes of a branch ran, so what lists branches or draws them reads again (issue 1614). */
+	branchWrites: number;
+	/** A branch just deleted, until the Branches section has moved the keyboard on from its row. */
+	deletedBranch: { repository: string; branch: string } | null;
 	/** What is typed in the Changes view's commit message box, by worktree, until a commit is made or the worktree is gone. Kept in the window only, while it is open. */
 	commitMessages: Readonly<Record<string, string>>;
 	/**
@@ -1441,6 +1447,8 @@ export const initialState: AppState = {
 	changeFilters: {},
 	commitMessages: {},
 	stashWrites: 0,
+	branchWrites: 0,
+	deletedBranch: null,
 	commitRuns: {},
 	generations: {},
 	files: {},

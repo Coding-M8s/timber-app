@@ -22,6 +22,7 @@ import { ContainerActionDialog } from "./ContainerActionDialog";
 import { ConflictDialog } from "./ConflictDialog";
 import { DiscardFilesDialog } from "./DiscardFilesDialog";
 import { StashActionDialog } from "./StashActionDialog";
+import { DeleteBranchDialog } from "./DeleteBranchDialog";
 import { StashFilesDialog } from "./StashFilesDialog";
 import { DoneDialog } from "./DoneDialog";
 import { GeneratePullRequestDialog } from "./GeneratePullRequestDialog";
@@ -204,7 +205,7 @@ export function worktreeDialog(dialog: WorktreeDialogRequest) {
 }
 
 /** The dialogs about neither one worktree nor a repository that has to be there. */
-export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest | { kind: "picked-worktrees" | "connect-phone" }>) {
+export function otherDialog(dialog: Exclude<DialogRequest, RepositoryDialogRequest | WorktreeDialogRequest | { kind: "picked-worktrees" | "connect-phone" | "delete-branch" }>) {
 	switch (dialog.kind) {
 		case "clean-up-merged":
 			// It closes itself when the repository is not listed or not there, so the request never lingers unseen.
@@ -254,6 +255,8 @@ export function dialogFor(dialog: DialogRequest, repositories: readonly Reposito
 	// The confirm for picked worktrees (issue 849) closes itself when the repository is not listed or none of the worktrees is left.
 	if (dialog.kind === "picked-worktrees") return <PickedWorktreesDialog key={`${dialog.action}\n${dialog.paths.join("\n")}`} request={dialog} />;
 	if (dialog.kind === "connect-phone") return <ConnectPhoneDialog key={dialog.device ?? "phone"} request={dialog} />;
+	// It names its repository and branch itself. A key per branch, so another one starts from nothing.
+	if (dialog.kind === "delete-branch") return <DeleteBranchDialog key={`${dialog.repository}\n${dialog.branch}`} request={dialog} />;
 	if (!needsRepository(dialog)) return otherDialog(dialog);
 	const repository = repositories.find(candidate => candidate.path === dialog.repository && candidate.available);
 	return repository ? repositoryDialog(dialog, repository) : null;

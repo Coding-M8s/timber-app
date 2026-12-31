@@ -109,6 +109,7 @@ import { type MockGenerateControls, createMockGenerate } from "./mock-generate";
 import { type PullRequestControls, agentPullRequest, createMockPullRequests, sampleCheckLog } from "./mock-pull-requests";
 import { type PullRequestCommentControls, createMockPullRequestComments } from "./mock-pull-request-comments";
 import { type BackupControls, createMockBackups } from "./mock-backups";
+import { type BranchDeleteControls, createMockBranchDelete } from "./mock-branch-delete";
 import { type ArenaControls, createMockArenas } from "./mock-arenas";
 import { type BotOverview, UNREAD_BOTS, botsNotListed, readBotOverview } from "../../shared/bot-overview";
 import { type BotControls, SAMPLE_SLACK_APP, SAMPLE_WATCH_APP, createMockBots } from "./mock-bots";
@@ -570,7 +571,7 @@ export const sampleTimberStatuses = {
 /** The mock engine, plus the controls a test or the browser build uses to act out changes. */
 /** The controls for terminals are in ./mock-terminals.ts. */
 /** The controls for Timber's settings are in ./mock-timber-config.ts, for workflows in ./mock-workflows.ts, for issue trackers in ./mock-issue-trackers.ts, for pull requests in ./mock-pull-requests.ts, for issues in ./mock-issues.ts, for who can review in ./mock-reviewers.ts, for the issues board in ./mock-issue-lists.ts, for backups in ./mock-backups.ts, for arenas in ./mock-arenas.ts, for bots in ./mock-bots.ts, for Slack in ./mock-slack.ts, and for phones in ./mock-phone.ts. */
-export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, ArenaControls, BotControls, SlackControls, WatchControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
+export interface MockEngine extends Engine, CrewControls, TerminalControls, TimberConfigControls, IssueTrackerControls, WorkflowControls, PullRequestControls, PullRequestCommentControls, IssueControls, ReviewerControls, ReviewControls, ReviewArtifactControls, IssueListControls, IssueStatusControls, IssueMoveControls, IssueDetailsControls, BackupControls, BranchDeleteControls, ArenaControls, BotControls, SlackControls, WatchControls, ThemeFileControls, ChopsControls, PortControls, SpeechControls, PhoneControls, SidebarIconControls, RemoteControls, StatusHookControls, AgentSkillControls, MockGenerateControls, MockSignInControls, MockUsageControls, MockLineBlameControls, MockHistoryControls, LandingControls, MergingControls {
 	/** Replace the data, without telling the interface. */
 	setRepositories(repositories: Repository[]): void;
 	/** Put a queue, its workers, and the limit in a repository, as if they were saved, and tell it (issue 1093). */
@@ -681,6 +682,8 @@ export interface MockEngine extends Engine, CrewControls, TerminalControls, Timb
 	 * with the branches of the worktrees and the spare sample branches.
 	 */
 	setBranches(path: string, branches: BranchSuggestion[] | null): void;
+	/** Answer every later look for Timber with this. `recheckTimber` has the app look. */
+	setTimberStatus(status: TimberStatus): void;
 	/** Make every later save of the layout fail with this message, or pass null to let saves work again. */
 	failLayoutSaves(message: string | null): void;
 	/** Make every later save of the preferences fail with this message, or pass null to let saves work again. */
@@ -1273,7 +1276,9 @@ export function createMockEngine(
 
 	// Fetching, acted out: Fetch now only, ended as `fetchEnding` says. Nothing reaches a network.
 	const fetches = new Map<string, RepositoryFetch>();
-	const currentTimber = (): TimberStatus => timber === undefined ? mockTimberFor(preferences.timber) : typeof timber === "function" ? timber() : timber;
+	// A test's own answer to every later look, in place of what the engine was made with.
+	let timberNow: TimberStatus | null = null;
+	const currentTimber = (): TimberStatus => timberNow ?? (timber === undefined ? mockTimberFor(preferences.timber) : typeof timber === "function" ? timber() : timber);
 	let fetchEnding: FetchEnding = "fetches";
 	let fetchDelay = 0;
 	// How many pull requests mock agents opened with `gh pr create`, to number the next.
@@ -1778,6 +1783,14 @@ export function createMockEngine(
 		remotes: path => remotes.listRemotes(path),
 	});
 	const { commandMilliseconds = 0 } = options;
+	const branchDelete = createMockBranchDelete({
+		repository: path => current.find(candidate => candidate.path === path && candidate.available),
+		timber: () => currentTimber(),
+		branches: repository => listedBranches(repository) ?? [],
+		history: mockHistory,
+		remove: (repository, branch) => branchLists.set(repository.path, (listedBranches(repository) ?? []).filter(known => known.kind !== "local" || known.selector !== branch)),
+		delay: () => commandMilliseconds,
+	});
 	// As the main process does: only with a usable Timber, and only in a repository from the list.
 	const command = async (path: string, act: (repository: Repository) => { result: WorktreeCommandResult; created: Worktree | null; replaced?: Worktree }): Promise<WorktreeCommandResult> => {
 		if (commandMilliseconds > 0) await new Promise(resolve => setTimeout(resolve, commandMilliseconds));
@@ -2842,6 +2855,10 @@ export function createMockEngine(
 		},
 		...mockLineBlame.controls,
 		...mockHistory,
+		...branchDelete,
+		setTimberStatus(status) {
+			timberNow = status;
+		},
 		async replaceWorktreeText(request) {
 			const problem = replaceRequestProblem(request);
 			if (problem !== null) return { outcome: "failed", message: `${problem} ${NOT_REPLACED}` };

@@ -45,6 +45,7 @@ export const UNANSWERED_READS = {
 	readPullRequests: message => pullRequestListFailed(notHeard("the answer", message)),
 	readAlign: message => ({ outcome: "failed", message: notHeard("back about the branch", message) }),
 	readForcePush: message => ({ outcome: "failed", message: notHeard("back about the branch", message) }),
+	previewBranchDelete: message => ({ outcome: "failed", failure: notHeardFailure(message) }),
 	readBackups: message => backupListFailed(notHeard("the answer", message)),
 	listArenas: message => ({ state: "failed", message: notHeard("the answer", message) }),
 	listWorktreeFolder: (message, request) => ({ outcome: "failed", message: notHeard(`back about the files in ${request.folder === "" ? request.worktree : request.folder}`, message) }),

@@ -35,6 +35,7 @@ export const DIALOG_KINDS = [
 	"conflict-action",
 	"connect-phone",
 	"delete-backup",
+	"delete-branch",
 	"discard-files",
 	"pick-orchestrator",
 	"stash-files",

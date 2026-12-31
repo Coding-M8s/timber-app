@@ -1,0 +1,14 @@
+.delete-branch-hash {
+	overflow-wrap: anywhere;
+}
+
+.delete-branch-warning {
+	color: var(--error);
+	font-weight: 600;
+}
+
+.delete-branch-commits {
+	margin: 0;
+	padding-inline-start: 1.2em;
+	overflow-wrap: anywhere;
+}

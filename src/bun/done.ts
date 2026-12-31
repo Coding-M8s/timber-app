@@ -1,20 +1,16 @@
-import { randomUUID } from "node:crypto";
 import type { TimberFailure, TimberStatus } from "../shared/model";
-import { createOutputCapture } from "../shared/captured-output";
 import {
 	type DoneApplyRequest, type DoneApplyResult, type DonePreviewRequest, type DonePreviewResult,
 	describeDonePreview, doneApplyArguments, donePreviewArguments, previewMatchesOptions, readDoneApply, readDonePreview,
 } from "../shared/timber-done";
 import { APPROVAL_FILE_PLACEHOLDER } from "../shared/timber-result";
+import { createHeldApprovals } from "./held-approvals";
 import { describeTimberStatus } from "./timber";
+import { runTimberPreview } from "./timber-preview";
 import { runTimberWithResultFile } from "./timber-run";
-import { messageOf } from "../shared/error-message";
 import { type FindRepository, type LaunchFinders, findListedWorktree } from "./listed-worktree";
 import type { WhyNot } from "./repository-list";
 import { describeSessionsNotEnded } from "./worktree-sessions";
-
-/** A preview only reads the repository, so anything this slow is stuck. */
-const PREVIEW_TIMEOUT_MS = 30_000;
 
 /**
  * How many previews are kept for approval at once. The oldest go first. Clean
@@ -113,16 +109,7 @@ function findersForPreview({ known, fresh }: LaunchFinders, findRepository: Find
  */
 export function createDone(dependencies: DoneDependencies): Done {
 	const { timber, findRepository, previewFinders, environment = process.env, temporaryRoot, now = Date.now, endSessions } = dependencies;
-	const held = new Map<string, HeldPreview>();
-
-	function hold(preview: HeldPreview): string {
-		for (const [id, entry] of held) if (entry.expiresAt <= now()) held.delete(id);
-		// A Map keeps the order of insertion, so the first key is the oldest preview.
-		while (held.size >= HELD_PREVIEWS) held.delete(held.keys().next().value!);
-		const id = randomUUID();
-		held.set(id, preview);
-		return id;
-	}
+	const held = createHeldApprovals<HeldPreview>(HELD_PREVIEWS, now);
 
 	/** The Timber to run for this worktree, or why nothing may be run. */
 	async function locate(finders: FindRepository | LaunchFinders, repositoryPath: string, worktreePath: string): Promise<{ executable: string } | { refused: string }> {
@@ -140,42 +127,13 @@ export function createDone(dependencies: DoneDependencies): Done {
 		const located = await locate(findersForPreview(previewFinders, findRepository, path), repository, path);
 		if ("refused" in located) return failed({ command: null, diagnostic: located.refused, output: null });
 
-		// Standard output is the preview. Standard error is Timber's diagnostic when it refuses.
-		let printed: string;
-		let exitCode: number | null;
-		let stopped: boolean;
-		const errors = createOutputCapture();
-		try {
-			const child = Bun.spawn([located.executable, ...donePreviewArguments(path, options)], {
-				cwd: repository,
-				stdin: "ignore",
-				stdout: "pipe",
-				stderr: "pipe",
-				env: environment,
-				timeout: PREVIEW_TIMEOUT_MS,
-			});
-			const collect = async (stream: ReadableStream<Uint8Array>) => {
-				for await (const chunk of stream) errors.add(chunk);
-			};
-			[printed] = await Promise.all([new Response(child.stdout).text(), collect(child.stderr), child.exited]);
-			exitCode = child.exitCode;
-			stopped = child.signalCode !== null;
-		} catch (error) {
-			return failed({ command: shown, diagnostic: `Could not run the preview in ${repository}: ${messageOf(error)}`, output: null });
-		}
+		const ran = await runTimberPreview({
+			executable: located.executable, arguments: donePreviewArguments(path, options), folder: repository,
+			environment, unchanged: "Nothing was removed.",
+		});
+		if (!ran.ok) return failed(ran.failure);
 
-		const output = errors.finish();
-		if (stopped) {
-			return failed({ command: shown, diagnostic: `The preview was stopped before it finished. The app waits ${PREVIEW_TIMEOUT_MS / 1000} seconds for it. Nothing was removed.`, output });
-		}
-		if (exitCode !== 0) {
-			// Timber says why on one line of standard error. That line is shown as it is, not interpreted.
-			const said = output.text.trim();
-			if (said !== "" && !said.includes("\n") && !output.truncated) return failed({ command: shown, diagnostic: said.replace(/^error: /, ""), output: null });
-			return failed({ command: shown, diagnostic: `The preview exited with code ${exitCode} and gave no preview. The details below show what it printed. Nothing was removed.`, output });
-		}
-
-		const reading = readDonePreview(printed);
+		const reading = readDonePreview(ran.printed);
 		if (!reading.ok) return failed({ command: shown, diagnostic: reading.message, output: null });
 		// The preview must answer the question that was asked, or it is not shown and cannot be approved.
 		if (reading.preview.worktree.path !== path || reading.preview.repository.primaryWorktreeRoot !== repository) {
@@ -186,7 +144,7 @@ export function createDone(dependencies: DoneDependencies): Done {
 		}
 
 		const bytes = new TextEncoder().encode(JSON.stringify(reading.approval));
-		const id = hold({ bytes, repository, path, expiresAt: reading.approval.expiresAt, mayDeleteReview: reading.preview.review !== null });
+		const id = held.hold({ bytes, repository, path, expiresAt: reading.approval.expiresAt, mayDeleteReview: reading.preview.review !== null });
 		return { outcome: "previewed", id, preview: reading.preview };
 	}
 
@@ -205,9 +163,8 @@ export function createDone(dependencies: DoneDependencies): Done {
 	async function apply(request: DoneApplyRequest, whyNot?: WhyNot): Promise<DoneApplyResult> {
 		const refused = (diagnostic: string): DoneApplyResult => ({ outcome: "failed", ran: false, failure: { command: null, diagnostic, output: null } });
 
-		const approved = held.get(request.preview);
 		// Used up by this call, whatever comes of it: a second Remove needs a preview the person has seen again.
-		held.delete(request.preview);
+		const approved = held.take(request.preview);
 		if (!approved) return refused("The app no longer holds that preview, so there is nothing to approve. Nothing was run. Ask for a new preview.");
 		if (approved.repository !== request.repository || approved.path !== request.path) {
 			return refused(`That preview is for ${approved.path}, not for ${request.path}. Nothing was run. Ask for a new preview.`);
@@ -234,5 +191,5 @@ export function createDone(dependencies: DoneDependencies): Done {
 		return run.stopped === undefined ? readDoneApply(run) : refused(`${run.stopped} Nothing was run, and this preview is used up.`);
 	}
 
-	return { preview, apply, mayDeleteReview: id => held.get(id)?.mayDeleteReview === true };
+	return { preview, apply, mayDeleteReview: id => held.peek(id)?.mayDeleteReview === true };
 }

@@ -292,7 +292,8 @@ function GraphBody({ repository, worktree, context, refreshed }: { repository: R
 	const store = useStore();
 	const state = useAppState();
 	const choice = state.graphChoices[worktree.id] ?? BRANCH_GRAPH;
-	const key = graphReadKey(choice, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed);
+	// A deleted branch moves no worktree, so its label would stay without the count of deletes.
+	const key = `${graphReadKey(choice, repository.worktrees, state.fetches[repository.path]?.lastFetched ?? null, refreshed)}\n${state.branchWrites}`;
 	const { pages, more, retry } = useGraphPages(store, worktree, key, context);
 	const { opened, toggle } = useOpenedCommit(store, worktree);
 	const { focused, setFocused, rows, focus } = useRowFocus(key);

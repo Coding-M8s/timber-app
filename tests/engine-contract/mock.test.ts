@@ -1,6 +1,7 @@
 import { createMockEngine } from "../../src/mainview/engine/mock";
 import { mockEngine } from "./engines";
 import { backupsSuite } from "./suites/backups";
+import { branchDeleteSuite } from "./suites/branch-delete";
 import { changesSuite } from "./suites/changes";
 import { overlapsSuite } from "./suites/overlaps";
 import { containersSuite } from "./suites/containers";
@@ -25,6 +26,7 @@ import { searchSuite } from "./suites/search";
 repositorySuite("mock engine", mockEngine);
 upkeepSuite("mock engine", mockEngine);
 backupsSuite("mock engine", mockEngine);
+branchDeleteSuite("mock engine", mockEngine);
 reportsSuite("mock engine", mockEngine);
 changesSuite("mock engine", mockEngine);
 overlapsSuite("mock engine", mockEngine);

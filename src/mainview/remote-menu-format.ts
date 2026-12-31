@@ -1,7 +1,7 @@
 import type { Worktree } from "../shared/model";
 import { type RemoteBranch, findRemoteBranch, unlistedWorktree, worktreesOfBranch } from "../shared/remote-branches";
 import { remoteWebPage } from "../shared/review-link";
-import { BRANCH_MENU_ENTRIES, type BranchMenuId } from "./branch-menu-format";
+import { BRANCH_MENU_ENTRIES, type BranchViewId } from "./branch-menu-format";
 import type { MenuEntry } from "./components/WorktreeMenu";
 import { copyAndSay } from "./copy-and-say";
 import type { AppStore } from "./store/store";
@@ -13,21 +13,21 @@ import type { AppStore } from "./store/store";
  * worktree, which asks before it creates anything.
  */
 
-const DESCRIPTIONS: Record<BranchMenuId, string> = {
+const DESCRIPTIONS: Record<BranchViewId, string> = {
 	open: "Switches to this branch's worktree, or opens New worktree with it filled in. Nothing is created until you confirm there.",
 	copy: "Puts the branch's name, without the remote, on the clipboard.",
 	graph: "Shows this branch's commits in the graph.",
 };
 
 /** The entries of Branches' menu, in the same order, said of a remote branch. */
-export const REMOTE_BRANCH_MENU_ENTRIES: readonly MenuEntry<BranchMenuId>[] = BRANCH_MENU_ENTRIES.map(entry => ({ ...entry, description: DESCRIPTIONS[entry.id] }));
+export const REMOTE_BRANCH_MENU_ENTRIES: readonly MenuEntry<BranchViewId>[] = BRANCH_MENU_ENTRIES.map(entry => ({ ...entry, description: DESCRIPTIONS[entry.id] }));
 
 /** Do what Copy name or Show in graph does for a remote branch; Open in worktree is `openRemoteBranch`. */
 export async function chooseFromRemoteBranchMenu(
 	store: Pick<AppStore, "copyText" | "showToast" | "showBranchInGraph">,
 	worktree: string,
 	{ remote, name }: { remote: string; name: string },
-	id: Exclude<BranchMenuId, "open">,
+	id: Exclude<BranchViewId, "open">,
 ): Promise<void> {
 	if (id === "graph") return store.showBranchInGraph(worktree, `${remote}/${name}`, "remote");
 	await copyAndSay(store, name);

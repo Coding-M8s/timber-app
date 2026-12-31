@@ -4562,12 +4562,24 @@ approval. How it works is in
   there; Copy name copies the full branch name and says so in a toast; Show
   in graph shows that branch in the graph, named beside the switch with an
   × to go back to This branch. The arrows move, Enter chooses, and Escape
-  closes it and gives the row the keyboard. Scrolling puts it away.
+  closes it and gives the row the keyboard. Scrolling puts it away. Last,
+  set apart, is Delete branch (below).
   Stashes lists each stash's message, branch, and age, with Pop (below).
   Remotes lists
   each remote and its address, without any credentials (below). Repository counts
   local branches, remote branches, and tags, the size on disk, and the
   last fetch.
+- Delete branch (issue 1614) asks before anything is deleted. Its dialog
+  shows the branch's last commit with its full hash, the commits that would
+  be lost with Timber's reason, or where they are kept, and Timber's command.
+  It says that the remote branch stays, and so does a review on the remote,
+  and it starts on Cancel. Opening it asks Timber for a preview, which
+  deletes nothing; Delete branch approves exactly that preview, once. A
+  refusal shows Timber's reason. After a delete the list reads again, a graph
+  of the deleted branch goes back to This branch, and the keyboard goes to
+  the next row, else the one before, else the section's heading. With a
+  Timber before 0.5.11 the entry is off and says why. The phone has no
+  Branches section, so it has no Delete branch.
 - Remotes (issue 1618) says when the repository was last fetched and has
   Fetch now; opening it fetches nothing. Each remote folds, starting folded,
   and lists its remote-tracking branches, newest commit first, with their

@@ -226,7 +226,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("hiding th
 		const branch = await page.evaluate<string>(`document.querySelector(".facts-row .facts-name").textContent`);
 		await page.click(".facts-row");
 		await page.until(shown(".worktree-menu"), "the branch's menu opened");
+		// Show in graph is the entry before the last, Delete branch.
 		await page.press("End");
+		await page.press("ArrowUp");
 		await page.press("Enter");
 		await page.until(`${shown(".graph-row")} && document.querySelector(".graph-ref-name")?.textContent === ${JSON.stringify(branch)}`, "the graph showed the branch");
 		// The first read since it was hidden is this branch's.

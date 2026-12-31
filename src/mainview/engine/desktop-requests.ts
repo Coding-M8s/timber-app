@@ -54,6 +54,10 @@ export const REQUEST_TIME_LIMITS = {
 	previewDone: 60_000,
 	// Scripts that run before deletion take as long as they take.
 	applyDone: Infinity,
+	// Timber may refresh a remote base and ask the remote; the main process stops it after 60 seconds.
+	previewBranchDelete: 90_000,
+	// Timber asks the remote again before it deletes, and an unheard delete is one whose outcome is unknown.
+	deleteBranch: Infinity,
 	// A large fetch takes as long as it takes; the main process stops one after ten minutes.
 	fetchNow: Infinity,
 	// The main process gives each status command a few seconds; this leaves it time to end them.

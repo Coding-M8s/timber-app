@@ -1,0 +1,1 @@
+{"schemaVersion":1,"command":"branch-delete","outcome":"failed","exitCode":1,"repository":{"commonGitDir":"/work/sample/.git","primaryWorktreeRoot":"/work/sample","currentWorktreeRoot":"/work/sample"},"worktree":null,"materialized":false,"diagnostic":"Branch, its commits, settings or repository changed. Review the updated preview before deleting."}

@@ -5,8 +5,10 @@ import { type BrowserPage, browserPath, openSidebarPage } from "./support/browse
  * The menu of a branch in the Changes view's Branches section in a real
  * browser, over the mock engine (issue 1613): the ways it opens, its keys,
  * where the keyboard goes, and that it stays in the window and goes with its
- * row. What each entry does is tested without a window in
- * ./branch-menu.test.tsx. Skipped where no browser is installed.
+ * row. Delete branch and its dialog (issue 1614) are here for their keyboard
+ * and layout. What each entry does is tested without a window in
+ * ./branch-menu.test.tsx and ./delete-branch.test.tsx. Skipped where no
+ * browser is installed.
  */
 
 const STORE = "window.timberTestStore";
@@ -85,7 +87,7 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 		await page.until(onEntry("Copy name"), "Down went to Copy name");
 		await page.press("ArrowUp");
 		await page.press("ArrowUp");
-		await page.until(onEntry("Show in graph"), "Up wrapped to Show in graph");
+		await page.until(onEntry("Delete branch\u2026"), "Up wrapped to Delete branch");
 		await page.press("Escape");
 		await backOn(branch!);
 		expect(await page.evaluate<boolean>(STILL)).toBe(true);
@@ -168,5 +170,104 @@ describe.skipIf(browserPath === null || process.platform === "win32")("a branch'
 		await reread();
 		await page.until(`${rowOf(branch!)} !== undefined`, "the branch came back");
 		expect(await page.evaluate<boolean>(`${MENU} === null`)).toBe(true);
+	}, 30_000);
+
+	const DIALOG = `document.querySelector("dialog[open]")`;
+	const button = (label: string) => `[...document.querySelectorAll("dialog[open] button")].find(button => button.textContent === ${JSON.stringify(label)})`;
+	const newerTimber = () => page.evaluate(`(async () => {
+		${ENGINE}.setTimberStatus({ state: "ready", source: "path", path: "/bin/timber", version: "0.5.11" });
+		await ${STORE}.retryTimber();
+	})()`);
+
+	/** Open the dialog of `branch` from its menu, and wait until its preview showed and Delete branch can be pressed. */
+	async function askToDelete(branch: string) {
+		await focus(branch);
+		await page.press("Enter");
+		await open();
+		await page.press("End");
+		await page.until(onEntry("Delete branch\u2026"), "End went to Delete branch");
+		await page.press("Enter");
+		await page.until(`${button("Delete branch")}?.disabled === false && document.activeElement === ${button("Cancel")}`, "the dialog showed its preview, with the keyboard on Cancel");
+	}
+	const press = async (element: string) => {
+		const { left, top, right, bottom } = await box(element);
+		await page.clickAt({ x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) });
+	};
+
+	test("with a Timber too old for it, Delete branch is off, says why, and does nothing", async () => {
+		const [branch] = await listed();
+		await focus(branch!);
+		await page.press("Enter");
+		await open();
+		await page.press("End");
+		await page.until(onEntry("Delete branch\u2026"), "End went to Delete branch");
+		expect(await page.evaluate<string>(`document.activeElement.getAttribute("aria-disabled")`)).toBe("true");
+		expect(await page.evaluate<string>(`${MENU}.textContent`)).toContain("Needs Timber 0.5.11 or newer.");
+		await page.press("Enter");
+		await Bun.sleep(100);
+		expect(await page.evaluate<boolean>(`${MENU} !== null && ${DIALOG} === null`)).toBe(true);
+	}, 30_000);
+
+	test("Delete branch asks first, Enter keeps the branch, and pressing Delete branch gives the next row the keyboard", async () => {
+		await newerTimber();
+		const [first, second, third] = await listed();
+		await askToDelete(second!);
+		expect(await page.evaluate<boolean>(STILL)).toBe(true);
+		await page.press("Enter");
+		await page.until(`${DIALOG} === null && document.activeElement === ${rowOf(second!)}`, "Cancel gave the row the keyboard back");
+
+		await askToDelete(second!);
+		await press(button("Delete branch"));
+		await page.until(`${DIALOG} === null && ${rowOf(second!)} === undefined && document.activeElement === ${rowOf(third!)}`, "the next row had the keyboard");
+		expect(await listed()).not.toContain(second!);
+		expect((await listed())[0]).toBe(first!);
+		expect(await page.evaluate<boolean>(STILL)).toBe(true);
+	}, 30_000);
+
+	test("after the last row the keyboard goes to the one before, and after the only one to the section's heading", async () => {
+		await newerTimber();
+		const names = (await listed()).slice(0, 2);
+		await page.evaluate(`${ENGINE}.setBranches(${STORE}.getState().repositories[0].path, ${JSON.stringify(names)}.map(selector => ({ kind: "local", selector })))`);
+		// Refresh reads the section again.
+		await page.evaluate(`document.querySelector('button[aria-label="Refresh"]')?.click()`);
+		await page.until(`document.querySelectorAll("button.facts-row").length === 2 && ${STORE}.getState().operations.length === 0`, "two branches showed");
+		const [first, last] = await listed();
+		await askToDelete(last!);
+		await press(button("Delete branch"));
+		await page.until(`${DIALOG} === null && document.activeElement === ${rowOf(first!)}`, "the row before had the keyboard");
+		await askToDelete(first!);
+		await press(button("Delete branch"));
+		await page.until(`${DIALOG} === null && document.activeElement?.textContent === "Branches" && document.activeElement.matches(".section-fold")`, "the heading had the keyboard");
+	}, 30_000);
+
+	test("a branch that went though Timber failed stays in the dialog with how to bring it back, and Close gives the next row the keyboard", async () => {
+		await newerTimber();
+		const [first, second] = await listed();
+		await page.evaluate(`${ENGINE}.setBranchDeleteEnding("gone")`);
+		await askToDelete(first!);
+		await press(button("Delete branch"));
+		await page.until(`${button("Close")} !== undefined && ${rowOf(first!)} === undefined`, "the failure showed, and the row went");
+		expect(await page.evaluate<string>(`${DIALOG}.textContent`)).toContain(`git branch -- '${first}'`);
+		await press(button("Close"));
+		await page.until(`${DIALOG} === null && document.activeElement === ${rowOf(second!)}`, "the next row had the keyboard");
+	}, 30_000);
+
+	test("many lost commits scroll inside the dialog, and the window does not", async () => {
+		await newerTimber();
+		const [branch] = await listed();
+		await page.evaluate(`(() => {
+			const commits = Array.from({ length: 250 }, (_, at) => ({
+				hash: String(at).padStart(40, "0"), parents: at < 249 ? [String(at + 1).padStart(40, "0")] : [], author: "Ada", at: 1, subject: "Commit " + at,
+				...(at === 0 ? { branches: [${JSON.stringify(branch)}] } : {}),
+			}));
+			${ENGINE}.setHistory(${STORE}.getState().repositories[0].path, { commits });
+		})()`);
+		await askToDelete(branch!);
+		// A low window, made so only now: resizing puts a menu away.
+		await page.resize(1400, 600);
+		expect(await page.evaluate<string>(`${DIALOG}.textContent`)).toContain("250 commits would be lost");
+		expect(await page.evaluate<string>(`${DIALOG}.textContent`)).toContain("And 50 more, not listed.");
+		expect(await page.evaluate<boolean>(`(() => { const body = ${DIALOG}.querySelector(".dialog-body"); return body.scrollHeight > body.clientHeight && ${DIALOG}.getBoundingClientRect().bottom <= innerHeight; })()`)).toBe(true);
+		expect(await page.evaluate<boolean>(STILL)).toBe(true);
 	}, 30_000);
 });

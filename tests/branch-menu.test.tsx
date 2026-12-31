@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BRANCH_MENU_ENTRIES, chooseFromBranchMenu, describeBranchMenu } from "../src/mainview/branch-menu-format";
+import { branchMenuEntries, chooseFromBranchMenu, describeBranchMenu } from "../src/mainview/branch-menu-format";
 import { factsBody, readFacts } from "../src/mainview/components/FactsSection";
 import { WorktreeMenuView } from "../src/mainview/components/WorktreeMenu";
 import { createMockEngine, sampleRepositories } from "../src/mainview/engine/mock";
@@ -33,10 +33,10 @@ async function started() {
 }
 
 describe("a branch's menu", () => {
-	test("offers Open in worktree, Copy name, and Show in graph, in that order", () => {
-		const markup = renderToStaticMarkup(<WorktreeMenuView label={describeBranchMenu(BRANCH)} items={BRANCH_MENU_ENTRIES} at={{ left: 0, top: 0 }} idBase="b" />);
+	test("offers Open in worktree, Copy name, Show in graph, and Delete branch, in that order", () => {
+		const markup = renderToStaticMarkup(<WorktreeMenuView label={describeBranchMenu(BRANCH)} items={branchMenuEntries(null)} at={{ left: 0, top: 0 }} idBase="b" />);
 		expect(markup).toContain(`aria-label="Actions for ${BRANCH}"`);
-		expect([...markup.matchAll(/session-menu-label">([^<]+)</g)].map(match => match[1])).toEqual(["Open in worktree", "Copy name", "Show in graph"]);
+		expect([...markup.matchAll(/session-menu-label">([^<]+)</g)].map(match => match[1])).toEqual(["Open in worktree", "Copy name", "Show in graph", "Delete branch…"]);
 		expect(markup).not.toContain('aria-disabled="true"');
 	});
 

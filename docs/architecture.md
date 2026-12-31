@@ -10052,11 +10052,26 @@ they were.
   Containers view uses too. It is drawn in the section's body, so a scroll
   of the section or of the footer puts it away, and it goes with a branch
   that leaves the list. Its entries and what each does are in
-  `src/mainview/branch-menu-format.ts`. None runs a command: Open in
+  `src/mainview/branch-menu-format.ts`. None runs a command by itself: Open in
   worktree opens the `new-worktree` dialog with `mode: "existing"` and the
   branch as `selector`, Copy name writes the clipboard (`copyAndSay`), and
   Show in graph calls `showBranchInGraph`, which reads the branch into the
   graph (scope "ref").
+- **Delete branch** (issue 1614). The last entry opens the `delete-branch`
+  dialog (`DeleteBranchDialog.tsx`), on `OperationDialog`. Every rule about
+  what may be deleted is Timber's. `previewBranchDelete` runs
+  `timber __app-branch-delete preview --keep-review` and `deleteBranch` runs
+  `apply` with what the preview printed, unchanged, as the approval
+  (`src/bun/branch-delete.ts`, the reading in
+  `src/shared/timber-branch-delete.ts`). The engine keeps the preview and the
+  window gets a name for it, used once (`src/bun/held-approvals.ts`, shared
+  with Done). The delete takes the repository's turn. `--keep-review` is
+  always passed, so nothing on a remote changes, where `timber branch delete`
+  run by hand may delete your merged review. Timber got the command after
+  0.5.10, so `whyNoBranchDelete` turns the entry off below 0.5.11. The store
+  counts every delete that was asked for in `branchWrites`, which Branches,
+  Repository, and the graph read by, and notes a branch known to be gone in
+  `deletedBranch` until `useFocusAfterDelete` has moved the keyboard off its row.
 - **Remotes' menus** (issue 1618). `RemotesSection.tsx` draws the section,
   and its rows use the same `useRowMenu` (`row-menu.tsx`) as Branches. The
   entries and what each does are in `src/mainview/remote-menu-format.ts`.

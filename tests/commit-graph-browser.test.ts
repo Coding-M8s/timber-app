@@ -106,8 +106,9 @@ describe.skipIf(browserPath === null || process.platform === "win32")("the commi
 		const branch = await page.evaluate<string>(`document.querySelector(".facts-row .facts-name").textContent`);
 		await page.click(".facts-row");
 		await page.until(`document.querySelector(".worktree-menu") !== null`, "the branch's menu opened");
-		// Show in graph is the menu's last entry.
+		// Show in graph is the entry before the last, Delete branch.
 		await page.press("End");
+		await page.press("ArrowUp");
 		await page.press("Enter");
 		await page.until(`${ENGINE}.historyRequests().at(-1).ref === ${JSON.stringify(branch)}`, "the branch was read");
 		expect(await page.evaluate<string>(`document.querySelector(".graph-ref-name").textContent`)).toBe(branch);
